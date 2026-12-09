@@ -12,6 +12,7 @@ import UserBalancesWidget, { UserBalancesHeaderActions } from '@/components/widg
 import UserTradingDataWidget, { UserTradingDataHeaderActions } from '@/components/widgets/UserTradingDataWidget';
 import LeveragesWidget from '@/components/widgets/LeveragesWidget';
 import HeatmapWidget from '@/components/widgets/HeatmapWidget';
+import AssetFeedMentionsWidget from '@/components/widgets/AssetFeedMentionsWidget';
 import FootprintWidget from '@/components/widgets/FootprintWidget';
 import DomLadderWidget from '@/components/widgets/DomLadderWidget';
 import ScalperWidget from '@/components/widgets/ScalperWidget';
@@ -156,6 +157,17 @@ const BUILTIN_DEFINITIONS: BuiltinWidgetDefinition[] = [
     showGroupSelector: true,
     needsTransparentGroup: true,
     Component: adaptComponent(HeatmapWidget),
+  },
+  {
+    type: 'assetfeedMentions',
+    title: 'AssetFeed Mentions',
+    description: 'How often the selected coin is talked about, and how bullish the talk is (AssetFeed API key)',
+    icon: 'MessageSquareText',
+    category: 'public',
+    defaultSize: { width: 420, height: 300 },
+    showGroupSelector: true,
+    needsTransparentGroup: true,
+    Component: adaptComponent(AssetFeedMentionsWidget),
   },
 
   // ---- Private Data ----
