@@ -310,7 +310,9 @@ Some complex widgets have their own dedicated Zustand stores:
 
 `assetfeedMentions` shows, for the coin of the selected group, how many posts mention it per day (bars) and the
 [AssetFeed](https://assetfeed.com) sentiment index (line, 0 very bearish to 100 very bullish), plus a badge when
-today holds at least twice the usual mentions.
+today holds at least twice the usual mentions. The badge needs a usual of at least five mentions per day, so a rise
+from one to three mentions shows no badge. If today has no count yet, the widget shows the latest day that has one,
+with its date.
 
 - **Key.** The widget asks for an AssetFeed API key on first use (a free key is enough to try it).
   The key is kept in the browser's `localStorage` (`profitmaker.assetfeed.apiKey`).
