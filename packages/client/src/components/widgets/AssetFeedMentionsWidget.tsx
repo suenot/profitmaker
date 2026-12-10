@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Flame, Loader2, MessageSquareText } from 'lucide-react';
 import { useGroupStore } from '../../store/groupStore';
 import { moduleFetch } from '../../modules/api';
@@ -55,14 +55,43 @@ function readStored(key: string): string {
   }
 }
 
-function writeStored(key: string, value: string): void {
+/** Returns `false` when the browser blocks storage, so the caller can keep the value in memory. */
+function writeStored(key: string, value: string): boolean {
   try {
-    if (typeof localStorage === 'undefined') return;
+    if (typeof localStorage === 'undefined') return false;
     if (value) localStorage.setItem(key, value);
     else localStorage.removeItem(key);
+    return true;
   } catch {
-    // Storage can be blocked; the widget then asks for the key again next time.
+    return false;
   }
+}
+
+const apiKeyListeners = new Set<() => void>();
+/** The key for this session when storage is blocked; the widget then asks for it again next time. */
+let unsavedApiKey: string | null = null;
+
+/** The one key shared by every AssetFeed widget on the dashboard. */
+function readApiKey(): string {
+  return readStored(API_KEY_STORAGE) || unsavedApiKey || '';
+}
+
+function storeApiKey(value: string): void {
+  unsavedApiKey = writeStored(API_KEY_STORAGE, value) ? null : value || null;
+  apiKeyListeners.forEach((listener) => listener());
+}
+
+/** Tells every mounted widget when the key is saved or removed here, or in another tab. */
+function subscribeToApiKey(listener: () => void): () => void {
+  apiKeyListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === API_KEY_STORAGE) listener();
+  };
+  if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+  return () => {
+    apiKeyListeners.delete(listener);
+    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+  };
 }
 
 async function loadSeries(coin: string, kind: AssetFeedKind, days: AssetFeedWindow, apiKey: string): Promise<AssetFeedSeries> {
@@ -79,10 +108,20 @@ async function loadSeries(coin: string, kind: AssetFeedKind, days: AssetFeedWind
     throw new AssetFeedError('network', error instanceof Error ? error.message : 'The terminal server did not answer.');
   }
 
-  const proxied = (await response.json().catch(() => null)) as { status?: number; data?: unknown } | null;
-  // The proxy copies AssetFeed's status onto its own; a bare proxy error has no `data`.
-  const status = typeof proxied?.status === 'number' ? proxied.status : response.status;
-  return parseChartDataResponse(status, proxied?.data, kind);
+  const proxied = (await response.json().catch(() => null)) as { status?: number; data?: unknown; error?: unknown } | null;
+
+  // Only an answer in the proxy envelope (`{ status, data }`) comes from AssetFeed. A bare error
+  // comes from the terminal server itself, for example 401 when the terminal token is missing.
+  if (typeof proxied?.status !== 'number') {
+    if (response.status === 401) {
+      throw new AssetFeedError('terminal_auth', 'The terminal server did not accept your session.');
+    }
+    if (!response.ok) {
+      const reason = typeof proxied?.error === 'string' ? proxied.error : `status ${response.status}`;
+      throw new AssetFeedError('unavailable', `The terminal server could not reach AssetFeed (${reason}).`);
+    }
+  }
+  return parseChartDataResponse(proxied?.status ?? response.status, proxied?.data, kind);
 }
 
 function describeError(error: unknown): string {
@@ -94,6 +133,8 @@ function describeError(error: unknown): string {
         return 'AssetFeed says the usage limit is reached. Try again later.';
       case 'unknown_asset':
         return 'AssetFeed has no mention data for this coin.';
+      case 'terminal_auth':
+        return 'The terminal server did not accept your session. Sign in to the terminal again, then reload this widget.';
       default:
         return error.message || 'AssetFeed is not reachable right now.';
     }
@@ -140,7 +181,7 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
   const group = currentGroupId ? getGroupById(currentGroupId) : getTransparentGroup();
   const coin = coinFromTradingPair(group?.tradingPair || 'BTC/USDT');
 
-  const [apiKey, setApiKey] = useState(() => readStored(API_KEY_STORAGE));
+  const apiKey = useSyncExternalStore(subscribeToApiKey, readApiKey, () => '');
   const [keyDraft, setKeyDraft] = useState('');
   const [days, setDays] = useState<AssetFeedWindow>(() => {
     const stored = Number(readStored(WINDOW_STORAGE));
@@ -150,6 +191,7 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
   const [index, setIndex] = useState<AssetFeedSeries | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keyIsNotTheProblem, setKeyIsNotTheProblem] = useState(false);
 
   const refresh = useCallback(
     async (signal: { cancelled: boolean }) => {
@@ -171,6 +213,7 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
         if (signal.cancelled) return;
         setMentions(null);
         setIndex(null);
+        setKeyIsNotTheProblem(e instanceof AssetFeedError && e.code === 'terminal_auth');
         setError(describeError(e));
       } finally {
         if (!signal.cancelled) setLoading(false);
@@ -200,14 +243,12 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
   const saveKey = () => {
     const trimmed = keyDraft.trim();
     if (!trimmed) return;
-    writeStored(API_KEY_STORAGE, trimmed);
-    setApiKey(trimmed);
+    storeApiKey(trimmed);
     setKeyDraft('');
   };
 
   const forgetKey = () => {
-    writeStored(API_KEY_STORAGE, '');
-    setApiKey('');
+    storeApiKey('');
   };
 
   const chooseDays = (value: AssetFeedWindow) => {
@@ -292,8 +333,16 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
         <>
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <div>
-              <span className="text-lg font-semibold">{attention ? attention.latest : 0}</span>{' '}
-              <span className="text-terminal-muted">mentions today</span>
+              {attention ? (
+                <>
+                  <span className="text-lg font-semibold">{attention.latest}</span>{' '}
+                  <span className="text-terminal-muted">
+                    {attention.isLatestDay ? 'mentions today' : `mentions on ${attention.latestDate} (no count for today yet)`}
+                  </span>
+                </>
+              ) : (
+                <span className="text-terminal-muted">No mention counts yet</span>
+              )}
             </div>
             <div className={MOOD_CLASS[mood]}>
               {MOOD_LABEL[mood]}
@@ -319,7 +368,7 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
         </>
       )}
 
-      {error && (
+      {error && !keyIsNotTheProblem && (
         <button type="button" className="self-start text-xs underline" onClick={forgetKey}>
           Change API key
         </button>
