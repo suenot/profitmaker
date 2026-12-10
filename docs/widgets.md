@@ -35,6 +35,7 @@ Built-in types:
 | `trades` | `TradesWidget.tsx` | public | Live trade feed (filtering, aggregated mode) |
 | `footprint` | `FootprintWidget.tsx` | public | Cluster chart: bid/ask volume per price, imbalances, POC |
 | `heatmap` | `HeatmapWidget.tsx` | public | Order-book depth over time, with trades on top |
+| `assetfeedMentions` | `AssetFeedMentionsWidget.tsx` | public | How often the selected coin is talked about and how bullish the talk is ([AssetFeed](https://assetfeed.com/api) API key) |
 | `userBalances` | `UserBalancesWidget.tsx` | private | Real balances across all accounts, table or pie view (Recharts), USD-valued |
 | `dom` | `DomLadderWidget.tsx` | private | Price ladder with click-to-trade and scalper hotkeys |
 | `scalper` | `ScalperWidget.tsx` | private | Cluster + bubbles + DOM on one shared price axis, with click-trading |
@@ -304,3 +305,19 @@ Some complex widgets have their own dedicated Zustand stores:
 - Pre-calculate row heights for the virtualizer to avoid layout thrashing
 - Use Zustand selectors (`useStore(s => s.field)`) to avoid re-rendering on unrelated state changes
 - Subscription deduplication ensures multiple widgets watching the same stream share a single connection
+
+## AssetFeed Mentions widget
+
+`assetfeedMentions` shows, for the coin of the selected group, how many posts mention it per day (bars) and the
+[AssetFeed](https://assetfeed.com) sentiment index (line, 0 very bearish to 100 very bullish), plus a badge when
+today holds at least twice the usual mentions. The badge needs a usual of at least five mentions per day, so a rise
+from one to three mentions shows no badge. If today has no count yet, the widget shows the latest day that has one,
+with its date.
+
+- **Key.** The widget asks for an AssetFeed API key on first use (a free key is enough to try it).
+  The key is kept in the browser's `localStorage` (`profitmaker.assetfeed.apiKey`).
+- **Calls.** The widget calls `GET https://api.assetfeed.com/api/v2/get_chart_data` (`kind=mentions` and `kind=index`)
+  through the terminal server's `/api/proxy/request`, with the key in the `Authorization: Bearer` header. Each refresh
+  is two requests; it refreshes every
+  15 minutes, the same rhythm at which AssetFeed updates its counts.
+- **Coins only.** The pair `BTC/USDT` (or `BTC/USDT:USDT`) is read as the coin `BTC`.
