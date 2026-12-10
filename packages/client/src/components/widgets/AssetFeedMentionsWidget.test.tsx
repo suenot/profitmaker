@@ -120,6 +120,89 @@ describe('AssetFeedMentionsWidget', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('limit');
   });
 
+  it('does not blame the AssetFeed key when the terminal server refuses the session', async () => {
+    localStorage.setItem(KEY, 'my-key');
+    moduleFetch.mockResolvedValue(new Response(JSON.stringify({ error: 'Access token required' }), { status: 401 }));
+
+    await mount();
+
+    const alert = container.querySelector('[role="alert"]')?.textContent ?? '';
+    expect(alert).toContain('terminal server did not accept your session');
+    expect(alert).not.toContain('API key');
+    expect(container.textContent).not.toContain('Change API key');
+  });
+
+  it('does not call an earlier day today when today has no count', async () => {
+    localStorage.setItem(KEY, 'my-key');
+    moduleFetch.mockImplementation(async (_path: string, init: RequestInit) => {
+      const kind = new URL((JSON.parse(String(init.body)) as { url: string }).url).searchParams.get('kind');
+      return kind === 'mentions' ? proxied(200, series('mentions', [10, 12, 14, null])) : proxied(200, series('index', [50, 55, 58, 60]));
+    });
+
+    await mount();
+
+    expect(container.textContent).toContain('14');
+    expect(container.textContent).toContain('mentions on 2026-12-03 (no count for today yet)');
+    expect(container.textContent).not.toContain('mentions today');
+  });
+
+  it('shows no count rather than zero when no day has one', async () => {
+    localStorage.setItem(KEY, 'my-key');
+    moduleFetch.mockImplementation(async (_path: string, init: RequestInit) => {
+      const kind = new URL((JSON.parse(String(init.body)) as { url: string }).url).searchParams.get('kind');
+      return kind === 'mentions' ? proxied(200, series('mentions', [null, null])) : proxied(200, series('index', [null, null]));
+    });
+
+    await mount();
+
+    expect(container.textContent).toContain('No mention counts yet');
+    expect(container.textContent).not.toContain('0 mentions today');
+  });
+
+  it('keeps the key in step across two widgets on one dashboard', async () => {
+    moduleFetch.mockImplementation(async (_path: string, init: RequestInit) => {
+      const kind = new URL((JSON.parse(String(init.body)) as { url: string }).url).searchParams.get('kind');
+      return kind === 'mentions' ? proxied(200, series('mentions', [10, 10, 10])) : proxied(200, series('index', [50, 50, 50]));
+    });
+    const second = document.createElement('div');
+    document.body.appendChild(second);
+    const secondRoot = createRoot(second);
+
+    await act(async () => {
+      root.render(<AssetFeedMentionsWidget widgetId="w1" />);
+      secondRoot.render(<AssetFeedMentionsWidget widgetId="w2" />);
+    });
+    expect(container.querySelector('input[type="password"]')).not.toBeNull();
+    expect(second.querySelector('input[type="password"]')).not.toBeNull();
+
+    // Saving a key in one widget moves the other off its entry form.
+    const input = container.querySelector('input[type="password"]') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setValue.call(input, 'shared-key');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      (container.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(second.querySelector('input[type="password"]')).toBeNull();
+    expect(second.textContent).toContain('BTC mentions');
+
+    // Removing it in one widget takes it away from the other.
+    const remove = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Remove key') as HTMLButtonElement;
+    await act(async () => {
+      remove.click();
+    });
+    expect(second.querySelector('input[type="password"]')).not.toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+
+    act(() => secondRoot.unmount());
+    second.remove();
+  });
+
   it('shows a readable error when the terminal server cannot be reached', async () => {
     localStorage.setItem(KEY, 'my-key');
     moduleFetch.mockRejectedValue(new Error('Failed to fetch'));
