@@ -132,10 +132,32 @@ describe('summarizeAttention', () => {
   });
 
   it('has no ratio without a baseline, and no summary without data', () => {
-    expect(summarizeAttention(days([7]))).toEqual({ latest: 7, baseline: 0, ratio: null, isSpike: false });
+    expect(summarizeAttention(days([7]))).toEqual({
+      latest: 7,
+      latestDate: 'd0',
+      isLatestDay: true,
+      baseline: 0,
+      ratio: null,
+      isSpike: false,
+    });
     expect(summarizeAttention(days([0, 0, 4]))?.ratio).toBeNull();
     expect(summarizeAttention([])).toBeNull();
     expect(summarizeAttention(days([null, null]))).toBeNull();
+  });
+
+  it('does not present an earlier day as today when today has no count', () => {
+    const summary = summarizeAttention(days([10, 12, 8, 40, null]));
+    expect(summary?.latest).toBe(40);
+    expect(summary?.latestDate).toBe('d3');
+    expect(summary?.isLatestDay).toBe(false);
+    expect(summary?.isSpike).toBe(false);
+  });
+
+  it('keeps a real zero today apart from a missing count', () => {
+    const zero = summarizeAttention(days([10, 12, 8, 0]));
+    expect(zero?.latest).toBe(0);
+    expect(zero?.isLatestDay).toBe(true);
+    expect(summarizeAttention(days([10, 12, 8, null]))?.isLatestDay).toBe(false);
   });
 });
 
