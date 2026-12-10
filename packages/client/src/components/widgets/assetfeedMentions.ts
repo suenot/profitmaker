@@ -87,6 +87,7 @@ export type AssetFeedErrorCode =
   | 'limit_reached'
   | 'unknown_asset'
   | 'unavailable'
+  | 'terminal_auth'
   | 'network';
 
 export class AssetFeedError extends Error {
@@ -154,8 +155,12 @@ export function moodFromIndex(value: number | null | undefined): Mood {
 }
 
 export interface AttentionSummary {
-  /** Mentions on the latest day of the series. */
+  /** Mentions on the latest day that has a count. */
   latest: number;
+  /** The date of `latest`. */
+  latestDate: string;
+  /** `false` when the last day of the series has no count yet, so `latest` is an earlier day. */
+  isLatestDay: boolean;
   /** Average mentions per day over the days before the latest one. */
   baseline: number;
   /** `latest / baseline`; `null` when there is no baseline to compare with. */
@@ -168,21 +173,28 @@ export const SPIKE_RATIO = 2;
 /** Below this baseline a ratio is noise (3 mentions vs 1 is not news). */
 const MIN_BASELINE_FOR_SPIKE = 5;
 
+/**
+ * A day without a count (`null`) is skipped, never read as zero. When the last
+ * day of the series has no count, `latest` is the newest earlier day, flagged by
+ * `isLatestDay: false`, and no spike is reported for it.
+ */
 export function summarizeAttention(mentions: AssetFeedPoint[]): AttentionSummary | null {
-  const values = mentions.map((point) => point.value).filter((v): v is number => v !== null);
-  if (values.length === 0) return null;
+  const counted = mentions.filter((point): point is { date: string; value: number } => point.value !== null);
+  if (counted.length === 0) return null;
 
-  const latest = values[values.length - 1];
-  const earlier = values.slice(0, -1);
+  const latestPoint = counted[counted.length - 1];
+  const latest = latestPoint.value;
+  const isLatestDay = latestPoint === mentions[mentions.length - 1];
+  const earlier = counted.slice(0, -1).map((point) => point.value);
   if (earlier.length === 0) {
-    return { latest, baseline: 0, ratio: null, isSpike: false };
+    return { latest, latestDate: latestPoint.date, isLatestDay, baseline: 0, ratio: null, isSpike: false };
   }
 
   const baseline = earlier.reduce((sum, v) => sum + v, 0) / earlier.length;
   const ratio = baseline > 0 ? latest / baseline : null;
-  const isSpike = ratio !== null && baseline >= MIN_BASELINE_FOR_SPIKE && ratio >= SPIKE_RATIO;
+  const isSpike = isLatestDay && ratio !== null && baseline >= MIN_BASELINE_FOR_SPIKE && ratio >= SPIKE_RATIO;
 
-  return { latest, baseline, ratio, isSpike };
+  return { latest, latestDate: latestPoint.date, isLatestDay, baseline, ratio, isSpike };
 }
 
 /** The latest day that has an index value, so a day without enough posts does not blank the card. */
