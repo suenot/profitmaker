@@ -241,6 +241,62 @@ describe('fetchCredentials', () => {
   });
 });
 
+describe('credential cache hygiene', () => {
+  const okBody = { api_key: 'K', api_secret: 'S', access_level: 'trade', read_only: false };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('prunes an expired entry on access and refetches', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const { fetchCredentials, credentialCacheSize } = await importFresh(SECRET_ENV);
+    const fetchMock = vi.fn(async () => makeResponse({ status: 200, body: okBody }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'cred-1', want: 'trade' });
+    vi.setSystemTime(new Date('2026-01-01T00:01:01Z')); // past the 60 s TTL
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'cred-1', want: 'trade' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(credentialCacheSize()).toBe(1);
+  });
+
+  it('sweepCredentialCache drops only expired entries', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const { fetchCredentials, sweepCredentialCache, credentialCacheSize } = await importFresh(SECRET_ENV);
+    vi.stubGlobal('fetch', vi.fn(async () => makeResponse({ status: 200, body: okBody })));
+
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'old-1', want: 'trade' });
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'old-2', want: 'trade' });
+    vi.setSystemTime(new Date('2026-01-01T00:00:45Z'));
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'fresh', want: 'trade' });
+    vi.setSystemTime(new Date('2026-01-01T00:01:10Z')); // old-* expired, fresh still valid
+
+    expect(sweepCredentialCache()).toBe(2);
+    expect(credentialCacheSize()).toBe(1);
+  });
+
+  it('caps the cache at 500 entries and evicts the oldest first', async () => {
+    const { fetchCredentials, credentialCacheSize } = await importFresh(SECRET_ENV);
+    const fetchMock = vi.fn(async () => makeResponse({ status: 200, body: okBody }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (let i = 0; i < 501; i++) {
+      await fetchCredentials({ ssoUserId: 'u1', credentialId: `cred-${i}`, want: 'trade' });
+    }
+    expect(credentialCacheSize()).toBe(500);
+
+    // cred-500 (newest) is still cached; cred-0 (oldest) was evicted and refetches.
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'cred-500', want: 'trade' });
+    expect(fetchMock).toHaveBeenCalledTimes(501);
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'cred-0', want: 'trade' });
+    expect(fetchMock).toHaveBeenCalledTimes(502);
+  });
+});
+
 describe('proxyMeExchanges', () => {
   it('forwards the caller bearer to auth /api/v1/me/exchanges and passes status+body through', async () => {
     const { proxyMeExchanges } = await importFresh(SECRET_ENV);

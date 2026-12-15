@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.5.2] - 2026-12-15
+
+### Security
+
+- Decrypted exchange keys cached for central accounts no longer stay in server memory after they expire: expired entries are dropped on access and by a sweep every minute, and the cache holds at most 500 entries (oldest evicted first).
+
 ## [3.5.1] - 2026-12-15
 
 ### Fixed

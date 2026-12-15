@@ -21,6 +21,7 @@ import { authGate } from './middleware/authGate';
 import { apiCors, browserOrigins } from './middleware/cors';
 import { registerBuiltinProviders } from './providers';
 import { cleanupCache } from './services/ccxtCache';
+import { sweepCredentialCache } from './services/authAccounts';
 import { warmEgressIp } from './services/egressIp';
 import { validateSession, deleteExpiredSessions } from './services/auth';
 import { matchesApiToken } from './services/apiToken';
@@ -468,6 +469,9 @@ io.on('connection', (socket) => {
 
 // Cleanup cache every 10 minutes
 setInterval(cleanupCache, 10 * 60 * 1000);
+
+// Drop expired plaintext exchange credentials every minute (TTL is 60 s)
+setInterval(() => sweepCredentialCache(), 60 * 1000);
 
 // Cleanup expired sessions every hour
 setInterval(() => deleteExpiredSessions(db), 60 * 60 * 1000);
