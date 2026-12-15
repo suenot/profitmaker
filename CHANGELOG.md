@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Add the AssetFeed Mentions widget (#127, contributed by angelina-martynova): mentions per day and the sentiment index of the group's coin next to the chart, with a spike badge. It needs the user's own AssetFeed API key and says next to the key field that AssetFeed is a paid API whose free key has 100 credits a month. It refreshes once an hour and on demand, through the terminal server's proxy.
+
 ## [3.2.0] - 2026-08-20
 
 ### Added
