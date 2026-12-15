@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-15
+
+### Security
+
+- Module permissions are now enforced: a backend module that calls `ctx.storage`, `ctx.jobs`, `ctx.providers.register()` or `ctx.ccxt.getInstance()` without declaring the matching permission gets a `ModulePermissionError`. Credentials passed to `ctx.ccxt` need `private-data` or `orders`. The Module Store badges now say what they guarantee, and that module code still runs inside the server.
+
 ## [3.7.0] - 2026-12-15
 
 ### Changed

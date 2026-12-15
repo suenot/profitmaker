@@ -89,7 +89,7 @@ Profitmaker v3 is a working trading terminal with:
   Store. Dynamic `WidgetRegistry`, host `TerminalAPI` (`window.__PROFITMAKER__`),
   SDK (`@profitmaker/module-sdk`) with a vite preset, and a template module.
   See `docs/modules.md`.
-  - [ ] Enforce declared `permissions` at runtime (currently declarative only)
+  - [x] Enforce declared `permissions` on the backend `ctx` APIs (3.8.0; not a sandbox)
   - [ ] MCP/CLI surface for AI-driven module authoring & install
 
 ## Provider Expansion

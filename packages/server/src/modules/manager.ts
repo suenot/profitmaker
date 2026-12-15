@@ -331,7 +331,13 @@ class ModuleManager {
       throw new Error(`backend entry not found: ${manifest.backend.entry}`);
     }
 
-    const { ctx, clearJobs, clearProviders } = buildBackendModuleContext(id, version, this.io, this.modulesDir);
+    const { ctx, clearJobs, clearProviders } = buildBackendModuleContext(
+      id,
+      version,
+      this.io,
+      this.modulesDir,
+      manifest.permissions ?? [],
+    );
     try {
       const mod = (await import(pathToFileURL(entryAbs).href)) as {
         default?: BackendModule;

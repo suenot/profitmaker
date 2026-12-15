@@ -31,7 +31,7 @@ version: `TERMINAL_API_VERSION` = `1.0.0`; declare compatibility via
   "id": "example",                       // ^[a-z][a-z0-9-]*$ ; used in URLs + widget types
   "displayName": "Example Module",
   "minTerminalApi": ">=1.0.0",
-  "permissions": ["market-data", "storage", "jobs"], // declarative only, not enforced
+  "permissions": ["market-data", "storage", "jobs"], // gates ctx APIs (ModulePermissionError)
   "frontend": {
     "entry": "dist/frontend/index.js",   // served at /modules/<id>/bundle.js
     "style": "dist/frontend/style.css",  // optional, /modules/<id>/style.css
@@ -41,7 +41,9 @@ version: `TERMINAL_API_VERSION` = `1.0.0`; declare compatibility via
 }
 ```
 
-Permissions: `market-data | private-data | orders | network | storage | jobs`.
+Permissions: `market-data | private-data | orders | network | storage | jobs | provider`.
+The server gates `ctx.ccxt` (market-data; private-data or orders with keys),
+`ctx.storage`, `ctx.jobs` and `ctx.providers.register` on them.
 At least one of `frontend` / `backend` is required. See
 `docs/modules.md#manifest-reference`.
 

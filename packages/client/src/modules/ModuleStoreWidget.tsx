@@ -41,7 +41,10 @@ const PERMISSION_LABEL: Record<ModulePermission, string> = {
 function PermissionBadges({ permissions }: { permissions: string[] }) {
   if (!permissions.length) return null;
   return (
-    <div className="flex flex-wrap gap-1 mt-2">
+    <div
+      className="flex flex-wrap gap-1 mt-2"
+      title="What this module declared it uses. The server blocks its backend from data, orders, storage, jobs and providers it did not declare. Its code still runs inside the server, so install only modules you trust."
+    >
       {permissions.map((p) => (
         <Badge key={p} variant="outline" className="text-[10px] text-terminal-muted border-terminal-border">
           {PERMISSION_LABEL[p as ModulePermission] ?? p}

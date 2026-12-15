@@ -66,18 +66,24 @@ Each `widgets[]` entry: `type` (`<moduleId>.<widgetName>`), `title`,
 
 ### `permissions`
 
-Declarative only — surfaced in the Module Store so users see what a module
-touches. **Not enforced at runtime** (yet). Allowed values:
+Shown in the Module Store so users see what a module touches, and enforced by
+the server on the backend context: a call to a `ctx` API whose permission the
+manifest does not declare throws `ModulePermissionError` (an async API
+rejects with it). Allowed values:
 
-| Permission | Meaning |
-|------------|---------|
-| `market-data` | reads public market data (candles/trades/orderbook/ticker) |
-| `private-data` | reads private account data (balances/orders/positions) |
-| `orders` | places or cancels orders |
-| `network` | makes its own outbound network requests (backend) |
-| `storage` | persists its own state via `ctx.storage` |
-| `jobs` | runs background jobs via `ctx.jobs` |
-| `provider` | registers a server-side data/trading provider via `ctx.providers` |
+| Permission | Meaning | Enforced on |
+|------------|---------|-------------|
+| `market-data` | reads public market data (candles/trades/orderbook/ticker) | `ctx.ccxt.getInstance()` without credentials |
+| `private-data` | reads private account data (balances/orders/positions) | `ctx.ccxt.getInstance()` with `apiKey`/`secret`/`password` (this or `orders`) |
+| `orders` | places or cancels orders | `ctx.ccxt.getInstance()` with credentials (this or `private-data`) |
+| `network` | makes its own outbound network requests (backend) | declared only |
+| `storage` | persists its own state via `ctx.storage` | `ctx.storage.*` |
+| `jobs` | runs background jobs via `ctx.jobs` | `ctx.jobs.*` |
+| `provider` | registers a server-side data/trading provider via `ctx.providers` | `ctx.providers.register()` |
+
+This is a contract check, not a sandbox: backend code runs inside the server
+process and could import libraries or open sockets on its own. Install only
+modules you trust.
 
 ### Example
 
