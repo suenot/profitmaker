@@ -26,6 +26,10 @@ jobs:
         run: bun run test
         working-directory: packages/client
 
+      - name: MCP tests
+        run: bun run test
+        working-directory: packages/mcp
+
       - name: Server typecheck
         run: bunx tsc --noEmit
         working-directory: packages/server

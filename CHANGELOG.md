@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.3] - 2026-12-15
+
+### Fixed
+
+- MCP and CLI module tools (`modules_install`, `modules_enable`, `modules_disable`) can now succeed: set `PROFITMAKER_MODULES_ADMIN_TOKEN` to the server's `MODULES_ADMIN_TOKEN` and the client sends it as `X-Modules-Admin-Token` on those calls only. An admin/superuser `PROFITMAKER_TOKEN` keeps working without it. A 403/503 now says which credential is missing. Documented in docs/mcp.md and docs/cli.md; MCP tests run in CI.
+
 ## [3.8.2] - 2026-12-15
 
 ### Fixed
