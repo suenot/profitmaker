@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.3] - 2026-12-15
+
+### Fixed
+
+- The trades tape, footprint and heatmap no longer repeat the same print (#75). Every feeder (REST poll, watch call, initial snapshot) sends an overlapping window, and the store used to append it whole; on a quiet symbol one trade could show up dozens of times and volume was double-counted. Trades are now merged by trade id, kept in time order, capped at the last 1000.
+
 ## [3.3.2] - 2026-12-15
 
 ### Security
