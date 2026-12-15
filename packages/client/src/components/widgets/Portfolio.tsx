@@ -6,12 +6,10 @@ import { Balance, WalletType } from '../../types/dataProviders';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import {
   createListedSpotMarketLoader,
-  getDirectUsdValue,
-  needsUsdReprice,
-  resolveListedUsdPrice,
-  useUsdRepriceClock,
+  usdPriceKey,
+  usdValueOf,
+  useUsdUnitPrices,
   STALE_PRICE_HINT,
-  type CachedUsdPrice,
 } from './userBalancePricing';
 
 // Allocation palette — shared by the donut slices and the table color dots so
@@ -79,7 +77,6 @@ const PortfolioWidget: React.FC = () => {
   const accounts = useMemo(() => activeUser?.accounts?.filter(acc => !!acc.id) || [], [activeUser?.accounts]);
   const accountIdsKey = accounts.map(a => a.id).join(',');
 
-  const [usdValues, setUsdValues] = useState<Map<string, CachedUsdPrice>>(new Map());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -118,42 +115,32 @@ const PortfolioWidget: React.FC = () => {
   }, [isRefreshing, accounts.length, loadBalances]);
 
   // USD valuation — same resolver as UserBalancesWidget: stablecoins 1:1, else
-  // the bid of a listed USD-quoted spot market. Values older than
-  // USD_PRICE_TTL_MS are re-priced in the background (#80).
+  // the bid of a listed USD-quoted spot market, priced once per (exchange,
+  // currency) and re-priced every USD_PRICE_TTL_MS (#80, #87).
   const getListedSpotMarkets = useMemo(
     () => createListedSpotMarketLoader(getSymbolsForExchange),
     // A provider switch must drop the cached market catalogs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [activeProviderId, getSymbolsForExchange],
   );
-  const priceClock = useUsdRepriceClock();
-
-  const fetchUsdPrice = useCallback(async (currency: string, amount: number, exchange: string) => {
-    const key = `${exchange}:${currency}:${amount}`;
-    const previous = usdValues.get(key);
-    if (!needsUsdReprice(previous)) return;
-    setUsdValues(prev => new Map(prev).set(key, previous ? { ...previous, refreshing: true } : { loading: true }));
-    const result = await resolveListedUsdPrice({ currency, amount, exchange, getListedSpotMarkets, getTickerWithRefresh });
-    setUsdValues(prev => new Map(prev).set(key, { ...result, loading: false, pricedAt: Date.now() }));
-  }, [getListedSpotMarkets, getTickerWithRefresh, usdValues]);
-
-  const usdFor = useCallback((currency: string, amount: number, exchange: string): CachedUsdPrice => {
-    const direct = getDirectUsdValue(currency, amount);
-    if (direct) return { ...direct, loading: false };
-    const cached = usdValues.get(`${exchange}:${currency}:${amount}`);
-    if (needsUsdReprice(cached, priceClock)) fetchUsdPrice(currency, amount, exchange);
-    return cached ?? { value: undefined, loading: true };
-  }, [usdValues, fetchUsdPrice, priceClock]);
 
   // useBalanceMap() re-renders this widget on balance writes only (#73).
   const balanceMap = useBalanceMap();
+  const pricedAssets = useMemo(
+    () => accounts.flatMap(account => (['trading', 'funding'] as WalletType[]).flatMap(wt =>
+      (balanceMap[account.id]?.[wt]?.balances ?? [])
+        .filter((bal: Balance) => bal.total > 0)
+        .map((bal: Balance) => ({ exchange: account.exchange, currency: bal.currency })))),
+    [accounts, balanceMap],
+  );
+  const usdPrices = useUsdUnitPrices(pricedAssets, getListedSpotMarkets, getTickerWithRefresh);
   const flat: FlatBalance[] = [];
   accounts.forEach(account => {
     (['trading', 'funding'] as WalletType[]).forEach(wt => {
       const data = balanceMap[account.id]?.[wt];
       data?.balances?.forEach((bal: Balance) => {
         if (bal.total > 0) {
-          const usd = usdFor(bal.currency, bal.total, account.exchange);
+          const usd = usdValueOf(bal.currency, bal.total, usdPrices.get(usdPriceKey(account.exchange, bal.currency)));
           flat.push({
             ...bal,
             accountId: account.id,
