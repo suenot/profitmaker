@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.15] - 2026-12-15
+
+### Changed
+
+- Live candle updates are cheaper. A tick that updates the open candle or appends new ones now copies the series with its tail replaced: no map rebuild, no full sort, no immer proxy per stored candle, no console line per tick. Out-of-order or backfill updates still take the full merge. When one update both closes a candle and opens the next, the chart now also takes the final values of the closed candle.
+
 ## [3.8.14] - 2026-12-15
 
 ### Fixed

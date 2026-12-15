@@ -11,6 +11,7 @@ import type {
 } from '@profitmaker/types';
 import { getOHLCVLimit, getTradesLimit, logExchangeLimits } from '../../utils/exchangeLimits';
 import { mergeTrades } from '../utils/mergeTrades';
+import { mergeCandleUpdate } from '../utils/candleMerge';
 
 // Create a server-side market-data instance (proxy) for public market data.
 // Stage 2 routes every fetch through the ccxt-server provider.
@@ -337,75 +338,26 @@ export const createDataActions: StateCreator<
 
   // Central store data updates
   updateCandles: (exchange: string, symbol: string, candles: Candle[], timeframe: Timeframe = '1m', market: MarketType = 'spot') => {
-    let eventType: 'initial_load' | 'new_candles' | 'update_last_candle' = 'new_candles';
-    let eventData: any = {};
+    // Merge outside the immer draft (#86): a tick replaces the open candle or
+    // appends, which mergeCandleUpdate does without a map, a sort or draft
+    // proxies for every stored candle.
+    const existing = get().marketData.candles[exchange]?.[market]?.[symbol]?.[timeframe] ?? [];
+    const { candles: merged, eventType, eventData } = mergeCandleUpdate(existing, candles);
 
     set(state => {
-      if (!state.marketData.candles[exchange]) {
-        state.marketData.candles[exchange] = {};
+      if (merged !== existing) {
+        const byExchange = (state.marketData.candles[exchange] ??= {});
+        const byMarket = (byExchange[market] ??= {});
+        const bySymbol = (byMarket[symbol] ??= {});
+        bySymbol[timeframe] = merged as Candle[];
       }
-      if (!state.marketData.candles[exchange][market]) {
-        state.marketData.candles[exchange][market] = {};
-      }
-      if (!state.marketData.candles[exchange][market][symbol]) {
-        state.marketData.candles[exchange][market][symbol] = {};
-      }
-      
-      const existing = state.marketData.candles[exchange][market][symbol][timeframe] || [];
-      
-      if (existing.length === 0) {
-        // If no data - this is first load (REST snapshot)
-        state.marketData.candles[exchange][market][symbol][timeframe] = candles;
-        eventType = 'initial_load';
-        eventData = {
-          totalCandles: candles.length,
-          newCandles: candles
-        };
-        console.log(`📊 [updateCandles] Initial snapshot loaded: ${candles.length} candles for ${exchange}:${market}:${symbol}:${timeframe}`);
-      } else {
-        // Have data - merge with existing (WebSocket updates)
-        const candleMap = new Map<number, Candle>();
-        
-        // Add existing candles
-        existing.forEach(candle => {
-          candleMap.set(candle.timestamp, candle);
-        });
-        
-        // Determine update type
-        const lastExistingTime = existing[existing.length - 1]?.timestamp || 0;
-        const newCandlesCount = candles.filter(c => c.timestamp > lastExistingTime).length;
-        const hasUpdatedLastCandle = candles.some(c => c.timestamp === lastExistingTime);
-        
-        // Update/add new candles
-        candles.forEach(candle => {
-          candleMap.set(candle.timestamp, candle);
-        });
-        
-        // Sort by time and save
-        const mergedCandles = Array.from(candleMap.values()).sort((a, b) => a.timestamp - b.timestamp);
-        state.marketData.candles[exchange][market][symbol][timeframe] = mergedCandles;
-        
-        // Determine event type for Chart widgets
-        if (newCandlesCount > 0) {
-          eventType = 'new_candles';
-          eventData = {
-            newCandlesCount,
-            newCandles: candles.filter(c => c.timestamp > lastExistingTime),
-            totalCandles: mergedCandles.length
-          };
-        } else if (hasUpdatedLastCandle) {
-          eventType = 'update_last_candle';
-          eventData = {
-            lastCandle: candles.find(c => c.timestamp === lastExistingTime),
-            totalCandles: mergedCandles.length
-          };
-        }
-        
-        console.log(`🔄 [updateCandles] WebSocket update: ${candles.length} new/updated candles, total: ${mergedCandles.length} for ${exchange}:${market}:${symbol}:${timeframe}, event: ${eventType}`);
-      }
-      
       updateMatchingSubscriptionTimestamps(state.activeSubscriptions, exchange, symbol, 'candles', timeframe, market);
     });
+
+    if (eventType === 'initial_load') {
+      console.log(`📊 [updateCandles] Initial snapshot loaded: ${candles.length} candles for ${exchange}:${market}:${symbol}:${timeframe}`);
+    }
+    if (!eventType) return;
 
     // Emit event for Chart widgets after store update
     get().emitChartUpdateEvent({

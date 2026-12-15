@@ -629,6 +629,19 @@ const Chart: React.FC<ChartProps> = ({
           ]);
           
           const mainData = chartInstance.hub.mainOv.data;
+          // The same update may also close the previously open candle (#86).
+          const closedCandle: Candle | undefined = event.data.lastCandle;
+          const openIndex = mainData.length - 1;
+          if (closedCandle && openIndex >= 0 && mainData[openIndex][0] === closedCandle.timestamp) {
+            mainData[openIndex] = [
+              closedCandle.timestamp,
+              closedCandle.open,
+              closedCandle.high,
+              closedCandle.low,
+              closedCandle.close,
+              closedCandle.volume
+            ];
+          }
           mainData.push(...newOhlcvData);
           chartInstance.update("data");
           console.log(`📈 [Chart] Added ${newOhlcvData.length} new candles`);
