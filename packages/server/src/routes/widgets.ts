@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { dashboards, widgets } from '../db/schema/dashboards';
 import { getUserFromRequest } from '../middleware/requireUser';
@@ -11,6 +11,11 @@ const verifyDashboardOwner = async (dashboardId: string, userId: string) => {
     .where(and(eq(dashboards.id, dashboardId), eq(dashboards.userId, userId)));
   return !!dash;
 };
+
+// #95: a batch is one dashboard's drag/resize burst; far more than any layout
+// holds, and small enough that one request stays one cheap UPDATE.
+export const MAX_BATCH_WIDGETS = 200;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
 
@@ -93,17 +98,27 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
   .put('/batch', async ({ body, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
-    const results = [];
+    // Last position per id wins, as the old one-by-one loop did. Ids that are
+    // not UUIDs or carry no position cannot match a row or change one.
+    const positions = new Map<string, unknown>();
     for (const item of body.widgets) {
-      const [existing] = await db.select().from(widgets).where(eq(widgets.id, item.id));
-      if (!existing) continue;
-      if (!await verifyDashboardOwner(existing.dashboardId, user.id)) continue;
-      const [updated] = await db.update(widgets)
-        .set({ position: item.position, updatedAt: new Date() })
-        .where(eq(widgets.id, item.id))
-        .returning();
-      if (updated) results.push(updated);
+      if (UUID_RE.test(item.id) && item.position != null) positions.set(item.id.toLowerCase(), item.position);
     }
+    if (positions.size === 0) return { success: true, data: [] };
+
+    // #95: one ownership query and one UPDATE for the whole batch. Unknown and
+    // foreign ids are skipped silently, as before.
+    const owned = await db.select({ id: widgets.id }).from(widgets)
+      .innerJoin(dashboards, eq(widgets.dashboardId, dashboards.id))
+      .where(and(inArray(widgets.id, [...positions.keys()]), eq(dashboards.userId, user.id)));
+    if (owned.length === 0) return { success: true, data: [] };
+
+    const ids = owned.map((row) => row.id);
+    const byId = Object.fromEntries(ids.map((id) => [id, positions.get(id.toLowerCase())]));
+    const results = await db.update(widgets)
+      .set({ position: sql`(${JSON.stringify(byId)}::jsonb -> (${widgets.id}::text))`, updatedAt: new Date() })
+      .where(inArray(widgets.id, ids))
+      .returning();
     const origin = clientIdFromRequest(request);
     for (const updated of results) {
       emitStateChanged({ userId: user.id, domain: 'widget', action: 'updated', id: updated.id, data: updated, origin });
@@ -111,7 +126,7 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
     return { success: true, data: results };
   }, {
     body: t.Object({
-      widgets: t.Array(t.Object({ id: t.String(), position: t.Any() })),
+      widgets: t.Array(t.Object({ id: t.String(), position: t.Any() }), { maxItems: MAX_BATCH_WIDGETS }),
     }),
   })
 
