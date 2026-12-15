@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.14] - 2026-12-15
+
+### Fixed
+
+- Chart infinite scroll keeps loading history after the widget is resized. The resize recreates the NightVision instance; the range listener now re-attaches to each new instance and detaches from the one it was attached to. The old detach call never removed anything, because NightVision's `off` takes the component and the event type as two arguments.
+
 ## [3.8.13] - 2026-12-15
 
 ### Fixed
