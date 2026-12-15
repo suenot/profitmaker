@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { MarketType, Ticker } from '../../types/dataProviders';
 
 const USD_QUOTE_CURRENCIES = ['USDT', 'USDC', 'USD', 'BUSD'] as const;
@@ -26,12 +27,48 @@ type GetTickerWithRefresh = (
   symbol: string,
   market: MarketType,
   forceRefresh: boolean,
-) => Promise<Ticker | undefined>;
+) => Promise<Ticker | null | undefined>;
 
 export interface UsdPriceResult {
   value?: number;
   rate?: string;
+  /** The ticker refresh failed and the price comes from an older cached ticker. */
+  stale?: boolean;
 }
+
+/** A widget's cached USD value for one (exchange, currency, amount). */
+export interface CachedUsdPrice extends UsdPriceResult {
+  /** First pricing in flight: nothing to show yet. */
+  loading: boolean;
+  /** Re-pricing in flight: the previous value stays on screen. */
+  refreshing?: boolean;
+  /** Date.now() when this value was priced. */
+  pricedAt?: number;
+}
+
+/** A USD value older than this is re-priced from a fresh ticker (#80). */
+export const USD_PRICE_TTL_MS = 60_000;
+
+export const STALE_PRICE_HINT = 'Price refresh failed: showing the last known price (up to 10 minutes old)';
+
+/** True when a cached value must be (re)priced: never priced, or expired and not already in flight. */
+export const needsUsdReprice = (entry: CachedUsdPrice | undefined, now = Date.now()): boolean =>
+  !entry || (!entry.loading && !entry.refreshing && now - (entry.pricedAt ?? 0) >= USD_PRICE_TTL_MS);
+
+/**
+ * A timestamp that advances every half TTL while the page is visible, so a
+ * widget re-checks its cached USD values and re-prices the expired ones.
+ */
+export const useUsdRepriceClock = (): number => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') setNow(Date.now());
+    }, USD_PRICE_TTL_MS / 2);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+};
 
 export type ListedSpotMarketLoader = (exchange: string) => Promise<ReadonlySet<string>>;
 
@@ -113,6 +150,7 @@ export const resolveListedUsdPrice = async ({
       return {
         value: amount * bid,
         rate: `${bid.toFixed(6)} ${quote}`,
+        ...(ticker?.stale ? { stale: true } : {}),
       };
     } catch {
       // The market may have been delisted after the catalog was loaded. Try the

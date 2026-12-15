@@ -136,6 +136,14 @@ export interface DataActions {
   getActiveSubscriptionsList: () => ActiveSubscription[];
 }
 
+/** Tickers older than this are refetched before they price a balance (#80). */
+export const TICKER_MAX_AGE_MS = 60_000;
+/**
+ * When that refetch fails, a cached ticker up to this age is still served,
+ * marked `stale` so the UI can say so; an older one is not served at all.
+ */
+export const TICKER_STALE_LIMIT_MS = 10 * 60_000;
+
 // lastUpdate feeds "connecting / connected" displays, which need it at second
 // resolution. Writing it on every tick churned activeSubscriptions on every
 // message of every stream and re-rendered every subscriber of that map (#73).
@@ -300,11 +308,9 @@ export const createDataActions: StateCreator<
   },
 
   getTickerWithRefresh: async (exchange: string, symbol: string, market = 'spot' as MarketType, forceRefresh = false): Promise<Ticker | null> => {
-    const maxAge = 600000; // 10 minutes
-    
     // If not forced refresh, check if we have valid cached data
     if (!forceRefresh) {
-      const cached = get().getTicker(exchange, symbol, market, maxAge);
+      const cached = get().getTicker(exchange, symbol, market, TICKER_MAX_AGE_MS);
       if (cached) {
         console.log(`💾 [TickerWithRefresh] Using cached data for ${exchange}:${market}:${symbol}`);
         return cached;
@@ -318,11 +324,11 @@ export const createDataActions: StateCreator<
     } catch (error) {
       console.error(`❌ [TickerWithRefresh] Failed to fetch ticker for ${exchange}:${market}:${symbol}:`, error);
       
-      // On error, return cached data even if expired (better than nothing)
-      const cached = get().getTicker(exchange, symbol, market, Infinity);
+      // On error, return recent cached data marked stale; drop anything older
+      const cached = get().getTicker(exchange, symbol, market, TICKER_STALE_LIMIT_MS);
       if (cached) {
-        console.log(`🆘 [TickerWithRefresh] Returning expired cached data due to fetch error`);
-        return cached;
+        console.log(`🆘 [TickerWithRefresh] Returning stale cached data due to fetch error`);
+        return { ...cached, stale: true };
       }
       
       return null;

@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.11] - 2026-12-15
+
+### Fixed
+
+- Portfolio and User Balances no longer value holdings with prices up to 10 minutes old, or with any older price after a failed refresh. A ticker older than 60 s is refetched before it prices a balance, and each widget re-prices its USD values every minute while the page is visible (before, a value stayed until the amount changed). When a refresh fails, a cached price up to 10 minutes old is still shown, in amber with a "stale" note and tooltip; an older one is dropped. Portfolio now uses the same listed-market resolver as User Balances, so it no longer probes ticker endpoints for coins that have no USD market.
+
 ## [3.8.10] - 2026-12-15
 
 ### Fixed
