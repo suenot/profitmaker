@@ -174,3 +174,23 @@ export function retargetReset(
     hadEntry,
   };
 }
+
+/**
+ * A decimal number as the user is typing it: digits with at most one separator
+ * ("." or ","). Accepts in-progress states such as "", "0", "0." and ".5".
+ */
+export function isDecimalDraft(s: string): boolean {
+  return /^\d*([.,]\d*)?$/.test(s);
+}
+
+/** Number value of a draft, or undefined while nothing parseable is typed. */
+export function parseDecimalDraft(s: string): number | undefined {
+  const n = Number.parseFloat(s.replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** Plain-notation text for a number (1e-8 -> "0.00000001"); empty for 0/undefined. */
+export function formatDecimal(n: number | undefined | null): string {
+  if (n === undefined || n === null || !Number.isFinite(n) || n === 0) return '';
+  return n.toFixed(Math.min(decimalPlaces(n), 20));
+}

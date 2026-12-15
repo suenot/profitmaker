@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.1] - 2026-12-15
+
+### Fixed
+
+- Order Form: price, stop, quantity, stop-loss and take-profit fields keep what you type, so `0.5` and `0.05` can be entered digit by digit again (a leading `0` used to vanish). A comma works as the separator, arrow keys step on the exchange grid, and the +/- quantity buttons no longer add float noise.
+
 ## [3.8.0] - 2026-12-15
 
 ### Security

@@ -7,6 +7,9 @@ import {
   notionalValue,
   generateClientOrderId,
   retargetReset,
+  isDecimalDraft,
+  parseDecimalDraft,
+  formatDecimal,
 } from './orderMath';
 
 describe('decimalPlaces', () => {
@@ -161,5 +164,26 @@ describe('retargetReset', () => {
     const r = retargetReset({ amount: 0 }, { stopLoss: { enabled: true, percentage: 2 } });
     expect(r.hadEntry).toBe(false);
     expect(r.advanced).toBeNull();
+  });
+});
+
+describe('decimal drafts', () => {
+  it('accepts in-progress decimals and rejects the rest', () => {
+    for (const s of ['', '0', '0.', '.5', '12,5', '0.000']) expect(isDecimalDraft(s)).toBe(true);
+    for (const s of ['-1', '1e5', '1.2.3', 'abc', '1 2']) expect(isDecimalDraft(s)).toBe(false);
+  });
+
+  it('parses drafts, with a comma separator', () => {
+    expect(parseDecimalDraft('')).toBeUndefined();
+    expect(parseDecimalDraft('.')).toBeUndefined();
+    expect(parseDecimalDraft('0.')).toBe(0);
+    expect(parseDecimalDraft('12,5')).toBe(12.5);
+  });
+
+  it('formats numbers in plain notation', () => {
+    expect(formatDecimal(1e-8)).toBe('0.00000001');
+    expect(formatDecimal(65000)).toBe('65000');
+    expect(formatDecimal(0)).toBe('');
+    expect(formatDecimal(undefined)).toBe('');
   });
 });
