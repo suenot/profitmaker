@@ -1,4 +1,4 @@
-import { db } from '../db';
+import { db, type DbExecutor } from '../db';
 import { dashboards, widgets } from '../db/schema/dashboards';
 import { groups } from '../db/schema/groups';
 import { dataProviders } from '../db/schema/providers';
@@ -43,9 +43,14 @@ const DEFAULT_WIDGETS = [
   },
 ];
 
-export const createDefaultDashboard = async (userId: string) => {
+/**
+ * Provision a new user's workspace: group, server provider, dashboard,
+ * widgets and settings. Pass the registration transaction as `tx` so a
+ * failure part way leaves no half-provisioned account (#92).
+ */
+export const createDefaultDashboard = async (userId: string, tx: DbExecutor = db) => {
   // Create default group (transparent)
-  const [defaultGroup] = await db.insert(groups).values({
+  const [defaultGroup] = await tx.insert(groups).values({
     userId,
     name: 'Default',
     color: 'transparent',
@@ -56,7 +61,7 @@ export const createDefaultDashboard = async (userId: string) => {
 
   // Create default server provider (browser CCXT path was removed in Stage 2;
   // serverUrl is resolved client-side: VITE_SERVER_URL → page origin → localhost)
-  await db.insert(dataProviders).values({
+  await tx.insert(dataProviders).values({
     id: `primary-server-${userId.slice(0, 8)}`,
     userId,
     name: 'Primary Server',
@@ -68,27 +73,25 @@ export const createDefaultDashboard = async (userId: string) => {
   }).onConflictDoNothing();
 
   // Create default dashboard
-  const [dashboard] = await db.insert(dashboards).values({
+  const [dashboard] = await tx.insert(dashboards).values({
     userId,
     title: 'Main Dashboard',
     isDefault: true,
     layout: { gridSize: { width: 1920, height: 1080 }, snapToGrid: true, gridStep: 10 },
   }).returning();
 
-  // Create default widgets
-  for (const widgetDef of DEFAULT_WIDGETS) {
-    await db.insert(widgets).values({
-      dashboardId: dashboard.id,
-      ...widgetDef,
-      groupId: defaultGroup.id,
-      showGroupSelector: true,
-      isVisible: true,
-      isMinimized: false,
-    });
-  }
+  // Create default widgets in one statement
+  await tx.insert(widgets).values(DEFAULT_WIDGETS.map((widgetDef) => ({
+    dashboardId: dashboard.id,
+    ...widgetDef,
+    groupId: defaultGroup.id,
+    showGroupSelector: true,
+    isVisible: true,
+    isMinimized: false,
+  })));
 
   // Save default settings
-  await db.insert(userSettings).values([
+  await tx.insert(userSettings).values([
     { userId, key: 'activeDashboardId', value: dashboard.id },
     { userId, key: 'selectedGroupId', value: defaultGroup.id },
     { userId, key: 'theme', value: 'dark' },

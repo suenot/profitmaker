@@ -1,7 +1,7 @@
 import { hash, verify } from '@node-rs/bcrypt';
 import { createHash } from 'node:crypto';
 import { eq, lt, or } from 'drizzle-orm';
-import type { Database } from '../db';
+import type { Database, DbExecutor } from '../db';
 import { users, sessions } from '../db/schema/index';
 
 const BCRYPT_ROUNDS = 12;
@@ -44,7 +44,7 @@ function tokenMatch(token: string) {
 }
 
 export async function createSession(
-  db: Database,
+  db: DbExecutor,
   userId: string,
   expiresInDays = 30,
 ): Promise<string> {

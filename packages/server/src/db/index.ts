@@ -12,3 +12,7 @@ export const db = drizzle(client, { schema });
 
 export { schema };
 export type Database = typeof db;
+/** An open transaction from `db.transaction`. */
+export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+/** The db or an open transaction: whatever runs the queries. */
+export type DbExecutor = Database | Transaction;

@@ -1,26 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  rows: [] as Array<Record<string, unknown>>,
-  verifyPassword: vi.fn(),
-  createSession: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  process.env.ALLOW_REGISTRATION = 'true';
+  return {
+    rows: [] as Array<Record<string, unknown>>,
+    verifyPassword: vi.fn(),
+    createSession: vi.fn(),
+    createDefaultDashboard: vi.fn(),
+    transaction: vi.fn(),
+  };
+});
 
 vi.mock('../db', () => ({
   db: {
     select: () => ({ from: () => ({ where: () => ({ limit: async () => mocks.rows }) }) }),
+    transaction: (fn: (tx: unknown) => Promise<unknown>) => mocks.transaction(fn),
   },
 }));
 
 vi.mock('../services/auth', () => ({
-  hashPassword: vi.fn(),
+  hashPassword: vi.fn(async () => 'hash'),
   verifyPassword: (...args: unknown[]) => mocks.verifyPassword(...args),
   createSession: (...args: unknown[]) => mocks.createSession(...args),
   validateSession: vi.fn(),
   deleteSession: vi.fn(),
 }));
 
-vi.mock('../services/defaultDashboard', () => ({ createDefaultDashboard: vi.fn() }));
+vi.mock('../services/defaultDashboard', () => ({
+  createDefaultDashboard: (...args: unknown[]) => mocks.createDefaultDashboard(...args),
+}));
 
 const { authRoutes } = await import('./auth');
 const { resetLoginThrottle } = await import('../services/loginThrottle');
@@ -79,5 +87,53 @@ describe('POST /api/auth/login throttle', () => {
     for (let i = 0; i < 30; i++) await login(`user${i}@example.com`, 'x', '198.51.100.66');
     expect((await login('fresh@example.com', 'x', '198.51.100.66')).status).toBe(429);
     expect((await login('fresh@example.com', 'x', '198.51.100.67')).status).toBe(401);
+  });
+});
+
+describe('POST /api/auth/register provisioning (#92)', () => {
+  const NEW_USER = { id: 'u2', email: 'new@example.com', name: null };
+  const tx = {
+    insert: () => ({ values: () => ({ returning: async () => [NEW_USER] }) }),
+  };
+
+  function register(email = 'New@Example.com') {
+    return authRoutes.handle(
+      new Request('http://localhost/api/auth/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password: 'secret-1' }),
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    mocks.rows = [];
+    mocks.createDefaultDashboard.mockReset();
+    mocks.createDefaultDashboard.mockResolvedValue({});
+    mocks.transaction.mockReset();
+    mocks.transaction.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => fn(tx));
+  });
+
+  it('creates the user, session and workspace inside one transaction', async () => {
+    const res = await register();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ user: NEW_USER, token: 'session-token' });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.createSession).toHaveBeenCalledWith(tx, 'u2');
+    expect(mocks.createDefaultDashboard).toHaveBeenCalledWith('u2', tx);
+  });
+
+  it('fails the request when provisioning fails, so the transaction rolls back', async () => {
+    mocks.createDefaultDashboard.mockRejectedValue(new Error('insert widgets failed'));
+    const res = await register();
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json().catch(() => ({})))).not.toContain('session-token');
+  });
+
+  it('answers 409 when a concurrent registration wins the unique index', async () => {
+    mocks.transaction.mockRejectedValue(Object.assign(new Error('Failed query'), { cause: { code: '23505' } }));
+    const res = await register();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Email already registered' });
   });
 });
