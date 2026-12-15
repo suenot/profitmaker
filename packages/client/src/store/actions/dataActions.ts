@@ -10,6 +10,7 @@ import type {
   SetLeverageResult,
 } from '@profitmaker/types';
 import { getOHLCVLimit, getTradesLimit, logExchangeLimits } from '../../utils/exchangeLimits';
+import { mergeTrades } from '../utils/mergeTrades';
 
 // Create a server-side market-data instance (proxy) for public market data.
 // Stage 2 routes every fetch through the ccxt-server provider.
@@ -407,6 +408,10 @@ export const createDataActions: StateCreator<
   },
 
   updateTrades: (exchange: string, symbol: string, trades: Trade[], market: MarketType = 'spot') => {
+    // Merge outside the immer draft: feeders send overlapping windows, and
+    // mergeTrades drops prints already on the tape (keeps the last 1000).
+    const existing = get().marketData.trades[exchange]?.[market]?.[symbol] || [];
+    const merged = mergeTrades(existing, trades);
     set(state => {
       if (!state.marketData.trades[exchange]) {
         state.marketData.trades[exchange] = {};
@@ -414,11 +419,10 @@ export const createDataActions: StateCreator<
       if (!state.marketData.trades[exchange][market]) {
         state.marketData.trades[exchange][market] = {};
       }
-      
-      // For trades add new trades to existing (maximum 1000)
-      const existing = state.marketData.trades[exchange][market][symbol] || [];
-      const combined = [...existing, ...trades];
-      state.marketData.trades[exchange][market][symbol] = combined.slice(-1000); // Keep last 1000
+
+      if (merged !== existing || !state.marketData.trades[exchange][market][symbol]) {
+        state.marketData.trades[exchange][market][symbol] = merged;
+      }
       
       updateMatchingSubscriptionTimestamps(state.activeSubscriptions, exchange, symbol, 'trades', undefined, market);
     });
