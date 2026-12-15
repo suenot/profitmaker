@@ -26,7 +26,8 @@ The server accepts three kinds of bearer token, checked in order on every
 1. **`API_TOKEN`** — a server-to-server secret (env `API_TOKEN`). Maps to the
    single bootstrap user. Intended for agents, scripts, and `curl`.
 2. **Local session token** — a random UUID issued by `POST /api/auth/login`,
-   validated against the `sessions` table.
+   validated against the `sessions` table. Only its SHA-256 digest is stored,
+   so a database dump or backup holds no usable bearer tokens.
 3. **SSO JWT** — an RS256 token from `auth.marketmaker.cc`, verified against the
    auth service's **public JWKS** (`packages/server/src/services/ssoAuth.ts`).
 

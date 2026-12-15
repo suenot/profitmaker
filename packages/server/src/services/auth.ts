@@ -1,5 +1,6 @@
 import { hash, verify } from '@node-rs/bcrypt';
-import { eq, lt } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { eq, lt, or } from 'drizzle-orm';
 import type { Database } from '../db';
 import { users, sessions } from '../db/schema/index';
 
@@ -20,6 +21,28 @@ export function generateToken(): string {
   return crypto.randomUUID();
 }
 
+/**
+ * Session tokens are stored only as their SHA-256 hex digest, so a DB read
+ * (dump, backup leak) yields nothing a client can present. The token is a
+ * random UUID (122 bits), so a fast unsalted hash is enough here.
+ */
+export function hashSessionToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Rows that match a presented token. Rows written before hashing was added
+ * hold the plaintext UUID; they still match it until they expire (30 days at
+ * most, then deleteExpiredSessions removes them). A stored hash is 64 hex
+ * chars, never UUID-shaped, so presenting a leaked hash matches nothing.
+ */
+function tokenMatch(token: string) {
+  const hashed = eq(sessions.token, hashSessionToken(token));
+  return UUID_RE.test(token) ? or(hashed, eq(sessions.token, token)) : hashed;
+}
+
 export async function createSession(
   db: Database,
   userId: string,
@@ -31,7 +54,7 @@ export async function createSession(
 
   await db.insert(sessions).values({
     userId,
-    token,
+    token: hashSessionToken(token),
     expiresAt,
   });
 
@@ -52,7 +75,7 @@ export async function validateSession(
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
-    .where(eq(sessions.token, token))
+    .where(tokenMatch(token))
     .limit(1);
 
   if (result.length === 0) return null;
@@ -74,7 +97,7 @@ export async function deleteSession(
   db: Database,
   token: string,
 ): Promise<void> {
-  await db.delete(sessions).where(eq(sessions.token, token));
+  await db.delete(sessions).where(tokenMatch(token));
 }
 
 export async function deleteExpiredSessions(
