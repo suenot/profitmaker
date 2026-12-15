@@ -162,8 +162,9 @@ The `dataFetchSettings.method` controls the default strategy:
 
 ### WebSocket mode (`'websocket'`)
 
-- Real-time streaming via CCXT Pro
-- Lower latency, more efficient
+- Real-time streaming via CCXT Pro on the server, pushed to the browser over Socket.IO
+- One socket per provider, exchange and market, shared by all its streams
+- After a reconnect the client subscribes every stream again
 - Requires CCXT Pro support on the exchange
 - Falls back to REST if WebSocket unavailable
 
@@ -186,6 +187,8 @@ restIntervals: {
 ### Fallback
 
 If WebSocket is selected but the exchange doesn't support it for a given data type, the system automatically falls back to REST polling.
+
+When a stream fails (the subscribe is refused or times out, or the server reports a fatal stream error), the client retries after 1 s, 2 s and 4 s. Then it polls REST, marks the subscription `isFallback` (shown in the widget settings), and tries the socket again every 60 s. When the socket is back, REST polling stops. Transient errors (`fatal: false`) are retried by the server with backoff and need nothing from the client.
 
 ## Subscription System
 

@@ -6,6 +6,19 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-15
+
+### Changed
+
+- Live candles, trades and order books now arrive over the Socket.IO connection that the server already had, instead of one HTTP long-poll per update (#68). All streams of a provider, exchange and market share one socket.
+- After a reconnect the client subscribes every stream again, so data keeps flowing after a network drop or a server restart. Before, the stream went quiet until the widget was reopened.
+- A failed stream no longer drops to REST for good. The client retries after 1 s, 2 s and 4 s, then polls REST (shown as fallback in the widget settings) and tries the socket again every 60 s. Transient errors are retried by the server and do not interrupt the stream.
+- The server names the stream in every `subscription_error`, so a refusal fails only that subscribe.
+
+### Removed
+
+- The `POST /api/exchange/watchTicker|watchOrderBook|watchTrades|watchOHLCV|watchBalance` routes (#94). They bypassed the provider registry and had no timeout. A `watch*` call on the client proxy without a callback now throws; use `fetch*` for a one-shot read.
+
 ## [3.3.7] - 2026-12-15
 
 ### Fixed
