@@ -30,3 +30,6 @@ dist-ssr
 .env*
 !.env.example
 .vercel
+
+# graphify knowledge-graph output (local tool artifact)
+graphify-out/
