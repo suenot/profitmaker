@@ -38,6 +38,12 @@ one). The Socket.IO handshake (`authenticate`) uses the same resolution order.
 `packages/server/src/services/auth.ts`:
 
 - Passwords hashed with **bcrypt** (12 rounds, `@node-rs/bcrypt`).
+- Login is throttled (`services/loginThrottle.ts`): 10 failures for one email or
+  30 from one client IP within 15 minutes lock further attempts for 15 minutes
+  (`429` with `Retry-After`). Unknown emails count the same as real ones, so a
+  lock does not reveal whether an account exists. Behind a private-network proxy
+  (Traefik) the client IP comes from `X-Real-IP`; a public peer address is used
+  as is.
 - Sessions are random UUID tokens stored in PostgreSQL with a **30-day**
   expiry; expired sessions are swept hourly.
 - `POST /api/auth/register | login | logout`, `GET /api/auth/me`.

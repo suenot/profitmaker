@@ -10,6 +10,12 @@ import {
   deleteSession,
 } from '../services/auth';
 import { createDefaultDashboard } from '../services/defaultDashboard';
+import {
+  clientIp,
+  loginRetryAfterMs,
+  recordLoginFailure,
+  recordLoginSuccess,
+} from '../services/loginThrottle';
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -100,8 +106,18 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
   )
   .post(
     '/login',
-    async ({ body, set }) => {
+    async ({ body, set, request, server }) => {
       const { email, password } = body;
+      const emailKey = email.toLowerCase();
+      const ip = clientIp(request, server?.requestIP(request)?.address);
+
+      // Brute-force guard: refuse before any DB or bcrypt work while locked.
+      const waitMs = loginRetryAfterMs(emailKey, ip);
+      if (waitMs > 0) {
+        set.status = 429;
+        set.headers['retry-after'] = String(Math.ceil(waitMs / 1000));
+        return { error: 'Too many failed login attempts. Try again later.' };
+      }
 
       const result = await db
         .select({
@@ -111,13 +127,14 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
           passwordHash: users.passwordHash,
         })
         .from(users)
-        .where(eq(users.email, email.toLowerCase()))
+        .where(eq(users.email, emailKey))
         .limit(1);
 
       if (result.length === 0) {
         // Spend the same work as the found-user path before answering, so the
         // response time does not reveal whether this email is registered.
         await verifyPassword(password, DUMMY_PASSWORD_HASH);
+        recordLoginFailure(emailKey, ip);
         set.status = 401;
         return { error: 'Invalid email or password' };
       }
@@ -126,10 +143,12 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       const valid = await verifyPassword(password, user.passwordHash);
 
       if (!valid) {
+        recordLoginFailure(emailKey, ip);
         set.status = 401;
         return { error: 'Invalid email or password' };
       }
 
+      recordLoginSuccess(emailKey);
       const token = await createSession(db, user.id);
 
       return {

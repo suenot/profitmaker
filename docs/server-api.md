@@ -64,6 +64,8 @@ curl -X POST http://localhost:3001/api/auth/logout \
 
 All endpoints except `/health` and `/api/auth/*` require authentication.
 
+Login is throttled: after 10 failed attempts for one email, or 30 from one client IP, within 15 minutes, `/api/auth/login` answers `429` with a `Retry-After` header (seconds) for 15 minutes. A successful login clears the email counter.
+
 ### Single-user bootstrap (API token)
 
 The `API_TOKEN` is not just for server-to-server calls — it transparently resolves

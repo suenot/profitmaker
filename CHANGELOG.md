@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-15
+
+### Security
+
+- Password guessing on `/api/auth/login` is now throttled: 10 failures for one email or 30 from one client IP within 15 minutes lock further attempts for 15 minutes (`429` with `Retry-After`). Unknown emails are counted the same way, so a lock does not reveal whether an account exists.
+
 ## [3.5.2] - 2026-12-15
 
 ### Security
