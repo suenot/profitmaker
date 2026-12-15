@@ -34,6 +34,14 @@ interface CacheEntry {
 }
 
 const instanceCache = new Map<string, CacheEntry>();
+/**
+ * Creations in flight, keyed like instanceCache. A dashboard cold start fires
+ * many identical requests at once; without this each one missed the cache,
+ * built its own instance and ran its own loadMarkets (defeating
+ * enableRateLimit), and on the pro path opened its own websocket. The last
+ * instanceCache.set won and the rest were orphaned (#69).
+ */
+const pendingInstances = new Map<string, Promise<CacheEntry>>();
 
 /** Lifetime of a healthy instance (markets loaded successfully). */
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 1 day
@@ -220,6 +228,24 @@ export const getCCXTInstance = async (
     await closeInstance(cached.instance);
   }
 
+  // Join a creation already in flight for this key instead of starting another.
+  // The entry is dropped once it settles, so a rejected creation is retried by
+  // the next caller rather than cached.
+  let pending = pendingInstances.get(cacheKey);
+  if (!pending) {
+    pending = createCacheEntry(config, cacheKey).finally(() => {
+      pendingInstances.delete(cacheKey);
+    });
+    pendingInstances.set(cacheKey, pending);
+  }
+  const entry = await pending;
+  if (options.lease) entry.leases += 1;
+  await evictOverflow();
+  return entry.instance;
+};
+
+/** Build, load and cache one instance. Only called through pendingInstances. */
+const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): Promise<CacheEntry> => {
   const ccxtType = config.ccxtType || 'regular';
   const exchangeId = canonicalExchangeId(config.exchangeId);
 
@@ -288,14 +314,14 @@ export const getCCXTInstance = async (
     ttl = DEGRADED_CACHE_TTL;
   }
 
-  instanceCache.set(cacheKey, {
+  const entry: CacheEntry = {
     instance: exchangeInstance,
     timestamp: Date.now(),
     ttl,
-    leases: options.lease ? 1 : 0,
-  });
-  await evictOverflow();
-  return exchangeInstance;
+    leases: 0,
+  };
+  instanceCache.set(cacheKey, entry);
+  return entry;
 };
 
 export const cleanupCache = async (): Promise<void> => {

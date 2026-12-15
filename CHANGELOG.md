@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.6] - 2026-12-15
+
+### Fixed
+
+- Concurrent requests for the same exchange config now share one ccxt instance. A dashboard cold start used to build one instance and run one `loadMarkets` per request, which defeated the rate limiter, and on the websocket path opened one socket per subscription instead of one shared socket (#69).
+
 ## [3.3.5] - 2026-12-15
 
 ### Fixed
