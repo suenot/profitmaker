@@ -9,7 +9,7 @@ import { Badge } from '../ui/badge';
 import { RefreshCw, Play, Pause, Wifi, WifiOff, Activity, Loader2 } from 'lucide-react';
 import { Timeframe, MarketType } from '../../types/dataProviders';
 import { useExchangesList } from '../../hooks/useExchangesList';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 import { SearchableSelect } from '../ui/SearchableSelect';
 import { FALLBACK_CHART_SYMBOLS, getCompatibleChartSymbol } from '../../utils/chartSettings';
 
@@ -70,7 +70,7 @@ const ChartSettings: React.FC<ChartSettingsProps> = ({
 }) => {
   // Загружаем реальные данные из провайдеров с безопасной обработкой ошибок
   const { exchanges, loading: exchangesLoading, error: exchangesError } = useExchangesList();
-  const { getMarketsForExchange, getSymbolsForExchange, getTimeframesForExchange } = useDataProviderStore();
+  const { getMarketsForExchange, getSymbolsForExchange, getTimeframesForExchange } = useDataProviderPick('getMarketsForExchange', 'getSymbolsForExchange', 'getTimeframesForExchange');
 
   // Get available timeframes for current exchange (memoized)
   const availableTimeframes = useMemo(() => {

@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-15
+
+### Fixed
+
+- Widgets no longer re-render on every market-data tick of every symbol. They read the data-provider store through selector hooks (`dataProviderSelectors.ts`): actions and settings by shallow pick, and market data by slice (trades, order book, candles, ticker, balance for one instrument or account). A tick on BTC/USDT no longer re-renders an ETH/USDT order book, the order form or the settings panels.
+- A subscription's `lastUpdate` is written at most once a second instead of on every message, so the subscription list stops churning while streams run.
+- The order book keeps its virtualized rows between updates: its list component was declared inside the widget, so every update mounted a new list and virtualizer.
+- The balances widget no longer rebuilds and re-sorts its balance list on every render.
+
 ## [3.4.0] - 2026-12-15
 
 ### Changed

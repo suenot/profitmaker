@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useDataProviderStore } from '../store/dataProviderStore';
+import { useDataProviderPick } from '../store/dataProviderSelectors';
 import { useGroupStore } from '../store/groupStore';
 import { moduleFetch } from '../modules/api';
 import { ChevronDown, Server, Database, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export const ExchangesWidget: React.FC = () => {
-  const { providers, getEnabledProviders } = useDataProviderStore();
+  const { providers, getEnabledProviders } = useDataProviderPick('providers', 'getEnabledProviders');
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [availableExchanges, setAvailableExchanges] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);

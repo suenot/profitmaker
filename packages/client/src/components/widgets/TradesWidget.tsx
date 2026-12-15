@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { Label } from '../ui/label';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useTradesSlice, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { useTradesWidgetsStore } from '../../store/tradesWidgetStore';
 import { widgetSubscriberId } from '../../store/utils/subscribers';
 import { useGroupStore } from '../../store/groupStore';
@@ -21,14 +21,13 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
   widgetId = 'trades-widget-v2',
   selectedGroupId
 }) => {
-  const { 
-    getTrades, 
+  const {
+    getTrades,
     subscribe,
     unsubscribe,
     initializeTradesData,
-    getActiveSubscriptionsList,
     activeProviderId
-  } = useDataProviderStore();
+  } = useDataProviderPick('getTrades', 'subscribe', 'unsubscribe', 'initializeTradesData', 'activeProviderId');
 
   // Store integration
   const { getWidget, updateWidget } = useTradesWidgetsStore();
@@ -55,8 +54,8 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
   const market = (selectedGroup?.market as MarketType) || 'spot';
 
   // Get data from store
-  const rawTrades = getTrades(exchange, symbol, market);
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const rawTrades = useTradesSlice(exchange, symbol, market);
+  const activeSubscriptions = useActiveSubscriptions();
   
   // Debug logging for store data
   useEffect(() => {

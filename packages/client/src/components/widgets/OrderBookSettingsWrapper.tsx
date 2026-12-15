@@ -7,7 +7,7 @@ import { Switch } from '../ui/switch';
 import { Separator } from '../ui/separator';
 import { Badge } from '../ui/badge';
 import { BookOpen, TrendingUp, TrendingDown, BarChart, Play, Pause, RefreshCw } from 'lucide-react';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { useOrderBookWidgetsStore } from '../../store/orderBookWidgetStore';
 import { useGroupStore } from '../../store/groupStore';
 import { MarketType } from '../../types/dataProviders';
@@ -20,15 +20,13 @@ interface OrderBookSettingsWrapperProps {
 }
 
 const OrderBookSettingsWrapper: React.FC<OrderBookSettingsWrapperProps> = ({ widgetId, selectedGroupId }) => {
-  const { 
-    subscribe, 
-    unsubscribe, 
+  const {
+    subscribe,
+    unsubscribe,
     initializeOrderBookData,
-    providers,
     activeProviderId,
-    dataFetchSettings,
-    getActiveSubscriptionsList
-  } = useDataProviderStore();
+    dataFetchSettings
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'initializeOrderBookData', 'activeProviderId', 'dataFetchSettings');
 
   const { getWidget, updateWidget, setWidgetSettings } = useOrderBookWidgetsStore();
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
@@ -54,7 +52,7 @@ const OrderBookSettingsWrapper: React.FC<OrderBookSettingsWrapperProps> = ({ wid
   } = widget;
 
   // Get current subscription info
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const activeSubscriptions = useActiveSubscriptions();
   const currentSubscription = useMemo(() => {
     return activeSubscriptions.find(sub => 
       sub.key.exchange === exchange && 

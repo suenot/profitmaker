@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useDataProviderStore } from '../store/dataProviderStore';
+import { useDataProviderPick } from '../store/dataProviderSelectors';
 import { useUserStore } from '../store/userStore';
 import { useGroupStore } from '../store/groupStore';
 import { ChevronDown, User, ArrowUpDown, TrendingUp, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export const PairsWidget: React.FC = () => {
-  const { getSymbolsForExchange, getMarketsForExchange, getAllSupportedExchanges } = useDataProviderStore();
+  const { getSymbolsForExchange, getMarketsForExchange, getAllSupportedExchanges } = useDataProviderPick('getSymbolsForExchange', 'getMarketsForExchange', 'getAllSupportedExchanges');
   const { users, activeUserId } = useUserStore();
   
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);

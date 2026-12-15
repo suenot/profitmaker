@@ -5,7 +5,7 @@ import { Button } from '../ui/button';
 import { Separator } from '../ui/separator';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { ConnectionStatus, DataProvider, ActiveSubscription } from '../../types/dataProviders';
 import { 
   Wifi, 
@@ -83,19 +83,15 @@ export const DataProviderDebugWidget: React.FC = () => {
     providers,
     activeProviderId,
     dataFetchSettings,
-    getActiveSubscriptionsList,
     removeProvider,
     setActiveProvider,
-    enableProvider,
-    disableProvider,
     toggleProvider,
-    isProviderEnabled,
     getEnabledProviders,
     updateProvider,
     cleanup,
     forceCloseSubscription,
     getSubscriptionKey
-  } = useDataProviderStore();
+  } = useDataProviderPick('providers', 'activeProviderId', 'dataFetchSettings', 'removeProvider', 'setActiveProvider', 'toggleProvider', 'getEnabledProviders', 'updateProvider', 'cleanup', 'forceCloseSubscription', 'getSubscriptionKey');
 
   const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
   const [editFormData, setEditFormData] = useState<{
@@ -110,7 +106,7 @@ export const DataProviderDebugWidget: React.FC = () => {
     jsonSchema?: Record<string, any>;
   }>({ name: '', exchanges: [], priority: 1 });
 
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const activeSubscriptions = useActiveSubscriptions();
   const providerList = Object.values(providers);
   const enabledProviders = getEnabledProviders();
   

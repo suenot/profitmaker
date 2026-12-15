@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import ChartSettings from './ChartSettings';
 import { useChartWidgetsStore } from '@/store/chartWidgetStore';
-import { useDataProviderStore } from '@/store/dataProviderStore';
+import { useDataProviderPick, useActiveSubscriptions } from '@/store/dataProviderSelectors';
 import { useGroupStore } from '@/store/groupStore';
 import { Timeframe, MarketType } from '@/types/dataProviders';
 import { widgetSubscriberId } from '@/store/utils/subscribers';
@@ -13,12 +13,11 @@ interface ChartSettingsWrapperProps {
 
 const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, selectedGroupId }) => {
   const { getWidget, updateWidget } = useChartWidgetsStore();
-  const { 
-    subscribe, 
-    unsubscribe, 
-    dataFetchSettings,
-    getActiveSubscriptionsList 
-  } = useDataProviderStore();
+  const {
+    subscribe,
+    unsubscribe,
+    dataFetchSettings
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'dataFetchSettings');
   
   // Group store integration - единый источник данных о выбранном инструменте
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
@@ -39,7 +38,7 @@ const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, s
   
   const widget = getWidget(widgetId);
   const timeframe = widget.timeframe;
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const activeSubscriptions = useActiveSubscriptions();
   
   // Check if we have active subscription for current instrument settings
   const currentSubscription = useMemo(() => {

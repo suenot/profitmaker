@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useActionLock } from '../../hooks/useActionLock';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useOrderBookSlice } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import { useNotificationStore } from '../../store/notificationStore';
 import { executeOrder, cancelOrder } from '../../services/orderExecutionService';
@@ -79,14 +79,13 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   const {
     subscribe,
     unsubscribe,
-    getOrderBook,
     getTrades,
     initializeOrderBookData,
     initializeTradesData,
     fetchOpenOrders,
     fetchPositions,
-    fetchMyTrades,
-  } = useDataProviderStore();
+    fetchMyTrades
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'getTrades', 'initializeOrderBookData', 'initializeTradesData', 'fetchOpenOrders', 'fetchPositions', 'fetchMyTrades');
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
   const showError = useNotificationStore(s => s.showError);
   const showSuccess = useNotificationStore(s => s.showSuccess);
@@ -186,7 +185,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
     return () => window.clearInterval(id);
   }, [exchange, symbol, market, getTrades]);
 
-  const rawBook = getOrderBook(exchange, symbol, market as any);
+  const rawBook = useOrderBookSlice(exchange, symbol, market);
   const book = useMemo(() => toOrderBookSnapshot(rawBook, DEPTH_PER_SIDE), [rawBook]);
 
   // The instrument's tick, guessed once from the book, sets the floor for the

@@ -5,7 +5,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Separator } from '../ui/separator';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useTradesSlice, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { Badge } from '../ui/badge';
 import { Activity, Users, Wifi, Database, Play, Square, Eye } from 'lucide-react';
 
@@ -17,13 +17,11 @@ interface DemoSubscriber {
 }
 
 const DataProviderDemoWidgetInner: React.FC = () => {
-  const { 
-    subscribe, 
-    unsubscribe, 
-    getTrades,
-    getActiveSubscriptionsList,
+  const {
+    subscribe,
+    unsubscribe,
     dataFetchSettings
-  } = useDataProviderStore();
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'dataFetchSettings');
 
   const [exchange, setExchange] = useState('binance');
   const [symbol, setSymbol] = useState('BTC/USDT');
@@ -34,8 +32,8 @@ const DataProviderDemoWidgetInner: React.FC = () => {
     { id: 'demo-4', name: 'Subscriber D', isActive: false, color: 'bg-orange-100 text-orange-800' },
   ]);
 
-  const activeSubscriptions = getActiveSubscriptionsList();
-  const currentTrades = getTrades(exchange, symbol);
+  const activeSubscriptions = useActiveSubscriptions();
+  const currentTrades = useTradesSlice(exchange, symbol);
   
   // Find current subscription for our data
   const currentSubscription = activeSubscriptions.find(

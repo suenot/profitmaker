@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useOrderBookSlice, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { useOrderBookWidgetsStore } from '../../store/orderBookWidgetStore';
 import { widgetSubscriberId } from '../../store/utils/subscribers';
 import { useGroupStore } from '../../store/groupStore';
@@ -17,6 +17,127 @@ interface OrderBookWidgetV2Props {
   initialSymbol?: string;
 }
 
+const formatVolume = (volume: number): string => {
+  if (volume >= 1000000) return (volume / 1000000).toFixed(2) + 'M';
+  if (volume >= 1000) return (volume / 1000).toFixed(2) + 'K';
+  return volume.toFixed(2);
+};
+
+interface BookSideProps {
+  side: 'ask' | 'bid';
+  entries: any[];
+  look: ReturnType<typeof useWidgetLook>;
+  showCumulative: boolean;
+  maxLevel: { amount: number; depth: number };
+  priceDecimals: number;
+  amountDecimals: number;
+}
+
+/**
+ * One side of the book, virtualised. Asks are drawn best price at the bottom.
+ * Module-level so its type is stable: declared inside the widget it was a new
+ * component on every render, and React remounted the list and its virtualizer
+ * on each order book update (#73).
+ */
+const BookSide = React.memo(function BookSide({
+  side,
+  entries,
+  look,
+  showCumulative,
+  maxLevel,
+  priceDecimals,
+  amountDecimals,
+}: BookSideProps) {
+  const formatPrice = (price: number): string => price.toFixed(priceDecimals);
+  const formatAmount = (amount: number): string => amount.toFixed(amountDecimals);
+  const parentRef = useRef<HTMLDivElement>(null);
+  const rowHeight = look.rowHeight;
+
+  const virtualizer = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => rowHeight,
+    measureElement: undefined, // Disable dynamic measurement for performance
+  });
+
+  const isAsk = side === 'ask';
+  const classicRow = isAsk
+    ? 'grid grid-cols-3 gap-2 text-xs px-2 py-1 bg-red-50/20 hover:bg-red-50/30 dark:bg-red-900/20 dark:hover:bg-red-900/30 border-l-2 border-red-500 dark:border-red-400'
+    : 'grid grid-cols-3 gap-2 text-xs px-2 py-1 bg-green-50/20 hover:bg-green-50/30 dark:bg-green-900/20 dark:hover:bg-green-900/30 border-l-2 border-green-500 dark:border-green-400';
+  const classicPrice = isAsk ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400';
+
+  return (
+    <div ref={parentRef} className="flex-1 overflow-auto flex flex-col">
+      <div
+        style={{
+          height: virtualizer.getTotalSize(),
+          width: '100%',
+          position: 'relative',
+          flexShrink: 0,
+          // Asks sit against the spread, so the best prices meet in the middle.
+          marginTop: isAsk && look.book !== 'classic' ? 'auto' : undefined,
+        }}
+      >
+        {virtualizer.getVirtualItems().map((virtualRow) => {
+          const entry = isAsk ? entries[entries.length - 1 - virtualRow.index] : entries[virtualRow.index];
+          const ladderRow = look.book === 'ladder';
+          const level = ladderRow ? entry.amount : showCumulative ? entry.cumulative || 0 : entry.amount;
+          const max = ladderRow ? maxLevel.amount : maxLevel.depth;
+          const share = max > 0 ? Math.min(100, (level / max) * 100) : 0;
+          const position: React.CSSProperties = {
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: `${virtualRow.size}px`,
+            transform: `translateY(${virtualRow.start}px)`,
+          };
+          const third = showCumulative ? formatAmount(entry.cumulative || 0) : formatVolume(entry.total);
+
+          if (look.book === 'classic') {
+            return (
+              <div key={virtualRow.key} style={position} className={classicRow}>
+                <div className={`font-mono leading-none ${classicPrice}`}>{formatPrice(entry.price)}</div>
+                <div className="font-mono text-right text-terminal-text leading-none">{formatAmount(entry.amount)}</div>
+                <div className="font-mono text-right text-terminal-muted leading-none">{third}</div>
+              </div>
+            );
+          }
+
+          const ladder = ladderRow;
+          return (
+            <div
+              key={virtualRow.key}
+              style={{
+                ...position,
+                fontSize: 'var(--row-font)',
+                background: ladder ? `var(--book-${side}-zone)` : undefined,
+              }}
+              className={`grid grid-cols-3 gap-2 items-center px-2 leading-none hover:bg-terminal-accent/60 ${
+                ladder ? 'border-b border-terminal-border' : ''
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0"
+                style={{
+                  width: `${share}%`,
+                  background: ladder ? 'var(--book-volume-bar)' : `var(--book-${side}-bar)`,
+                }}
+              />
+              <div className="relative font-mono" style={{ color: `var(--book-${side}-text)` }}>
+                {formatPrice(entry.price)}
+              </div>
+              <div className="relative font-mono text-right text-terminal-text">{formatAmount(entry.amount)}</div>
+              <div className="relative font-mono text-right text-terminal-muted">{third}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
   dashboardId = 'default',
   widgetId = 'orderbook-widget-v2',
@@ -24,16 +145,12 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
   initialExchange = 'binance',
   initialSymbol = 'BTC/USDT'
 }) => {
-  const { 
-    subscribe, 
-    unsubscribe, 
-    getOrderBook, 
+  const {
+    subscribe,
+    unsubscribe,
     initializeOrderBookData,
-    providers,
-    activeProviderId,
-    dataFetchSettings,
-    getActiveSubscriptionsList
-  } = useDataProviderStore();
+    activeProviderId
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'initializeOrderBookData', 'activeProviderId');
 
   const { getWidget, updateWidget, setWidgetSettings } = useOrderBookWidgetsStore();
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
@@ -65,8 +182,8 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
   } = widget;
 
   // Get data from store (automatically updated) with market from store
-  const rawOrderBook = getOrderBook(exchange, symbol, market as any);
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const rawOrderBook = useOrderBookSlice(exchange, symbol, market);
+  const activeSubscriptions = useActiveSubscriptions();
 
   // Check if there's an active subscription for current exchange/symbol/market
   const currentSubscription = activeSubscriptions.find(sub => 
@@ -298,16 +415,6 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
     return price.toFixed(effectivePriceDecimals);
   };
 
-  const formatAmount = (amount: number): string => {
-    return amount.toFixed(amountDecimals);
-  };
-
-  const formatVolume = (volume: number): string => {
-    if (volume >= 1000000) return (volume / 1000000).toFixed(2) + 'M';
-    if (volume >= 1000) return (volume / 1000).toFixed(2) + 'K';
-    return volume.toFixed(2);
-  };
-
   const formatTime = (timestamp: number): string => {
     return new Date(timestamp).toLocaleTimeString();
   };
@@ -321,96 +428,6 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
     const depth = showCumulative ? Math.max(0, ...all.map((e: any) => e.cumulative || 0)) : amount;
     return { amount, depth };
   }, [processedOrderBook, showCumulative]);
-
-  /** One side of the book, virtualised. Asks are drawn best price at the bottom. */
-  const BookSide = ({ side, entries }: { side: 'ask' | 'bid'; entries: any[] }) => {
-    const parentRef = useRef<HTMLDivElement>(null);
-    const rowHeight = look.rowHeight;
-
-    const virtualizer = useVirtualizer({
-      count: entries.length,
-      getScrollElement: () => parentRef.current,
-      estimateSize: () => rowHeight,
-      measureElement: undefined, // Disable dynamic measurement for performance
-    });
-
-    const isAsk = side === 'ask';
-    const classicRow = isAsk
-      ? 'grid grid-cols-3 gap-2 text-xs px-2 py-1 bg-red-50/20 hover:bg-red-50/30 dark:bg-red-900/20 dark:hover:bg-red-900/30 border-l-2 border-red-500 dark:border-red-400'
-      : 'grid grid-cols-3 gap-2 text-xs px-2 py-1 bg-green-50/20 hover:bg-green-50/30 dark:bg-green-900/20 dark:hover:bg-green-900/30 border-l-2 border-green-500 dark:border-green-400';
-    const classicPrice = isAsk ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400';
-
-    return (
-      <div ref={parentRef} className="flex-1 overflow-auto flex flex-col">
-        <div
-          style={{
-            height: virtualizer.getTotalSize(),
-            width: '100%',
-            position: 'relative',
-            flexShrink: 0,
-            // Asks sit against the spread, so the best prices meet in the middle.
-            marginTop: isAsk && look.book !== 'classic' ? 'auto' : undefined,
-          }}
-        >
-          {virtualizer.getVirtualItems().map((virtualRow) => {
-            const entry = isAsk ? entries[entries.length - 1 - virtualRow.index] : entries[virtualRow.index];
-            const ladderRow = look.book === 'ladder';
-            const level = ladderRow ? entry.amount : showCumulative ? entry.cumulative || 0 : entry.amount;
-            const max = ladderRow ? maxLevel.amount : maxLevel.depth;
-            const share = max > 0 ? Math.min(100, (level / max) * 100) : 0;
-            const position: React.CSSProperties = {
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: `${virtualRow.size}px`,
-              transform: `translateY(${virtualRow.start}px)`,
-            };
-            const third = showCumulative ? formatAmount(entry.cumulative || 0) : formatVolume(entry.total);
-
-            if (look.book === 'classic') {
-              return (
-                <div key={virtualRow.key} style={position} className={classicRow}>
-                  <div className={`font-mono leading-none ${classicPrice}`}>{formatPrice(entry.price)}</div>
-                  <div className="font-mono text-right text-terminal-text leading-none">{formatAmount(entry.amount)}</div>
-                  <div className="font-mono text-right text-terminal-muted leading-none">{third}</div>
-                </div>
-              );
-            }
-
-            const ladder = ladderRow;
-            return (
-              <div
-                key={virtualRow.key}
-                style={{
-                  ...position,
-                  fontSize: 'var(--row-font)',
-                  background: ladder ? `var(--book-${side}-zone)` : undefined,
-                }}
-                className={`grid grid-cols-3 gap-2 items-center px-2 leading-none hover:bg-terminal-accent/60 ${
-                  ladder ? 'border-b border-terminal-border' : ''
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0"
-                  style={{
-                    width: `${share}%`,
-                    background: ladder ? 'var(--book-volume-bar)' : `var(--book-${side}-bar)`,
-                  }}
-                />
-                <div className="relative font-mono" style={{ color: `var(--book-${side}-text)` }}>
-                  {formatPrice(entry.price)}
-                </div>
-                <div className="relative font-mono text-right text-terminal-text">{formatAmount(entry.amount)}</div>
-                <div className="relative font-mono text-right text-terminal-muted">{third}</div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  };
 
   return (
     <div className="w-full h-full flex flex-col">
@@ -446,7 +463,7 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
           </div>
 
           {/* Asks (sells) - top - Virtualized */}
-          <BookSide side="ask" entries={processedOrderBook.asks} />
+          <BookSide side="ask" entries={processedOrderBook.asks} look={look} showCumulative={showCumulative} maxLevel={maxLevel} priceDecimals={effectivePriceDecimals} amountDecimals={amountDecimals} />
 
           {/* Spread */}
           {look.book === 'classic' ? (
@@ -465,7 +482,7 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
           )}
 
           {/* Bids (buys) - bottom - Virtualized */}
-          <BookSide side="bid" entries={processedOrderBook.bids} />
+          <BookSide side="bid" entries={processedOrderBook.bids} look={look} showCumulative={showCumulative} maxLevel={maxLevel} priceDecimals={effectivePriceDecimals} amountDecimals={amountDecimals} />
         </div>
       )}
     </div>

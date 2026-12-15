@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, RefreshCw, User, Search, AlertTriangle, Check, X } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 import { useUserStore } from '../../store/userStore';
 import { chunk, pickMissing } from './leverageLoad';
 import type { LeverageMarket, LeverageMarketType, LeverageSetting, SetLeverageResult } from '@profitmaker/types';
@@ -62,7 +62,7 @@ function bucketOf(leverage: number) {
 }
 
 const LeveragesWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = () => {
-  const { leverageMarkets, fetchLeverages, setLeverages } = useDataProviderStore();
+  const { leverageMarkets, fetchLeverages, setLeverages } = useDataProviderPick('leverageMarkets', 'fetchLeverages', 'setLeverages');
   const { users, activeUserId } = useUserStore();
   const activeUser = users.find(u => u.id === activeUserId);
   const accounts = useMemo(() => activeUser?.accounts?.filter(acc => !!acc.id) || [], [activeUser?.accounts]);

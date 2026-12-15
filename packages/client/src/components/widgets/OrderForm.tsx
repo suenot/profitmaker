@@ -3,13 +3,16 @@ import { ChevronDown, AlertCircle, AlertTriangle, CheckCircle, X } from 'lucide-
 import { usePlaceOrderStore } from '../../store/placeOrderStore';
 import type { ExtendedOrderValidationRules } from '../../store/placeOrderStore';
 import { useGroupStore } from '../../store/groupStore';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useTickerSlice, useBalanceSlice } from '../../store/dataProviderSelectors';
 import { useOrderFormWidgetStore } from '../../store/orderFormWidgetStore';
 import { getMarketConstraints } from '../../services/orderExecutionService';
 import { formatPrice, formatVolume } from '../../utils/formatters';
 import { safeStep, generateClientOrderId } from '../../utils/orderMath';
 import type { OrderType, OrderSide } from '../../types/orders';
 import type { MarketType } from '../../types/dataProviders';
+
+// getTicker() treats a ticker older than this as missing; OrderForm keeps that cut.
+const TICKER_MAX_AGE_MS = 600_000;
 
 interface OrderFormWidgetProps {
   widgetId?: string;
@@ -44,7 +47,7 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
     activeProviderId,
     initializeBalanceData,
     getBalance,
-  } = useDataProviderStore();
+  } = useDataProviderPick('getTicker', 'initializeTickerData', 'subscribe', 'unsubscribe', 'activeProviderId', 'initializeBalanceData', 'getBalance');
 
   // Persisted per-widget settings (default order type/TIF, post/reduce-only, confirm).
   const orderFormSettings = useOrderFormWidgetStore((s) => s.getWidget(widgetId).settings);
@@ -85,18 +88,24 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
 
   // Live ticker price for this instrument (public market data). Reading from the
   // store re-renders as updates stream in via the subscription effect below.
-  const ticker = isInstrumentSelected ? getTicker(exchange, symbol, market) : null;
+  // Same 10-minute staleness cut as getTicker(); the slice hook re-renders only
+  // on this instrument's ticker writes, not on every tick in the store (#73).
+  const tickerEntry = useTickerSlice(exchange, symbol, market);
+  const ticker = isInstrumentSelected && tickerEntry && Date.now() - tickerEntry.lastUpdate <= TICKER_MAX_AGE_MS
+    ? tickerEntry
+    : null;
   const livePrice = ticker?.last ?? ticker?.midPrice ?? ticker?.close ??
     (ticker && ticker.bid && ticker.ask ? (ticker.bid + ticker.ask) / 2 : undefined);
 
   // Live account balance (private read via the accountId flow — internally routed
-  // with want='read'). getBalance() is a synchronous selector that registers a
-  // Zustand subscription, so this re-renders when balance data updates. The buy
+  // with want='read'). useBalanceSlice() subscribes to this account's wallet
+  // only, so this re-renders when that balance updates. The buy
   // side spends quote (e.g. USDT); the sell side spends base (e.g. BTC). We feed
   // the QUOTE available into validationRules.balance because the estimate/validation
   // math is cost-denominated (maxAmount = available / price).
   const WALLET_TYPE = 'trading' as const;
-  const exchangeBalances = isInstrumentSelected ? getBalance(accountId, WALLET_TYPE) : null;
+  const accountBalances = useBalanceSlice(accountId, WALLET_TYPE);
+  const exchangeBalances = isInstrumentSelected ? accountBalances : null;
   const quoteAvailable = exchangeBalances?.balances.find(b => b.currency === quoteCurrency)?.free ?? 0;
   const baseAvailable = exchangeBalances?.balances.find(b => b.currency === baseCurrency)?.free ?? 0;
 

@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
-import { useDataProviderStore } from '../store/dataProviderStore';
+import { useDataProviderPick } from '../store/dataProviderSelectors';
 
 type TestState = 'idle' | 'testing' | 'ok' | 'fail';
 
@@ -20,7 +20,7 @@ interface ConnectionScreenProps {
  * persist the result into the primary-server provider config.
  */
 const ConnectionScreen: React.FC<ConnectionScreenProps> = ({ onConnected, reason }) => {
-  const { providers, updateProvider } = useDataProviderStore();
+  const { providers, updateProvider } = useDataProviderPick('providers', 'updateProvider');
   const primary = providers['primary-server'];
   const primaryConfig = (primary?.config ?? {}) as { serverUrl?: string; token?: string };
 

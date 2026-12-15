@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallba
 import { RefreshCw } from 'lucide-react';
 import { NightVision } from 'night-vision';
 import { useTheme } from '../../hooks/useTheme';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import { useChartWidgetsStore } from '../../store/chartWidgetStore';
 import { widgetSubscriberId } from '../../store/utils/subscribers';
@@ -66,18 +66,16 @@ const Chart: React.FC<ChartProps> = ({
   const chartColors = useMemo(() => getChartColors(theme), [theme]);
   
   // Store integration
-  const { 
-    subscribe, 
-    unsubscribe, 
+  const {
+    subscribe,
+    unsubscribe,
     initializeChartData,
     loadHistoricalCandles,
-    providers,
     activeProviderId,
     dataFetchSettings,
-    getActiveSubscriptionsList,
     addChartUpdateListener,
     removeChartUpdateListener
-  } = useDataProviderStore();
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'initializeChartData', 'loadHistoricalCandles', 'activeProviderId', 'dataFetchSettings', 'addChartUpdateListener', 'removeChartUpdateListener');
 
   // Group store integration - единый источник данных о выбранном инструменте
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
@@ -119,7 +117,7 @@ const Chart: React.FC<ChartProps> = ({
   const isLoadingHistoricalRef = useRef<boolean>(false);
   const historicalLoadingIterationsRef = useRef<number>(0);
 
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const activeSubscriptions = useActiveSubscriptions();
   
   // Check if we have active subscription for current settings
   const currentSubscriptionKey = `${exchange}:${market}:${symbol}:candles:${timeframe}`;

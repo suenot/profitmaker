@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useDataProviderStore } from '../store/dataProviderStore';
+import { useDataProviderPick } from '../store/dataProviderSelectors';
 import { useUserStore } from '../store/userStore';
 import { useGroupStore } from '../store/groupStore';
 import { ChevronDown, User, ArrowUpDown, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export const MarketsWidget: React.FC = () => {
-  const { getMarketsForExchange, getAllSupportedExchanges } = useDataProviderStore();
+  const { getMarketsForExchange, getAllSupportedExchanges } = useDataProviderPick('getMarketsForExchange', 'getAllSupportedExchanges');
   const { users, activeUserId } = useUserStore();
 
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);

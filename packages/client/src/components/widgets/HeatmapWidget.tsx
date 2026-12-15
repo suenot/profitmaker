@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Layers } from 'lucide-react';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import type { MarketType, OrderBookEntry } from '../../types/dataProviders';
 import { Heatmap, type HeatmapSlice, type HeatmapTrade } from './charts/Heatmap';
@@ -46,8 +46,7 @@ const HeatmapWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   widgetId,
   selectedGroupId,
 }) => {
-  const { subscribe, unsubscribe, getOrderBook, getTrades, initializeOrderBookData, initializeTradesData } =
-    useDataProviderStore();
+  const { subscribe, unsubscribe, getOrderBook, getTrades, initializeOrderBookData, initializeTradesData } = useDataProviderPick('subscribe', 'unsubscribe', 'getOrderBook', 'getTrades', 'initializeOrderBookData', 'initializeTradesData');
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
 
   const currentGroupId = selectedGroupId || globalSelectedGroupId;

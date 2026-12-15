@@ -136,6 +136,11 @@ export interface DataActions {
   getActiveSubscriptionsList: () => ActiveSubscription[];
 }
 
+// lastUpdate feeds "connecting / connected" displays, which need it at second
+// resolution. Writing it on every tick churned activeSubscriptions on every
+// message of every stream and re-rendered every subscriber of that map (#73).
+const SUBSCRIPTION_TIMESTAMP_RESOLUTION_MS = 1000;
+
 function updateMatchingSubscriptionTimestamps(
   activeSubscriptions: Record<string, ActiveSubscription>,
   exchange: string,
@@ -151,7 +156,8 @@ function updateMatchingSubscriptionTimestamps(
       subscription.key.symbol === symbol &&
       subscription.key.dataType === dataType &&
       subscription.key.timeframe === timeframe &&
-      subscription.key.market === market
+      subscription.key.market === market &&
+      (subscription.lastUpdate === 0 || now - subscription.lastUpdate >= SUBSCRIPTION_TIMESTAMP_RESOLUTION_MS)
     ) {
       subscription.lastUpdate = now;
     }

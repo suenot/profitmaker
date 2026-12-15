@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Grid3x3 } from 'lucide-react';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useTradesSlice } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import type { MarketType } from '../../types/dataProviders';
 import { Footprint } from './charts/Footprint';
@@ -30,7 +30,7 @@ const TIMEFRAMES: { label: string; ms: number }[] = [
 const STEP_MULTIPLIERS = [1, 2, 5, 10];
 
 const FootprintWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = ({ widgetId, selectedGroupId }) => {
-  const { subscribe, unsubscribe, getTrades, initializeTradesData } = useDataProviderStore();
+  const { subscribe, unsubscribe, initializeTradesData } = useDataProviderPick('subscribe', 'unsubscribe', 'initializeTradesData');
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
 
   const currentGroupId = selectedGroupId || globalSelectedGroupId;
@@ -68,7 +68,7 @@ const FootprintWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
     };
   }, [exchange, symbol, market, widgetId, subscribe, unsubscribe, initializeTradesData]);
 
-  const trades = getTrades(exchange, symbol, market);
+  const trades = useTradesSlice(exchange, symbol, market);
 
   // Auto step from the price range actually traded, so the ladder has roughly
   // TARGET_ROWS rows regardless of the instrument's price magnitude.
