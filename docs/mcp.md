@@ -16,6 +16,7 @@ The server talks to a running terminal server (boot it per
 |-----|---------|---------|
 | `PROFITMAKER_URL` | `http://localhost:3001` | Terminal server HTTP base. |
 | `PROFITMAKER_TOKEN` | _(none)_ | Bearer token. Use the server's `API_TOKEN` (resolves to the single bootstrap user — perfect for an agent), or a session/SSO token for a specific user. |
+| `PROFITMAKER_MODULES_ADMIN_TOKEN` | _(none)_ | Operator secret for `modules_install`, `modules_enable` and `modules_disable`. Sent only on those calls, as `X-Modules-Admin-Token`; must equal the server's `MODULES_ADMIN_TOKEN`. Not needed when `PROFITMAKER_TOKEN` belongs to a user with an `admin`/`superuser` role. Without either, these tools return 503 (server has no `MODULES_ADMIN_TOKEN`) or 403. |
 
 ### `.mcp.json`
 

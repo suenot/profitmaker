@@ -13,6 +13,9 @@
     "./commands": "./src/commands/index.ts"
   },
   "files": ["src"],
+  "scripts": {
+    "test": "bun test"
+  },
   "keywords": ["profitmaker", "trading", "terminal", "mcp", "agent"],
   "license": "MIT",
   "dependencies": {

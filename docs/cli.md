@@ -12,6 +12,7 @@ Configured by the same env vars as everything else:
 ```bash
 export PROFITMAKER_URL=http://localhost:3001   # default
 export PROFITMAKER_TOKEN=your-api-token        # server API_TOKEN, or a session/SSO token
+export PROFITMAKER_MODULES_ADMIN_TOKEN=...     # only for modules install/enable/disable: the server's MODULES_ADMIN_TOKEN
 ```
 
 Run in-repo with `bun packages/cli/src/bin.ts …`, or install the package and use
