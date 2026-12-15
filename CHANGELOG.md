@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-15
+
+### Fixed
+
+- Holding T or Y in the Scalper and DOM Ladder widgets no longer sends a stream of market orders (#67). Keyboard auto-repeat is ignored, and a synchronous lock lets only one order, cancel or close run at a time, so a fast double click cannot double an order either. Escape (emergency flatten) still works while an order is in flight.
+
 ## [3.3.0] - 2026-12-15
 
 ### Added

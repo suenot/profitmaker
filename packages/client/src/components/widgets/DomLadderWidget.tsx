@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useActionLock } from '../../hooks/useActionLock';
 import { Crosshair, Loader2, Lock, Unlock, MoveVertical } from 'lucide-react';
 import { useDataProviderStore } from '../../store/dataProviderStore';
 import { useGroupStore } from '../../store/groupStore';
@@ -101,6 +102,8 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
   const [openOrders, setOpenOrders] = useState<any[]>([]);
   const [position, setPosition] = useState<any | null>(null);
   const [busy, setBusy] = useState(false);
+  // Synchronous guard: one order/cancel/close at a time (see useActionLock).
+  const actionLock = useActionLock();
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const emergencyInFlightRef = useRef(false);
@@ -299,6 +302,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         showError('Invalid quantity', 'Set a positive quantity first');
         return;
       }
+      if (!actionLock.tryAcquire()) return;
       setBusy(true);
       try {
         const res = await executeOrder({
@@ -321,13 +325,15 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         showError(`${side.toUpperCase()} failed`, e instanceof Error ? e.message : String(e));
       } finally {
         setBusy(false);
+        actionLock.release();
       }
     },
-    [quantity, canTrade, exchange, accountId, market, symbol, priceDecimals, showError, showSuccess, refreshPrivate],
+    [quantity, canTrade, exchange, accountId, market, symbol, actionLock, priceDecimals, showError, showSuccess, refreshPrivate],
   );
 
   const cancelAll = useCallback(async () => {
     if (!canTrade || !openOrders.length) return;
+    if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
       const results = await Promise.all(
@@ -339,14 +345,16 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       await refreshPrivate();
     } finally {
       setBusy(false);
+      actionLock.release();
     }
-  }, [canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
 
   /** Flatten the position with a reduce-only market order in the opposite side. */
   const closePosition = useCallback(async () => {
     const size = Number(position?.contracts ?? 0);
     if (!canTrade || !size) return;
     const side = Number(position?.side === 'short' ? -1 : 1) > 0 ? 'sell' : 'buy';
+    if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
       const res = await executeOrder({
@@ -366,8 +374,9 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       showError('Close failed', e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      actionLock.release();
     }
-  }, [position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
 
   const emergencyCancelAndFlatten = useCallback(async () => {
     if (!canTrade || emergencyInFlightRef.current) return;
@@ -448,6 +457,8 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
+      // A held key auto-repeats keydown; one press must stay one order.
+      if (e.repeat) return;
       const key = e.key.toLowerCase();
       if (key === 't') { e.preventDefault(); void place('buy', 'market'); }
       else if (key === 'y') { e.preventDefault(); void place('sell', 'market'); }
