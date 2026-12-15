@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-15
+
+### Security
+
+- Local session tokens are now stored only as their SHA-256 digest, so a database dump or backup no longer contains usable 30-day bearer tokens. Sessions issued before this release keep working until they expire.
+
 ## [3.6.0] - 2026-12-15
 
 ### Security
