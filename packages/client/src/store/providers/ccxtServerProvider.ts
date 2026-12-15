@@ -82,12 +82,38 @@ interface ServerResponse<T = any> {
  * the local `exchange:symbol:dataType[:timeframe]` form, kept so callers holding
  * either form can unsubscribe.
  */
+type StreamDataType = 'ticker' | 'trades' | 'orderbook' | 'ohlcv' | 'balance';
+
 interface SocketSubscription {
-  dataHandler: (data: any) => void;
-  errorHandler: (error: any) => void;
-  socket: Socket;
+  /** Local `exchange:symbol:dataType[:timeframe]` key. Stable across reconnects. */
   subscriptionKey: string;
+  /** The `subscribe` payload, replayed after every reconnect. */
+  request: {
+    exchangeId: string;
+    symbol: string;
+    dataType: StreamDataType;
+    timeframe?: string;
+    config: CCXTInstanceConfig;
+  };
+  onData: (data: any) => void;
+  onError: (error: any) => void;
+  /**
+   * Id the server assigned on the current connection
+   * (`${socket.id}:${subscriptionKey}`). A reconnect gets a new socket id, so
+   * this changes; callers holding an older id still resolve through the key.
+   */
+  serverId?: string;
+  /** Pending first ack of subscribeWebSocket. */
+  ack?: {
+    resolve: (id: string) => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  };
 }
+
+/** Same shape as the server's createSubscriptionKey. */
+const streamKey = (exchangeId: string, symbol: string, dataType: string, timeframe?: string): string =>
+  [exchangeId, symbol, dataType, ...(timeframe ? [timeframe] : [])].join(':');
 
 export function deriveSocketUrl(serverUrl: string): string {
   try {
@@ -102,6 +128,14 @@ export function deriveSocketUrl(serverUrl: string): string {
 }
 
 /**
+ * The one-shot REST `watch*` long-poll is gone (#68, #94): it cost one HTTP
+ * round trip per update and dropped to REST for good after any 30 s quiet
+ * spell. Streams go through the socket only.
+ */
+const STREAM_CALLBACK_REQUIRED = (method: string): string =>
+  `${method} streams over the socket and needs an onData callback; use fetch* for a one-shot read`;
+
+/**
  * CCXT Server Provider Implementation
  * Взаимодействует с Express сервером для выполнения CCXT операций
  * Основная цель: обход CORS ограничений браузера при работе с биржами
@@ -113,10 +147,10 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
   private token?: string;
   private timeout: number;
   private socket?: Socket;
-  /** Keyed by the server-assigned subscription id. */
+  /** In-flight connect, shared by concurrent subscribers. */
+  private connecting?: Promise<Socket>;
+  /** Keyed by the local `exchange:symbol:dataType[:timeframe]` key. */
   private subscriptions = new Map<string, SocketSubscription>();
-  /** Local `exchange:symbol:dataType[:timeframe]` key -> server-assigned id. */
-  private subscriptionIdsByKey = new Map<string, string>();
 
   constructor(provider: CCXTServerProvider) {
     this.provider = provider;
@@ -226,209 +260,222 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
   }
 
   /**
-   * Устанавливает WebSocket соединение с сервером
+   * Open the market-data socket, or wait for the existing one to (re)connect.
+   *
+   * One socket per provider instance. While socket.io reconnects, the existing
+   * socket is reused: creating a second one leaked the first, which kept
+   * reconnecting with its own handlers.
    */
   private async connectWebSocket(): Promise<Socket> {
-    if (this.socket && this.socket.connected) {
-      return this.socket;
+    if (this.socket?.connected) return this.socket;
+    if (this.connecting) return this.connecting;
+
+    if (!this.socket) {
+      console.log(`🔌 [CCXTServer] Connecting to WebSocket: ${this.socketUrl}`);
+      this.socket = io(this.socketUrl, {
+        transports: ['websocket'],
+        timeout: this.timeout,
+      });
+      this.attachSocketListeners(this.socket);
     }
+    const socket = this.socket;
 
-    console.log(`🔌 [CCXTServer] Connecting to WebSocket: ${this.socketUrl}`);
+    this.connecting = new Promise<Socket>((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer);
+        socket.off('connect', onConnect);
+        socket.off('connect_error', onConnectError);
+      };
+      // Market data is PUBLIC — do NOT authenticate this socket. The server
+      // allows public `subscribe`; gating the stream on auth froze the
+      // orderbook/chart whenever the SSO token was missing or stale at connect
+      // time (an empty/invalid `authenticate` makes the server drop the socket).
+      const onConnect = () => { done(); resolve(socket); };
+      const onConnectError = (error: unknown) => { done(); reject(error); };
+      const timer = setTimeout(() => {
+        done();
+        reject(new Error('WebSocket connection timeout'));
+      }, this.timeout);
+      socket.on('connect', onConnect);
+      socket.on('connect_error', onConnectError);
+    }).finally(() => {
+      this.connecting = undefined;
+    });
+    return this.connecting;
+  }
 
-    this.socket = io(this.socketUrl, {
-      transports: ['websocket'],
-      timeout: this.timeout,
+  /**
+   * Socket-level listeners, attached once per socket. Every subscription is
+   * routed from here by its key, so nothing has to be re-attached after a
+   * reconnect.
+   */
+  private attachSocketListeners(socket: Socket): void {
+    socket.on('connect', () => {
+      console.log(`✅ [CCXTServer] WebSocket connected`);
+      // A reconnect lands on a new server socket that holds no subscriptions.
+      // Replay every acknowledged one; a pending first subscribe was buffered
+      // by socket.io or is covered by its ack timeout.
+      for (const record of this.subscriptions.values()) {
+        if (record.ack) continue;
+        record.serverId = undefined;
+        socket.emit('subscribe', record.request);
+      }
     });
 
-    return new Promise((resolve, reject) => {
-      if (!this.socket) {
-        reject(new Error('Failed to create socket'));
+    // Auth events are unused for the public market-data socket. NEVER reject on
+    // auth_error here — doing so tears down public market data. (Private data
+    // goes through the authenticated REST/accountId path, not this socket.)
+    socket.on('auth_error', (error) => {
+      console.warn(`⚠️ [CCXTServer] WS auth_error ignored (market data is public):`, error);
+    });
+
+    socket.on('connect_error', (error) => {
+      console.error(`❌ [CCXTServer] WebSocket connection error:`, error);
+    });
+
+    socket.on('disconnect', () => {
+      console.log(`🔌 [CCXTServer] WebSocket disconnected`);
+    });
+
+    socket.on('data', (data: any) => {
+      this.recordForServerId(data?.subscriptionId)?.onData(data);
+    });
+
+    socket.on('error', (error: any) => {
+      const record = this.recordForServerId(error?.subscriptionId);
+      if (!record) return;
+      // A fatal error means the server already dropped the stream: forget it,
+      // so a reconnect does not replay it and a new subscribe is not refused.
+      if (error?.fatal && this.subscriptions.get(record.subscriptionKey) === record) {
+        this.subscriptions.delete(record.subscriptionKey);
+      }
+      record.onError(error);
+    });
+
+    socket.on('subscribed', (data: any) => {
+      const key = streamKey(data?.exchangeId, data?.symbol, data?.dataType, data?.timeframe);
+      const record = this.subscriptions.get(key);
+      if (!record) return;
+      // COMPAT SHIM, not a default: a server that omits `subscriptionId` gets
+      // the local key, which its unsubscribe lookup would miss. Fix the server
+      // rather than relying on this branch.
+      record.serverId = data.subscriptionId ?? key;
+      if (record.ack) {
+        clearTimeout(record.ack.timer);
+        record.ack.resolve(record.serverId!);
+        record.ack = undefined;
+      }
+    });
+
+    socket.on('subscription_error', (data: any) => {
+      const reason = data?.error ?? 'Subscription failed';
+      if (data?.exchangeId && data?.symbol && data?.dataType) {
+        const record = this.subscriptions.get(streamKey(data.exchangeId, data.symbol, data.dataType, data.timeframe));
+        if (record) this.failSubscription(record, reason);
         return;
       }
-
-      this.socket.on('connect', () => {
-        console.log(`✅ [CCXTServer] WebSocket connected`);
-        // Market data is PUBLIC — do NOT authenticate this socket. The server
-        // allows public `subscribe`; gating the stream on auth froze the
-        // orderbook/chart whenever the SSO token was missing or stale at connect
-        // time (an empty/invalid `authenticate` makes the server drop the socket).
-        // Resolve immediately so subscriptions proceed regardless of auth state.
-        resolve(this.socket!);
-      });
-
-      // Auth events are unused for the public market-data socket. NEVER reject on
-      // auth_error here — doing so tears down public market data. (Private data
-      // goes through the authenticated REST/accountId path, not this socket.)
-      this.socket.on('auth_error', (error) => {
-        console.warn(`⚠️ [CCXTServer] WS auth_error ignored (market data is public):`, error);
-      });
-
-      this.socket.on('connect_error', (error) => {
-        console.error(`❌ [CCXTServer] WebSocket connection error:`, error);
-        reject(error);
-      });
-
-      this.socket.on('disconnect', () => {
-        console.log(`🔌 [CCXTServer] WebSocket disconnected`);
-      });
-
-      // Set connection timeout
-      setTimeout(() => {
-        if (!this.socket?.connected) {
-          reject(new Error('WebSocket connection timeout'));
-        }
-      }, this.timeout);
+      // An older server does not say which subscription failed: fail every
+      // pending first subscribe, as before.
+      for (const record of [...this.subscriptions.values()]) {
+        if (record.ack) this.failSubscription(record, reason);
+      }
     });
   }
 
   /**
-   * Подписывается на WebSocket данные
+   * Resolve a server id (`${socket.id}:${key}`, from this or an earlier
+   * connection) or a local key to its subscription.
+   */
+  private recordForServerId(id: unknown): SocketSubscription | undefined {
+    if (typeof id !== 'string') return undefined;
+    const direct = this.subscriptions.get(id);
+    if (direct) return direct;
+    const sep = id.indexOf(':');
+    return sep < 0 ? undefined : this.subscriptions.get(id.slice(sep + 1));
+  }
+
+  /**
+   * Drop a subscription the server refused. A pending first subscribe rejects;
+   * a refused replay after a reconnect reaches the caller as a fatal error.
+   */
+  private failSubscription(record: SocketSubscription, reason: string): void {
+    if (this.subscriptions.get(record.subscriptionKey) === record) {
+      this.subscriptions.delete(record.subscriptionKey);
+    }
+    if (record.ack) {
+      clearTimeout(record.ack.timer);
+      record.ack.reject(new Error(reason));
+      record.ack = undefined;
+      return;
+    }
+    record.onError({ subscriptionId: record.serverId, error: reason, fatal: true });
+  }
+
+  /**
+   * Подписывается на WebSocket данные. Resolves with the server-assigned id.
    */
   async subscribeWebSocket(
     exchangeId: string,
     symbol: string,
-    dataType: 'ticker' | 'trades' | 'orderbook' | 'ohlcv' | 'balance',
+    dataType: StreamDataType,
     config: CCXTInstanceConfig,
     onData: (data: any) => void,
     onError: (error: any) => void,
     timeframe?: string
   ): Promise<string> {
     const socket = await this.connectWebSocket();
+    const subscriptionKey = streamKey(exchangeId, symbol, dataType, timeframe);
+    if (this.subscriptions.has(subscriptionKey)) {
+      // The server keys streams per socket the same way and would refuse it.
+      throw new Error(`Already subscribed to ${subscriptionKey}`);
+    }
 
-    const subscriptionKey = `${exchangeId}:${symbol}:${dataType}${timeframe ? `:${timeframe}` : ''}`;
-
-    // Filled in once the server acks with the id it assigned. Until then the
-    // handlers fall back to a suffix match on the local key, since the server's
-    // id is `${socket.id}:${subscriptionKey}`.
-    let serverSubscriptionId: string | undefined;
-    const matchesThisSubscription = (id: unknown): boolean => {
-      if (typeof id !== 'string') return false;
-      return serverSubscriptionId ? id === serverSubscriptionId : id.includes(subscriptionKey);
+    const record: SocketSubscription = {
+      subscriptionKey,
+      request: { exchangeId, symbol, dataType, timeframe, config },
+      onData,
+      onError,
     };
-
-    // Set up data handler
-    const dataHandler = (data: any) => {
-      if (matchesThisSubscription(data?.subscriptionId)) {
-        onData(data);
-      }
-    };
-
-    const errorHandler = (error: any) => {
-      if (matchesThisSubscription(error?.subscriptionId)) {
-        onError(error);
-      }
-    };
-
-    socket.on('data', dataHandler);
-    socket.on('error', errorHandler);
-
-    // Register provisionally under the local key so an unsubscribe that races
-    // the ack can still find (and tear down) this subscription. Re-keyed to the
-    // server's id below once it arrives.
-    const record: SocketSubscription = { dataHandler, errorHandler, socket, subscriptionKey };
     this.subscriptions.set(subscriptionKey, record);
-    this.subscriptionIdsByKey.set(subscriptionKey, subscriptionKey);
-
-    // Send subscription request
-    socket.emit('subscribe', {
-      exchangeId,
-      symbol,
-      dataType,
-      timeframe,
-      config
-    });
 
     return new Promise<string>((resolve, reject) => {
-      const detachAckListeners = () => {
-        clearTimeout(ackTimer);
-        socket.off('subscribed', subscriptionHandler);
-        socket.off('subscription_error', subscriptionErrorHandler);
-      };
-
-      // Roll back everything registered above: a subscription that never came
-      // up must not leave handlers attached or a provisional map entry behind.
-      const abortSubscription = (reason: string) => {
-        detachAckListeners();
-        socket.off('data', dataHandler);
-        socket.off('error', errorHandler);
-        this.subscriptions.delete(subscriptionKey);
-        this.subscriptionIdsByKey.delete(subscriptionKey);
-        reject(new Error(reason));
-      };
-
-      const subscriptionHandler = (data: any) => {
-        if (data.exchangeId === exchangeId && data.symbol === symbol && data.dataType === dataType) {
-          detachAckListeners();
-
-          // Keep the server's id — it is the ONLY thing `unsubscribe` can send
-          // that the server's activeSubscriptions map will resolve.
-          //
-          // COMPAT SHIM, not a default: falling back to the local key keeps a
-          // server that omits `subscriptionId` working, but such a server would
-          // reproduce the original leak (its unsubscribe lookup would miss and
-          // the watch loop would run forever). If that ever happens in practice,
-          // fix the server to return an id rather than relying on this branch.
-          const assignedId: string = data.subscriptionId ?? subscriptionKey;
-          serverSubscriptionId = assignedId;
-
-          if (assignedId !== subscriptionKey) {
-            this.subscriptions.delete(subscriptionKey);
-            this.subscriptions.set(assignedId, record);
-          }
-          this.subscriptionIdsByKey.set(subscriptionKey, assignedId);
-
-          resolve(assignedId);
-        }
-      };
-
-      const subscriptionErrorHandler = (error: any) => {
-        abortSubscription(error?.error ?? 'Subscription failed');
-      };
-
       // Without this, a server that never acks leaves the promise pending
-      // forever with both handlers still attached. Mirrors makeRequest.
-      const ackTimer = setTimeout(
-        () => abortSubscription(`Subscription ack timeout after ${this.timeout}ms for ${subscriptionKey}`),
+      // forever. Mirrors makeRequest.
+      const timer = setTimeout(
+        () => this.failSubscription(record, `Subscription ack timeout after ${this.timeout}ms for ${subscriptionKey}`),
         this.timeout,
       );
-
-      socket.on('subscribed', subscriptionHandler);
-      socket.on('subscription_error', subscriptionErrorHandler);
+      record.ack = { resolve, reject, timer };
+      socket.emit('subscribe', record.request);
     });
   }
 
   /**
    * Отписывается от WebSocket данных.
    *
-   * Accepts EITHER the server-assigned subscription id or the local
-   * `exchange:symbol:dataType[:timeframe]` key — callers hold one or the other,
-   * and a miss here used to silently no-op, leaving the server's watch loop
-   * running forever on a live exchange stream.
+   * Accepts the server-assigned id (also one from before a reconnect) or the
+   * local `exchange:symbol:dataType[:timeframe]` key. A miss here used to
+   * silently no-op, leaving the server's watch loop running forever on a live
+   * exchange stream.
    */
   async unsubscribeWebSocket(subscriptionIdOrKey: string): Promise<void> {
-    const subscriptionId = this.subscriptions.has(subscriptionIdOrKey)
-      ? subscriptionIdOrKey
-      : this.subscriptionIdsByKey.get(subscriptionIdOrKey);
-
-    const subscription = subscriptionId ? this.subscriptions.get(subscriptionId) : undefined;
-    if (!subscriptionId || !subscription) {
+    const record = this.recordForServerId(subscriptionIdOrKey);
+    if (!record) {
       console.warn(`⚠️ [CCXTServer] No subscription registered for ${subscriptionIdOrKey} — nothing to unsubscribe`);
       return;
     }
+    this.subscriptions.delete(record.subscriptionKey);
+    if (record.ack) {
+      clearTimeout(record.ack.timer);
+      record.ack.reject(new Error(`Unsubscribed from ${record.subscriptionKey} before the server acknowledged it`));
+      record.ack = undefined;
+    }
 
-    const { dataHandler, errorHandler, socket, subscriptionKey } = subscription;
-
-    // Remove event listeners
-    socket.off('data', dataHandler);
-    socket.off('error', errorHandler);
-
-    // Send the id the SERVER assigned — anything else misses its
-    // activeSubscriptions lookup and leaves the watch loop running.
-    socket.emit('unsubscribe', { subscriptionId });
-
-    // Remove from subscriptions
-    this.subscriptions.delete(subscriptionId);
-    this.subscriptionIdsByKey.delete(subscriptionKey);
+    // Send the id the SERVER assigned on the current connection — anything
+    // else misses its activeSubscriptions lookup and leaves the watch loop
+    // running. Before the ack it is still predictable from the socket id.
+    const subscriptionId = record.serverId ?? `${this.socket?.id}:${record.subscriptionKey}`;
+    this.socket?.emit('unsubscribe', { subscriptionId });
 
     console.log(`📡 [CCXTServer] Unsubscribed from ${subscriptionId}`);
   }
@@ -438,8 +485,7 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
    */
   async disconnectWebSocket(): Promise<void> {
     if (this.socket) {
-      // Unsubscribe from all
-      for (const subscriptionKey of this.subscriptions.keys()) {
+      for (const subscriptionKey of [...this.subscriptions.keys()]) {
         await this.unsubscribeWebSocket(subscriptionKey);
       }
 
@@ -598,14 +644,7 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
 
       // WebSocket методы - настоящие WebSocket соединения
       async watchTicker(symbol: string, onData?: (data: any) => void, onError?: (error: any) => void): Promise<string> {
-        if (!onData) {
-          // No callback => one-shot REST poll. makeRequest already unwraps the
-          // server envelope ({success,data} -> data), so return it directly.
-          // Reading `.data` here double-unwraps to undefined and silently drops
-          // every poll, freezing the UI after the initial REST seed.
-          const response = await self.makeRequest('/api/exchange/watchTicker', { config, symbol });
-          return response;
-        }
+        if (!onData) throw new Error(STREAM_CALLBACK_REQUIRED('watchTicker'));
 
         // Подписываемся на WebSocket поток
         return self.subscribeWebSocket(
@@ -619,11 +658,7 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
       },
 
       async watchOrderBook(symbol: string, limit?: number, onData?: (data: any) => void, onError?: (error: any) => void): Promise<string> {
-        if (!onData) {
-          // One-shot REST poll: makeRequest already unwrapped the envelope.
-          const response = await self.makeRequest('/api/exchange/watchOrderBook', { config, symbol, limit });
-          return response;
-        }
+        if (!onData) throw new Error(STREAM_CALLBACK_REQUIRED('watchOrderBook'));
 
         return self.subscribeWebSocket(
           config.exchangeId,
@@ -636,11 +671,7 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
       },
 
       async watchTrades(symbol: string, onData?: (data: any) => void, onError?: (error: any) => void): Promise<string> {
-        if (!onData) {
-          // One-shot REST poll: makeRequest already unwrapped the envelope.
-          const response = await self.makeRequest('/api/exchange/watchTrades', { config, symbol });
-          return response;
-        }
+        if (!onData) throw new Error(STREAM_CALLBACK_REQUIRED('watchTrades'));
 
         return self.subscribeWebSocket(
           config.exchangeId,
@@ -653,11 +684,7 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
       },
 
       async watchOHLCV(symbol: string, timeframe: string, onData?: (data: any) => void, onError?: (error: any) => void): Promise<string> {
-        if (!onData) {
-          // One-shot REST poll: makeRequest already unwrapped the envelope.
-          const response = await self.makeRequest('/api/exchange/watchOHLCV', { config, symbol, timeframe });
-          return response;
-        }
+        if (!onData) throw new Error(STREAM_CALLBACK_REQUIRED('watchOHLCV'));
 
         return self.subscribeWebSocket(
           config.exchangeId,
@@ -671,11 +698,7 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
       },
 
       async watchBalance(onData?: (data: any) => void, onError?: (error: any) => void): Promise<string> {
-        if (!onData) {
-          // One-shot REST poll: makeRequest already unwrapped the envelope.
-          const response = await self.makeRequest('/api/exchange/watchBalance', { config });
-          return response;
-        }
+        if (!onData) throw new Error(STREAM_CALLBACK_REQUIRED('watchBalance'));
 
         return self.subscribeWebSocket(
           config.exchangeId,

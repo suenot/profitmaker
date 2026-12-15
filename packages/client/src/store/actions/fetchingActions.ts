@@ -20,10 +20,96 @@ const getServerInstance = async (
     throw new Error(`Unsupported provider type for data fetching: ${provider.type}`);
   }
   const { createCCXTServerProvider } = await import('../providers/ccxtServerProvider');
-  const ccxtProvider = createCCXTServerProvider(provider);
-  return kind === 'websocket'
-    ? ccxtProvider.getWebSocketInstance(exchange, market, false)
-    : ccxtProvider.getMetadataInstance(exchange, market, false);
+  if (kind === 'metadata') {
+    return createCCXTServerProvider(provider).getMetadataInstance(exchange, market, false);
+  }
+  return streamProvider(provider, exchange, market, createCCXTServerProvider)
+    .getWebSocketInstance(exchange, market, false);
+};
+
+type ServerProviderImpl = import('../providers/ccxtServerProvider').CCXTServerProviderImpl;
+
+/**
+ * Stream providers, one per data provider, exchange and market. Each holds one
+ * socket, so the streams of a widget set share a connection instead of opening
+ * one each. The server caps a socket at 50 streams; per exchange and market
+ * that is far above what a layout opens. Market is part of the key because the
+ * server keys a socket's streams by exchange, symbol and type only.
+ */
+const streamProviders = new Map<string, { signature: string; impl: ServerProviderImpl }>();
+
+const streamProvider = (
+  provider: DataProvider,
+  exchange: string,
+  market: MarketType,
+  create: (provider: any) => ServerProviderImpl,
+): ServerProviderImpl => {
+  const key = `${provider.id}:${exchange}:${market}`;
+  const signature = JSON.stringify(provider.config);
+  const cached = streamProviders.get(key);
+  if (cached?.signature === signature) return cached.impl;
+  // The provider was edited (server URL, token): close the old socket.
+  if (cached) void cached.impl.disconnectWebSocket();
+  const impl = create(provider);
+  streamProviders.set(key, { signature, impl });
+  return impl;
+};
+
+/** Retry delays after a failed subscribe or a fatal stream error, before REST takes over. */
+const STREAM_RETRY_DELAYS_MS = [1_000, 2_000, 4_000];
+/** While a stream is on the REST fallback, how often to try the socket again. */
+const STREAM_RECOVERY_INTERVAL_MS = 60_000;
+
+interface LiveStream {
+  stopped: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  /** Unsubscribes the acknowledged socket stream. */
+  release?: () => void;
+}
+
+/**
+ * Socket streams by store subscription key. Kept out of the store because they
+ * hold callbacks and timers.
+ */
+const liveStreams = new Map<string, LiveStream>();
+
+const stopLiveStream = (subscriptionKey: string): void => {
+  const stream = liveStreams.get(subscriptionKey);
+  if (!stream) return;
+  liveStreams.delete(subscriptionKey);
+  stream.stopped = true;
+  clearTimeout(stream.timer);
+  stream.release?.();
+};
+
+const toCandles = (rows: any[]) =>
+  rows.map((c: any[]) => ({
+    timestamp: c[0],
+    open: c[1],
+    high: c[2],
+    low: c[3],
+    close: c[4],
+    volume: c[5],
+  }));
+
+/** CCXT balance to the store's ExchangeBalances: non-zero currencies only. */
+const toExchangeBalances = (balanceData: any) => {
+  const balances = Object.entries(balanceData)
+    .filter(([currency, data]: [string, any]) =>
+      currency !== 'info' && currency !== 'datetime' && currency !== 'timestamp' &&
+      data && typeof data === 'object' && (data.total > 0 || data.free > 0 || data.used > 0)
+    )
+    .map(([currency, data]: [string, any]) => ({
+      currency,
+      free: data.free || 0,
+      used: data.used || 0,
+      total: data.total || 0,
+    }));
+  return {
+    timestamp: balanceData.timestamp || Date.now(),
+    balances,
+    info: balanceData.info,
+  };
 };
 
 /**
@@ -105,13 +191,15 @@ export const createFetchingActions: StateCreator<
     });
 
     try {
-      if (subscription.method === 'websocket') {
+      // A stream that fell back to REST tries the socket again on restart.
+      if (subscription.method === 'websocket' || subscription.isFallback) {
         await get().startWebSocketFetching(exchange, symbol, dataType, provider, timeframe, market);
       } else {
         await get().startRestFetching(exchange, symbol, dataType, provider, timeframe, market);
       }
     } catch (error) {
       console.error(`❌ Failed to start data fetching for ${subscriptionKey}:`, error);
+      stopLiveStream(subscriptionKey);
       set(state => {
         state.activeSubscriptions[subscriptionKey].isActive = false;
       });
@@ -125,6 +213,8 @@ export const createFetchingActions: StateCreator<
     }
 
     console.log(`🛑 Stopping data fetching for ${subscriptionKey}`);
+
+    stopLiveStream(subscriptionKey);
 
     // Stop WebSocket connection
     if (subscription.wsConnection) {
@@ -171,6 +261,15 @@ export const createFetchingActions: StateCreator<
       const exchangeInstance = await getServerInstance(provider, exchange, market, 'websocket');
 
       const subscriptionKey = get().getSubscriptionKey(exchange, symbol, dataType, timeframe, market, provider.id);
+
+      // A restart after a fallback starts on the socket again.
+      set(state => {
+        const sub = state.activeSubscriptions[subscriptionKey];
+        if (sub?.isFallback) {
+          sub.method = 'websocket';
+          sub.isFallback = false;
+        }
+      });
 
       // CCXT Pro supports WebSocket by default for all major exchanges
       console.log(`📡 Starting CCXT Pro WebSocket stream: ${exchange} ${symbol} ${dataType}`);
@@ -254,132 +353,135 @@ export const createFetchingActions: StateCreator<
         }
       }
 
-      // Start CCXT Pro WebSocket stream with infinite loop
-      const startWebSocketStream = async () => {
-        console.log(`🚀 Starting CCXT Pro WebSocket loop for ${exchange} ${symbol} ${dataType}`);
-        
-        while (true) {
-          try {
-            const subscription = get().activeSubscriptions[subscriptionKey];
-            if (!subscription?.isActive) {
-              console.log(`🛑 WebSocket loop stopped for ${subscriptionKey} - subscription inactive`);
-              break;
-            }
+      // Stream over the server socket (#68). The server keeps the exchange
+      // stream alive and retries transient errors itself, so only a failed
+      // subscribe or a fatal stream error reaches the retry ladder below. It
+      // retries 1 s, 2 s, 4 s, then polls REST (isFallback, shown in the UI)
+      // and tries the socket again every minute until it is back.
+      stopLiveStream(subscriptionKey);
+      const stream: LiveStream = { stopped: false };
+      liveStreams.set(subscriptionKey, stream);
+      let failures = 0;
 
-            switch (dataType) {
-              case 'candles':
-                const candles = await exchangeInstance.watchOHLCV(symbol, timeframe);
-                if (candles && candles.length > 0) {
-                  const formattedCandles = candles.map((c: any[]) => ({
-                    timestamp: c[0],
-                    open: c[1],
-                    high: c[2],
-                    low: c[3],
-                    close: c[4],
-                    volume: c[5]
-                  }));
-                  get().updateCandles(exchange, symbol, formattedCandles, timeframe, market);
-                }
-                break;
-              case 'trades':
-                // For WebSocket, we use watchTrades regardless of aggregate setting
-                // The exchange itself determines if it returns aggregated or not
-                const wsSubscription = get().activeSubscriptions[subscriptionKey];
-                const isAggregated = wsSubscription?.config?.isAggregated ?? true;
-                
-                console.log(`📊 [WebSocket] Watching trades for ${exchange} ${symbol} (aggregated preference: ${isAggregated})`);
-                
-                const trades = await exchangeInstance.watchTrades(symbol);
-                if (trades && trades.length > 0) {
-                  get().updateTrades(exchange, symbol, trades, market);
-                }
-                break;
-              case 'orderbook':
-                // Get information about selected method
-                const currentSubscription = get().activeSubscriptions[subscriptionKey];
-                const selectedMethod = currentSubscription?.ccxtMethod || 'watchOrderBook';
-                
-                let orderbook;
-                switch (selectedMethod) {
-                  case 'watchOrderBookForSymbols':
-                    // For multiple pairs (returns object with pairs)
-                    const multiOrderbook = await exchangeInstance.watchOrderBookForSymbols([symbol]);
-                    orderbook = multiOrderbook[symbol];
-                    break;
-                  case 'watchOrderBook':
-                  default:
-                    // Standard full orderbook
-                    orderbook = await exchangeInstance.watchOrderBook(symbol);
-                    break;
-                }
+      const later = (ms: number, fn: () => void) => {
+        clearTimeout(stream.timer);
+        stream.timer = setTimeout(fn, ms);
+      };
+      const onFallback = () => !!get().activeSubscriptions[subscriptionKey]?.isFallback;
 
-                if (orderbook) {
-                  get().updateOrderBook(exchange, symbol, orderbook, market);
-                }
-                break;
-              case 'balance':
-                // Set defaultType based on market type for WebSocket too
-                if (market === 'futures') {
-                  exchangeInstance.options = exchangeInstance.options || {};
-                  exchangeInstance.options['defaultType'] = 'future';
-                } else if (market === 'spot') {
-                  exchangeInstance.options = exchangeInstance.options || {};
-                  exchangeInstance.options['defaultType'] = 'spot';
-                }
-                
-                console.log(`💰 [Balance WS] Watching ${market} balance for ${exchange} with defaultType: ${exchangeInstance.options?.defaultType}`);
-                
-                const balanceData = await exchangeInstance.watchBalance();
-                if (balanceData) {
-                  // Transform CCXT balance format to our format
-                  const balances = Object.entries(balanceData)
-                    .filter(([currency, data]: [string, any]) => 
-                      currency !== 'info' && currency !== 'datetime' && currency !== 'timestamp' && 
-                      data && typeof data === 'object' && (data.total > 0 || data.free > 0 || data.used > 0)
-                    )
-                    .map(([currency, data]: [string, any]) => ({
-                      currency,
-                      free: data.free || 0,
-                      used: data.used || 0,
-                      total: data.total || 0
-                    }));
-                    
-                  const exchangeBalances = {
-                    timestamp: balanceData.timestamp || Date.now(),
-                    balances,
-                    info: balanceData.info
-                  };
-                  
-                  console.log(`💰 [Balance WS] Received balance update for ${exchange} (${market}):`, {
-                    currencies: balances.length,
-                    totalBalance: balances.reduce((sum, b) => sum + b.total, 0)
-                  });
-                  
-                  get().updateBalance(exchange, exchangeBalances, market);
-                }
-                break;
+      const applyStreamData = (data: any) => {
+        switch (dataType) {
+          case 'candles':
+            if (Array.isArray(data) && data.length > 0) {
+              get().updateCandles(exchange, symbol, toCandles(data), timeframe, market);
             }
-          } catch (error) {
-            console.error(`❌ CCXT Pro WebSocket error for ${subscriptionKey}:`, error);
-            
-            // On WebSocket error - switch to REST with fallback flag
-            console.log(`🔄 Switching to REST fallback due to WebSocket error`);
-            set(state => {
-              if (state.activeSubscriptions[subscriptionKey]) {
-                state.activeSubscriptions[subscriptionKey].method = 'rest';
-                state.activeSubscriptions[subscriptionKey].isFallback = true;
-              }
-            });
-            await get().startRestFetching(exchange, symbol, dataType, provider, timeframe, market);
             break;
-          }
+          case 'trades':
+            if (Array.isArray(data) && data.length > 0) {
+              get().updateTrades(exchange, symbol, data, market);
+            }
+            break;
+          case 'orderbook':
+            if (data) get().updateOrderBook(exchange, symbol, data, market);
+            break;
+          case 'balance':
+            if (data) get().updateBalance(exchange, toExchangeBalances(data), market);
+            break;
         }
       };
 
-      // Start WebSocket stream in background
-      startWebSocketStream().catch(error => {
-        console.error(`❌ Failed to start CCXT Pro WebSocket for ${subscriptionKey}:`, error);
-      });
+      const onFailure = (error: unknown) => {
+        if (stream.stopped) return;
+        stream.release = undefined;
+        if (onFallback()) {
+          later(STREAM_RECOVERY_INTERVAL_MS, subscribe);
+          return;
+        }
+        if (failures < STREAM_RETRY_DELAYS_MS.length) {
+          const delay = STREAM_RETRY_DELAYS_MS[failures++];
+          console.warn(`⚠️ Stream ${subscriptionKey} failed, retrying in ${delay}ms:`, error);
+          later(delay, subscribe);
+          return;
+        }
+        console.warn(`🔄 Stream ${subscriptionKey} failed ${failures} times, polling REST until it recovers:`, error);
+        set(state => {
+          const sub = state.activeSubscriptions[subscriptionKey];
+          if (sub) {
+            sub.method = 'rest';
+            sub.isFallback = true;
+          }
+        });
+        get().startRestFetching(exchange, symbol, dataType, provider, timeframe, market).catch(restError => {
+          console.error(`❌ REST fallback failed for ${subscriptionKey}:`, restError);
+        });
+        later(STREAM_RECOVERY_INTERVAL_MS, subscribe);
+      };
+
+      const onStreamError = (error: any) => {
+        if (stream.stopped) return;
+        // Transient: the server already retries with backoff.
+        if (!error?.fatal) {
+          console.warn(`⚠️ Stream ${subscriptionKey}: ${error?.error ?? error}${error?.retryInMs ? `, server retries in ${error.retryInMs}ms` : ''}`);
+          return;
+        }
+        // Fatal: the server dropped the stream.
+        onFailure(new Error(error.error ?? 'Stream stopped by the server'));
+      };
+
+      const openStream = (): Promise<string> => {
+        const onData = (payload: any) => {
+          if (!stream.stopped) applyStreamData(payload?.data);
+        };
+        switch (dataType) {
+          case 'candles':
+            return exchangeInstance.watchOHLCV(symbol, timeframe, onData, onStreamError);
+          case 'trades':
+            return exchangeInstance.watchTrades(symbol, onData, onStreamError);
+          case 'orderbook':
+            // The server streams watchOrderBook whatever method was selected above.
+            return exchangeInstance.watchOrderBook(symbol, undefined, onData, onStreamError);
+          case 'balance':
+            return exchangeInstance.watchBalance(onData, onStreamError);
+          default:
+            return Promise.reject(new Error(`Unsupported data type: ${dataType}`));
+        }
+      };
+
+      async function subscribe(): Promise<void> {
+        if (stream.stopped) return;
+        try {
+          const id = await openStream();
+          if (stream.stopped) {
+            // Stopped while waiting for the ack.
+            void exchangeInstance.unsubscribe(id).catch(() => {});
+            return;
+          }
+          failures = 0;
+          stream.release = () => {
+            void exchangeInstance.unsubscribe(id).catch((error: unknown) => {
+              console.warn(`⚠️ Failed to unsubscribe ${subscriptionKey}:`, error);
+            });
+          };
+          if (onFallback()) {
+            // The socket is back: stop polling.
+            const sub = get().activeSubscriptions[subscriptionKey];
+            if (sub?.intervalId) clearInterval(sub.intervalId);
+            set(state => {
+              const live = state.activeSubscriptions[subscriptionKey];
+              if (live) {
+                live.method = 'websocket';
+                live.isFallback = false;
+                delete live.intervalId;
+              }
+            });
+            console.log(`📡 Stream ${subscriptionKey} recovered, REST polling stopped`);
+          }
+        } catch (error) {
+          onFailure(error);
+        }
+      }
+
+      void subscribe();
 
     } catch (error) {
       console.error(`❌ Failed to start WebSocket for ${exchange} ${symbol} ${dataType}:`, error);

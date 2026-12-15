@@ -14,7 +14,6 @@ import { accountRoutes } from './routes/accounts';
 import { settingsRoutes } from './routes/settings';
 import { providerRoutes } from './routes/providers';
 import { exchangeRoutes } from './routes/exchange';
-import { websocketRoutes } from './routes/websocket';
 import { proxyRoutes } from './routes/proxy';
 import { moduleRoutes, moduleAssetRoutes } from './routes/modules';
 import { uiRoutes } from './routes/ui';
@@ -140,7 +139,6 @@ const app = new Elysia()
   .use(settingsRoutes)
   .use(providerRoutes)
   .use(exchangeRoutes)
-  .use(websocketRoutes)
   .use(proxyRoutes)
   .use(uiRoutes)
   .use(moduleRoutes)
@@ -276,22 +274,24 @@ io.on('connection', (socket) => {
 
   socket.on('subscribe', async (data) => {
     const { exchangeId, symbol, dataType, timeframe, config, providerId } = data;
+    // Name the stream in every refusal: a client with several subscribes in
+    // flight on one socket must know which one failed.
+    const refuse = (error: string) =>
+      socket.emit('subscription_error', { error, exchangeId, symbol, dataType, timeframe });
     if (!exchangeId || !symbol || !dataType) {
-      socket.emit('subscription_error', { error: 'Missing required parameters' });
+      refuse('Missing required parameters');
       return;
     }
     // Public market data remains usable without an account. Anything capable
     // of exposing account state must use an authenticated socket (and new
     // clients use the credential-free private:* accountId protocol instead).
     if (!socket.data.userId && !PUBLIC_MARKET_DATA_TYPES.has(dataType)) {
-      socket.emit('subscription_error', { error: 'Authentication required for account data' });
+      refuse('Authentication required for account data');
       return;
     }
 
     if (ownedSubscriptions.size >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
-      socket.emit('subscription_error', {
-        error: `Subscription limit reached (max ${MAX_SUBSCRIPTIONS_PER_SOCKET} per connection)`,
-      });
+      refuse(`Subscription limit reached (max ${MAX_SUBSCRIPTIONS_PER_SOCKET} per connection)`);
       return;
     }
 
@@ -303,12 +303,12 @@ io.on('connection', (socket) => {
     // A paid operation without a canonical auth-service identity could never be
     // settled safely. Unknown and explicitly-free operations remain available.
     if (operation.billing_model !== 'free' && /[1-9]/.test(operation.unit_price_mm) && !socket.data.billingUserId) {
-      socket.emit('subscription_error', { error: 'Central billing identity required for this paid subscription' });
+      refuse('Central billing identity required for this paid subscription');
       return;
     }
 
     if (hasSubscription(subscriptionId)) {
-      socket.emit('subscription_error', { error: 'Subscription already exists' });
+      refuse('Subscription already exists');
       return;
     }
 
@@ -361,9 +361,7 @@ io.on('connection', (socket) => {
       // Clean up orphan subscription on failure
       ownedSubscriptions.delete(subscriptionId);
       removeSubscriptionFromSocket(socket.id, subscriptionId);
-      socket.emit('subscription_error', {
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
+      refuse(error instanceof Error ? error.message : 'Unknown error');
     }
   });
 

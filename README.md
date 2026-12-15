@@ -231,7 +231,7 @@ Browser                          Server                      Database
 | **Accounts** | `GET, POST, PATCH, DELETE /api/accounts` | Exchange API accounts |
 | **Settings** | `GET, PUT, DELETE /api/settings/:key` `PUT /api/settings` (bulk) | Per-user key-value settings |
 | **Providers** | `GET, POST, PUT, DELETE /api/providers` | Data provider configs |
-| **Exchange** | `POST /api/exchange/fetch*` `POST /api/exchange/watch*` | CCXT market data |
+| **Exchange** | `POST /api/exchange/fetch*` | CCXT market data, one-shot reads (live streams use Socket.IO below) |
 | **Proxy** | `POST /api/proxy/request` | CORS bypass proxy |
 | **Health** | `GET /health` | Server health (no auth) |
 
