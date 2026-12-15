@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.10] - 2026-12-15
+
+### Fixed
+
+- `PUT /api/widgets/batch` and `PUT /api/settings` no longer run two queries per item. A widget batch is one ownership query plus one `UPDATE` (each widget still gets its own position), capped at 200 widgets. A settings batch is one upsert on the `(user_id, key)` unique index, capped at 100 keys. Oversized requests are refused with a validation error before any database work, so one request can no longer queue thousands of sequential queries.
+
 ## [3.8.9] - 2026-12-15
 
 ### Fixed

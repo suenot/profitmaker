@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   insert: vi.fn(),
   values: vi.fn(),
   returning: vi.fn(),
+  onConflictDoUpdate: vi.fn(),
 }));
 
 vi.mock('../middleware/requireUser', () => ({
@@ -51,7 +52,8 @@ beforeEach(() => {
   mocks.innerJoin.mockReturnValue({ where: mocks.joinWhere });
   mocks.joinWhere.mockResolvedValue([]);
   mocks.insert.mockReturnValue({ values: mocks.values });
-  mocks.values.mockReturnValue({ returning: mocks.returning });
+  mocks.values.mockReturnValue({ returning: mocks.returning, onConflictDoUpdate: mocks.onConflictDoUpdate });
+  mocks.onConflictDoUpdate.mockResolvedValue([]);
   mocks.returning.mockResolvedValue([{ settings: { a: 1 } }]);
 });
 
@@ -140,6 +142,40 @@ describe('/api/settings/widget/:widgetId', () => {
     const put = await call('PUT', 'not-a-uuid');
     expect(put.status).toBe(422);
     expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /api/settings bulk (#95)', () => {
+  async function putBulk(settings: Record<string, unknown>) {
+    const response = await settingsRoutes.handle(
+      new Request('http://localhost/api/settings', {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings }),
+      }),
+    );
+    return { status: response.status, body: await response.json().catch(() => null) };
+  }
+
+  it('writes every key in one upsert statement', async () => {
+    const { status, body } = await putBulk({ theme: 'light', layout: { a: 1 } });
+    expect(status).toBe(200);
+    expect(body).toEqual({ success: true, data: { theme: 'light', layout: { a: 1 } } });
+    expect(mocks.insert).toHaveBeenCalledTimes(1);
+    expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.values).toHaveBeenCalledWith([
+      { userId: 'user-1', key: 'theme', value: 'light' },
+      { userId: 'user-1', key: 'layout', value: { a: 1 } },
+    ]);
+    expect(mocks.onConflictDoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses more than 100 keys before touching the db', async () => {
+    const settings = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`k${i}`, i]));
+    const { status } = await putBulk(settings);
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(status).toBeLessThan(500);
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 });

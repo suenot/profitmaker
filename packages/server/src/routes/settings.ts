@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { userSettings } from '../db/schema/user_settings';
 import { widgetSettings } from '../db/schema/widget_settings';
@@ -7,6 +7,9 @@ import { dashboards, widgets } from '../db/schema/dashboards';
 import { getUserFromRequest } from '../middleware/requireUser';
 import { emitStateChanged, clientIdFromRequest } from '../services/stateEvents';
 import { getOptionalUserSettingDefault } from '../services/userSettings';
+
+// #95: keys per bulk write; the client stores a handful of keys per user.
+export const MAX_BULK_SETTINGS = 100;
 
 // #93: a widget's settings may only be read or written by the owner of the
 // dashboard the widget sits on. A foreign or unknown widget id answers 404, so
@@ -79,26 +82,24 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
   .put('/', async ({ body, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
-    const results: Record<string, any> = {};
-    for (const [key, value] of Object.entries(body.settings)) {
-      const existing = await db.select().from(userSettings)
-        .where(and(eq(userSettings.userId, user.id), eq(userSettings.key, key)));
-      if (existing.length > 0) {
-        await db.update(userSettings)
-          .set({ value, updatedAt: new Date() })
-          .where(and(eq(userSettings.userId, user.id), eq(userSettings.key, key)));
-      } else {
-        await db.insert(userSettings).values({ userId: user.id, key, value });
-      }
-      results[key] = value;
-    }
+    const entries = Object.entries(body.settings);
+    if (entries.length === 0) return { success: true, data: {} };
+    // #95: one upsert for the whole batch; the (user_id, key) unique index
+    // decides between insert and update.
+    await db.insert(userSettings)
+      .values(entries.map(([key, value]) => ({ userId: user.id, key, value })))
+      .onConflictDoUpdate({
+        target: [userSettings.userId, userSettings.key],
+        set: { value: sql`excluded.value`, updatedAt: new Date() },
+      });
+    const results: Record<string, any> = Object.fromEntries(entries);
     const origin = clientIdFromRequest(request);
     for (const [key, value] of Object.entries(results)) {
       emitStateChanged({ userId: user.id, domain: 'settings', action: 'updated', id: key, data: { key, value }, origin });
     }
     return { success: true, data: results };
   }, {
-    body: t.Object({ settings: t.Record(t.String(), t.Any()) }),
+    body: t.Object({ settings: t.Record(t.String(), t.Any(), { maxProperties: MAX_BULK_SETTINGS }) }),
   })
 
   // Delete a setting
