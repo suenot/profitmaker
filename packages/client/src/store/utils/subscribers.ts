@@ -6,6 +6,17 @@
  * never stopped, and an unsubscribe from an id that never subscribed could drop
  * another widget's stream. Tracking ids makes both calls idempotent per id.
  */
+/**
+ * Subscriber id of a widget. The widget and its settings panel must use the same
+ * id: the widget owns the subscription and its unmount cleanup removes it, so a
+ * settings panel that subscribed under its own id leaked a stream every time the
+ * drawer closed (#72). Built-in widgets are rendered without a dashboardId, so
+ * they and their settings panels both fall back to 'default'.
+ */
+export function widgetSubscriberId(widgetId: string, dashboardId = 'default'): string {
+  return `${dashboardId}-${widgetId}`;
+}
+
 interface SubscriberSet {
   subscriberCount: number;
   subscribers?: string[];

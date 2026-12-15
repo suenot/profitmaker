@@ -4,6 +4,7 @@ import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { Label } from '../ui/label';
 import { useDataProviderStore } from '../../store/dataProviderStore';
 import { useTradesWidgetsStore } from '../../store/tradesWidgetStore';
+import { widgetSubscriberId } from '../../store/utils/subscribers';
 import { useGroupStore } from '../../store/groupStore';
 import { Trade, MarketType } from '../../types/dataProviders';
 import { DollarSign, Hash, Clock, TrendingUp, TrendingDown } from 'lucide-react';
@@ -153,7 +154,7 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
     try {
       updateWidget(widgetId, { isLoading: true, error: null });
       
-      const subscriberId = `${dashboardId}-${widgetId}`;
+      const subscriberId = widgetSubscriberId(widgetId, dashboardId);
       const config = {
         isAggregated: widgetState.isAggregatedTrades,
         tradesLimit: widgetState.tradesLimit
@@ -202,7 +203,7 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
   const handleUnsubscribe = () => {
     if (!isInstrumentSelected) return;
 
-    const subscriberId = `${dashboardId}-${widgetId}`;
+    const subscriberId = widgetSubscriberId(widgetId, dashboardId);
     unsubscribe(subscriberId, exchange, symbol, 'trades', undefined, market);
     updateWidget(widgetId, { isSubscribed: false });
     console.log(`📊 [TradesWidget] Unsubscribed from ${exchange}:${market}:${symbol}`);
@@ -233,7 +234,7 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
         console.log(`🔄 [TradesWidget] Settings changed, resubscribing...`);
         
         // Unsubscribe from PREVIOUS settings
-        const subscriberId = `${dashboardId}-${widgetId}`;
+        const subscriberId = widgetSubscriberId(widgetId, dashboardId);
         unsubscribe(subscriberId, prev.exchange, prev.symbol, 'trades', undefined, prev.market);
         
         // Subscribe to NEW settings (saving will happen in handleSubscribe).
@@ -249,7 +250,7 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
   // Cleanup on component unmount - КРИТИЧЕСКИ ВАЖНО для предотвращения утечек WebSocket соединений
   useEffect(() => {
     return () => {
-      const subscriberId = `${dashboardId}-${widgetId}`;
+      const subscriberId = widgetSubscriberId(widgetId, dashboardId);
       
       // Очистка подписки по текущим настройкам
       console.log(`🧹 [TradesWidget] Cleanup: unsubscribing from current settings ${exchange}:${market}:${symbol} (aggregated: ${widgetState.isAggregatedTrades})`);
