@@ -40,6 +40,12 @@ function extractBearerToken(request: Request): string | null {
   return header?.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
+/** Postgres unique_violation, raw or wrapped by drizzle (DrizzleQueryError.cause). */
+function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === '23505' || e?.cause?.code === '23505';
+}
+
 export const authRoutes = new Elysia({ prefix: '/api/auth' })
   .post(
     '/register',
@@ -75,26 +81,35 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
 
       const passwordHash = await hashPassword(password);
 
-      const inserted = await db
-        .insert(users)
-        .values({
-          email: email.toLowerCase(),
-          passwordHash,
-          name: name ?? null,
-        })
-        .returning({
-          id: users.id,
-          email: users.email,
-          name: users.name,
+      // User, session and the default workspace commit together or not at all,
+      // so a failure part way leaves no half-provisioned account (#92).
+      try {
+        return await db.transaction(async (tx) => {
+          const [user] = await tx
+            .insert(users)
+            .values({
+              email: email.toLowerCase(),
+              passwordHash,
+              name: name ?? null,
+            })
+            .returning({
+              id: users.id,
+              email: users.email,
+              name: users.name,
+            });
+
+          const token = await createSession(tx, user.id);
+          await createDefaultDashboard(user.id, tx);
+          return { user, token };
         });
-
-      const user = inserted[0];
-      const token = await createSession(db, user.id);
-
-      // Create default dashboard, groups, providers for new user
-      await createDefaultDashboard(user.id);
-
-      return { user, token };
+      } catch (err) {
+        // A concurrent registration of the same email loses the unique index race.
+        if (isUniqueViolation(err)) {
+          set.status = 409;
+          return { error: 'Email already registered' };
+        }
+        throw err;
+      }
     },
     {
       body: t.Object({

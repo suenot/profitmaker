@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.9] - 2026-12-15
+
+### Fixed
+
+- Registration creates the user, the session and the default workspace (group, server provider, dashboard, six widgets, settings) in one database transaction. A failure part way used to leave an account that could log in but had a broken or empty workspace; now nothing is kept and the request fails. Two sign-ups racing for the same email get 409 instead of a 500. The six default widgets are inserted in one statement.
+
 ## [3.8.8] - 2026-12-15
 
 ### Fixed
