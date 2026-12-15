@@ -74,3 +74,14 @@ describe('settings panel shares the widget subscription (#72)', () => {
     expect(store.getState().activeSubscriptions).toEqual({});
   });
 });
+
+describe('subscribe — balance (#84)', () => {
+  it('refuses a balance subscription instead of starting a dead stream', async () => {
+    const { store, startDataFetching } = makeStore();
+    const result = await store.getState().subscribe('w1', 'binance', 'BTC/USDT', 'balance');
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('fetchBalance(accountId');
+    expect(store.getState().activeSubscriptions).toEqual({});
+    expect(startDataFetching).not.toHaveBeenCalled();
+  });
+});

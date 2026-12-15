@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.7] - 2026-12-15
+
+### Removed
+
+- The market-data subscription path no longer has a `balance` branch. It stored balances under the exchange name, which no reader uses, and fetched them through the credential-less market-data connection, so it could never return private data. `subscribe(..., 'balance')` now returns an error that points to `fetchBalance(accountId, walletType)`, the account balance flow the widgets already use.
+
 ## [3.8.6] - 2026-12-15
 
 ### Fixed
