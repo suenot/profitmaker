@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-15
+
+### Security
+
+- The terminal server proxy (`/api/proxy/request`) stops reading an upstream reply past 10 MiB and answers 502 "Upstream response too large" (#74). Before, it buffered any reply whole, so one request to a huge or endless response could exhaust server memory.
+
 ## [3.3.1] - 2026-12-15
 
 ### Fixed
