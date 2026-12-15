@@ -5,6 +5,7 @@ import type {
   BackendModuleContext,
   Disposable,
   ModuleJobs,
+  ModulePermission,
   ModuleStorage,
 } from '@profitmaker/module-sdk';
 
@@ -142,6 +143,37 @@ class JobRegistry implements ModuleJobs {
   }
 }
 
+/**
+ * Thrown when a module calls a context API its manifest did not declare the
+ * permission for. The manifest's `permissions` list is what the Module Store
+ * shows the user, so the host holds the module to it.
+ */
+export class ModulePermissionError extends Error {
+  readonly moduleId: string;
+  readonly permission: string;
+  constructor(moduleId: string, permission: string, what: string) {
+    super(`module '${moduleId}' called ${what} without declaring the '${permission}' permission in its manifest`);
+    this.name = 'ModulePermissionError';
+    this.moduleId = moduleId;
+    this.permission = permission;
+  }
+}
+
+/**
+ * Wrap an API object so every method call fails with ModulePermissionError.
+ * Reading the property still works (a module may pass ctx around), only use fails.
+ */
+function deniedApi<T extends object>(moduleId: string, permission: ModulePermission, what: string): T {
+  return new Proxy({} as T, {
+    get: (_target, prop) => {
+      if (typeof prop === 'symbol' || prop === 'then') return undefined;
+      return () => {
+        throw new ModulePermissionError(moduleId, permission, `${what}.${String(prop)}()`);
+      };
+    },
+  });
+}
+
 export interface BuiltContext {
   ctx: BackendModuleContext;
   /** Force-clear all jobs this module registered (called on stop/disable). */
@@ -154,12 +186,19 @@ export interface BuiltContext {
  * Build the BackendModuleContext handed to a module's `start(ctx)`. The
  * returned `clearJobs` is owned by the manager and invoked when the module is
  * stopped so background work cannot outlive the module.
+ *
+ * `permissions` is the manifest's declared list. Context APIs are gated on it:
+ * ctx.storage needs 'storage', ctx.jobs needs 'jobs', ctx.providers.register
+ * needs 'provider', ctx.ccxt.getInstance needs 'market-data' (or 'private-data'
+ * / 'orders' when it is given API credentials). This keeps the declaration the
+ * user saw honest; it is not a sandbox: backend code runs in the server process.
  */
 export function buildBackendModuleContext(
   id: string,
   version: string,
   io: SocketIOServer,
   modulesDir: string,
+  permissions: readonly ModulePermission[] = [],
 ): BuiltContext {
   const prefix = `[module:${id}]`;
   const log = {
@@ -168,6 +207,7 @@ export function buildBackendModuleContext(
     error: (...args: unknown[]) => console.error(prefix, ...args),
   };
 
+  const granted = new Set<ModulePermission>(permissions);
   const jobs = new JobRegistry();
   const storage = new FileStorage(modulesDir, id);
   const dataDir = stateDir(modulesDir);
@@ -182,18 +222,32 @@ export function buildBackendModuleContext(
     routesPrefix: `/api/modules/${id}`,
     io: io.of(`/m/${id}`),
     ccxt: {
-      getInstance: (config) =>
-        getCCXTInstance({
+      getInstance: (config) => {
+        const withKeys = !!(config.apiKey || config.secret || config.password);
+        if (withKeys ? !(granted.has('private-data') || granted.has('orders')) : !granted.has('market-data')) {
+          return Promise.reject(
+            new ModulePermissionError(
+              id,
+              withKeys ? 'private-data' : 'market-data',
+              withKeys ? 'ctx.ccxt.getInstance() with API credentials' : 'ctx.ccxt.getInstance()',
+            ),
+          );
+        }
+        return getCCXTInstance({
           exchangeId: config.exchangeId,
           marketType: config.marketType,
           sandbox: config.sandbox,
           apiKey: config.apiKey,
           secret: config.secret,
           password: config.password,
-        }),
+        });
+      },
     },
     providers: {
       register: (factory) => {
+        if (!granted.has('provider')) {
+          throw new ModulePermissionError(id, 'provider', 'ctx.providers.register()');
+        }
         providerRegistry.register(factory, id);
         registeredProviderIds.add(factory.id);
         log.info(`registered server provider '${factory.id}'`);
@@ -211,8 +265,8 @@ export function buildBackendModuleContext(
         return providerRegistry.unregister(providerId, id);
       },
     },
-    storage,
-    jobs,
+    storage: granted.has('storage') ? storage : deniedApi<ModuleStorage>(id, 'storage', 'ctx.storage'),
+    jobs: granted.has('jobs') ? jobs : deniedApi<ModuleJobs>(id, 'jobs', 'ctx.jobs'),
     env: { dataDir },
   };
 

@@ -175,5 +175,7 @@ Lifecycle after install:
 - **Storage is per-module JSON.** `ctx.storage` persists to a single file under
   the server's modules dir; treat it as small key/value state, not a database.
 - **Jobs are auto-cleared on stop/disable.** Still return cleanly from `stop()`.
-- **`permissions` are declarative.** They are surfaced in the store so users know
-  what a module touches; they are not enforced at runtime (yet).
+- **Declare every `permission` you use.** The store shows them to users, and the
+  server gates `ctx.ccxt` (`market-data`; `private-data` or `orders` with API
+  keys), `ctx.storage`, `ctx.jobs` and `ctx.providers.register` (`provider`) on
+  them: an undeclared call throws `ModulePermissionError`.

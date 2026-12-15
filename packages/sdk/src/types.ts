@@ -225,6 +225,8 @@ export interface BackendModuleContext {
   /**
    * Shared server-side CCXT access (same instance cache and rate-limit
    * budgets as the terminal itself). The return value is a ccxt exchange.
+   * Needs the 'market-data' permission; with apiKey/secret/password it needs
+   * 'private-data' or 'orders'. Otherwise it rejects with ModulePermissionError.
    */
   ccxt: {
     getInstance(config: {
@@ -241,14 +243,15 @@ export interface BackendModuleContext {
    * binding shipped in this module's npm package). Registered providers are
    * resolved by /api/exchange/* and the watch loop alongside the built-in
    * 'ccxt'. All of a module's providers are auto-unregistered on stop/disable.
+   * register() needs the 'provider' permission.
    */
   providers: {
     register(factory: ServerProviderFactory): Disposable;
     unregister(id: string): boolean;
   };
-  /** Per-module persisted JSON storage */
+  /** Per-module persisted JSON storage. Needs the 'storage' permission. */
   storage: ModuleStorage;
-  /** Tracked background jobs — force-cleared on stop()/disable */
+  /** Tracked background jobs — force-cleared on stop()/disable. Needs the 'jobs' permission. */
   jobs: ModuleJobs;
   env: {
     dataDir: string;

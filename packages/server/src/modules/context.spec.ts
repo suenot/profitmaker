@@ -1,0 +1,77 @@
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../services/ccxtCache', () => ({
+  getCCXTInstance: vi.fn(async (config: { exchangeId: string }) => ({ id: config.exchangeId })),
+}));
+vi.mock('../providers', () => ({
+  providerRegistry: {
+    register: vi.fn(),
+    unregister: vi.fn(() => true),
+    unregisterModule: vi.fn(() => []),
+  },
+}));
+
+import type { ModulePermission, ServerProviderFactory } from '@profitmaker/module-sdk';
+import { buildBackendModuleContext, ModulePermissionError } from './context';
+import { getCCXTInstance } from '../services/ccxtCache';
+import { providerRegistry } from '../providers';
+
+const fakeIo = { of: () => ({}) } as never;
+let dir: string;
+
+function build(permissions: ModulePermission[]) {
+  return buildBackendModuleContext('demo', '1.0.0', fakeIo, dir, permissions);
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'pm-ctx-'));
+  vi.clearAllMocks();
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('module context permissions (#101)', () => {
+  it('denies storage and jobs a module did not declare', async () => {
+    const { ctx } = build([]);
+    expect(() => ctx.storage.get('k')).toThrow(ModulePermissionError);
+    expect(() => ctx.jobs.every(1000, () => {})).toThrow(/'jobs' permission/);
+  });
+
+  it('grants storage and jobs when declared', async () => {
+    const { ctx, clearJobs } = build(['storage', 'jobs']);
+    // Reads only: the debounced write path uses Bun APIs vitest (node) lacks.
+    expect(await ctx.storage.get('k')).toBeNull();
+    const job = ctx.jobs.every(60_000, () => {});
+    job.dispose();
+    clearJobs();
+  });
+
+  it('gates public ccxt access on market-data', async () => {
+    await expect(build([]).ctx.ccxt.getInstance({ exchangeId: 'binance' })).rejects.toThrow(/'market-data'/);
+    await expect(build(['market-data']).ctx.ccxt.getInstance({ exchangeId: 'binance' })).resolves.toEqual({ id: 'binance' });
+  });
+
+  it('needs private-data or orders for ccxt with credentials', async () => {
+    const creds = { exchangeId: 'binance', apiKey: 'k', secret: 's' };
+    await expect(build(['market-data']).ctx.ccxt.getInstance(creds)).rejects.toThrow(/'private-data'/);
+    expect(getCCXTInstance).not.toHaveBeenCalled();
+    await expect(build(['private-data']).ctx.ccxt.getInstance(creds)).resolves.toEqual({ id: 'binance' });
+    await expect(build(['orders']).ctx.ccxt.getInstance(creds)).resolves.toEqual({ id: 'binance' });
+  });
+
+  it('gates provider registration on provider', () => {
+    const factory = { id: 'rust-feed' } as unknown as ServerProviderFactory;
+    expect(() => build(['market-data']).ctx.providers.register(factory)).toThrow(/'provider'/);
+    expect(providerRegistry.register).not.toHaveBeenCalled();
+    build(['provider']).ctx.providers.register(factory);
+    expect(providerRegistry.register).toHaveBeenCalledWith(factory, 'demo');
+  });
+
+  it('leaves a denied api readable so passing ctx around does not throw', () => {
+    const { ctx } = build([]);
+    expect(ctx.storage).toBeDefined();
+    expect(ctx.storage instanceof Promise).toBe(false);
+  });
+});

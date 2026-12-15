@@ -12,6 +12,11 @@ import { z } from 'zod';
 
 export const MODULE_KEYWORD = 'profitmaker-module';
 
+/**
+ * What a module declares it touches. The Module Store shows the list, and the
+ * server gates the backend ctx APIs on it (see BackendModuleContext); an
+ * undeclared call throws ModulePermissionError. 'network' is declaration only.
+ */
 export const ModulePermissionSchema = z.enum([
   'market-data', // reads public market data (candles/trades/orderbook/ticker)
   'private-data', // reads private account data (balances/orders/positions)
