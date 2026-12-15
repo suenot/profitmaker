@@ -92,26 +92,6 @@ const toCandles = (rows: any[]) =>
     volume: c[5],
   }));
 
-/** CCXT balance to the store's ExchangeBalances: non-zero currencies only. */
-const toExchangeBalances = (balanceData: any) => {
-  const balances = Object.entries(balanceData)
-    .filter(([currency, data]: [string, any]) =>
-      currency !== 'info' && currency !== 'datetime' && currency !== 'timestamp' &&
-      data && typeof data === 'object' && (data.total > 0 || data.free > 0 || data.used > 0)
-    )
-    .map(([currency, data]: [string, any]) => ({
-      currency,
-      free: data.free || 0,
-      used: data.used || 0,
-      total: data.total || 0,
-    }));
-  return {
-    timestamp: balanceData.timestamp || Date.now(),
-    balances,
-    info: balanceData.info,
-  };
-};
-
 /**
  * Resolve a central-accounts auth reference for an account so authenticated
  * operations can be forwarded to the server provider's trading block. The
@@ -303,10 +283,6 @@ export const createFetchingActions: StateCreator<
             }
           });
           break;
-        case 'balance':
-          watchMethod = 'watchBalance';
-          hasSupport = !!exchangeInstance.has?.[watchMethod];
-          break;
         default:
           throw new Error(`Unsupported data type: ${dataType}`);
       }
@@ -384,9 +360,6 @@ export const createFetchingActions: StateCreator<
           case 'orderbook':
             if (data) get().updateOrderBook(exchange, symbol, data, market);
             break;
-          case 'balance':
-            if (data) get().updateBalance(exchange, toExchangeBalances(data), market);
-            break;
         }
       };
 
@@ -440,8 +413,6 @@ export const createFetchingActions: StateCreator<
           case 'orderbook':
             // The server streams watchOrderBook whatever method was selected above.
             return exchangeInstance.watchOrderBook(symbol, undefined, onData, onStreamError);
-          case 'balance':
-            return exchangeInstance.watchBalance(onData, onStreamError);
           default:
             return Promise.reject(new Error(`Unsupported data type: ${dataType}`));
         }
@@ -555,122 +526,6 @@ export const createFetchingActions: StateCreator<
               const orderbook = await exchangeInstance.fetchOrderBook(symbol);
               if (orderbook) {
                 get().updateOrderBook(exchange, symbol, orderbook, market);
-              }
-              break;
-            case 'balance':
-              // For balance requests, market parameter represents wallet type
-              // Cast market to WalletType since balance can use funding, spot, futures, margin
-              let walletType = market as WalletType; // spot, futures, margin, funding
-              
-              // Set defaultType based on wallet type (CCXT best practice)
-              if (walletType === 'futures') {
-                exchangeInstance.options = exchangeInstance.options || {};
-                exchangeInstance.options['defaultType'] = 'future';
-              } else if (walletType === 'margin') {
-                exchangeInstance.options = exchangeInstance.options || {};
-                exchangeInstance.options['defaultType'] = 'margin';
-              } else if (walletType === 'spot') {
-                exchangeInstance.options = exchangeInstance.options || {};
-                exchangeInstance.options['defaultType'] = 'spot';
-              }
-              
-              console.log(`💰 [Balance] Fetching ${walletType} wallet balance for ${exchange} with defaultType: ${exchangeInstance.options?.defaultType}`);
-              
-              // Use fetchBalance() with type parameter for specific wallet types
-              let balanceParams: any = {};
-              
-              // For funding wallet, use specific parameters
-              if (walletType === 'funding') {
-                // Different exchanges handle funding differently
-                if (exchange.toLowerCase() === 'bybit') {
-                  // Bybit: use /v5/asset/balance/all-balance endpoint
-                  balanceParams = { type: 'funding' };
-                } else if (exchange.toLowerCase() === 'binance') {
-                  // Binance: use funding wallet endpoint
-                  balanceParams = { type: 'funding' };
-                } else if (exchange.toLowerCase() === 'okx') {
-                  // OKX: use funding account
-                  balanceParams = { type: 'funding' };
-                } else {
-                  // Generic approach for other exchanges
-                  balanceParams = { type: 'funding' };
-                }
-              }
-              
-              let balanceData;
-              
-              // Try to fetch balance with specific wallet type
-              try {
-                if (walletType === 'funding') {
-                  // For funding wallet, try different approaches
-                  if (exchange.toLowerCase() === 'bybit') {
-                    // Bybit specific: use direct API call
-                    try {
-                      const allBalanceResponse = await exchangeInstance.privateGetV5AssetBalanceAllBalance();
-                      console.log(`💰 [Balance] Got Bybit funding balance:`, allBalanceResponse);
-                      
-                      balanceData = { info: allBalanceResponse };
-                      
-                      if (allBalanceResponse?.result?.list) {
-                        allBalanceResponse.result.list.forEach((account: any) => {
-                          if (account.accountType === 'FUNDING' && account.coin) {
-                            account.coin.forEach((coinData: any) => {
-                              if (coinData.walletBalance && parseFloat(coinData.walletBalance) > 0) {
-                                const currency = coinData.coin;
-                                balanceData[currency] = {
-                                  free: parseFloat(coinData.walletBalance || '0'),
-                                  used: 0,
-                                  total: parseFloat(coinData.walletBalance || '0')
-                                };
-                              }
-                            });
-                          }
-                        });
-                      }
-                    } catch (bybitError) {
-                      console.warn(`⚠️ [Balance] Bybit funding balance failed, trying generic:`, bybitError.message);
-                      balanceData = await exchangeInstance.fetchBalance(balanceParams);
-                    }
-                  } else {
-                    // Generic funding balance fetch
-                    balanceData = await exchangeInstance.fetchBalance(balanceParams);
-                  }
-                } else {
-                  // Regular trading wallet balance
-                  balanceData = await exchangeInstance.fetchBalance();
-                }
-              } catch (balanceError) {
-                console.warn(`⚠️ [Balance] Failed to fetch ${walletType} balance for ${exchange}:`, balanceError.message);
-                // Fallback to regular fetchBalance
-                balanceData = await exchangeInstance.fetchBalance();
-              }
-              
-              if (balanceData) {
-                // Transform CCXT balance format to our format
-                const balances = Object.entries(balanceData)
-                  .filter(([currency, data]: [string, any]) => 
-                    currency !== 'info' && currency !== 'datetime' && currency !== 'timestamp' && 
-                    data && typeof data === 'object' && (data.total > 0 || data.free > 0 || data.used > 0)
-                  )
-                  .map(([currency, data]: [string, any]) => ({
-                    currency,
-                    free: data.free || 0,
-                    used: data.used || 0,
-                    total: data.total || 0
-                  }));
-                  
-                const exchangeBalances = {
-                  timestamp: balanceData.timestamp || Date.now(),
-                  balances,
-                  info: balanceData.info
-                };
-                
-                console.log(`💰 [Balance] Received ${walletType} wallet via REST for ${exchange}:`, {
-                  currencies: balances.length,
-                  totalBalance: balances.reduce((sum, b) => sum + b.total, 0)
-                });
-                
-                get().updateBalance(exchange, exchangeBalances, walletType);
               }
               break;
           }

@@ -36,6 +36,17 @@ export const createSubscriptionActions: StateCreator<
 > = (set, get) => ({
   // Deduplicated subscriptions management
   subscribe: async (subscriberId: string, exchange: string, symbol: string, dataType: DataType, timeframe?: Timeframe, market: MarketType = 'spot', config?: SubscriptionConfig): Promise<ProviderOperationResult> => {
+    // Balances are private account data, not a market-data stream: they are read
+    // per account through fetchBalance(accountId, walletType) / useBalanceSlice.
+    // The old subscription branch wrote them under the exchange key no reader
+    // uses, through an instance without credentials (#84).
+    if (dataType === 'balance') {
+      return {
+        success: false,
+        error: 'balance is not a market-data subscription; use fetchBalance(accountId, walletType)',
+      };
+    }
+
     const currentMethod = get().dataFetchSettings.method;
     const { providerId, ...subscriptionConfig } = config ?? {};
     const effectiveProviderId = providerId ?? get().getProviderForExchange(exchange)?.id;
