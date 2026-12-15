@@ -482,7 +482,7 @@ preferred body shape carries **no secrets**:
 | `POST /api/exchange/instance` | `{ config }` (bare config as body) | Create/get cached provider instance |
 | `POST /api/exchange/fetchTicker` | `{ config, symbol, providerId? }` | Fetch ticker |
 | `POST /api/exchange/fetchOrderBook` | `{ config, symbol, limit?, providerId? }` | Fetch order book |
-| `POST /api/exchange/fetchTrades` | `{ config, symbol, limit?, providerId? }` | Fetch trades |
+| `POST /api/exchange/fetchTrades` | `{ config, symbol, since?, limit?, params?: { fetchTradesMethod?: 'publicGetAggTrades' \| 'publicGetTrades' }, providerId? }` | Fetch trades. `fetchTradesMethod` picks aggregated or raw trades on Binance (mapped to the symbol's spot, USDⓈ-M or COIN-M endpoint); other exchanges ignore it |
 | `POST /api/exchange/fetchOHLCV` | `{ config, symbol, timeframe?, limit?, providerId? }` | Fetch candles |
 | `POST /api/exchange/capabilities` | `{ config, providerId? }` | Get exchange features |
 | `POST /api/exchange/market` | `{ config, symbol, providerId? }` | One market's metadata (limits/precision) |

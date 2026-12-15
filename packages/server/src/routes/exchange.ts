@@ -260,6 +260,19 @@ const configWithSymbolAndLimit = t.Object({
   ...providerIdField,
 });
 
+// Mirrors FETCH_TRADES_METHODS in @profitmaker/types (#85); the provider maps
+// these spot names to the endpoint of the symbol's market.
+const fetchTradesBody = t.Object({
+  config: configSchema,
+  symbol: t.String(),
+  since: t.Optional(t.Number()),
+  limit: t.Optional(t.Number()),
+  params: t.Optional(t.Object({
+    fetchTradesMethod: t.Optional(t.Union([t.Literal('publicGetAggTrades'), t.Literal('publicGetTrades')])),
+  })),
+  ...providerIdField,
+});
+
 const configWithSymbolTimeframeLimit = t.Object({
   config: configSchema,
   symbol: t.String(),
@@ -328,10 +341,10 @@ export const exchangeRoutes = new Elysia({ prefix: '/api/exchange' })
   }, { body: configWithSymbolAndLimit })
 
   .post('/fetchTrades', async ({ body }) => {
-    const { config, symbol, limit, providerId } = body;
+    const { config, symbol, since, limit, params, providerId } = body;
     const { instance, providerId: served } = await resolve(config, providerId);
-    return { success: true, provider: served, data: await instance.fetchTrades(symbol, undefined, limit) };
-  }, { body: configWithSymbolAndLimit })
+    return { success: true, provider: served, data: await instance.fetchTrades(symbol, since, limit, params) };
+  }, { body: fetchTradesBody })
 
   .post('/fetchOHLCV', async ({ body }) => {
     const { config, symbol, timeframe, limit, providerId } = body;
