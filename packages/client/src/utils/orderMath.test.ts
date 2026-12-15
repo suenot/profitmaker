@@ -6,6 +6,7 @@ import {
   safeStep,
   notionalValue,
   generateClientOrderId,
+  retargetReset,
 } from './orderMath';
 
 describe('decimalPlaces', () => {
@@ -139,5 +140,26 @@ describe('generateClientOrderId', () => {
   it('is unique per call', () => {
     const ids = new Set(Array.from({ length: 500 }, generateClientOrderId));
     expect(ids.size).toBe(500);
+  });
+});
+
+describe('retargetReset', () => {
+  it('clears amount and absolute prices and reports that something was typed', () => {
+    const r = retargetReset(
+      { amount: 0.5, price: 65000, stopPrice: undefined, takeProfitPrice: 70000, stopLossPrice: undefined },
+      { stopLoss: { enabled: true, price: 60000, percentage: 2 }, takeProfit: { enabled: true, price: 70000 } },
+    );
+    expect(r.hadEntry).toBe(true);
+    expect(r.form).toEqual({ amount: 0, price: undefined, stopPrice: undefined, takeProfitPrice: undefined, stopLossPrice: undefined });
+    expect(r.advanced).toEqual({
+      stopLoss: { enabled: true, price: undefined, percentage: 2, trailingAmount: undefined },
+      takeProfit: { enabled: true, price: undefined },
+    });
+  });
+
+  it('reports no entry for an empty form and leaves percentage-only SL/TP alone', () => {
+    const r = retargetReset({ amount: 0 }, { stopLoss: { enabled: true, percentage: 2 } });
+    expect(r.hadEntry).toBe(false);
+    expect(r.advanced).toBeNull();
   });
 });

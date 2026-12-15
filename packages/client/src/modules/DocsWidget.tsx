@@ -98,7 +98,7 @@ const TOOL_DOMAINS: { domain: string; tools: [string, string][] }[] = [
       ['dashboards_get', 'Get one dashboard with all its widgets.'],
       ['dashboards_create', 'Create a dashboard (a tab). Appears live.'],
       ['dashboards_update', 'Update title/description/layout/isDefault.'],
-      ['dashboards_delete', 'Delete a dashboard and its widgets.'],
+      ['dashboards_delete', 'Delete a dashboard and its widgets (no undo; needs confirm: true).'],
       ['dashboards_set_active', 'Switch the active tab in the live UI (needs a browser).'],
     ],
   },
@@ -119,7 +119,7 @@ const TOOL_DOMAINS: { domain: string; tools: [string, string][] }[] = [
     tools: [
       ['groups_list', 'List instrument groups.'],
       ['groups_create', 'Create a group (exchange/market/tradingPair).'],
-      ['groups_set_group_context', 'Retarget a group — every bound widget follows live.'],
+      ['groups_set_group_context', 'Retarget a group — every bound widget follows live; an Order Form clears typed amount and prices.'],
       ['groups_assign_widget', 'Bind a widget to a group.'],
     ],
   },
