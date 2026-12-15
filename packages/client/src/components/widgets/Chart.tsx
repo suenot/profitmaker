@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { NightVision } from 'night-vision';
+import { onRangeUpdate } from './chartRangeListener';
 import { useTheme } from '../../hooks/useTheme';
 import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
@@ -132,6 +133,10 @@ const Chart: React.FC<ChartProps> = ({
   // Chart initialization flag
   const [isChartInitialized, setIsChartInitialized] = useState(false);
   const [chartDataLoaded, setChartDataLoaded] = useState(false);
+  // Bumped on every new NightVision instance, so effects that attach to the
+  // instance (the infinite-scroll range listener) re-attach after a resize
+  // recreates it (#81).
+  const [chartInstanceVersion, setChartInstanceVersion] = useState(0);
 
   // Handle chart resize with ResizeObserver + force update after container changes
   useLayoutEffect(() => {
@@ -223,6 +228,7 @@ const Chart: React.FC<ChartProps> = ({
 
       console.log(`📊 NightVision chart initialized for ${exchange}:${symbol}:${timeframe}`);
       
+      setChartInstanceVersion((version) => version + 1);
       setIsChartInitialized(true);
     } catch (error) {
       console.error('❌ Failed to initialize NightVision chart:', error);
@@ -332,7 +338,8 @@ const Chart: React.FC<ChartProps> = ({
 
   // Infinite scroll: Load historical data when user scrolls left
   useEffect(() => {
-    if (!nightVisionRef.current || !chartDataLoaded) return;
+    const chart = nightVisionRef.current;
+    if (!chart || !chartDataLoaded) return;
 
     const handleRangeUpdate = async (range: [number, number]) => {
       console.log(`📊 [Chart] ===== INFINITE SCROLL EVENT ===== Range updated: [${new Date(range[0]).toISOString()}, ${new Date(range[1]).toISOString()}]`);
@@ -521,17 +528,15 @@ const Chart: React.FC<ChartProps> = ({
       }
     };
 
-    // Add NightVision range update listener
-    nightVisionRef.current.events.on("app:$range-update", handleRangeUpdate);
+    // Attach to this chart instance; detach from the same instance (#81).
+    const detachRangeListener = onRangeUpdate(chart, (range) => void handleRangeUpdate(range));
     console.log(`📺 [Chart] Added infinite scroll range update listener`);
 
     return () => {
-      if (nightVisionRef.current?.events) {
-        nightVisionRef.current.events.off("app:$range-update", handleRangeUpdate);
-        console.log(`📺 [Chart] Removed infinite scroll range update listener`);
-      }
+      detachRangeListener();
+      console.log(`📺 [Chart] Removed infinite scroll range update listener`);
     };
-  }, [chartDataLoaded, exchange, symbol, timeframe, market, loadHistoricalCandles]);
+  }, [chartDataLoaded, chartInstanceVersion, exchange, symbol, timeframe, market, loadHistoricalCandles]);
 
   // autoResize: true автоматически управляет размерами
   // Оставляем только простое логирование для диагностики
@@ -582,6 +587,7 @@ const Chart: React.FC<ChartProps> = ({
         } as any); // Type assertion для TypeScript
         
         console.log(`✅ [Chart] NightVision instance recreated with dimensions: ${chartDimensions.width}x${chartDimensions.height}`);
+        setChartInstanceVersion((version) => version + 1);
       }
     }, 200); // 200ms debounce
     
