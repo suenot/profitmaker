@@ -12,6 +12,7 @@ import { useTradesWidgetsStore } from '../../store/tradesWidgetStore';
 import { WidgetStyleSettings } from './WidgetStyleSettings';
 import { useGroupStore } from '../../store/groupStore';
 import { MarketType } from '../../types/dataProviders';
+import { widgetSubscriberId } from '../../store/utils/subscribers';
 
 interface TradesSettingsWrapperProps {
   widgetId: string;
@@ -91,7 +92,8 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
     try {
       updateWidget(widgetId, { isLoading: true, error: null });
       
-      const subscriberId = `settings-${widgetId}`;
+      // Same id as the widget, which owns the subscription (#72)
+      const subscriberId = widgetSubscriberId(widgetId);
       const config = {
         isAggregated: widgetState.isAggregatedTrades,
         tradesLimit: widgetState.tradesLimit
@@ -128,7 +130,8 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
   };
 
   const handleUnsubscribe = () => {
-    const subscriberId = `settings-${widgetId}`;
+    // Same id as the widget, which owns the subscription (#72)
+    const subscriberId = widgetSubscriberId(widgetId);
     unsubscribe(subscriberId, exchange, symbol, 'trades', undefined, market);
     updateWidget(widgetId, { isSubscribed: false });
     console.log(`📊 [TradesSettings] Unsubscribed from ${exchange}:${market}:${symbol}`);

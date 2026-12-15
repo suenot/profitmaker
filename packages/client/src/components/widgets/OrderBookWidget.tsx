@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { useDataProviderStore } from '../../store/dataProviderStore';
 import { useOrderBookWidgetsStore } from '../../store/orderBookWidgetStore';
+import { widgetSubscriberId } from '../../store/utils/subscribers';
 import { useGroupStore } from '../../store/groupStore';
 import { OrderBook, OrderBookEntry, MarketType } from '../../types/dataProviders';
 import { getAdaptivePriceDecimals } from '../../utils/formatters';
@@ -202,7 +203,7 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
     }
 
     let cancelled = false;
-    const subscriberId = `${dashboardId}-${widgetId}`;
+    const subscriberId = widgetSubscriberId(widgetId, dashboardId);
 
     // Update loading state
     updateWidget(widgetId, { isLoading: true, error: null });
@@ -262,7 +263,7 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
       await initializeOrderBookData(exchange, symbol, market);
 
       // Start WebSocket subscription
-      const subscriberId = `${dashboardId}-${widgetId}`;
+      const subscriberId = widgetSubscriberId(widgetId, dashboardId);
       const subscriptionResult = await subscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
 
       if (subscriptionResult.success) {
@@ -288,7 +289,7 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
   };
 
   const handleUnsubscribe = () => {
-    const subscriberId = `${dashboardId}-${widgetId}`;
+    const subscriberId = widgetSubscriberId(widgetId, dashboardId);
     unsubscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
     updateWidget(widgetId, { isSubscribed: false });
   };

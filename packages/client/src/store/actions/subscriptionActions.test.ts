@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { createSubscriptionActions } from './subscriptionActions';
 import type { DataProviderStore } from '../types';
+import { widgetSubscriberId } from '../utils/subscribers';
 
 // Minimal store: only the fields subscribe/unsubscribe read.
 function makeStore() {
@@ -58,5 +59,18 @@ describe('subscriptionActions subscriber identity (#71)', () => {
     expect(stopDataFetching).not.toHaveBeenCalled();
     s.unsubscribe('w2', 'binance', 'ETH/USDT', 'candles', '1m');
     expect(stopDataFetching).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('settings panel shares the widget subscription (#72)', () => {
+  it('a subscribe from the settings drawer is stopped by the widget cleanup', async () => {
+    const { store, stopDataFetching } = makeStore();
+    const s = store.getState();
+    const id = widgetSubscriberId('w1');
+    await s.subscribe(id, 'binance', 'BTC/USDT', 'trades'); // widget mount
+    await s.subscribe(id, 'binance', 'BTC/USDT', 'trades'); // Subscribe button in the drawer
+    s.unsubscribe(id, 'binance', 'BTC/USDT', 'trades');     // widget unmount
+    expect(stopDataFetching).toHaveBeenCalledTimes(1);
+    expect(store.getState().activeSubscriptions).toEqual({});
   });
 });

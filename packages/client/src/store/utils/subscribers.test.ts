@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addSubscriber, removeSubscriber } from './subscribers';
+import { addSubscriber, removeSubscriber, widgetSubscriberId } from './subscribers';
 
 describe('subscriber identity (#71)', () => {
   it('counts a repeat subscribe by the same id once', () => {
@@ -23,5 +23,13 @@ describe('subscriber identity (#71)', () => {
     const sub: { subscriberCount: number; subscribers?: string[] } = { subscriberCount: 2 };
     expect(removeSubscriber(sub, 'x')).toBe(true);
     expect(sub.subscriberCount).toBe(1);
+  });
+});
+
+describe('widgetSubscriberId (#72)', () => {
+  it('gives a settings panel the same id as its widget rendered without a dashboardId', () => {
+    expect(widgetSubscriberId('w1')).toBe(widgetSubscriberId('w1', 'default'));
+    expect(widgetSubscriberId('w1')).toBe('default-w1');
+    expect(widgetSubscriberId('w1', 'd2')).toBe('d2-w1');
   });
 });

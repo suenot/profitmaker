@@ -11,6 +11,7 @@ import { useDataProviderStore } from '../../store/dataProviderStore';
 import { useOrderBookWidgetsStore } from '../../store/orderBookWidgetStore';
 import { useGroupStore } from '../../store/groupStore';
 import { MarketType } from '../../types/dataProviders';
+import { widgetSubscriberId } from '../../store/utils/subscribers';
 import { WidgetStyleSettings } from './WidgetStyleSettings';
 
 interface OrderBookSettingsWrapperProps {
@@ -78,7 +79,8 @@ const OrderBookSettingsWrapper: React.FC<OrderBookSettingsWrapperProps> = ({ wid
       const initialOrderBook = await initializeOrderBookData(exchange, symbol, market);
       
       // Start WebSocket subscription
-      const subscriberId = `${widgetId}-settings`;
+      // Same id as the widget, which owns the subscription (#72)
+      const subscriberId = widgetSubscriberId(widgetId);
       const subscriptionResult = await subscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
       
       if (subscriptionResult.success) {
@@ -106,7 +108,8 @@ const OrderBookSettingsWrapper: React.FC<OrderBookSettingsWrapperProps> = ({ wid
   };
 
   const handleUnsubscribe = () => {
-    const subscriberId = `${widgetId}-settings`;
+    // Same id as the widget, which owns the subscription (#72)
+    const subscriberId = widgetSubscriberId(widgetId);
     unsubscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
     updateWidget(widgetId, { isSubscribed: false });
     console.log(`🛑 [OrderBook-${widgetId}] Unsubscribed`);

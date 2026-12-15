@@ -5,6 +5,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { useDataProviderStore } from '../../store/dataProviderStore';
 import { useGroupStore } from '../../store/groupStore';
 import { useChartWidgetsStore } from '../../store/chartWidgetStore';
+import { widgetSubscriberId } from '../../store/utils/subscribers';
 import { Timeframe, MarketType, ChartUpdateEvent, Candle } from '../../types/dataProviders';
 import TimeframeSelect from '../ui/TimeframeSelect';
 
@@ -702,7 +703,7 @@ const Chart: React.FC<ChartProps> = ({
       setIsLoading(true);
       setError(null);
       
-      const subscriberId = `${dashboardId}-${widgetId}`;
+      const subscriberId = widgetSubscriberId(widgetId, dashboardId);
       const result = await subscribe(subscriberId, exchange, symbol, 'candles', timeframe, market);
       
       if (result.success) {
@@ -725,7 +726,7 @@ const Chart: React.FC<ChartProps> = ({
   };
 
   const handleUnsubscribe = () => {
-    const subscriberId = `${dashboardId}-${widgetId}`;
+    const subscriberId = widgetSubscriberId(widgetId, dashboardId);
     unsubscribe(subscriberId, exchange, symbol, 'candles', timeframe, market);
     setIsSubscribed(false);
     console.log(`📊 Chart unsubscribed from ${exchange}:${market}:${symbol}:${timeframe}`);
@@ -755,7 +756,7 @@ const Chart: React.FC<ChartProps> = ({
         const prev = previousSubscriptionRef.current;
         console.log(`🛑 Chart unsubscribing from PREVIOUS settings: ${prev.exchange}:${prev.market}:${prev.symbol}:${prev.timeframe}`);
         
-        const subscriberId = `${dashboardId}-${widgetId}`;
+        const subscriberId = widgetSubscriberId(widgetId, dashboardId);
         unsubscribe(subscriberId, prev.exchange, prev.symbol, 'candles', prev.timeframe, prev.market);
       }
       
@@ -773,7 +774,7 @@ const Chart: React.FC<ChartProps> = ({
   // Cleanup on component unmount
   useEffect(() => {
     return () => {
-      const subscriberId = `${dashboardId}-${widgetId}`;
+      const subscriberId = widgetSubscriberId(widgetId, dashboardId);
       
       // Очистка подписки по текущим настройкам
       console.log(`🧹 Chart cleanup: unsubscribing from current settings ${exchange}:${market}:${symbol}:${timeframe}`);

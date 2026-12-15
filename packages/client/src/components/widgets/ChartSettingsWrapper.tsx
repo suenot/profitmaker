@@ -4,6 +4,7 @@ import { useChartWidgetsStore } from '@/store/chartWidgetStore';
 import { useDataProviderStore } from '@/store/dataProviderStore';
 import { useGroupStore } from '@/store/groupStore';
 import { Timeframe, MarketType } from '@/types/dataProviders';
+import { widgetSubscriberId } from '@/store/utils/subscribers';
 
 interface ChartSettingsWrapperProps {
   widgetId: string;
@@ -62,70 +63,19 @@ const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, s
   // Определяем isSubscribed на основе currentSubscription для синхронизации
   const isSubscribedFromSubscription = currentSubscription ? currentSubscription.isActive : false;
 
+  // The Chart widget owns its subscription (subscriber id widgetSubscriberId(widgetId)).
+  // It resubscribes on its own when timeframe or instrument change, so these
+  // handlers only update settings. Subscribing here started streams that
+  // nobody stopped once the drawer closed (#72).
+
   // Handler for timeframe change (only editable setting)
   const handleTimeframeChange = (newTimeframe: Timeframe) => {
-    // Остановить текущую подписку если есть
-    if (currentSubscription) {
-      const subscriberId = `widget-${widgetId}`;
-      unsubscribe(
-        subscriberId, 
-        exchange, 
-        symbol, 
-        'candles', 
-        timeframe, 
-        market
-      );
-    }
-
-    // Обновить только timeframe в widget store
     updateWidget(widgetId, { timeframe: newTimeframe });
-
-    // Если была активная подписка, перезапустить с новым timeframe
-    if (currentSubscription) {
-      const subscriberId = `widget-${widgetId}`;
-      setTimeout(async () => {
-        try {
-          updateWidget(widgetId, { isLoading: true, error: null });
-          
-          const result = await subscribe(
-            subscriberId, 
-            exchange, 
-            symbol, 
-            'candles', 
-            newTimeframe, 
-            market
-          );
-          
-          if (result.success) {
-            updateWidget(widgetId, { 
-              isSubscribed: true, 
-              isLoading: false 
-            });
-          } else {
-            updateWidget(widgetId, { 
-              error: result.error || 'Subscription failed',
-              isLoading: false 
-            });
-          }
-        } catch (error) {
-          updateWidget(widgetId, { 
-            error: error instanceof Error ? error.message : 'Subscription failed',
-            isLoading: false 
-          });
-        }
-      }, 100);
-    }
   };
 
   // Handlers для изменения настроек через groupStore
   const handleExchangeChange = (newExchange: string) => {
     if (!selectedGroup) return;
-
-    // Остановить текущую подписку если есть
-    if (currentSubscription) {
-      const subscriberId = `widget-${widgetId}`;
-      unsubscribe(subscriberId, exchange, symbol, 'candles', timeframe, market);
-    }
 
     // Обновить exchange в groupStore - это автоматически синхронизирует все компоненты
     const { updateGroup } = useGroupStore.getState();
@@ -140,12 +90,6 @@ const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, s
   const handleSymbolChange = (newSymbol: string) => {
     if (!selectedGroup) return;
 
-    // Остановить текущую подписку если есть
-    if (currentSubscription) {
-      const subscriberId = `widget-${widgetId}`;
-      unsubscribe(subscriberId, exchange, symbol, 'candles', timeframe, market);
-    }
-
     // Обновить tradingPair в groupStore
     const { updateGroup } = useGroupStore.getState();
     updateGroup(selectedGroup.id, {
@@ -158,12 +102,6 @@ const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, s
 
   const handleMarketChange = (newMarket: MarketType) => {
     if (!selectedGroup) return;
-
-    // Остановить текущую подписку если есть
-    if (currentSubscription) {
-      const subscriberId = `widget-${widgetId}`;
-      unsubscribe(subscriberId, exchange, symbol, 'candles', timeframe, market);
-    }
 
     // Обновить market в groupStore
     const { updateGroup } = useGroupStore.getState();
@@ -184,7 +122,7 @@ const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, s
     try {
       updateWidget(widgetId, { isLoading: true, error: null });
       
-      const subscriberId = `widget-${widgetId}`;
+      const subscriberId = widgetSubscriberId(widgetId);
       const result = await subscribe(
         subscriberId, 
         exchange, 
@@ -216,7 +154,7 @@ const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, s
   const handleUnsubscribe = () => {
     if (!isInstrumentSelected) return;
 
-    const subscriberId = `widget-${widgetId}`;
+    const subscriberId = widgetSubscriberId(widgetId);
     unsubscribe(
       subscriberId, 
       exchange, 

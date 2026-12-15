@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.5] - 2026-12-15
+
+### Fixed
+
+- Closing a Chart, Trades or Order Book settings drawer no longer leaves a market data stream running. The drawers subscribed under their own ids and never unsubscribed; they now act on the widget's own subscription, which the widget stops when it closes (#72).
+- The Unsubscribe button in Chart settings works again: it used an id the chart never subscribed with (#72).
+
 ## [3.3.4] - 2026-12-15
 
 ### Fixed
