@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.12] - 2026-12-15
+
+### Fixed
+
+- User Balances and Portfolio take one USD price per exchange and coin instead of one per balance amount. A live balance update no longer refetches tickers for every coin, the price cache no longer grows with each new amount (it holds only the coins on screen), and prices are fetched in an effect instead of during render.
+
 ## [3.8.11] - 2026-12-15
 
 ### Fixed

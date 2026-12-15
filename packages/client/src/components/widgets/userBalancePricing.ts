@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MarketType, Ticker } from '../../types/dataProviders';
 
 const USD_QUOTE_CURRENCIES = ['USDT', 'USDC', 'USD', 'BUSD'] as const;
@@ -36,23 +36,32 @@ export interface UsdPriceResult {
   stale?: boolean;
 }
 
-/** A widget's cached USD value for one (exchange, currency, amount). */
-export interface CachedUsdPrice extends UsdPriceResult {
+/** One asset's USD unit price, cached per (exchange, currency) (#87). */
+export interface UsdUnitPrice {
+  /** USD per unit; undefined when no listed USD market gave a usable bid. */
+  price?: number;
+  rate?: string;
+  stale?: boolean;
   /** First pricing in flight: nothing to show yet. */
   loading: boolean;
-  /** Re-pricing in flight: the previous value stays on screen. */
+  /** Re-pricing in flight: the previous price stays on screen. */
   refreshing?: boolean;
-  /** Date.now() when this value was priced. */
+  /** Date.now() when this price was taken. */
   pricedAt?: number;
 }
 
-/** A USD value older than this is re-priced from a fresh ticker (#80). */
+/** A balance's USD value as a widget shows it. */
+export interface UsdValue extends UsdPriceResult {
+  loading: boolean;
+}
+
+/** A USD price older than this is re-priced from a fresh ticker (#80). */
 export const USD_PRICE_TTL_MS = 60_000;
 
 export const STALE_PRICE_HINT = 'Price refresh failed: showing the last known price (up to 10 minutes old)';
 
-/** True when a cached value must be (re)priced: never priced, or expired and not already in flight. */
-export const needsUsdReprice = (entry: CachedUsdPrice | undefined, now = Date.now()): boolean =>
+/** True when a cached price must be (re)taken: never priced, or expired and not already in flight. */
+export const needsUsdReprice = (entry: UsdUnitPrice | undefined, now = Date.now()): boolean =>
   !entry || (!entry.loading && !entry.refreshing && now - (entry.pricedAt ?? 0) >= USD_PRICE_TTL_MS);
 
 /**
@@ -159,4 +168,101 @@ export const resolveListedUsdPrice = async ({
   }
 
   return {};
+};
+
+export const usdPriceKey = (exchange: string, currency: string): string =>
+  `${exchange.toLowerCase()}:${currency.toUpperCase()}`;
+
+/** The keys to (re)price now: missing or expired, and not already in flight. */
+export const keysToPrice = (
+  keys: Iterable<string>,
+  prices: ReadonlyMap<string, UsdUnitPrice>,
+  inFlight: ReadonlySet<string>,
+  now = Date.now(),
+): string[] => [...keys].filter((key) => !inFlight.has(key) && needsUsdReprice(prices.get(key), now));
+
+/** A balance's USD value from its asset's unit price: stablecoins 1:1, else amount × price. */
+export const usdValueOf = (currency: string, amount: number, price: UsdUnitPrice | undefined): UsdValue => {
+  const direct = getDirectUsdValue(currency, amount);
+  if (direct) return { ...direct, loading: false };
+  if (!price || price.loading) return { loading: true };
+  return {
+    value: price.price !== undefined ? amount * price.price : undefined,
+    rate: price.rate,
+    ...(price.stale ? { stale: true } : {}),
+    loading: false,
+  };
+};
+
+/**
+ * USD unit prices for the assets a widget shows, keyed by usdPriceKey(). Prices
+ * are taken in an effect, never during render, once per (exchange, currency):
+ * a balance change does not refetch, since its value is amount × price. Every
+ * price is re-taken after USD_PRICE_TTL_MS while the old one stays on screen,
+ * and prices of assets no longer shown are dropped, so the cache stays bounded
+ * by the asset list (#80, #87).
+ */
+export const useUsdUnitPrices = (
+  assets: ReadonlyArray<{ exchange: string; currency: string }>,
+  getListedSpotMarkets: ListedSpotMarketLoader,
+  getTickerWithRefresh: GetTickerWithRefresh,
+): ReadonlyMap<string, UsdUnitPrice> => {
+  const [prices, setPrices] = useState<ReadonlyMap<string, UsdUnitPrice>>(() => new Map());
+  const pricesRef = useRef(prices);
+  pricesRef.current = prices;
+  const inFlight = useRef(new Set<string>());
+  const clock = useUsdRepriceClock();
+
+  const wanted = useMemo(() => {
+    const byKey = new Map<string, { exchange: string; currency: string }>();
+    for (const asset of assets) {
+      if (!DIRECT_USD_EQUIVALENTS.has(asset.currency.toUpperCase())) {
+        byKey.set(usdPriceKey(asset.exchange, asset.currency), asset);
+      }
+    }
+    return byKey;
+  }, [assets]);
+  // Content key: a new balance array with the same assets does not re-run the effect.
+  const wantedKey = [...wanted.keys()].sort().join('|');
+
+  useEffect(() => {
+    setPrices((prev) => {
+      if ([...prev.keys()].every((key) => wanted.has(key))) return prev;
+      return new Map([...prev].filter(([key]) => wanted.has(key)));
+    });
+
+    const due = keysToPrice(wanted.keys(), pricesRef.current, inFlight.current);
+    if (due.length === 0) return;
+
+    setPrices((prev) => {
+      const next = new Map(prev);
+      for (const key of due) {
+        const old = prev.get(key);
+        next.set(key, old ? { ...old, refreshing: true } : { loading: true });
+      }
+      return next;
+    });
+
+    for (const key of due) {
+      const asset = wanted.get(key);
+      if (!asset) continue;
+      inFlight.current.add(key);
+      resolveListedUsdPrice({ ...asset, amount: 1, getListedSpotMarkets, getTickerWithRefresh })
+        .catch((): UsdPriceResult => ({}))
+        .then((result) => {
+          inFlight.current.delete(key);
+          setPrices((prev) => new Map(prev).set(key, {
+            price: result.value,
+            rate: result.rate,
+            ...(result.stale ? { stale: true } : {}),
+            loading: false,
+            pricedAt: Date.now(),
+          }));
+        });
+    }
+    // `wanted` follows `assets` identity; `wantedKey` is its content.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedKey, clock, getListedSpotMarkets, getTickerWithRefresh]);
+
+  return prices;
 };
