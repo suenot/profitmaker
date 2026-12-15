@@ -69,9 +69,42 @@ export class AuthAccountsError extends Error {
 // Keyed by (ssoUserId|credentialId|want). TTL ≤60s keeps a tight blast radius if
 // a grant is revoked while caching: at most one minute of stale access. Cached
 // values hold plaintext keys IN MEMORY ONLY — never persisted, never logged.
+// Expired entries are pruned on access, before an insert into a full cache and by
+// a periodic sweep (index.ts), so key material does not outlive its TTL for long.
 const CRED_TTL_MS = 60_000;
+// Hard cap: a burst of distinct (user|credential|want) keys cannot pile up plaintext
+// key material. When full, the oldest insert is evicted first (Map insertion order).
+const CRED_CACHE_MAX = 500;
 interface CacheEntry { value: ResolvedCredentials; expiresAt: number; }
 const credCache = new Map<string, CacheEntry>();
+
+/** Drop expired entries; returns how many were removed. */
+export function sweepCredentialCache(now: number = Date.now()): number {
+  let removed = 0;
+  for (const [key, entry] of credCache) {
+    if (entry.expiresAt <= now) {
+      credCache.delete(key);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+/** Number of cached entries (tests and diagnostics; never exposes values). */
+export function credentialCacheSize(): number {
+  return credCache.size;
+}
+
+function cacheCredentials(key: string, value: ResolvedCredentials): void {
+  credCache.delete(key); // re-insert at the end so eviction follows fetch order
+  if (credCache.size >= CRED_CACHE_MAX) sweepCredentialCache();
+  while (credCache.size >= CRED_CACHE_MAX) {
+    const oldest = credCache.keys().next().value;
+    if (oldest === undefined) break;
+    credCache.delete(oldest);
+  }
+  credCache.set(key, { value, expiresAt: Date.now() + CRED_TTL_MS });
+}
 
 function cacheKey(ssoUserId: string, credentialId: string, want: AccessWant): string {
   return `${ssoUserId}|${credentialId}|${want}`;
@@ -111,7 +144,10 @@ export async function fetchCredentials(args: {
 
   const key = cacheKey(ssoUserId, credentialId, want);
   const hit = credCache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return hit.value;
+  if (hit) {
+    if (hit.expiresAt > Date.now()) return hit.value;
+    credCache.delete(key); // prune on access
+  }
 
   let res: Response;
   try {
@@ -183,7 +219,7 @@ export async function fetchCredentials(args: {
     ownerUserId: payload.owner_user_id || '',
   };
 
-  credCache.set(key, { value, expiresAt: Date.now() + CRED_TTL_MS });
+  cacheCredentials(key, value);
   return value;
 }
 
