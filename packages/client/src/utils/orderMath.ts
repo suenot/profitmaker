@@ -125,6 +125,35 @@ export function notionalValue(amount: number, price: number): number {
   return Number((amount * price).toFixed(8));
 }
 
+/** Taker fee assumed when the venue reports none (0.1%, the common spot rate). */
+export const DEFAULT_TAKER_FEE_RATE = 0.001;
+
+/** The venue's taker fee rate, or the default when it is missing or invalid. */
+export function feeRateOrDefault(rate: number | undefined | null): number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? rate : DEFAULT_TAKER_FEE_RATE;
+}
+
+/**
+ * Quote a BUY must hold: notional plus the taker fee. Venues that charge the
+ * fee in quote reject a full-balance buy without this headroom; on venues that
+ * take it from the received base it only leaves a fee-sized margin unused.
+ */
+export function buyCostWithFee(notional: number, feeRate: number): number {
+  if (!Number.isFinite(notional) || notional <= 0) return 0;
+  return Number((notional * (1 + Math.max(0, feeRate))).toFixed(8));
+}
+
+/**
+ * Largest BUY amount the quote balance pays for, fee included, floored onto
+ * the lot grid so the result is a size the venue accepts as is.
+ */
+export function maxBuyAmount(available: number, price: number, feeRate: number, stepSize?: number): number {
+  if (!Number.isFinite(available) || available <= 0 || !Number.isFinite(price) || price <= 0) return 0;
+  const raw = available / (price * (1 + Math.max(0, feeRate)));
+  const step = safeStep(stepSize);
+  return step ? roundToStep(raw, step, 'floor') : raw;
+}
+
 /**
  * Idempotency key for a single submit attempt. Regenerated per attempt and
  * reused across retries of that attempt so a duplicated request can be deduped

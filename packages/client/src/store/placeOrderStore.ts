@@ -11,7 +11,7 @@ import type {
   OrderValidationRules,
   MarketConstraints
 } from '../types/orders';
-import { roundToStep, safeStep, notionalValue, generateClientOrderId } from '../utils/orderMath';
+import { roundToStep, safeStep, notionalValue, feeRateOrDefault, buyCostWithFee, maxBuyAmount, generateClientOrderId } from '../utils/orderMath';
 
 /**
  * Balances needed to validate BOTH sides of an order. A buy spends quote
@@ -257,7 +257,7 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
           message: 'Market data unavailable — cannot validate this order',
         });
       } else {
-        const { symbol: constraints, balance, marketPrice, balanceLoaded } = validationRules;
+        const { symbol: constraints, balance, marketPrice, balanceLoaded, takerFeeRate } = validationRules;
 
         if (formData.amount < constraints.minQty) {
           errors.push({
@@ -318,11 +318,13 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
           // where available is still 0 because nothing has been fetched yet.
           if (balanceLoaded) {
             if (side === 'buy') {
-              // A buy spends quote.
-              if (notional > balance.available) {
+              // A buy spends quote: notional plus the taker fee, so a
+              // full-balance buy does not bounce at the venue (#76).
+              const required = buyCostWithFee(notional, feeRateOrDefault(takerFeeRate));
+              if (required > balance.available) {
                 errors.push({
                   field: 'amount',
-                  message: `Insufficient ${balance.currency}. Order needs ${notional}, available ${balance.available}`,
+                  message: `Insufficient ${balance.currency}. Order needs ${required} including the fee, available ${balance.available}`,
                 });
               }
             } else {
@@ -373,14 +375,14 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
       }
 
       const estimatedCost = notionalValue(formData.amount, price);
-      const feeRate = typeof takerFeeRate === 'number' && takerFeeRate >= 0 ? takerFeeRate : 0.001;
+      const feeRate = feeRateOrDefault(takerFeeRate);
       const commission = Number((estimatedCost * feeRate).toFixed(8));
 
-      // Max size is side-dependent: a buy is capped by the quote budget, a sell
-      // by the base holding.
+      // Max size is side-dependent: a buy is capped by the quote budget after
+      // the fee, a sell by the base holding.
       const maxAmount = formData.side === 'sell'
         ? Math.min(constraints.maxQty, balance.baseAvailable ?? 0)
-        : Math.min(constraints.maxQty, balance.available / price);
+        : Math.min(constraints.maxQty, maxBuyAmount(balance.available, price, feeRate, constraints.stepSize));
 
       const estimate: OrderEstimate = {
         estimatedCost,

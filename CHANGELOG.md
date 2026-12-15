@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.4] - 2026-12-15
+
+### Fixed
+
+- Order Form: a buy now has to cover its notional plus the taker fee (the venue rate, 0.1% when unknown), and the buy Max size is computed after the fee and floored to the lot step. Full-balance buys no longer pass the form and then bounce at the exchange with insufficient funds.
+
 ## [3.8.3] - 2026-12-15
 
 ### Fixed

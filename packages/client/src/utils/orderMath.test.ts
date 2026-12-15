@@ -10,6 +10,9 @@ import {
   isDecimalDraft,
   parseDecimalDraft,
   formatDecimal,
+  feeRateOrDefault,
+  buyCostWithFee,
+  maxBuyAmount,
 } from './orderMath';
 
 describe('decimalPlaces', () => {
@@ -185,5 +188,25 @@ describe('decimal drafts', () => {
     expect(formatDecimal(65000)).toBe('65000');
     expect(formatDecimal(0)).toBe('');
     expect(formatDecimal(undefined)).toBe('');
+  });
+});
+
+describe('fee headroom helpers (#76)', () => {
+  it('falls back to the default rate only when the venue gives none', () => {
+    expect(feeRateOrDefault(undefined)).toBe(0.001);
+    expect(feeRateOrDefault(-1)).toBe(0.001);
+    expect(feeRateOrDefault(0)).toBe(0);
+    expect(feeRateOrDefault(0.00075)).toBe(0.00075);
+  });
+
+  it('adds the fee to the buy cost without float noise', () => {
+    expect(buyCostWithFee(870, 0.001)).toBe(870.87);
+    expect(buyCostWithFee(0, 0.001)).toBe(0);
+  });
+
+  it('floors the max buy onto the lot grid after the fee', () => {
+    expect(maxBuyAmount(100000, 87000, 0.001, 0.0001)).toBe(1.1482);
+    expect(maxBuyAmount(100, 0, 0.001, 0.0001)).toBe(0);
+    expect(maxBuyAmount(1000, 100, 0, undefined)).toBe(10);
   });
 });

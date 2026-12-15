@@ -133,6 +133,35 @@ describe('validateOrder — per-side balance', () => {
   });
 });
 
+describe('validateOrder — fee headroom (#76)', () => {
+  it('blocks a full-balance BUY that leaves no room for the taker fee', async () => {
+    // 0.01 BTC * 87,000 = 870 USDT + 0.1% fee = 870.87 against exactly 870.
+    const rules = makeRules({ balance: { available: 870, currency: 'USDT', baseAvailable: 0, baseCurrency: 'BTC' } });
+    const errors = await setup({ amount: 0.01 }, rules).validateOrder(WIDGET, 'buy');
+    expect(messages(errors)).toContain('Order needs 870.87 including the fee');
+  });
+
+  it('uses the venue fee rate when it is known', async () => {
+    const rules = makeRules({
+      balance: { available: 870, currency: 'USDT', baseAvailable: 0, baseCurrency: 'BTC' },
+      takerFeeRate: 0,
+    });
+    const errors = await setup({ amount: 0.01 }, rules).validateOrder(WIDGET, 'buy');
+    expect(errors).toEqual([]);
+  });
+
+  it('sizes the BUY max so it still passes validation with the fee', async () => {
+    const store = setup({ amount: 0.01 });
+    const estimate = await store.calculateEstimate(WIDGET);
+    // 100,000 / (87,000 * 1.001) = 1.14827..., floored to the 0.0001 lot.
+    expect(estimate?.maxAmount).toBe(1.1482);
+    usePlaceOrderStore.getState().updateFormData(WIDGET, { amount: estimate!.maxAmount });
+    expect(await usePlaceOrderStore.getState().validateOrder(WIDGET, 'buy')).toEqual([]);
+    usePlaceOrderStore.getState().updateFormData(WIDGET, { amount: 1.1483 });
+    expect(messages(await usePlaceOrderStore.getState().validateOrder(WIDGET, 'buy'))).toContain('Insufficient USDT');
+  });
+});
+
 describe('validateOrder — minimum notional', () => {
   it('rejects an order below the exchange minimum notional', async () => {
     // 0.0001 BTC * 87,000 = 8.70 USDT, under the 10 USDT floor.
