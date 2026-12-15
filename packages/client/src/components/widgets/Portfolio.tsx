@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Loader2, RefreshCw, Wallet, User, ChevronRight } from 'lucide-react';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useBalanceMap } from '../../store/dataProviderSelectors';
 import { useUserStore } from '../../store/userStore';
 import { Balance, WalletType } from '../../types/dataProviders';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
@@ -62,7 +62,7 @@ function fmtUsd(n: number): string {
 }
 
 const PortfolioWidget: React.FC = () => {
-  const { initializeBalanceData, getBalance, getTickerWithRefresh } = useDataProviderStore();
+  const { initializeBalanceData, getTickerWithRefresh } = useDataProviderPick('initializeBalanceData', 'getTickerWithRefresh');
   const { users, activeUserId } = useUserStore();
   const activeUser = users.find(u => u.id === activeUserId);
 
@@ -136,12 +136,12 @@ const PortfolioWidget: React.FC = () => {
     return { value: undefined, loading: true };
   }, [usdValues, fetchUsdPrice]);
 
-  // Direct getBalance() in render keeps the zustand subscription live (same
-  // pattern as UserBalancesWidget) — do NOT memoize this away.
+  // useBalanceMap() re-renders this widget on balance writes only (#73).
+  const balanceMap = useBalanceMap();
   const flat: FlatBalance[] = [];
   accounts.forEach(account => {
     (['trading', 'funding'] as WalletType[]).forEach(wt => {
-      const data = getBalance(account.id, wt);
+      const data = balanceMap[account.id]?.[wt];
       data?.balances?.forEach((bal: Balance) => {
         if (bal.total > 0) {
           const usd = usdFor(bal.currency, bal.total, account.exchange);

@@ -4,7 +4,7 @@ import {
   ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Receipt, Percent,
 } from 'lucide-react';
 import { useUserStore } from '../../store/userStore';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 
 /**
  * Transaction History — real account ledger (deposits / withdrawals / transfers
@@ -85,7 +85,7 @@ function dateGroupLabel(ts: number): string {
 const TransactionHistoryWidget: React.FC = () => {
   const { users, activeUserId } = useUserStore();
   const activeUser = users.find(u => u.id === activeUserId);
-  const { fetchLedger } = useDataProviderStore();
+  const { fetchLedger } = useDataProviderPick('fetchLedger');
 
   // Central accounts: keys live server-side; every account with an id is
   // readable via the accountId flow (fetchLedger → want:'read').

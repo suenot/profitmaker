@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { Deal, DealsViewMode, DealTrade } from '../../types/deals';
 import { useDealsStore } from '../../store/dealsStore';
 import { useUserStore } from '../../store/userStore';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 import DealsList from './DealsList';
 import DealDetails from './DealDetails';
 
@@ -35,7 +35,7 @@ const DealsWidget: React.FC<DealsWidgetProps> = ({
   // into deals (group-by-symbol). The per-deal "Add Trades" picker (MyTradesWidget)
   // is the other live entry point.
   const { users, activeUserId } = useUserStore();
-  const { fetchMyTrades } = useDataProviderStore();
+  const { fetchMyTrades } = useDataProviderPick('fetchMyTrades');
 
   const handleSyncFromAccount = useCallback(async () => {
     const activeUser = users.find(u => u.id === activeUserId);

@@ -7,23 +7,22 @@ import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { Separator } from '../ui/separator';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { DataFetchMethod, DataType } from '../../types/dataProviders';
 import { Settings, Wifi, WifiOff, Clock, Activity, BarChart, Database } from 'lucide-react';
 
 const DataProviderSettingsWidgetInner: React.FC = () => {
-  const { 
-    dataFetchSettings, 
-    setDataFetchMethod, 
-    setRestInterval,
-    getActiveSubscriptionsList
-  } = useDataProviderStore();
+  const {
+    dataFetchSettings,
+    setDataFetchMethod,
+    setRestInterval
+  } = useDataProviderPick('dataFetchSettings', 'setDataFetchMethod', 'setRestInterval');
 
   const [tradesInterval, setTradesInterval] = useState(dataFetchSettings.restIntervals.trades.toString());
   const [candlesInterval, setCandlesInterval] = useState(dataFetchSettings.restIntervals.candles.toString());
   const [orderbookInterval, setOrderbookInterval] = useState(dataFetchSettings.restIntervals.orderbook.toString());
 
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const activeSubscriptions = useActiveSubscriptions();
 
   const handleMethodChange = async (method: DataFetchMethod) => {
     console.log(`🔄 Changing data fetch method to: ${method}...`);

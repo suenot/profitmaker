@@ -5,7 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { ArrowLeft, Search, User, TrendingUp, Check, RefreshCw } from 'lucide-react';
 import { Checkbox } from '../ui/checkbox';
 import { useUserStore } from '../../store/userStore';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 
 interface MyTrade {
   id: string;
@@ -46,7 +46,7 @@ const MyTradesWidget: React.FC<MyTradesWidgetProps> = ({
 
   // Real trade history via the accountId flow (private read, want='read').
   const { users, activeUserId } = useUserStore();
-  const { fetchMyTrades } = useDataProviderStore();
+  const { fetchMyTrades } = useDataProviderPick('fetchMyTrades');
   const [myTrades, setMyTrades] = useState<MyTrade[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

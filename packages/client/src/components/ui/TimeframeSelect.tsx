@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Clock } from 'lucide-react';
 import { Timeframe } from '../../types/dataProviders';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 
 // Mapping timeframes to display labels (CCXT format - lowercase)
 const TIMEFRAME_LABELS: Record<Timeframe, string> = {
@@ -33,7 +33,7 @@ const TimeframeSelect: React.FC<TimeframeSelectProps> = ({
   exchange,
   className = ''
 }) => {
-  const { getTimeframesForExchange } = useDataProviderStore();
+  const { getTimeframesForExchange } = useDataProviderPick('getTimeframesForExchange');
   
   // Get available timeframes for this exchange
   const availableTimeframes = useMemo(() => {

@@ -76,14 +76,27 @@ CCXT specific methods:
 
 ## 🔄 Usage
 
-Import and usage remains exactly the same:
+Components read the store through the selector hooks in `dataProviderSelectors.ts`.
+The store is written on every market-data tick, so `useDataProviderStore()` with no
+selector re-renders a component on every tick of every symbol:
 
 ```typescript
-import { useDataProviderStore } from './store/dataProviderStore';
+import {
+  useDataProviderPick,
+  useTradesSlice,
+  useActiveSubscriptions,
+} from './store/dataProviderSelectors';
 
-// In component
-const { subscribe, getCandles, setDataFetchMethod } = useDataProviderStore();
+// In component: actions and settings (re-render only when one of them changes)
+const { subscribe, unsubscribe } = useDataProviderPick('subscribe', 'unsubscribe');
+// Market data for one instrument (re-renders on this symbol's updates only)
+const trades = useTradesSlice(exchange, symbol, market);
+// The subscription list, instead of getActiveSubscriptionsList() in render
+const subscriptions = useActiveSubscriptions();
 ```
+
+Getters such as `getTrades()` read a snapshot and are for effects, intervals and
+callbacks, not for render.
 
 ## ⚡ New Architecture Benefits
 

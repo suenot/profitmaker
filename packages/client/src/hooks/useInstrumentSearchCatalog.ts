@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useDataProviderStore } from '../store/dataProviderStore';
+import { useDataProviderPick } from '../store/dataProviderSelectors';
 import { useUserStore } from '../store/userStore';
 import { useExchangesList } from './useExchangesList';
 import {
@@ -75,7 +75,7 @@ export const useInstrumentSearchCatalog = ({
     activeProviderId,
     getMarketsForExchange,
     getSymbolsForExchange,
-  } = useDataProviderStore();
+  } = useDataProviderPick('activeProviderId', 'getMarketsForExchange', 'getSymbolsForExchange');
   const { exchanges } = useExchangesList();
   const activeUser = users.find((user) => user.id === activeUserId);
   const providerKey = activeProviderId || 'default';

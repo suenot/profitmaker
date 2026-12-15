@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { Loader2, RefreshCw, Search, TrendingUp, TrendingDown, Wallet, User } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useBalanceMap } from '../../store/dataProviderSelectors';
 import { useUserStore, ExchangeAccount } from '../../store/userStore';
 import { useUserBalancesWidgetStore } from '../../store/userBalancesWidgetStore';
 import { MarketType, WalletType, Balance } from '../../types/dataProviders';
@@ -83,7 +83,7 @@ const useFailedBalanceAccounts = (widgetId: string): FailedBalanceAccount[] =>
 // Header actions component for the widget
 export const UserBalancesHeaderActions: React.FC<{ widgetId: string }> = ({ widgetId }) => {
   const { users, activeUserId } = useUserStore();
-  const { initializeBalanceData, updateBalance } = useDataProviderStore();
+  const { initializeBalanceData, updateBalance } = useDataProviderPick('initializeBalanceData', 'updateBalance');
   const [isRefreshing, setIsRefreshing] = useState(false);
   
   const activeUser = users.find(u => u.id === activeUserId);
@@ -172,17 +172,13 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
   widgetId = 'user-balances-widget'
 }) => {
   // Store integration
-  const { 
-    subscribe, 
-    unsubscribe, 
+  const {
+    subscribe,
     initializeBalanceData,
-    getBalance,
-    getActiveSubscriptionsList,
-    getOrderBook,
     getTickerWithRefresh,
     getSymbolsForExchange,
-    activeProviderId,
-  } = useDataProviderStore();
+    activeProviderId
+  } = useDataProviderPick('subscribe', 'initializeBalanceData', 'getTickerWithRefresh', 'getSymbolsForExchange', 'activeProviderId');
 
   // User store integration
   const { users, activeUserId } = useUserStore();
@@ -229,8 +225,11 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
 
 
 
-  // Get balances for all user accounts - CRITICAL: Direct call without useMemo to enable Zustand auto-subscription
-  const getAllBalances = () => {
+  // Balances for all user accounts. useBalanceMap() changes only on balance
+  // writes, so this list (and everything memoized on it) is rebuilt when a
+  // balance or the account list changes, not on every market tick (#73).
+  const balanceMap = useBalanceMap();
+  const allBalances = useMemo(() => {
     if (!activeUser?.accounts) return [];
     
     const balances: Array<{
@@ -246,8 +245,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
       // Central accounts have no client-side keys; every listed account is
       // balance-readable server-side via the accountId flow.
       ['trading', 'funding'].forEach(walletType => {
-        // IMPORTANT: Direct call to getBalance() creates automatic Zustand subscription
-        const exchangeBalances = getBalance(account.id, walletType as WalletType);
+        const exchangeBalances = balanceMap[account.id]?.[walletType as WalletType];
 
         if (exchangeBalances?.balances && exchangeBalances.balances.length > 0) {
           balances.push({
@@ -263,10 +261,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
     });
     
     return balances;
-  };
-
-  // Execute the function directly in render to maintain Zustand subscription
-  const allBalances = getAllBalances();
+  }, [activeUser, balanceMap]);
 
   // Debug logging for balance subscription
   useEffect(() => {

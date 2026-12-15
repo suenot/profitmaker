@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from '../ui/switch';
 import { Textarea } from '../ui/textarea';
 import { Badge } from '../ui/badge';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick } from '../../store/dataProviderSelectors';
 import { useNotificationStore } from '../../store/notificationStore';
 import { DataProviderType, DataProvider } from '../../types/dataProviders';
 import { Plus, Settings, X, Edit, Save, Trash2 } from 'lucide-react';
@@ -31,7 +31,7 @@ const COMMON_EXCHANGES = [
 ];
 
 const DataProviderSetupWidgetInner: React.FC = () => {
-  const { createProvider, updateProvider, removeProvider, providers } = useDataProviderStore();
+  const { createProvider, updateProvider, removeProvider, providers } = useDataProviderPick('createProvider', 'updateProvider', 'removeProvider', 'providers');
   const { showSuccess, showError } = useNotificationStore();
   
   const [formData, setFormData] = useState<NewProviderFormData>({

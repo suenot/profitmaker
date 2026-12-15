@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useActionLock } from '../../hooks/useActionLock';
 import { Crosshair, Loader2, Lock, Unlock, MoveVertical } from 'lucide-react';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useOrderBookSlice, useTradesSlice } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import { useNotificationStore } from '../../store/notificationStore';
 import { executeOrder, cancelOrder } from '../../services/orderExecutionService';
@@ -75,14 +75,12 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
   const {
     subscribe,
     unsubscribe,
-    getOrderBook,
-    getTrades,
     initializeOrderBookData,
     initializeTradesData,
     fetchOpenOrders,
     fetchPositions,
-    fetchMyTrades,
-  } = useDataProviderStore();
+    fetchMyTrades
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'initializeOrderBookData', 'initializeTradesData', 'fetchOpenOrders', 'fetchPositions', 'fetchMyTrades');
   const { getGroupById, selectedGroupId: globalSelectedGroupId, getTransparentGroup } = useGroupStore();
   const showError = useNotificationStore((s) => s.showError);
   const showSuccess = useNotificationStore((s) => s.showSuccess);
@@ -187,8 +185,8 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
     return () => ro.disconnect();
   }, []);
 
-  const book = getOrderBook(exchange, symbol, market as any);
-  const trades = getTrades(exchange, symbol, market);
+  const book = useOrderBookSlice(exchange, symbol, market);
+  const trades = useTradesSlice(exchange, symbol, market);
 
   const bids = useMemo(
     () => ((book?.bids as Entry[]) || []).map(toLevel).filter(Boolean) as { price: number; amount: number }[],

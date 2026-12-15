@@ -7,7 +7,7 @@ import { Switch } from '../ui/switch';
 import { Separator } from '../ui/separator';
 import { Badge } from '../ui/badge';
 import { Filter, ArrowUp, ArrowDown, Settings2, Play, Pause, RefreshCw } from 'lucide-react';
-import { useDataProviderStore } from '../../store/dataProviderStore';
+import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
 import { useTradesWidgetsStore } from '../../store/tradesWidgetStore';
 import { WidgetStyleSettings } from './WidgetStyleSettings';
 import { useGroupStore } from '../../store/groupStore';
@@ -33,14 +33,11 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
   onSubscribe,
   onUnsubscribe
 }) => {
-  const { 
-    subscribe, 
-    unsubscribe, 
-    providers,
-    activeProviderId,
-    dataFetchSettings,
-    getActiveSubscriptionsList
-  } = useDataProviderStore();
+  const {
+    subscribe,
+    unsubscribe,
+    activeProviderId
+  } = useDataProviderPick('subscribe', 'unsubscribe', 'activeProviderId');
 
   // Widget store integration
   const { getWidget, updateWidget } = useTradesWidgetsStore();
@@ -74,7 +71,7 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
   const [autoScroll, setAutoScroll] = useState(true);
 
   // Get current subscription info
-  const activeSubscriptions = getActiveSubscriptionsList();
+  const activeSubscriptions = useActiveSubscriptions();
   const currentSubscription = activeSubscriptions.find(sub => 
     sub.key.exchange === exchange && 
     sub.key.symbol === symbol && 

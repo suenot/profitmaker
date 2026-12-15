@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useMemo, useState } from 'react';
-import { useDataProviderStore } from '../store/dataProviderStore';
+import { useDataProviderPick, useActiveSubscription, useCandlesSlice, useTradesSlice, useOrderBookSlice } from '../store/dataProviderSelectors';
 import {
   DataType,
   Timeframe,
@@ -12,7 +12,7 @@ const DEFAULT_MARKET: MarketType = 'spot';
 
 // NEW: Hook for provider-exchange mappings
 export const useProviderMappings = (exchanges: string[]) => {
-  const { getProviderExchangeMappings } = useDataProviderStore();
+  const { getProviderExchangeMappings } = useDataProviderPick('getProviderExchangeMappings');
 
   return useMemo(() => {
     return getProviderExchangeMappings(exchanges);
@@ -21,7 +21,7 @@ export const useProviderMappings = (exchanges: string[]) => {
 
 // NEW: Hook for getting provider for specific exchange
 export const useProviderForExchange = (exchange: string) => {
-  const { getProviderForExchange } = useDataProviderStore();
+  const { getProviderForExchange } = useDataProviderPick('getProviderForExchange');
 
   return useMemo(() => {
     return getProviderForExchange(exchange);
@@ -39,18 +39,16 @@ export const useCandles = (
 ) => {
   const {
     activeProviderId,
-    activeSubscriptions,
-    getCandles,
     getSubscriptionKey,
     subscribe: subscribeToData,
     unsubscribe: unsubscribeFromData
-  } = useDataProviderStore();
+  } = useDataProviderPick('activeProviderId', 'getSubscriptionKey', 'subscribe', 'unsubscribe');
 
   const actualProviderId = providerId || activeProviderId;
   const [lastError, setLastError] = useState<string | null>(null);
   const subscriptionKey = getSubscriptionKey(exchange, symbol, 'candles', DEFAULT_TIMEFRAME, DEFAULT_MARKET, actualProviderId || undefined);
-  const subscription = activeSubscriptions[subscriptionKey];
-  const candleData = getCandles(exchange, symbol, DEFAULT_TIMEFRAME, DEFAULT_MARKET);
+  const subscription = useActiveSubscription(subscriptionKey);
+  const candleData = useCandlesSlice(exchange, symbol, DEFAULT_TIMEFRAME, DEFAULT_MARKET);
 
   const subscriptionId = useMemo(() =>
     `${actualProviderId || 'auto'}-${exchange}-${symbol}-candles-${dashboardId}-${widgetId}`,
@@ -131,18 +129,16 @@ export const useTrades = (
 ) => {
   const {
     activeProviderId,
-    activeSubscriptions,
     getSubscriptionKey,
-    getTrades,
     subscribe: subscribeToData,
     unsubscribe: unsubscribeFromData
-  } = useDataProviderStore();
+  } = useDataProviderPick('activeProviderId', 'getSubscriptionKey', 'subscribe', 'unsubscribe');
 
   const actualProviderId = providerId || activeProviderId;
   const [lastError, setLastError] = useState<string | null>(null);
   const subscriptionKey = getSubscriptionKey(exchange, symbol, 'trades', undefined, DEFAULT_MARKET, actualProviderId || undefined);
-  const subscription = activeSubscriptions[subscriptionKey];
-  const tradeData = getTrades(exchange, symbol, DEFAULT_MARKET);
+  const subscription = useActiveSubscription(subscriptionKey);
+  const tradeData = useTradesSlice(exchange, symbol, DEFAULT_MARKET);
 
   const subscriptionId = useMemo(() =>
     `${actualProviderId || 'auto'}-${exchange}-${symbol}-trades-${dashboardId}-${widgetId}`,
@@ -221,18 +217,16 @@ export const useOrderBook = (
 ) => {
   const {
     activeProviderId,
-    activeSubscriptions,
-    getOrderBook,
     getSubscriptionKey,
     subscribe: subscribeToData,
     unsubscribe: unsubscribeFromData
-  } = useDataProviderStore();
+  } = useDataProviderPick('activeProviderId', 'getSubscriptionKey', 'subscribe', 'unsubscribe');
 
   const actualProviderId = providerId || activeProviderId;
   const [lastError, setLastError] = useState<string | null>(null);
   const subscriptionKey = getSubscriptionKey(exchange, symbol, 'orderbook', undefined, DEFAULT_MARKET, actualProviderId || undefined);
-  const subscription = activeSubscriptions[subscriptionKey];
-  const orderBookData = getOrderBook(exchange, symbol, DEFAULT_MARKET);
+  const subscription = useActiveSubscription(subscriptionKey);
+  const orderBookData = useOrderBookSlice(exchange, symbol, DEFAULT_MARKET);
 
   const subscriptionId = useMemo(() =>
     `${actualProviderId || 'auto'}-${exchange}-${symbol}-orderbook-${dashboardId}-${widgetId}`,
@@ -367,7 +361,7 @@ export const useDataProviders = () => {
     addProvider,
     removeProvider,
     loading
-  } = useDataProviderStore();
+  } = useDataProviderPick('providers', 'activeProviderId', 'setActiveProvider', 'addProvider', 'removeProvider', 'loading');
 
   const providerList = useMemo(() => Object.values(providers), [providers]);
   const activeProvider = activeProviderId ? providers[activeProviderId] : null;
@@ -388,7 +382,7 @@ export const useConnectionStats = () => {
   const {
     activeSubscriptions,
     forceCloseSubscription
-  } = useDataProviderStore();
+  } = useDataProviderPick('activeSubscriptions', 'forceCloseSubscription');
 
   const stats = useMemo(() => {
     const subscriptionList = Object.entries(activeSubscriptions).map(([id, subscription]) => ({
@@ -416,7 +410,7 @@ export const useConnectionStats = () => {
 
 // Hook for checking exchange availability
 export const useExchangeSupport = (exchangeId: string) => {
-  const { providers } = useDataProviderStore();
+  const { providers } = useDataProviderPick('providers');
 
   return useMemo(() => {
     const supportingProviders = Object.values(providers).filter(provider => {
