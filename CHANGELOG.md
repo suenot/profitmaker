@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-15
+
+### Changed
+
+- Order Form: when its group is retargeted to another symbol (from the UI or by an agent through MCP), the amount and absolute prices typed for the previous symbol are cleared and an amber notice says so. A half-filled order can no longer be sent on the wrong instrument.
+- MCP: `dashboards_delete` now requires `confirm: true` and its description tells the agent to ask the user first; the CLI gets a matching `--confirm` flag.
+- MCP: `groups_set_group_context`, `groups_assign_widget` and `ui_set_widget_settings` descriptions warn that they change what the user is trading on and ask the agent to check with the user first.
+
 ## [3.6.1] - 2026-12-15
 
 ### Security

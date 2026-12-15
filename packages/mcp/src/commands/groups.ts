@@ -33,7 +33,7 @@ export const groupCommands: Command[] = [
 
   defineCommand({
     name: 'groups_set_group_context',
-    description: "Change a group's instrument context (exchange/market/tradingPair). EVERY widget bound to this group retargets live — chart, order book and trades all resubscribe to the new symbol.",
+    description: "Change a group's instrument context (exchange/market/tradingPair). EVERY widget bound to this group retargets live — chart, order book and trades all resubscribe to the new symbol. An Order Form bound to the group switches too and clears any amount and prices the user had typed. Ask the user before retargeting a group they are trading on.",
     input: z.object({
       groupId: z.string(),
       tradingPair: z.string().optional(),
@@ -49,7 +49,7 @@ export const groupCommands: Command[] = [
 
   defineCommand({
     name: 'groups_assign_widget',
-    description: 'Bind a widget to a group so it follows that group\'s instrument context.',
+    description: 'Bind a widget to a group so it follows that group\'s instrument context. Binding an Order Form retargets it to the group\'s instrument and clears any amount and prices typed in it.',
     input: z.object({ widgetId: z.string(), groupId: z.string() }),
     run: async ({ api }, { widgetId, groupId }) => {
       const r = await api.put(`/api/widgets/${widgetId}`, { groupId });

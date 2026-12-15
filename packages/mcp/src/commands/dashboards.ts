@@ -56,9 +56,14 @@ export const dashboardCommands: Command[] = [
 
   defineCommand({
     name: 'dashboards_delete',
-    description: 'Delete a dashboard and all of its widgets (cascades). The tab disappears live.',
-    input: DashboardId,
-    run: async ({ api }, { dashboardId }) => {
+    description: 'Delete a dashboard and all of its widgets (cascades, no undo). The tab disappears live. Ask the user first and pass confirm: true only after they approve.',
+    input: DashboardId.extend({
+      confirm: z.boolean().describe('Must be true: set it only after the user explicitly approved this deletion.'),
+    }),
+    run: async ({ api }, { dashboardId, confirm }) => {
+      if (confirm !== true) {
+        throw new Error('dashboards_delete deletes the dashboard and all its widgets with no undo: ask the user, then call again with confirm: true.');
+      }
       await api.delete(`/api/dashboards/${dashboardId}`);
       return { success: true, id: dashboardId };
     },

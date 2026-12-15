@@ -24,7 +24,7 @@ export const uiCommands: Command[] = [
 
   defineCommand({
     name: 'ui_set_widget_settings',
-    description: 'Apply per-widget settings live (e.g. a chart timeframe). `settings` is free-form and the client maps it to that widget type\'s store. Requires a connected browser.',
+    description: 'Apply per-widget settings live (e.g. a chart timeframe). `settings` is free-form and the client maps it to that widget type\'s store. Requires a connected browser. The change is immediate and has no undo here: ask the user before changing a widget they are working in.',
     input: z.object({
       widgetId: z.string(),
       widgetType: z.string().describe('e.g. chart, orderbook, trades'),

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useEffect, useMemo, useCallback, useRef, useState } from 'react';
 import { ChevronDown, AlertCircle, AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { usePlaceOrderStore } from '../../store/placeOrderStore';
 import type { ExtendedOrderValidationRules } from '../../store/placeOrderStore';
@@ -7,7 +7,7 @@ import { useDataProviderPick, useTickerSlice, useBalanceSlice } from '../../stor
 import { useOrderFormWidgetStore } from '../../store/orderFormWidgetStore';
 import { getMarketConstraints } from '../../services/orderExecutionService';
 import { formatPrice, formatVolume } from '../../utils/formatters';
-import { safeStep, generateClientOrderId } from '../../utils/orderMath';
+import { safeStep, generateClientOrderId, retargetReset } from '../../utils/orderMath';
 import type { OrderType, OrderSide } from '../../types/orders';
 import type { MarketType } from '../../types/dataProviders';
 
@@ -124,12 +124,32 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initializeWidget, updateFormData, widgetId, currentGroupId]);
 
-  // Update form symbol when group changes
+  // Update form symbol when group changes. If the form already held a symbol, the
+  // instrument changed under it (a group retarget from the UI or an agent via MCP):
+  // amount and absolute prices were typed for the previous symbol, so they are
+  // cleared and the user is told, instead of being submitted on the new one.
+  const [retargetNotice, setRetargetNotice] = useState<string | null>(null);
   useEffect(() => {
-    if (isInstrumentSelected && symbol !== formData.symbol) {
+    if (!isInstrumentSelected || symbol === formData.symbol) return;
+    const previous = formData.symbol;
+    if (!previous) {
       updateFormData(widgetId, { symbol });
+      return;
     }
-  }, [isInstrumentSelected, symbol, formData.symbol, updateFormData, widgetId]);
+    const reset = retargetReset(formData, advancedOptions);
+    updateFormData(widgetId, { symbol, ...reset.form });
+    if (reset.advanced) updateAdvancedOptions(widgetId, reset.advanced);
+    setRetargetNotice(
+      reset.hadEntry ? `Instrument changed from ${previous} to ${symbol}. Amount and prices were cleared.` : null,
+    );
+    // formData / advancedOptions are read only at the moment the symbol changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInstrumentSelected, symbol, formData.symbol, updateFormData, updateAdvancedOptions, widgetId]);
+
+  // The notice has done its job once the user enters a new amount.
+  useEffect(() => {
+    if (retargetNotice && formData.amount > 0) setRetargetNotice(null);
+  }, [retargetNotice, formData.amount]);
 
   // Load market constraints when instrument changes
   useEffect(() => {
@@ -410,6 +430,21 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
           </div>
         </div>
       ) : null}
+
+      {retargetNotice && (
+        <div role="status" className="bg-amber-500/20 border border-amber-500/30 p-3 rounded-md mb-4 flex items-start gap-2">
+          <AlertTriangle size={16} className="text-amber-400 mt-0.5 shrink-0" />
+          <div className="text-sm text-amber-300 flex-1">{retargetNotice}</div>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            className="text-terminal-muted hover:text-terminal-text"
+            onClick={() => setRetargetNotice(null)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {/* Order type tabs */}
       <div className="mb-4">

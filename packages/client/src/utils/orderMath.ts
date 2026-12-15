@@ -1,3 +1,4 @@
+import type { OrderFormData, AdvancedOrderOptions } from '../types/orders';
 /**
  * Money math for order entry.
  *
@@ -142,4 +143,34 @@ export function generateClientOrderId(): string {
     out += Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
   }
   return out.slice(0, 32);
+}
+
+/**
+ * What to reset when the instrument changes under an order form that already
+ * held a symbol (a group retarget, from the UI or an agent via MCP). Amount and
+ * absolute prices were typed for the previous symbol; submitting them on the
+ * new one is a wrong-symbol order. Percentage-based stop-loss / take-profit stay.
+ * `hadEntry` tells whether anything typed was actually dropped.
+ */
+export function retargetReset(
+  form: Pick<OrderFormData, 'amount' | 'price' | 'stopPrice' | 'takeProfitPrice' | 'stopLossPrice'>,
+  advanced?: AdvancedOrderOptions | null,
+): { form: Partial<OrderFormData>; advanced: Partial<AdvancedOrderOptions> | null; hadEntry: boolean } {
+  const sl = advanced?.stopLoss;
+  const tp = advanced?.takeProfit;
+  const advHadPrice = !!(sl?.price || sl?.trailingAmount || tp?.price);
+  const hadEntry =
+    !!(form.amount && form.amount > 0) ||
+    !!(form.price || form.stopPrice || form.takeProfitPrice || form.stopLossPrice) ||
+    advHadPrice;
+  return {
+    form: { amount: 0, price: undefined, stopPrice: undefined, takeProfitPrice: undefined, stopLossPrice: undefined },
+    advanced: advHadPrice
+      ? {
+          ...(sl ? { stopLoss: { ...sl, price: undefined, trailingAmount: undefined } } : {}),
+          ...(tp ? { takeProfit: { ...tp, price: undefined } } : {}),
+        }
+      : null,
+    hadEntry,
+  };
 }
