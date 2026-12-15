@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+type Handler = (...args: unknown[]) => void;
+
+class FakeSocket {
+  handlers: Record<string, Handler[]> = {};
+  ioHandlers: Record<string, Handler[]> = {};
+  emitted: Array<[string, unknown]> = [];
+  connected = false;
+  connectCalls = 0;
+  io = { on: (ev: string, fn: Handler) => { (this.ioHandlers[ev] ??= []).push(fn); } };
+  on(ev: string, fn: Handler) { (this.handlers[ev] ??= []).push(fn); return this; }
+  emit(ev: string, data?: unknown) { this.emitted.push([ev, data]); return this; }
+  connect() { this.connectCalls++; this.open(); return this; }
+  open() { this.connected = true; this.fire('connect'); }
+  fire(ev: string, ...args: unknown[]) { for (const fn of this.handlers[ev] ?? []) fn(...args); }
+  authTokens() { return this.emitted.filter(([ev]) => ev === 'authenticate').map(([, d]) => (d as { token?: string }).token); }
+}
+
+const h = vi.hoisted(() => ({ token: 'jwt-day-1' as string | undefined, socket: null as unknown }));
+
+vi.mock('socket.io-client', () => ({
+  io: () => {
+    h.socket = new FakeSocket();
+    return h.socket;
+  },
+}));
+vi.mock('@/services/ssoClient', () => ({ getSsoToken: () => h.token }));
+vi.mock('@/modules/api', () => ({ resolveServerBase: () => 'http://localhost:3001', resolveServerToken: () => undefined }));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })));
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('syncBridge socket auth (#82)', () => {
+  it('re-authenticates every connect with the current token and recovers after auth_error', async () => {
+    const { start, AUTH_RETRY_MS } = await import('./syncBridge');
+    start();
+    const s = h.socket as FakeSocket;
+
+    s.open();
+    expect(s.authTokens()).toEqual(['jwt-day-1']);
+
+    // Overnight the JWT is refreshed; a network blip reconnects the socket.
+    h.token = 'jwt-day-2';
+    s.connected = false;
+    s.fire('disconnect');
+    s.open();
+    expect(s.authTokens()).toEqual(['jwt-day-1', 'jwt-day-2']);
+
+    // The server rejects the token and drops the socket.
+    s.fire('auth_error', { error: 'Invalid token' });
+    s.connected = false;
+    vi.advanceTimersByTime(AUTH_RETRY_MS * 3);
+    expect(s.connectCalls).toBe(0); // same token: no pointless retries
+
+    h.token = 'jwt-after-login';
+    vi.advanceTimersByTime(AUTH_RETRY_MS);
+    expect(s.connectCalls).toBe(1);
+    expect(s.authTokens().at(-1)).toBe('jwt-after-login');
+
+    vi.advanceTimersByTime(AUTH_RETRY_MS * 3);
+    expect(s.connectCalls).toBe(1); // the retry stops once it fired
+  });
+});
