@@ -6,9 +6,27 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-15
+
 ### Added
 
 - Add the AssetFeed Mentions widget (#127, contributed by angelina-martynova): mentions per day and the sentiment index of the group's coin next to the chart, with a spike badge. It needs the user's own AssetFeed API key and says next to the key field that AssetFeed is a paid API whose free key has 100 credits a month. It refreshes once an hour and on demand, through the terminal server's proxy.
+- Add the Listing module (`modules/listing`, data from ListingAPIs): a live feed of new exchange listings with alerts and filters, 7- and 30-day trends by ticker and exchange, and a stats widget. Each user streams with a key minted for their own account, so usage is counted per user.
+- Let users hide modules for themselves in the Module Store. SSO admins manage modules through their role, an operator token can be entered in the store, and the Browse tab marks modules that are already installed.
+- Add theme presets with a picker, the marketmaker.cc look, appearance settings, and terminal presets that bundle a palette, window chrome and a widget layout.
+- Add a flat identity switcher with account management inline.
+- Show the status of each account in the trading data widgets. The server reports its egress IP, so it can be whitelisted when you create exchange API keys.
+- Ask for the access token again when the server rejects it.
+- Add a new getting-started path, guides, a configuration reference and a known-issues page to the docs.
+
+### Fixed
+
+- Keep the selected identity across a page reload, and reload module visibility before modules load after an identity switch.
+- Scroll the User Balances widget when its rows overflow.
+- Treat a 403 (invalid token) like a 401 in the token checks, and fall back to the server token for market data and the modules API in self-hosted setups.
+- Scaffold new modules into the workspace `modules/` folder by default in the CLI.
+- Reject the reserved module id `host` and guard mass-unregister of modules.
+- Restore the original terminal look and fix the stacking order of the user menu.
 
 ## [3.2.0] - 2026-08-20
 
