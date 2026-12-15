@@ -9,7 +9,7 @@ import type {
   LeverageMarketType,
   LeverageSetting,
 } from '@profitmaker/types';
-import { getCCXTInstance } from '../services/ccxtCache';
+import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 
 /**
  * Highest leverage a market allows, read from the metadata ccxt already loaded.
@@ -118,6 +118,46 @@ const WATCH_METHOD: Record<ServerWatchDataType, string> = {
   balance: 'watchBalance',
 };
 
+const UNWATCH_METHOD: Partial<Record<ServerWatchDataType, string>> = {
+  ticker: 'unWatchTicker',
+  trades: 'unWatchTrades',
+  orderbook: 'unWatchOrderBook',
+  ohlcv: 'unWatchOHLCV',
+};
+
+interface WatchChannel {
+  dataType: ServerWatchDataType;
+  symbol: string;
+  timeframe?: string;
+}
+
+const channelKey = ({ dataType, symbol, timeframe }: WatchChannel): string =>
+  JSON.stringify([dataType, symbol, timeframe ?? null]);
+
+/**
+ * Consumers per exchange-side channel, per ccxt instance. The public instance
+ * is shared by every socket, so one socket leaving must not stop a channel
+ * another socket still reads: the channel is unwatched when its last consumer
+ * is disposed (#70).
+ */
+const channelConsumers = new WeakMap<object, Map<string, number>>();
+
+/**
+ * Stop one exchange-side channel. Exchanges whose ccxt class has no unWatch*
+ * for this type keep the channel until the instance closes; that is ccxt's
+ * limit, not ours.
+ */
+async function unwatchChannel(ex: any, { dataType, symbol, timeframe }: WatchChannel): Promise<void> {
+  const method = UNWATCH_METHOD[dataType];
+  if (!method || !ex.has?.[method] || typeof ex[method] !== 'function') return;
+  try {
+    if (dataType === 'ohlcv') await ex.unWatchOHLCV(symbol, timeframe);
+    else await ex[method](symbol);
+  } catch (error) {
+    console.warn(`Failed to ${method} ${symbol} on ${ex.id}:`, error);
+  }
+}
+
 /**
  * Built-in 'ccxt' provider. Thin wrapper over the existing ccxtCache so the
  * default data/trading path is byte-for-byte what it was before the registry
@@ -127,6 +167,22 @@ const WATCH_METHOD: Record<ServerWatchDataType, string> = {
 function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance {
   // Lazily resolve the cached ccxt instance; one promise per request config.
   const instanceP = getCCXTInstance(config);
+
+  // Streaming state. Only watch() leases: REST callers never dispose, so a
+  // lease taken at create() would pin every instance forever.
+  let streamP: Promise<any> | undefined;
+  const watched = new Map<string, WatchChannel>();
+  let disposed = false;
+
+  const streamInstance = (): Promise<any> => {
+    if (!streamP) {
+      const p = getCCXTInstance(config, { lease: true });
+      streamP = p;
+      // A failed creation holds no lease; let the next watch() retry it.
+      p.catch(() => { if (streamP === p) streamP = undefined; });
+    }
+    return streamP;
+  };
 
   const trading: ServerProviderTrading = {
     async createOrder(symbol, type, side, amount, price, params) {
@@ -322,15 +378,52 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return ex.markets?.[symbol] ?? null;
     },
     async watch(dataType, symbol, timeframe) {
-      const ex = await instanceP;
+      if (disposed) throw new Error('Provider instance disposed');
+      // The leased instance: cache eviction and expiry skip it while a stream
+      // reads from it.
+      const ex = await streamInstance();
+      // dispose() may have run during the await; watching now would open a
+      // channel nothing releases.
+      if (disposed) throw new Error('Provider instance disposed');
       const method = WATCH_METHOD[dataType];
       if (!ex.has?.[method]) throw new Error(`${ex.id} does not support ${method}`);
-      if (dataType === 'ohlcv') {
-        if (!timeframe) throw new Error('Timeframe is required for OHLCV subscription');
-        return ex.watchOHLCV(symbol, timeframe);
+      if (dataType === 'ohlcv' && !timeframe) throw new Error('Timeframe is required for OHLCV subscription');
+
+      const channel: WatchChannel = { dataType, symbol, timeframe: dataType === 'ohlcv' ? timeframe : undefined };
+      const key = channelKey(channel);
+      if (!watched.has(key)) {
+        watched.set(key, channel);
+        let counts = channelConsumers.get(ex);
+        if (!counts) channelConsumers.set(ex, (counts = new Map()));
+        counts.set(key, (counts.get(key) ?? 0) + 1);
       }
+
+      if (dataType === 'ohlcv') return ex.watchOHLCV(symbol, timeframe);
       if (dataType === 'balance') return ex.watchBalance();
       return ex[method](symbol);
+    },
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (!streamP) return; // never streamed: no lease, no channels
+      const ex = await streamP.catch(() => null);
+      if (!ex) return;
+
+      const counts = channelConsumers.get(ex);
+      const idle: WatchChannel[] = [];
+      for (const [key, channel] of watched) {
+        const left = (counts?.get(key) ?? 1) - 1;
+        if (left > 0) counts!.set(key, left);
+        else {
+          counts?.delete(key);
+          idle.push(channel);
+        }
+      }
+      watched.clear();
+
+      // Drop the lease but keep the shared instance cached (see releaseCCXTInstance).
+      await releaseCCXTInstance(config, ex, { close: false });
+      await Promise.all(idle.map((channel) => unwatchChannel(ex, channel)));
     },
     supportsWatch(dataType) {
       // Capability is per-instance; resolved when the instance is awaited. We

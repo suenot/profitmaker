@@ -79,7 +79,11 @@ export interface ServerProviderInstance {
   /** Optional authenticated trading; absent ⇒ provider is read-only. */
   trading?: ServerProviderTrading;
 
-  /** Release any resources (sockets, native handles). Optional. */
+  /**
+   * Release any resources (sockets, native handles). Optional. The stream layer
+   * calls it when the subscription that resolved this instance stops, so a
+   * provider releases that consumer's exchange-side channels here.
+   */
   dispose?(): Promise<void> | void;
 }
 

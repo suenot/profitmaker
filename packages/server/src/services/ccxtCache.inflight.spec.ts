@@ -54,6 +54,15 @@ describe('getCCXTInstance — in-flight coalescing', () => {
     expect(await getCCXTInstance(config)).not.toBe(first); // last lease gone: replaced
   });
 
+  it('keeps the instance cached when the last lease is released with close: false', async () => {
+    const { spy, release } = gatedLoadMarkets();
+    release();
+    const first = await getCCXTInstance(config, { lease: true });
+    await releaseCCXTInstance(config, first, { close: false });
+    expect(await getCCXTInstance(config)).toBe(first);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   it('does not keep a finished creation in flight: a later miss builds a new instance', async () => {
     const { spy, release } = gatedLoadMarkets();
     release();

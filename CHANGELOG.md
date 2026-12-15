@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.7] - 2026-12-15
+
+### Fixed
+
+- Unsubscribing from a market-data stream now stops it on the exchange. Before, every symbol ever watched stayed subscribed on the shared ccxt instance for the life of the process. A channel shared by several sockets stops when its last reader leaves; exchanges whose ccxt class has no `unWatch*` (okx, kraken, bitget in ccxt 4.5.74) keep the channel until the instance closes (#70).
+- Public market-data streams now hold a lease on their ccxt instance, so cache eviction and the 24h expiry no longer close an instance under live subscribers. Releasing the last stream keeps the shared instance cached, so switching instruments does not reload markets (#70).
+
 ## [3.3.6] - 2026-12-15
 
 ### Fixed
