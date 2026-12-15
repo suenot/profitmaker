@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.2] - 2026-12-15
+
+### Fixed
+
+- A saved workspace with one broken widget no longer comes back empty. On load the invalid widget (or a dashboard without an id) is dropped, everything else is kept, the raw saved state is copied to localStorage `dashboard-store.backup`, and the console says what was dropped and why. Entries missing the deprecated widget `title` or dashboard dates are repaired instead of rejected.
+
 ## [3.8.1] - 2026-12-15
 
 ### Fixed

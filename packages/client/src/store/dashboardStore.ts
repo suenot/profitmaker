@@ -12,6 +12,7 @@ import {
   Widget,
 } from '@/types/dashboard';
 import { sync } from '@/services/syncBridge';
+import { salvageDashboardState, DASHBOARD_BACKUP_KEY } from './dashboardSalvage';
 
 // Helper function for generating uuid (v4, simple)
 function uuidv4() {
@@ -507,14 +508,27 @@ export const useDashboardStore = create<DashboardStore>()(
         dashboards: state.dashboards, 
         activeDashboardId: state.activeDashboardId 
       }),
-      // Validation via zod on load
+      // Validation via zod on load. A failed parse must not cost the whole
+      // workspace: invalid widgets/dashboards are dropped one by one, the raw
+      // saved state is kept under DASHBOARD_BACKUP_KEY and the loss is logged.
       merge: (persisted, current) => {
+        const parsed = DashboardStoreStateSchema.safeParse(persisted);
+        if (parsed.success) return { ...current, ...parsed.data };
+        const salvaged = salvageDashboardState(persisted);
+        if (!salvaged) return current;
         try {
-          const parsed = DashboardStoreStateSchema.parse(persisted);
-          return { ...current, ...parsed };
+          localStorage.setItem(
+            DASHBOARD_BACKUP_KEY,
+            JSON.stringify({ savedAt: new Date().toISOString(), state: persisted }),
+          );
         } catch {
-          return current;
+          /* storage full or unavailable: the salvage itself still applies */
         }
+        console.warn(
+          `DashboardStore: saved workspace failed validation; kept ${salvaged.state.dashboards.length} dashboard(s), dropped ${salvaged.droppedDashboards} dashboard(s) and ${salvaged.droppedWidgets} widget(s). Raw copy in localStorage "${DASHBOARD_BACKUP_KEY}".`,
+          salvaged.details,
+        );
+        return { ...current, ...salvaged.state };
       },
       // After loading from localStorage initialize default dashboard if needed
       onRehydrateStorage: () => (state) => {
