@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.6] - 2026-12-15
+
+### Fixed
+
+- Duplicating a dashboard now saves the copy and all its widgets on the server, like creating one does. Before, the copy lived only in this browser's localStorage and was missing on other devices or after a storage reset.
+
 ## [3.8.5] - 2026-12-15
 
 ### Fixed

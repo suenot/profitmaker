@@ -494,6 +494,34 @@ export const sync = {
       .then(({ data }) => reconcileDashboardId(localId, data.id))
       .catch((err) => console.warn('[syncBridge] dashboard create failed', err));
   },
+  /**
+   * A duplicated dashboard (#83): create the dashboard, then each widget under
+   * the server's dashboard id, in order, reconciling every optimistic id. The
+   * widgets cannot be posted before the dashboard exists server-side.
+   */
+  dashboardDuplicated(
+    body: Record<string, unknown>,
+    localId: string,
+    widgets: Array<{ localId: string; shape: Record<string, unknown> }>,
+  ): void {
+    if (applyingRemote || !online) return;
+    api<{ data: ServerDashboard }>('/api/dashboards', { method: 'POST', body: JSON.stringify(body) })
+      .then(async ({ data }) => {
+        reconcileDashboardId(localId, data.id);
+        for (const w of widgets) {
+          try {
+            const created = await api<{ data: ServerWidget }>('/api/widgets', {
+              method: 'POST',
+              body: JSON.stringify({ ...w.shape, dashboardId: data.id }),
+            });
+            reconcileWidgetId(w.localId, created.data.id);
+          } catch (err) {
+            console.warn('[syncBridge] duplicated widget create failed', err);
+          }
+        }
+      })
+      .catch((err) => console.warn('[syncBridge] dashboard duplicate failed', err));
+  },
   dashboardUpdated(dashboardId: string, body: Record<string, unknown>): void {
     write(`/api/dashboards/${dashboardId}`, 'PUT', body);
   },

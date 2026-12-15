@@ -123,6 +123,26 @@ interface DashboardStore extends DashboardStoreState {
   initializeWithDefault: () => void;
 }
 
+/** Drop null/undefined: the server's create schemas take optional strings, not null. */
+function definedOnly(o: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
+}
+
+/** Body for POST /api/widgets, shared by addWidget and duplicateDashboard. */
+function widgetCreateBody(dashboardId: string, w: Widget): Record<string, unknown> {
+  return definedOnly({
+    dashboardId,
+    type: w.type,
+    defaultTitle: w.defaultTitle,
+    userTitle: w.userTitle,
+    position: w.position,
+    config: w.config,
+    groupId: w.groupId,
+    showGroupSelector: w.showGroupSelector,
+    isVisible: w.isVisible,
+  });
+}
+
 export const useDashboardStore = create<DashboardStore>()(
   persist(
     immer((set, get) => ({
@@ -221,7 +241,18 @@ export const useDashboardStore = create<DashboardStore>()(
           state.dashboards.push(duplicatedDashboard);
           state.activeDashboardId = newId;
         });
-        
+
+        // Write the copy through to the server like addDashboard/addWidget do,
+        // so it is not a localStorage-only dashboard (#83).
+        const copy = get().getDashboardById(newId);
+        if (copy) {
+          sync.dashboardDuplicated(
+            definedOnly({ title: copy.title, description: copy.description, layout: copy.layout, isDefault: false }),
+            newId,
+            copy.widgets.map((w) => ({ localId: w.id, shape: widgetCreateBody(newId, w) })),
+          );
+        }
+
         return newId;
       },
 
@@ -255,22 +286,7 @@ export const useDashboardStore = create<DashboardStore>()(
         });
 
         const created = get().getWidgetById(dashboardId, widgetId);
-        if (created) {
-          sync.widgetCreated(
-            {
-              dashboardId,
-              type: created.type,
-              defaultTitle: created.defaultTitle,
-              userTitle: created.userTitle,
-              position: created.position,
-              config: created.config,
-              groupId: created.groupId,
-              showGroupSelector: created.showGroupSelector,
-              isVisible: created.isVisible,
-            },
-            widgetId,
-          );
-        }
+        if (created) sync.widgetCreated(widgetCreateBody(dashboardId, created), widgetId);
 
         return widgetId;
       },
