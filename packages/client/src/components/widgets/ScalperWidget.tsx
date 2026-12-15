@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useActionLock } from '../../hooks/useActionLock';
 import { useDataProviderStore } from '../../store/dataProviderStore';
 import { useGroupStore } from '../../store/groupStore';
 import { useNotificationStore } from '../../store/notificationStore';
@@ -111,6 +112,8 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   const [position, setPosition] = useState<any | null>(null);
   const [pnl, setPnl] = useState<PnlSummary>({ realized: 0, fees: 0, trades: 0, closedTrades: 0, winRate: 0 });
   const [busy, setBusy] = useState(false);
+  // Synchronous guard: one order/cancel/close at a time (see useActionLock).
+  const actionLock = useActionLock();
   const [error, setError] = useState<string | null>(null);
 
   const seenRef = useRef<Set<string>>(new Set());
@@ -286,6 +289,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         showError('Invalid quantity', 'Set a positive quantity first');
         return;
       }
+      if (!actionLock.tryAcquire()) return;
       setBusy(true);
       try {
         const res = await executeOrder({
@@ -305,13 +309,15 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         showError(`${side.toUpperCase()} failed`, e instanceof Error ? e.message : String(e));
       } finally {
         setBusy(false);
+        actionLock.release();
       }
     },
-    [quantity, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate],
+    [quantity, canTrade, exchange, accountId, market, symbol, actionLock, showError, showSuccess, refreshPrivate],
   );
 
   const cancelAll = useCallback(async () => {
     if (!canTrade || !openOrders.length) return;
+    if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
       const results = await Promise.all(
@@ -323,12 +329,14 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       await refreshPrivate();
     } finally {
       setBusy(false);
+      actionLock.release();
     }
-  }, [canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
 
   const closePosition = useCallback(async () => {
     const size = Number(position?.contracts ?? 0);
     if (!canTrade || !size) return;
+    if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
       const res = await executeOrder({
@@ -348,8 +356,9 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       showError('Close failed', e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      actionLock.release();
     }
-  }, [position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
 
   const emergencyCancelAndFlatten = useCallback(async () => {
     if (!canTrade || emergencyInFlightRef.current) return;
@@ -412,6 +421,8 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      // A held key auto-repeats keydown; one press must stay one order.
+      if (e.repeat) return;
 
       if (e.ctrlKey || e.metaKey) {
         const index = Number(e.key) - 1;
