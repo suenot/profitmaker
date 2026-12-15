@@ -8,6 +8,17 @@ import type { RequestOptions } from 'node:http';
 const DEFAULT_PROXY_TIMEOUT_MS = 30_000;
 const MIN_PROXY_TIMEOUT_MS = 1_000;
 const MAX_PROXY_TIMEOUT_MS = 60_000;
+// The proxy buffers the whole upstream body before answering. Without a cap a
+// caller could point it at a huge or endless response and exhaust server memory.
+// 10 MiB is far above any exchange or data API reply the terminal proxies.
+export const MAX_PROXY_RESPONSE_BYTES = 10 * 1024 * 1024;
+
+export class ProxyResponseTooLargeError extends Error {
+  constructor(limit: number) {
+    super(`Upstream response exceeds ${limit} bytes`);
+    this.name = 'ProxyResponseTooLargeError';
+  }
+}
 
 const allowedProxyMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
 const blockedProxyHeaders = new Set([
@@ -331,14 +342,15 @@ function stringifyProxyBody(body: unknown, method: string): string | undefined {
   return typeof body === 'string' ? body : JSON.stringify(body);
 }
 
-function performProxyRequest(
+export function performProxyRequest(
   url: string,
   method: string,
   headers: Record<string, string>,
   body: unknown,
   timeout: number,
   targetAddress?: string,
-  targetFamily?: 4 | 6
+  targetFamily?: 4 | 6,
+  maxBytes: number = MAX_PROXY_RESPONSE_BYTES
 ): Promise<ProxyResponse> {
   const parsedUrl = new URL(url);
   const requestBody = stringifyProxyBody(body, method);
@@ -372,9 +384,29 @@ function performProxyRequest(
 
     const req = transport(options, (response) => {
       const chunks: Buffer[] = [];
+      let received = 0;
+      const tooLarge = () => {
+        finish(() => reject(new ProxyResponseTooLargeError(maxBytes)));
+        response.destroy();
+        req.destroy();
+      };
+
+      const declared = Number(response.headers['content-length']);
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        tooLarge();
+        return;
+      }
 
       response.on('data', (chunk) => {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        if (settled) return;
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        received += buffer.length;
+        // Chunked replies carry no Content-Length, so count as the body arrives.
+        if (received > maxBytes) {
+          tooLarge();
+          return;
+        }
+        chunks.push(buffer);
       });
 
       response.on('end', () => {
@@ -452,6 +484,10 @@ export const proxyRoutes = new Elysia({ prefix: '/api/proxy' })
         data: parsedData,
       };
     } catch (error) {
+      if (error instanceof ProxyResponseTooLargeError) {
+        set.status = 502;
+        return { error: 'Upstream response too large', details: error.message };
+      }
       if (error instanceof Error && error.name === 'AbortError') {
         set.status = 408;
         return { error: 'Request timeout', details: `Timed out after ${timeout}ms` };
