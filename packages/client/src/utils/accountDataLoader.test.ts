@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   getAccountDataError,
   getAccountDataIssue,
+  getSettledAccountIds,
   loadAccountData,
+  mergeRefreshedAccountRows,
   summarizeAccountData,
 } from './accountDataLoader';
 
@@ -177,5 +179,35 @@ describe('summarizeAccountData', () => {
     expect(summary.loadedAccounts).toBe(1);
     expect(summary.failedAccounts).toBe(0);
     expect(summary.rows).toEqual([{ label: 'DONE', ok: true, count: 0 }]);
+  });
+});
+
+describe('mergeRefreshedAccountRows (#88)', () => {
+  const row = (accountId: string, id: string) => ({ accountId, id });
+  const previous = [row('a', 'a-old'), row('b', 'b-old'), row('c', 'c-old'), row('gone', 'gone-old')];
+  const active = new Set(['a', 'b', 'c']);
+
+  it('keeps the old rows of accounts still loading and drops removed accounts', () => {
+    expect(mergeRefreshedAccountRows(previous, [row('a', 'a-new')], new Set(['a']), active)).toEqual([
+      row('a', 'a-new'), row('b', 'b-old'), row('c', 'c-old'),
+    ]);
+  });
+
+  it('drops the old rows of an account whose read failed', () => {
+    expect(mergeRefreshedAccountRows(previous, [row('a', 'a-new')], new Set(['a', 'b']), active)).toEqual([
+      row('a', 'a-new'), row('c', 'c-old'),
+    ]);
+  });
+
+  it('is exactly the fresh rows once every account has settled', () => {
+    const fresh = [row('a', 'a-new'), row('c', 'c-new')];
+    expect(mergeRefreshedAccountRows(previous, fresh, new Set(['a', 'b', 'c']), active)).toEqual(fresh);
+  });
+
+  it('collects loaded and failed accounts as settled', () => {
+    expect(getSettledAccountIds({
+      loaded: [{ account: { id: 'a' }, data: [] }],
+      failures: [{ account: { id: 'b' }, error: new Error('x') }],
+    }, (account) => account.id)).toEqual(new Set(['a', 'b']));
   });
 });

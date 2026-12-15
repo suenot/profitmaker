@@ -7,7 +7,9 @@ import { UserTradingDataWidgetSettings } from '../../store/userTradingDataWidget
 import {
   AccountDataSummary,
   getAccountDataIssue,
+  getSettledAccountIds,
   loadAccountData,
+  mergeRefreshedAccountRows,
   summarizeAccountData,
 } from '../../utils/accountDataLoader';
 import AccountStatusBanner from './AccountStatusBanner';
@@ -53,6 +55,7 @@ const UserPositionsTab = forwardRef<TabRefreshHandle, UserPositionsTabProps>(({
   const [error, setError] = useState<string | null>(null);
   const [statusSummary, setStatusSummary] = useState<AccountDataSummary | null>(null);
   const requestIdRef = React.useRef(0);
+  const queryKeyRef = React.useRef<string | null>(null);
 
   const fetchPositions = useDataProviderStore((state) => state.fetchPositions);
 
@@ -69,19 +72,27 @@ const UserPositionsTab = forwardRef<TabRefreshHandle, UserPositionsTabProps>(({
       return;
     }
 
-    setPositions([]);
+    // Keep the rows on screen while they refresh (#88); rows that answer a
+    // different query, or belong to a removed account, go at once.
+    const activeAccountIds = new Set(accounts.map((account) => account.id));
+    const queryKey = settings.showZeroPositions ? 'all' : 'nonzero';
+    if (queryKeyRef.current !== queryKey) {
+      queryKeyRef.current = queryKey;
+      setPositions([]);
+    } else {
+      setPositions((previous) => previous.filter((row) => activeAccountIds.has(row.accountId)));
+    }
     setLoading(true);
     setError(null);
-    setStatusSummary(null);
 
     try {
       const result = await loadAccountData(
         accounts,
         (account) => fetchPositions(account.id, undefined),
         (progress) => {
-          if (requestId !== requestIdRef.current || progress.loaded.length === 0) return;
+          if (requestId !== requestIdRef.current) return;
 
-          const allPositions = progress.loaded.flatMap(({ account, data: accountPositions }) =>
+          const freshPositions = progress.loaded.flatMap(({ account, data: accountPositions }) =>
             accountPositions
               .map((position) => ({
                 ...position,
@@ -93,9 +104,11 @@ const UserPositionsTab = forwardRef<TabRefreshHandle, UserPositionsTabProps>(({
                 settings.showZeroPositions || Math.abs(position.amount) > 0.00000001,
               ),
           );
-
-          allPositions.sort((a, b) => Math.abs(b.notional) - Math.abs(a.notional));
-          setPositions(allPositions);
+          const settled = getSettledAccountIds(progress, (account) => account.id);
+          setPositions((previous) =>
+            mergeRefreshedAccountRows(previous, freshPositions, settled, activeAccountIds)
+              .sort((a, b) => Math.abs(b.notional) - Math.abs(a.notional)),
+          );
 
           setStatusSummary(summarizeAccountData(progress, getAccountLabel, (data) => data.length, accounts));
         },

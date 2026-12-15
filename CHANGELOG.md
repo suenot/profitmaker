@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.13] - 2026-12-15
+
+### Fixed
+
+- The Orders and Positions tabs of User Trading Data keep their rows on screen while they refresh, instead of flashing an empty list. Each account's rows are replaced when that account answers; rows of a removed account, or of an account whose read failed, go away. Switching "show closed orders" or "show zero positions" still starts from an empty list, since the old rows answer a different question.
+
 ## [3.8.12] - 2026-12-15
 
 ### Fixed
