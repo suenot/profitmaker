@@ -90,7 +90,9 @@ DATABASE_URL=... API_TOKEN=... bun run server
 In production the server also serves the built client from `STATIC_DIR`
 (default `packages/client/dist`), so the browser and the API share one origin.
 Set `ALLOWED_ORIGINS` to that origin, because Socket.IO on `PORT + 1` is always
-a different origin. All settings are in [Configuration](configuration.md).
+a different origin. A client served from another host (a separate static site,
+for example) needs its origin in `ALLOWED_ORIGINS` too, or the browser blocks
+its API calls. All settings are in [Configuration](configuration.md).
 
 ## Tests and checks
 
