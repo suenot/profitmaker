@@ -7,7 +7,9 @@ import { UserTradingDataWidgetSettings } from '../../store/userTradingDataWidget
 import {
   AccountDataSummary,
   getAccountDataIssue,
+  getSettledAccountIds,
   loadAccountData,
+  mergeRefreshedAccountRows,
   summarizeAccountData,
 } from '../../utils/accountDataLoader';
 import AccountStatusBanner from './AccountStatusBanner';
@@ -56,6 +58,7 @@ const UserOrdersTab = forwardRef<TabRefreshHandle, UserOrdersTabProps>(({
   const [error, setError] = useState<string | null>(null);
   const [statusSummary, setStatusSummary] = useState<AccountDataSummary | null>(null);
   const requestIdRef = React.useRef(0);
+  const queryKeyRef = React.useRef<string | null>(null);
 
   const fetchOrders = useDataProviderStore((state) => state.fetchOrders);
   const fetchOpenOrders = useDataProviderStore((state) => state.fetchOpenOrders);
@@ -73,10 +76,18 @@ const UserOrdersTab = forwardRef<TabRefreshHandle, UserOrdersTabProps>(({
       return;
     }
 
-    setOrders([]);
+    // Keep the rows on screen while they refresh (#88); rows that answer a
+    // different query, or belong to a removed account, go at once.
+    const activeAccountIds = new Set(accounts.map((account) => account.id));
+    const queryKey = settings.showClosedOrders ? 'all' : 'open';
+    if (queryKeyRef.current !== queryKey) {
+      queryKeyRef.current = queryKey;
+      setOrders([]);
+    } else {
+      setOrders((previous) => previous.filter((row) => activeAccountIds.has(row.accountId)));
+    }
     setLoading(true);
     setError(null);
-    setStatusSummary(null);
 
     try {
       const result = await loadAccountData(
@@ -108,9 +119,9 @@ const UserOrdersTab = forwardRef<TabRefreshHandle, UserOrdersTabProps>(({
           return orders;
         },
         (progress) => {
-          if (requestId !== requestIdRef.current || progress.loaded.length === 0) return;
+          if (requestId !== requestIdRef.current) return;
 
-          const allOrders = progress.loaded.flatMap(({ account, data: accountOrders }) =>
+          const freshOrders = progress.loaded.flatMap(({ account, data: accountOrders }) =>
             accountOrders.map((order) => ({
               ...order,
               accountId: account.id,
@@ -118,9 +129,11 @@ const UserOrdersTab = forwardRef<TabRefreshHandle, UserOrdersTabProps>(({
               email: account.email || 'Unknown'
             })),
           );
-
-          allOrders.sort((a, b) => b.timestamp - a.timestamp);
-          setOrders(allOrders);
+          const settled = getSettledAccountIds(progress, (account) => account.id);
+          setOrders((previous) =>
+            mergeRefreshedAccountRows(previous, freshOrders, settled, activeAccountIds)
+              .sort((a, b) => b.timestamp - a.timestamp),
+          );
 
           setStatusSummary(summarizeAccountData(progress, getAccountLabel, (data) => data.length, accounts));
         },

@@ -57,6 +57,36 @@ export async function loadAccountData<Account, Data>(
   return collectResult();
 }
 
+/** Ids of the accounts whose read has finished, loaded or failed. */
+export function getSettledAccountIds<Account, Data>(
+  result: AccountDataResult<Account, Data>,
+  getAccountId: (account: Account) => string,
+): Set<string> {
+  return new Set([
+    ...result.loaded.map(({ account }) => getAccountId(account)),
+    ...result.failures.map(({ account }) => getAccountId(account)),
+  ]);
+}
+
+/**
+ * Rows to show while per-account rows refresh (#88): the fresh rows of the
+ * accounts that have answered, plus the previous rows of active accounts
+ * still loading, so a refresh never flashes an empty list. Rows of removed
+ * accounts and of accounts whose read failed are dropped. Once every account
+ * has settled the result is exactly the fresh rows.
+ */
+export function mergeRefreshedAccountRows<Row extends { accountId: string }>(
+  previous: readonly Row[],
+  fresh: readonly Row[],
+  settledAccountIds: ReadonlySet<string>,
+  activeAccountIds: ReadonlySet<string>,
+): Row[] {
+  return [
+    ...fresh,
+    ...previous.filter((row) => activeAccountIds.has(row.accountId) && !settledAccountIds.has(row.accountId)),
+  ];
+}
+
 export function getAccountDataError<Account>(
   resource: string,
   failures: Array<AccountDataFailure<Account>>,
