@@ -7,7 +7,8 @@ import { useDataProviderPick, useTickerSlice, useBalanceSlice } from '../../stor
 import { useOrderFormWidgetStore } from '../../store/orderFormWidgetStore';
 import { getMarketConstraints } from '../../services/orderExecutionService';
 import { formatPrice, formatVolume } from '../../utils/formatters';
-import { safeStep, generateClientOrderId, retargetReset } from '../../utils/orderMath';
+import { safeStep, generateClientOrderId, retargetReset, roundToStep } from '../../utils/orderMath';
+import { DecimalInput } from './DecimalInput';
 import type { OrderType, OrderSide } from '../../types/orders';
 import type { MarketType } from '../../types/dataProviders';
 
@@ -286,18 +287,16 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
     updateFormData(widgetId, { side });
   }, [updateFormData, widgetId]);
 
-  const handleAmountChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value) || 0;
-    updateFormData(widgetId, { amount: value });
+  // DecimalInput keeps the typed text ("0.", "0.05") and reports the number.
+  const handleAmountChange = useCallback((value: number | undefined) => {
+    updateFormData(widgetId, { amount: value ?? 0 });
   }, [updateFormData, widgetId]);
 
-  const handlePriceChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value) || 0;
+  const handlePriceChange = useCallback((value: number | undefined) => {
     updateFormData(widgetId, { price: value });
   }, [updateFormData, widgetId]);
 
-  const handleStopPriceChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value) || 0;
+  const handleStopPriceChange = useCallback((value: number | undefined) => {
     updateFormData(widgetId, { stopPrice: value });
   }, [updateFormData, widgetId]);
 
@@ -308,7 +307,8 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
   const priceStep = safeStep(validationRules?.symbol?.tickSize) ?? 0.00000001;
 
   const handleQuantityAdjust = useCallback((delta: number) => {
-    const newAmount = Math.max(0, formData.amount + (delta * quantityStep));
+    // Snap to the lot grid so repeated clicks do not accumulate float noise.
+    const newAmount = roundToStep(Math.max(0, formData.amount + (delta * quantityStep)), quantityStep, 'nearest');
     updateFormData(widgetId, { amount: newAmount });
   }, [formData.amount, quantityStep, updateFormData, widgetId]);
 
@@ -471,16 +471,16 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
               {formData.type === 'stop_loss' ? 'Stop Price' : 'Execution Price'}
             </label>
             <div className="relative">
-              <input
-                type="number"
+              <DecimalInput
+                key={formData.type}
                 step={priceStep}
                 className={`w-full bg-terminal-accent/30 border rounded-md py-2 px-3 text-sm ${
                   getFieldError(formData.type === 'stop_loss' ? 'stopPrice' : 'price')
                     ? 'border-red-500' 
                     : 'border-terminal-border'
                 }`}
-                value={formData.type === 'stop_loss' ? (formData.stopPrice || '') : (formData.price || '')}
-                onChange={formData.type === 'stop_loss' ? handleStopPriceChange : handlePriceChange}
+                value={formData.type === 'stop_loss' ? formData.stopPrice : formData.price}
+                onValue={formData.type === 'stop_loss' ? handleStopPriceChange : handlePriceChange}
                 placeholder={`Enter ${formData.type === 'stop_loss' ? 'stop' : 'limit'} price`}
               />
             </div>
@@ -511,14 +511,13 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
             </div>
           </div>
           <div className="relative flex items-center">
-            <input
-              type="number"
+            <DecimalInput
               step={quantityStep}
               className={`w-full bg-terminal-accent/30 border rounded-md py-2 px-3 pr-16 text-sm ${
                 getFieldError('amount') ? 'border-red-500' : 'border-terminal-border'
               }`}
-              value={formData.amount || ''}
-              onChange={handleAmountChange}
+              value={formData.amount}
+              onValue={handleAmountChange}
               placeholder={`Min: ${validationRules?.symbol?.minQty || 0}`}
             />
             <div className="absolute right-0 h-full flex">
@@ -578,12 +577,11 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
                 <label htmlFor="stopLoss" className="text-sm text-terminal-text">Stop Loss</label>
               </div>
               {advancedOptions.stopLoss?.enabled && (
-                <input
-                  type="number"
+                <DecimalInput
                   placeholder="Stop loss price"
-                  value={advancedOptions.stopLoss?.price || ''}
-                  onChange={(e) => updateAdvancedOptions(widgetId, {
-                    stopLoss: { ...advancedOptions.stopLoss, price: parseFloat(e.target.value) || undefined }
+                  value={advancedOptions.stopLoss?.price}
+                  onValue={(price) => updateAdvancedOptions(widgetId, {
+                    stopLoss: { ...advancedOptions.stopLoss, enabled: true, price }
                   })}
                   className="w-full bg-terminal-accent/30 border border-terminal-border rounded-md py-1 px-2 text-sm"
                 />
@@ -605,12 +603,11 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
                 <label htmlFor="takeProfit" className="text-sm text-terminal-text">Take Profit</label>
               </div>
               {advancedOptions.takeProfit?.enabled && (
-                <input
-                  type="number"
+                <DecimalInput
                   placeholder="Take profit price"
-                  value={advancedOptions.takeProfit?.price || ''}
-                  onChange={(e) => updateAdvancedOptions(widgetId, {
-                    takeProfit: { ...advancedOptions.takeProfit, price: parseFloat(e.target.value) || undefined }
+                  value={advancedOptions.takeProfit?.price}
+                  onValue={(price) => updateAdvancedOptions(widgetId, {
+                    takeProfit: { ...advancedOptions.takeProfit, enabled: true, price }
                   })}
                   className="w-full bg-terminal-accent/30 border border-terminal-border rounded-md py-1 px-2 text-sm"
                 />
