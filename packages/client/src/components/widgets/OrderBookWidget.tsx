@@ -192,76 +192,60 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
     };
   }, [processedOrderBook]);
 
-  // Track subscription changes to restart when settings change
-  const previousSubscriptionRef = useRef<{
-    exchange: string;
-    symbol: string;
-    market: MarketType;
-  } | null>(null);
-
-  // REST data initialization and WebSocket subscription management
+  // REST data initialization and WebSocket subscription management.
+  // Each run subscribes and its cleanup unsubscribes, so every run must
+  // subscribe again (a provider switch re-runs it with the same instrument).
+  // `cancelled` stops a run whose cleanup already ran from subscribing late (#71).
   useEffect(() => {
     if (!activeProviderId) {
       return;
     }
 
-    const currentSubscription = {
-      exchange,
-      symbol,
-      market
-    };
+    let cancelled = false;
+    const subscriberId = `${dashboardId}-${widgetId}`;
 
-    // Check if subscription parameters changed
-    const subscriptionChanged = !previousSubscriptionRef.current ||
-      previousSubscriptionRef.current.exchange !== exchange ||
-      previousSubscriptionRef.current.symbol !== symbol ||
-      previousSubscriptionRef.current.market !== market;
+    // Update loading state
+    updateWidget(widgetId, { isLoading: true, error: null });
 
-    if (subscriptionChanged) {
-      // Update loading state
-      updateWidget(widgetId, { isLoading: true, error: null });
+    // Initialize with REST data first
+    const initializeData = async () => {
+      try {
+        await initializeOrderBookData(exchange, symbol, market);
+        if (cancelled) return;
 
-      // Initialize with REST data first
-      const initializeData = async () => {
-        try {
-          await initializeOrderBookData(exchange, symbol, market);
+        // Start WebSocket subscription for real-time updates
+        const subscriptionResult = await subscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
+        if (cancelled) return;
 
-          // Start WebSocket subscription for real-time updates
-          const subscriberId = `${dashboardId}-${widgetId}`;
-          const subscriptionResult = await subscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
-
-          if (subscriptionResult.success) {
-            updateWidget(widgetId, {
-              isSubscribed: true,
-              isLoading: false,
-              error: null
-            });
-          } else {
-            updateWidget(widgetId, {
-              isSubscribed: false,
-              isLoading: false,
-              error: subscriptionResult.error || 'Subscription failed'
-            });
-          }
-
-        } catch (error) {
+        if (subscriptionResult.success) {
           updateWidget(widgetId, {
+            isSubscribed: true,
             isLoading: false,
-            error: error instanceof Error ? error.message : 'Failed to load orderbook data'
+            error: null
+          });
+        } else {
+          updateWidget(widgetId, {
+            isSubscribed: false,
+            isLoading: false,
+            error: subscriptionResult.error || 'Subscription failed'
           });
         }
-      };
 
-      initializeData();
-      previousSubscriptionRef.current = currentSubscription;
-    }
+      } catch (error) {
+        if (cancelled) return;
+        updateWidget(widgetId, {
+          isLoading: false,
+          error: error instanceof Error ? error.message : 'Failed to load orderbook data'
+        });
+      }
+    };
+
+    initializeData();
 
     // Cleanup function
     return () => {
-      if (previousSubscriptionRef.current) {
-        const subscriberId = `${dashboardId}-${widgetId}`;
-        unsubscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
-      }
+      cancelled = true;
+      unsubscribe(subscriberId, exchange, symbol, 'orderbook', undefined, market);
     };
   }, [exchange, symbol, market, activeProviderId, widgetId, dashboardId, initializeOrderBookData, subscribe, unsubscribe, updateWidget]);
 

@@ -236,10 +236,12 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
         const subscriberId = `${dashboardId}-${widgetId}`;
         unsubscribe(subscriberId, prev.exchange, prev.symbol, 'trades', undefined, prev.market);
         
-        // Subscribe to NEW settings (saving will happen in handleSubscribe)
-        setTimeout(() => {
+        // Subscribe to NEW settings (saving will happen in handleSubscribe).
+        // Cleared on the next change or unmount so it cannot subscribe after cleanup (#71).
+        const timer = setTimeout(() => {
           handleSubscribe();
         }, 100);
+        return () => clearTimeout(timer);
       }
     }
   }, [exchange, symbol, market, widgetState.isAggregatedTrades, widgetState.tradesLimit, widgetState.isSubscribed]);

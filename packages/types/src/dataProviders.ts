@@ -270,6 +270,8 @@ export interface SubscriptionConfig {
 export interface ActiveSubscription {
   key: SubscriptionKey;
   subscriberCount: number;
+  /** Ids of the subscribers holding this subscription; subscriberCount mirrors its length. */
+  subscribers?: string[];
   method: DataFetchMethod;
   isFallback?: boolean; // true если REST используется как fallback от WebSocket
   isActive: boolean;
