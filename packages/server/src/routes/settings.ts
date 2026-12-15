@@ -3,9 +3,22 @@ import { eq, and } from 'drizzle-orm';
 import { db } from '../db';
 import { userSettings } from '../db/schema/user_settings';
 import { widgetSettings } from '../db/schema/widget_settings';
+import { dashboards, widgets } from '../db/schema/dashboards';
 import { getUserFromRequest } from '../middleware/requireUser';
 import { emitStateChanged, clientIdFromRequest } from '../services/stateEvents';
 import { getOptionalUserSettingDefault } from '../services/userSettings';
+
+// #93: a widget's settings may only be read or written by the owner of the
+// dashboard the widget sits on. A foreign or unknown widget id answers 404, so
+// the endpoint does not reveal which widget ids exist.
+const ownsWidget = async (widgetId: string, userId: string) => {
+  const [row] = await db.select({ id: widgets.id }).from(widgets)
+    .innerJoin(dashboards, eq(widgets.dashboardId, dashboards.id))
+    .where(and(eq(widgets.id, widgetId), eq(dashboards.userId, userId)));
+  return !!row;
+};
+
+const widgetParams = t.Object({ widgetId: t.String({ format: 'uuid' }) });
 
 export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
 
@@ -102,16 +115,20 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
   .get('/widget/:widgetId', async ({ params, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
+    if (!await ownsWidget(params.widgetId, user.id)) { set.status = 404; return { error: 'Widget not found' }; }
     const [row] = await db.select().from(widgetSettings)
       .where(and(eq(widgetSettings.widgetId, params.widgetId), eq(widgetSettings.userId, user.id)));
     if (!row) { set.status = 404; return { error: 'Widget settings not found' }; }
     return { success: true, data: row.settings };
+  }, {
+    params: widgetParams,
   })
 
   // Widget settings: set (upsert)
   .put('/widget/:widgetId', async ({ params, body, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
+    if (!await ownsWidget(params.widgetId, user.id)) { set.status = 404; return { error: 'Widget not found' }; }
     const existing = await db.select().from(widgetSettings)
       .where(and(eq(widgetSettings.widgetId, params.widgetId), eq(widgetSettings.userId, user.id)));
     const origin = clientIdFromRequest(request);
@@ -131,5 +148,6 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
     emitStateChanged({ userId: user.id, domain: 'settings', action: 'created', id: `widget:${params.widgetId}`, data: { widgetId: params.widgetId, settings: row.settings }, origin });
     return { success: true, data: row.settings };
   }, {
+    params: widgetParams,
     body: t.Object({ settings: t.Any() }),
   });

@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-15
+
+### Fixed
+
+- `GET` and `PUT /api/settings/widget/:widgetId` now check that the widget is on one of the caller's dashboards. Before, any user could store settings rows against another user's widget id. Those rows were readable only by their author, but they were tied to a foreign widget. A foreign or unknown id now answers 404, and a malformed id answers 422 instead of a database error.
+
 ## [3.5.0] - 2026-12-15
 
 ### Changed

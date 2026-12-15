@@ -391,6 +391,10 @@ PUT /api/settings/widget/:widgetId
 Body: { "settings": { "timeframe": "1h", "showVolume": true } }
 ```
 
+`widgetId` is the id of a widget on one of your own dashboards. Any other id,
+including another user's widget, answers `404 Widget not found`. A malformed id
+answers `422`.
+
 ### Data Providers
 
 ```bash
