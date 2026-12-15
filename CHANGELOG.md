@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-15
+
+### Changed
+
+- The REST API no longer answers CORS for every origin. It now allows the same `ALLOWED_ORIGINS` list as Socket.IO (local dev origins when unset), so a foreign web page cannot read API responses in a visitor's browser. If you serve the client from a different host than the server, add that host to `ALLOWED_ORIGINS`. Scripts, the CLI and MCP send no `Origin` and are not affected.
+- API responses no longer allow credentials: auth is a Bearer token, never a cookie.
+- The production compose default for `ALLOWED_ORIGINS` adds the v3-demo.profitmaker.cc and profitmaker.vercel.app aliases. Before, these aliases could call the API but not open live data; now they can do both.
+
 ## [3.4.1] - 2026-12-15
 
 ### Fixed

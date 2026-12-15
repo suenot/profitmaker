@@ -11,7 +11,7 @@ same variables with comments.
 | `DATABASE_URL` | none, required | PostgreSQL connection string. The server does not start without it. |
 | `PORT` | `3001` | HTTP port. Socket.IO listens on `PORT + 1`. |
 | `API_TOKEN` | empty (off) | Static bearer token for scripts, agents and a self-hosted browser. It maps to the bootstrap user. Empty means token access is off, not that some default works. |
-| `ALLOWED_ORIGINS` | localhost dev origins | Comma-separated browser origins allowed to open Socket.IO. Set it to your terminal's public origin in production. |
+| `ALLOWED_ORIGINS` | localhost dev origins | Comma-separated browser origins allowed to call the REST API and open Socket.IO from another origin. Set it to your terminal's public origin in production. Scripts, the CLI and MCP send no `Origin` and are not affected. |
 | `ALLOW_REGISTRATION` | off | Set to `1` to allow sign-up at `POST /api/auth/register`. Every local account has full access, so keep it off on a server the internet can reach. |
 | `STATIC_DIR` | `packages/client/dist` | Built client that the server serves next to the API. |
 | `MODULES_DIR` | `packages/server/.modules` | Where installed modules and `modules.json` live. |

@@ -1,5 +1,4 @@
 import { Elysia } from 'elysia';
-import { cors } from '@elysiajs/cors';
 import { Server as SocketIOServer } from 'socket.io';
 import { existsSync } from 'fs';
 import { join, extname } from 'path';
@@ -19,6 +18,7 @@ import { moduleRoutes, moduleAssetRoutes } from './routes/modules';
 import { uiRoutes } from './routes/ui';
 import { moduleManager } from './modules/manager';
 import { authGate } from './middleware/authGate';
+import { apiCors, browserOrigins } from './middleware/cors';
 import { registerBuiltinProviders } from './providers';
 import { cleanupCache } from './services/ccxtCache';
 import { warmEgressIp } from './services/egressIp';
@@ -50,22 +50,11 @@ import {
 const PORT = Number(process.env.PORT) || 3001;
 const STATIC_DIR = process.env.STATIC_DIR || join(import.meta.dir, '../../client/dist');
 
-// Browser origins allowed to reach the Socket.IO server (which always runs
-// cross-origin from the SPA — it listens on PORT + 1). Unset ⇒ local dev origins
-// only; a deployed terminal MUST set ALLOWED_ORIGINS to its own public origin.
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
-
-const DEV_ORIGINS = [
-  `http://localhost:${PORT}`,
-  `http://127.0.0.1:${PORT}`,
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-];
-
-const SOCKET_ORIGINS = ALLOWED_ORIGINS.length > 0 ? ALLOWED_ORIGINS : DEV_ORIGINS;
+// Browser origins allowed to reach the REST API and the Socket.IO server (which
+// always runs cross-origin from the SPA — it listens on PORT + 1). Unset ⇒ local
+// dev origins only; a deployed terminal MUST set ALLOWED_ORIGINS to the public
+// origin(s) its client is served from.
+const { origins: BROWSER_ORIGINS, fromEnv: ORIGINS_FROM_ENV } = browserOrigins(process.env.ALLOWED_ORIGINS, PORT);
 
 // Subscriptions are backed by a live exchange websocket each, so an unbounded
 // count is a resource-exhaustion lever. Applies per socket.
@@ -128,7 +117,7 @@ const MIME_TYPES: Record<string, string> = {
 
 // Elysia HTTP server
 const app = new Elysia()
-  .use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
+  .use(apiCors(BROWSER_ORIGINS))
   .use(healthRoutes)
   .use(authRoutes)
   .onBeforeHandle(authGate)
@@ -191,13 +180,13 @@ Bun.serve({
 
 // Socket.IO attaches to the same Bun server via its underlying http handling
 const io = new SocketIOServer(PORT + 1, {
-  cors: { origin: SOCKET_ORIGINS, methods: ['GET', 'POST'] },
+  cors: { origin: BROWSER_ORIGINS, methods: ['GET', 'POST'] },
 });
 
-if (ALLOWED_ORIGINS.length === 0) {
+if (!ORIGINS_FROM_ENV) {
   console.warn(
-    '[cors] ALLOWED_ORIGINS is unset — Socket.IO accepts local dev origins only ' +
-      `(${DEV_ORIGINS.join(', ')}). Set ALLOWED_ORIGINS to this terminal's public origin before deploying.`,
+    '[cors] ALLOWED_ORIGINS is unset — the API and Socket.IO accept local dev origins only ' +
+      `(${BROWSER_ORIGINS.join(', ')}). Set ALLOWED_ORIGINS to this terminal's public origin before deploying.`,
   );
 }
 
