@@ -351,16 +351,25 @@ export const disposeCCXTInstance = async (
   await closeInstance(cached.instance);
 };
 
-/** Release one leased runtime and close it when its final owner is gone. */
+/**
+ * Release one leased runtime and close it when its final owner is gone.
+ *
+ * `close: false` only drops the lease: the entry goes back to normal LRU/TTL
+ * life. Public market-data streams use it, because the anonymous instance is
+ * shared process-wide and a widget switching instruments unsubscribes and
+ * resubscribes at once; closing would rebuild the instance and reload markets
+ * on every switch.
+ */
 export const releaseCCXTInstance = async (
   config: CCXTInstanceConfig,
   expected?: any,
+  options: { close?: boolean } = {},
 ): Promise<void> => {
   const cacheKey = createCacheKey(config);
   const cached = instanceCache.get(cacheKey);
   if (!cached || (expected !== undefined && cached.instance !== expected)) return;
   cached.leases = Math.max(0, cached.leases - 1);
-  if (cached.leases > 0) return;
+  if (cached.leases > 0 || options.close === false) return;
   instanceCache.delete(cacheKey);
   await closeInstance(cached.instance);
 };

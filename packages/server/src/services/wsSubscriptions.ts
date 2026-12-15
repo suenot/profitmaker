@@ -60,6 +60,12 @@ export const startWebSocketSubscription = async (
   // Resolve through the provider registry so module-supplied providers serve
   // streaming too; defaults to the built-in 'ccxt' (zero behavior change).
   const { instance } = await providerRegistry.resolve(subscription.config, subscription.providerId);
+  // Stopped while the provider resolved: stop already ran without an instance
+  // to dispose, so release this one here.
+  if (!subscription.isActive) {
+    disposeProviderInstance(instance);
+    return;
+  }
   subscription.providerInstance = instance;
 
   let retryDelay = RETRY_BASE_MS;
@@ -123,12 +129,28 @@ export const startWebSocketSubscription = async (
   watchData();
 };
 
+/**
+ * Release a provider instance without blocking the caller. An exchange may be
+ * slow to ack an unsubscribe; stop must still return at once.
+ */
+const disposeProviderInstance = (instance: ServerProviderInstance | undefined): void => {
+  if (!instance?.dispose) return;
+  Promise.resolve()
+    .then(() => instance.dispose!())
+    .catch((error) => console.warn('Failed to dispose provider instance:', error));
+};
+
 export const stopWebSocketSubscription = (subscriptionId: string): void => {
   const subscription = activeSubscriptions.get(subscriptionId);
   if (subscription) {
     subscription.isActive = false;
     subscription.usage?.close();
     activeSubscriptions.delete(subscriptionId);
+    // Without this the exchange-side stream and the instance lease outlived the
+    // subscription for the life of the process (#70).
+    const instance = subscription.providerInstance;
+    subscription.providerInstance = undefined;
+    disposeProviderInstance(instance);
   }
 };
 
