@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.3.4] - 2026-12-15
+
+### Fixed
+
+- Market data streams now stop when the last widget leaves them. The store tracks which widget holds each subscription, so a repeated subscribe from the same widget no longer inflates the count, and an unsubscribe from a widget that never subscribed no longer drops another widget's stream (#71).
+- Chart and Trades widgets cancel their pending resubscribe when settings change again or the widget closes, and the Order Book widget no longer subscribes after its cleanup ran. It also resubscribes after a provider switch instead of staying silent (#71).
+
 ## [3.3.3] - 2026-12-15
 
 ### Fixed

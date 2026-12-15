@@ -759,11 +759,14 @@ const Chart: React.FC<ChartProps> = ({
         unsubscribe(subscriberId, prev.exchange, prev.symbol, 'candles', prev.timeframe, prev.market);
       }
       
-      // Subscribe to NEW settings (saving will happen in handleSubscribe)
-      setTimeout(() => {
+      // Subscribe to NEW settings (saving will happen in handleSubscribe).
+      // Cleared when settings change again or the widget unmounts, so a stale
+      // timer never subscribes after its cleanup ran (#71).
+      const timer = setTimeout(() => {
         console.log(`🚀 Chart subscribing to NEW settings: ${exchange}:${market}:${symbol}:${timeframe}`);
         handleSubscribe();
       }, 100);
+      return () => clearTimeout(timer);
     }
   }, [exchange, symbol, timeframe, market]);
 

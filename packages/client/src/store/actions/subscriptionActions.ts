@@ -1,6 +1,7 @@
 import type { StateCreator } from 'zustand';
 import type { DataProviderStore } from '../types';
 import type { DataType, ProviderOperationResult, Timeframe, MarketType, SubscriptionConfig } from '../../types/dataProviders';
+import { addSubscriber, removeSubscriber } from '../utils/subscribers';
 
 export interface SubscriptionActions {
   subscribe: (subscriberId: string, exchange: string, symbol: string, dataType: DataType, timeframe?: Timeframe, market?: MarketType, config?: SubscriptionConfig) => Promise<ProviderOperationResult>;
@@ -48,9 +49,10 @@ export const createSubscriptionActions: StateCreator<
       set(state => {
         // Look for existing subscription
         if (state.activeSubscriptions[subscriptionKey]) {
-          // Increase subscriber count
-          state.activeSubscriptions[subscriptionKey].subscriberCount++;
-          console.log(`📈 Subscriber ${subscriberId} added to existing subscription: ${subscriptionKey} (count: ${state.activeSubscriptions[subscriptionKey].subscriberCount})`);
+          // Add the subscriber; a repeat subscribe by the same id changes nothing
+          if (addSubscriber(state.activeSubscriptions[subscriptionKey], subscriberId)) {
+            console.log(`📈 Subscriber ${subscriberId} added to existing subscription: ${subscriptionKey} (count: ${state.activeSubscriptions[subscriptionKey].subscriberCount})`);
+          }
 
           // IMPORTANT: Check if subscription method matches current settings
           if (state.activeSubscriptions[subscriptionKey].method !== currentMethod) {
@@ -63,6 +65,7 @@ export const createSubscriptionActions: StateCreator<
           state.activeSubscriptions[subscriptionKey] = {
             key: { exchange, symbol, dataType, timeframe, market },
             subscriberCount: 1,
+            subscribers: [subscriberId],
             method: currentMethod,
             isFallback: false, // Initially not fallback
             isActive: false,
@@ -107,7 +110,8 @@ export const createSubscriptionActions: StateCreator<
 
     set(state => {
       if (state.activeSubscriptions[subscriptionKey]) {
-        state.activeSubscriptions[subscriptionKey].subscriberCount--;
+        // An id that does not hold this subscription must not drop it for others
+        if (!removeSubscriber(state.activeSubscriptions[subscriptionKey], subscriberId)) return;
         console.log(`📉 Subscriber ${subscriberId} removed from subscription: ${subscriptionKey} (count: ${state.activeSubscriptions[subscriptionKey].subscriberCount})`);
 
         // If no subscribers left - stop data fetching
