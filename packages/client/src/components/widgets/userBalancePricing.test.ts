@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createListedSpotMarketLoader,
   getDirectUsdValue,
+  needsUsdReprice,
   resolveListedUsdPrice,
+  USD_PRICE_TTL_MS,
 } from './userBalancePricing';
 
 describe('user balance USD pricing', () => {
@@ -88,5 +90,35 @@ describe('user balance USD pricing', () => {
   it('keeps direct USD-equivalent assets at one-to-one without market lookup', () => {
     expect(getDirectUsdValue('USDT', 99.5)).toEqual({ value: 99.5, rate: '1:1' });
     expect(getDirectUsdValue('BTC', 1)).toBeUndefined();
+  });
+});
+
+describe('USD value freshness (#80)', () => {
+  const now = 1_000_000_000;
+
+  it('prices a value that was never priced', () => {
+    expect(needsUsdReprice(undefined, now)).toBe(true);
+  });
+
+  it('does not start a second pricing while one is in flight', () => {
+    expect(needsUsdReprice({ loading: true }, now)).toBe(false);
+    expect(needsUsdReprice({ loading: false, value: 1, refreshing: true, pricedAt: now - 10 * USD_PRICE_TTL_MS }, now)).toBe(false);
+  });
+
+  it('keeps a value younger than USD_PRICE_TTL_MS and re-prices an older one', () => {
+    expect(needsUsdReprice({ loading: false, value: 1, pricedAt: now - USD_PRICE_TTL_MS + 1 }, now)).toBe(false);
+    expect(needsUsdReprice({ loading: false, value: 1, pricedAt: now - USD_PRICE_TTL_MS }, now)).toBe(true);
+    expect(needsUsdReprice({ loading: false, pricedAt: now - USD_PRICE_TTL_MS }, now)).toBe(true);
+  });
+
+  it('passes a stale ticker through as a stale USD value', async () => {
+    const result = await resolveListedUsdPrice({
+      currency: 'BTC',
+      amount: 1,
+      exchange: 'bybit',
+      getListedSpotMarkets: vi.fn().mockResolvedValue(new Set(['BTC/USDT'])),
+      getTickerWithRefresh: vi.fn().mockResolvedValue({ bid: 50_000, stale: true }),
+    });
+    expect(result).toEqual({ value: 50_000, rate: '50000.000000 USDT', stale: true });
   });
 });

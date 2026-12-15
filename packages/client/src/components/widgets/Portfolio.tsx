@@ -4,6 +4,15 @@ import { useDataProviderPick, useBalanceMap } from '../../store/dataProviderSele
 import { useUserStore } from '../../store/userStore';
 import { Balance, WalletType } from '../../types/dataProviders';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import {
+  createListedSpotMarketLoader,
+  getDirectUsdValue,
+  needsUsdReprice,
+  resolveListedUsdPrice,
+  useUsdRepriceClock,
+  STALE_PRICE_HINT,
+  type CachedUsdPrice,
+} from './userBalancePricing';
 
 // Allocation palette — shared by the donut slices and the table color dots so
 // the two read as one legend.
@@ -20,17 +29,13 @@ const PIE_COLORS = [
  * balances, so P&L columns are intentionally omitted (rather than faked).
  */
 
-const STABLECOINS = new Set([
-  'USDT', 'USDC', 'DAI', 'USDP', 'TUSD', 'PYUSD', 'BUSD', 'SUSD', 'USD',
-  'EURC', 'EURS', 'EURT', 'AEUR', 'GBPT', 'TGBP', 'GYEN', 'JPYC',
-]);
-
 type FlatBalance = Balance & {
   accountId: string;
   exchange: string;
   email: string;
   walletType: WalletType;
   usdValue?: number;
+  usdStale?: boolean;
   priceLoading?: boolean;
   percentage?: number;
 };
@@ -45,6 +50,7 @@ type AssetSource = {
   free: number;
   used: number;
   usdValue?: number;
+  stale: boolean;
   loading: boolean;
   share?: number;
 };
@@ -62,7 +68,9 @@ function fmtUsd(n: number): string {
 }
 
 const PortfolioWidget: React.FC = () => {
-  const { initializeBalanceData, getTickerWithRefresh } = useDataProviderPick('initializeBalanceData', 'getTickerWithRefresh');
+  const { initializeBalanceData, getTickerWithRefresh, getSymbolsForExchange, activeProviderId } = useDataProviderPick(
+    'initializeBalanceData', 'getTickerWithRefresh', 'getSymbolsForExchange', 'activeProviderId',
+  );
   const { users, activeUserId } = useUserStore();
   const activeUser = users.find(u => u.id === activeUserId);
 
@@ -71,7 +79,7 @@ const PortfolioWidget: React.FC = () => {
   const accounts = useMemo(() => activeUser?.accounts?.filter(acc => !!acc.id) || [], [activeUser?.accounts]);
   const accountIdsKey = accounts.map(a => a.id).join(',');
 
-  const [usdValues, setUsdValues] = useState<Map<string, { value?: number; loading: boolean }>>(new Map());
+  const [usdValues, setUsdValues] = useState<Map<string, CachedUsdPrice>>(new Map());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -109,32 +117,33 @@ const PortfolioWidget: React.FC = () => {
     }
   }, [isRefreshing, accounts.length, loadBalances]);
 
-  // USD valuation — mirrors UserBalancesWidget (stablecoin 1:1, else ticker bid).
+  // USD valuation — same resolver as UserBalancesWidget: stablecoins 1:1, else
+  // the bid of a listed USD-quoted spot market. Values older than
+  // USD_PRICE_TTL_MS are re-priced in the background (#80).
+  const getListedSpotMarkets = useMemo(
+    () => createListedSpotMarketLoader(getSymbolsForExchange),
+    // A provider switch must drop the cached market catalogs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeProviderId, getSymbolsForExchange],
+  );
+  const priceClock = useUsdRepriceClock();
+
   const fetchUsdPrice = useCallback(async (currency: string, amount: number, exchange: string) => {
     const key = `${exchange}:${currency}:${amount}`;
-    if (usdValues.has(key)) return;
-    setUsdValues(prev => new Map(prev).set(key, { loading: true }));
-    try {
-      for (const quote of ['USDT', 'USDC', 'USD', 'BUSD']) {
-        const ticker = await getTickerWithRefresh(exchange, `${currency}/${quote}`, 'spot', false);
-        if (ticker?.bid && ticker.bid > 0) {
-          setUsdValues(prev => new Map(prev).set(key, { value: amount * ticker.bid, loading: false }));
-          return;
-        }
-      }
-      setUsdValues(prev => new Map(prev).set(key, { value: undefined, loading: false }));
-    } catch {
-      setUsdValues(prev => new Map(prev).set(key, { value: undefined, loading: false }));
-    }
-  }, [getTickerWithRefresh, usdValues]);
+    const previous = usdValues.get(key);
+    if (!needsUsdReprice(previous)) return;
+    setUsdValues(prev => new Map(prev).set(key, previous ? { ...previous, refreshing: true } : { loading: true }));
+    const result = await resolveListedUsdPrice({ currency, amount, exchange, getListedSpotMarkets, getTickerWithRefresh });
+    setUsdValues(prev => new Map(prev).set(key, { ...result, loading: false, pricedAt: Date.now() }));
+  }, [getListedSpotMarkets, getTickerWithRefresh, usdValues]);
 
-  const usdFor = useCallback((currency: string, amount: number, exchange: string): { value?: number; loading: boolean } => {
-    if (STABLECOINS.has(currency)) return { value: amount, loading: false };
+  const usdFor = useCallback((currency: string, amount: number, exchange: string): CachedUsdPrice => {
+    const direct = getDirectUsdValue(currency, amount);
+    if (direct) return { ...direct, loading: false };
     const cached = usdValues.get(`${exchange}:${currency}:${amount}`);
-    if (cached) return cached;
-    fetchUsdPrice(currency, amount, exchange);
-    return { value: undefined, loading: true };
-  }, [usdValues, fetchUsdPrice]);
+    if (needsUsdReprice(cached, priceClock)) fetchUsdPrice(currency, amount, exchange);
+    return cached ?? { value: undefined, loading: true };
+  }, [usdValues, fetchUsdPrice, priceClock]);
 
   // useBalanceMap() re-renders this widget on balance writes only (#73).
   const balanceMap = useBalanceMap();
@@ -152,6 +161,7 @@ const PortfolioWidget: React.FC = () => {
             email: account.label || account.email || account.exchange,
             walletType: wt,
             usdValue: usd.value,
+            usdStale: usd.stale,
             priceLoading: usd.loading,
           });
         }
@@ -166,12 +176,13 @@ const PortfolioWidget: React.FC = () => {
 
   // Aggregate by asset for the breakdown list. Each asset keeps its per-account
   // sources so the row can expand into a "where is this coin" accordion.
-  const holdingsMap = new Map<string, { currency: string; total: number; usdValue: number; loading: boolean; sources: AssetSource[] }>();
+  const holdingsMap = new Map<string, { currency: string; total: number; usdValue: number; stale: boolean; loading: boolean; sources: AssetSource[] }>();
   flat.forEach(b => {
-    const e = holdingsMap.get(b.currency) || { currency: b.currency, total: 0, usdValue: 0, loading: false, sources: [] };
+    const e = holdingsMap.get(b.currency) || { currency: b.currency, total: 0, usdValue: 0, stale: false, loading: false, sources: [] };
     e.total += b.total;
     e.usdValue += b.usdValue || 0;
     e.loading = e.loading || !!b.priceLoading;
+    e.stale = e.stale || !!b.usdStale;
     // One source per (account, wallet) — trading and funding stay separate so a
     // coin parked on funding is visible as such.
     e.sources.push({
@@ -183,6 +194,7 @@ const PortfolioWidget: React.FC = () => {
       free: b.free,
       used: b.used,
       usdValue: b.usdValue,
+      stale: !!b.usdStale,
       loading: !!b.priceLoading,
     });
     holdingsMap.set(b.currency, e);
@@ -208,6 +220,7 @@ const PortfolioWidget: React.FC = () => {
   const pieData = holdings.filter(h => h.usdValue > 0);
 
   const anyLoading = flat.some(b => b.priceLoading);
+  const anyStale = flat.some(b => b.usdStale);
 
   if (!activeUser) {
     return (
@@ -251,7 +264,10 @@ const PortfolioWidget: React.FC = () => {
       <div className="grid grid-cols-3 gap-3 mb-3">
         <div className="bg-terminal-accent/20 p-3 rounded-md">
           <div className="text-xs text-terminal-muted mb-1">Total Value</div>
-          <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+          <div
+            className={`text-xl font-semibold flex items-center gap-1 ${anyStale ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}
+            title={anyStale ? `Some assets: ${STALE_PRICE_HINT.charAt(0).toLowerCase()}${STALE_PRICE_HINT.slice(1)}` : undefined}
+          >
             {anyLoading && totalUsd === 0 ? <Loader2 className="h-4 w-4 animate-spin" /> : `$${fmtUsd(totalUsd)}`}
           </div>
         </div>
@@ -346,7 +362,10 @@ const PortfolioWidget: React.FC = () => {
                       <span className="text-[10px] text-terminal-muted shrink-0">{h.sources.length}×</span>
                     </div>
                     <div className="text-right flex-1 text-terminal-text truncate">{fmtAmount(h.total)}</div>
-                    <div className="text-right flex-1 text-emerald-600 dark:text-emerald-400 flex items-center justify-end gap-1">
+                    <div
+                      className={`text-right flex-1 flex items-center justify-end gap-1 ${h.stale ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}
+                      title={h.stale ? STALE_PRICE_HINT : undefined}
+                    >
                       {h.loading && !h.usdValue ? <Loader2 className="h-3 w-3 animate-spin" /> : h.usdValue ? `$${fmtUsd(h.usdValue)}` : '-'}
                     </div>
                     <div className="w-28 pl-3">
@@ -382,7 +401,10 @@ const PortfolioWidget: React.FC = () => {
                             {fmtAmount(s.total)}
                             {s.used > 0 && <span className="text-terminal-muted"> ({fmtAmount(s.used)} used)</span>}
                           </div>
-                          <div className="text-right flex-1 text-terminal-muted flex items-center justify-end gap-1">
+                          <div
+                            className={`text-right flex-1 flex items-center justify-end gap-1 ${s.stale ? 'text-amber-600 dark:text-amber-400' : 'text-terminal-muted'}`}
+                            title={s.stale ? STALE_PRICE_HINT : undefined}
+                          >
                             {s.loading && !s.usdValue ? <Loader2 className="h-3 w-3 animate-spin" /> : s.usdValue ? `$${fmtUsd(s.usdValue)}` : '-'}
                           </div>
                           <div className="w-28 pl-3">

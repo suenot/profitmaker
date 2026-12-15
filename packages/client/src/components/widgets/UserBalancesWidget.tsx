@@ -11,6 +11,10 @@ import {
   createListedSpotMarketLoader,
   getDirectUsdValue,
   resolveListedUsdPrice,
+  needsUsdReprice,
+  useUsdRepriceClock,
+  STALE_PRICE_HINT,
+  type CachedUsdPrice,
 } from './userBalancePricing';
 
 interface UserBalancesWidgetProps {
@@ -213,7 +217,8 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
   const [sortBy, setSortBy] = useState<'currency' | 'total' | 'free' | 'used' | 'account' | 'walletType' | 'usdValue' | 'percentage'>('total');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [loadingPrices, setLoadingPrices] = useState<Set<string>>(new Set());
-  const [usdValues, setUsdValues] = useState<Map<string, { value?: number, rate?: string, loading: boolean }>>(new Map());
+  const [usdValues, setUsdValues] = useState<Map<string, CachedUsdPrice>>(new Map());
+  const priceClock = useUsdRepriceClock();
   // Accounts whose balance fetch failed in the latest pass (header refresh or
   // the auto-subscribe sweep) — rendered as an amber strip at the bottom.
   const failedAccounts = useFailedBalanceAccounts(widgetId);
@@ -282,37 +287,36 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
   }, [allBalances, widgetId, activeUserId, activeUser?.accounts]);
 
   // Get USD value from cached state or return loading indicator
-  const calculateUsdValue = useCallback((currency: string, amount: number, exchange: string, accountId: string): { value?: number, rate?: string, loading: boolean } => {
+  const calculateUsdValue = useCallback((currency: string, amount: number, exchange: string, accountId: string): CachedUsdPrice => {
     const directValue = getDirectUsdValue(currency, amount);
     if (directValue) {
       return { ...directValue, loading: false };
     }
     
-    // Check cached USD values
+    // Check cached USD values; a missing or expired one is (re)priced in the
+    // background while the old value stays on screen (#80)
     const priceKey = `${exchange}:${currency}:${amount}`;
     const cachedValue = usdValues.get(priceKey);
     
-    if (cachedValue) {
-      return cachedValue;
+    if (needsUsdReprice(cachedValue, priceClock)) {
+      fetchUsdPrice(currency, amount, exchange, accountId);
     }
     
-    // If no cached value, trigger async price fetch
-    fetchUsdPrice(currency, amount, exchange, accountId);
-    
-    return { value: undefined, loading: true };
-  }, [usdValues]);
+    return cachedValue ?? { value: undefined, loading: true };
+  }, [usdValues, priceClock]);
   
   // Async function to fetch USD price using tickers
   const fetchUsdPrice = useCallback(async (currency: string, amount: number, exchange: string, accountId: string) => {
     const priceKey = `${exchange}:${currency}:${amount}`;
     
-    // Skip if already loading or cached
-    if (usdValues.has(priceKey)) {
+    // Skip if already loading, refreshing or still fresh
+    const previous = usdValues.get(priceKey);
+    if (!needsUsdReprice(previous)) {
       return;
     }
     
-    // Set loading state
-    setUsdValues(prev => new Map(prev).set(priceKey, { loading: true }));
+    // First pricing shows a spinner; a re-price keeps the old value visible
+    setUsdValues(prev => new Map(prev).set(priceKey, previous ? { ...previous, refreshing: true } : { loading: true }));
     
     const result = await resolveListedUsdPrice({
       currency,
@@ -325,6 +329,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
     setUsdValues(prev => new Map(prev).set(priceKey, {
       ...result,
       loading: false,
+      pricedAt: Date.now(),
     }));
   }, [getListedSpotMarkets, getTickerWithRefresh, usdValues]);
 
@@ -338,6 +343,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
       walletType: WalletType;
       timestamp?: number;
       usdRate?: string;
+      usdStale?: boolean;
       priceLoading?: boolean;
       percentage?: number;
     })[] = [];
@@ -355,6 +361,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
           timestamp: accountBalance.timestamp,
           usdValue: usdData.value,
           usdRate: usdData.rate,
+          usdStale: usdData.stale,
           priceLoading: usdData.loading
         });
       });
@@ -562,6 +569,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
     walletType: WalletType;
     timestamp?: number;
     usdRate?: string;
+    usdStale?: boolean;
     priceLoading?: boolean;
     percentage?: number;
   }, index: number, style?: React.CSSProperties) => (
@@ -619,7 +627,12 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
       
       {/* USD Value */}
       <div className="text-right min-w-0 flex-1">
-        <div className="font-medium truncate text-emerald-600 dark:text-emerald-400 flex items-center justify-end gap-1">
+        <div
+          className={`font-medium truncate flex items-center justify-end gap-1 ${
+            balance.usdStale ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
+          }`}
+          title={balance.usdStale ? STALE_PRICE_HINT : undefined}
+        >
           {balance.priceLoading ? (
             <Loader2 className="h-3 w-3 animate-spin" />
           ) : balance.usdValue !== undefined ? (
@@ -629,7 +642,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
           )}
         </div>
         <div className="text-xs text-terminal-muted">
-          {balance.usdRate ? `(${balance.usdRate})` : 'USD'}
+          {balance.usdRate ? `(${balance.usdRate}${balance.usdStale ? ', stale' : ''})` : 'USD'}
         </div>
       </div>
       

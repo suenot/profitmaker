@@ -36,6 +36,7 @@ export interface Ticker {
   last?: number;      // Last trade price (optional)
   close?: number;     // 24h close price (optional)
   midPrice?: number;  // Calculated mid price ((bid + ask) / 2)
+  stale?: boolean;    // Client cache: a refresh failed and an older cached price was served (#80)
 }
 
 // Balance types
