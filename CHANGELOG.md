@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.8] - 2026-12-15
+
+### Fixed
+
+- The aggregated/raw trades setting works again. The client proxy dropped the fourth `params` argument of `fetchTrades`, and the server route dropped `since` and any params, so Binance always served aggregated trades. Now `params.fetchTradesMethod` (`publicGetAggTrades` or `publicGetTrades`) travels to the server, which maps it to the endpoint of the symbol's market (spot, USDⓈ-M, COIN-M) on Binance and leaves other exchanges untouched. Any other method is refused with a validation error.
+
 ## [3.8.7] - 2026-12-15
 
 ### Removed

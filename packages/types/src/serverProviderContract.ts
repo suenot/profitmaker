@@ -60,10 +60,22 @@ export type ServerWatchDataType = 'ticker' | 'trades' | 'orderbook' | 'ohlcv' | 
  * return exchange-native payloads (the routes pass `data` straight through).
  * `watch` returns the next streaming payload each call; the host loops it.
  */
+/**
+ * Trades variants a client may ask for (#85), named after Binance's spot
+ * endpoints: aggregated (`publicGetAggTrades`) or raw (`publicGetTrades`).
+ * The server maps them to the endpoint of the symbol's market and drops them
+ * for exchanges that have no such choice. Anything else is refused.
+ */
+export const FETCH_TRADES_METHODS = ['publicGetAggTrades', 'publicGetTrades'] as const;
+export type FetchTradesMethod = (typeof FETCH_TRADES_METHODS)[number];
+export interface FetchTradesOptions {
+  fetchTradesMethod?: FetchTradesMethod;
+}
+
 export interface ServerProviderInstance {
   fetchTicker(symbol: string): Promise<unknown>;
   fetchOrderBook(symbol: string, limit?: number): Promise<unknown>;
-  fetchTrades(symbol: string, since?: number, limit?: number): Promise<unknown[]>;
+  fetchTrades(symbol: string, since?: number, limit?: number, options?: FetchTradesOptions): Promise<unknown[]>;
   fetchOHLCV(symbol: string, timeframe: string, since?: number, limit?: number): Promise<unknown[]>;
   fetchBalance(): Promise<unknown>;
   /** Capabilities (`has`/symbols/markets/timeframes/fees) for discovery. */

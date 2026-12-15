@@ -25,6 +25,7 @@ import type {
   TradeAuth,
   LeverageMarketType,
   LeverageTarget,
+  FetchTradesOptions,
 } from '@profitmaker/types';
 import { isAccountRef } from '@profitmaker/types';
 import { io, Socket } from 'socket.io-client';
@@ -624,8 +625,9 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
         return self.makeRequest('/api/exchange/fetchOrderBook', { config, symbol, limit });
       },
 
-      async fetchTrades(symbol: string, since?: number, limit?: number) {
-        return self.makeRequest('/api/exchange/fetchTrades', { config, symbol, since, limit });
+      async fetchTrades(symbol: string, since?: number, limit?: number, params?: FetchTradesOptions) {
+        // params carries the aggregated/raw choice (#85); the server validates it.
+        return self.makeRequest('/api/exchange/fetchTrades', { config, symbol, since, limit, ...(params ? { params } : {}) });
       },
 
       async fetchOHLCV(symbol: string, timeframe: string, since?: number, limit?: number) {

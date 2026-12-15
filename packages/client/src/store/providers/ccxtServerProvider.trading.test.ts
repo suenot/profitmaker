@@ -184,3 +184,19 @@ describe('public market-data socket does NOT authenticate (freeze fix)', () => {
     expect(events).not.toContain('authenticate'); // but NEVER authenticated
   });
 });
+
+describe('proxy fetchTrades forwards the trades variant (#85)', () => {
+  test('params reach the server body; no params means no key', async () => {
+    const calls = stubFetchCapture();
+    const provider = createCCXTServerProvider(makeProvider());
+    const proxy = await provider.getMetadataInstance('binance');
+
+    await proxy.fetchTrades('BTC/USDT', undefined, 50, { fetchTradesMethod: 'publicGetTrades' });
+    await proxy.fetchTrades('BTC/USDT', undefined, 50);
+
+    const tradeCalls = calls.filter((c) => c.url.endsWith('/api/exchange/fetchTrades'));
+    expect(tradeCalls).toHaveLength(2);
+    expect(tradeCalls[0].body).toMatchObject({ symbol: 'BTC/USDT', limit: 50, params: { fetchTradesMethod: 'publicGetTrades' } });
+    expect('params' in tradeCalls[1].body).toBe(false);
+  });
+});
