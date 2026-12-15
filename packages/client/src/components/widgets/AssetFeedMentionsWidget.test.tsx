@@ -203,6 +203,106 @@ describe('AssetFeedMentionsWidget', () => {
     second.remove();
   });
 
+  it('warns next to the key field that AssetFeed is paid and the free key is small', async () => {
+    await mount();
+
+    const form = container.querySelector('form') as HTMLFormElement;
+    const note = form.nextElementSibling?.textContent ?? '';
+    expect(note).toContain('AssetFeed is a paid API');
+    expect(note).toContain('100 credits a month');
+    expect(note).toContain('two requests an hour');
+  });
+
+  it('refreshes once an hour, not every 15 minutes', async () => {
+    localStorage.setItem(KEY, 'my-key');
+    moduleFetch.mockImplementation(async (_path: string, init: RequestInit) => {
+      const kind = new URL((JSON.parse(String(init.body)) as { url: string }).url).searchParams.get('kind');
+      return kind === 'mentions' ? proxied(200, series('mentions', [10, 10, 10])) : proxied(200, series('index', [50, 50, 50]));
+    });
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+
+    try {
+      await mount();
+      const delays = setIntervalSpy.mock.calls.map((call) => call[1]);
+      expect(delays).toContain(60 * 60 * 1000);
+      expect(delays).not.toContain(15 * 60 * 1000);
+    } finally {
+      setIntervalSpy.mockRestore();
+    }
+  });
+
+  it('refreshes by hand with the refresh button', async () => {
+    localStorage.setItem(KEY, 'my-key');
+    moduleFetch.mockImplementation(async (_path: string, init: RequestInit) => {
+      const kind = new URL((JSON.parse(String(init.body)) as { url: string }).url).searchParams.get('kind');
+      return kind === 'mentions' ? proxied(200, series('mentions', [10, 10, 10])) : proxied(200, series('index', [50, 50, 50]));
+    });
+
+    await mount();
+    expect(moduleFetch).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain('refreshes once an hour');
+
+    const button = container.querySelector('button[aria-label="Refresh now"]') as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    await act(async () => {
+      button.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(moduleFetch).toHaveBeenCalledTimes(4);
+    expect(container.querySelector('button[aria-label="Refresh now"]')).not.toBeNull();
+  });
+
+  it('does not read a failed index request as too few posts', async () => {
+    localStorage.setItem(KEY, 'my-key');
+    moduleFetch.mockImplementation(async (_path: string, init: RequestInit) => {
+      const kind = new URL((JSON.parse(String(init.body)) as { url: string }).url).searchParams.get('kind');
+      return kind === 'mentions'
+        ? proxied(200, series('mentions', [10, 10, 10]))
+        : proxied(429, { success: false, error: { code: 'limit', message: 'limit' } });
+    });
+
+    await mount();
+
+    expect(container.textContent).toContain('mentions today');
+    expect(container.textContent).toContain('Sentiment unavailable');
+    expect(container.textContent).not.toContain('Not enough posts');
+  });
+
+  it('drops a key kept only in memory when another tab changes the stored key', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+    moduleFetch.mockImplementation(async (_path: string, init: RequestInit) => {
+      const kind = new URL((JSON.parse(String(init.body)) as { url: string }).url).searchParams.get('kind');
+      return kind === 'mentions' ? proxied(200, series('mentions', [10, 10, 10])) : proxied(200, series('index', [50, 50, 50]));
+    });
+
+    try {
+      await mount();
+      const input = container.querySelector('input[type="password"]') as HTMLInputElement;
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => {
+        setValue.call(input, 'memory-key');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        (container.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+      expect(container.querySelector('input[type="password"]')).toBeNull();
+
+      // Another tab removes the stored key: the key kept here in memory must not survive it.
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent('storage', { key: KEY, oldValue: 'memory-key', newValue: null }));
+      });
+      expect(container.querySelector('input[type="password"]')).not.toBeNull();
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
   it('shows a readable error when the terminal server cannot be reached', async () => {
     localStorage.setItem(KEY, 'my-key');
     moduleFetch.mockRejectedValue(new Error('Failed to fetch'));

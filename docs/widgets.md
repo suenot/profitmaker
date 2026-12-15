@@ -314,10 +314,13 @@ today holds at least twice the usual mentions. The badge needs a usual of at lea
 from one to three mentions shows no badge. If today has no count yet, the widget shows the latest day that has one,
 with its date.
 
-- **Key.** The widget asks for an AssetFeed API key on first use (a free key is enough to try it).
-  The key is kept in the browser's `localStorage` (`profitmaker.assetfeed.apiKey`).
+- **Key.** The widget asks for an AssetFeed API key on first use. AssetFeed is a paid API: a free account gets
+  100 credits a month, and the widget says so next to the key field. The key is kept in the browser's
+  `localStorage` (`profitmaker.assetfeed.apiKey`).
 - **Calls.** The widget calls `GET https://api.assetfeed.com/api/v2/get_chart_data` (`kind=mentions` and `kind=index`)
   through the terminal server's `/api/proxy/request`, with the key in the `Authorization: Bearer` header. Each refresh
-  is two requests; it refreshes every
-  15 minutes, the same rhythm at which AssetFeed updates its counts.
+  is two requests. The widget refreshes once an hour and when the user presses its refresh button. AssetFeed updates
+  its counts every 15 minutes, but polling at that rate would use up a free key's credits.
+- **Sentiment.** If the index request fails (usage limit, network), the widget shows "Sentiment unavailable" rather
+  than "Not enough posts", which is kept for days with too few posts.
 - **Coins only.** The pair `BTC/USDT` (or `BTC/USDT:USDT`) is read as the coin `BTC`.

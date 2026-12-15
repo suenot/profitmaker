@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Flame, Loader2, MessageSquareText } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Flame, MessageSquareText, RefreshCw } from 'lucide-react';
 import { useGroupStore } from '../../store/groupStore';
 import { moduleFetch } from '../../modules/api';
 import {
@@ -24,15 +24,19 @@ import {
  *
  * Data comes from the AssetFeed API (https://assetfeed.com/api). The call goes
  * through the terminal server's `/api/proxy/request`. The API key is the user's
- * own (a free key is enough to try it); it is kept in this browser's localStorage
+ * own. AssetFeed is a paid API: a free key has 100 credits a month, so the widget
+ * refreshes once an hour and on demand. The key is kept in this browser's localStorage
  * and sent only to the terminal server, as the `Authorization: Bearer` header of
  * the proxied request.
  */
 
 const API_KEY_STORAGE = 'profitmaker.assetfeed.apiKey';
 const WINDOW_STORAGE = 'profitmaker.assetfeed.days';
-/** AssetFeed refreshes its counts every 15 minutes, so polling faster would only repeat the same answer. */
-const REFRESH_MS = 15 * 60 * 1000;
+/**
+ * Once an hour. Each refresh is two paid AssetFeed requests, and a free key has only 100 credits a
+ * month, so the widget does not follow AssetFeed's 15-minute update rhythm. The user can refresh by hand.
+ */
+const REFRESH_MS = 60 * 60 * 1000;
 
 const MOOD_LABEL: Record<Mood, string> = {
   bullish: 'Bullish',
@@ -85,7 +89,10 @@ function storeApiKey(value: string): void {
 function subscribeToApiKey(listener: () => void): () => void {
   apiKeyListeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === API_KEY_STORAGE) listener();
+    if (event.key !== null && event.key !== API_KEY_STORAGE) return;
+    // Another tab saved, removed or cleared the key: it wins over a key kept here only in memory.
+    unsavedApiKey = null;
+    listener();
   };
   if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
   return () => {
@@ -192,6 +199,11 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [keyIsNotTheProblem, setKeyIsNotTheProblem] = useState(false);
+  /** The index request failed for a reason other than "no data for this coin" (limit, network, server). */
+  const [indexUnavailable, setIndexUnavailable] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  /** The cancel flag of the current load cycle, so a manual refresh stops when the coin or key changes. */
+  const signalRef = useRef<{ cancelled: boolean }>({ cancelled: false });
 
   const refresh = useCallback(
     async (signal: { cancelled: boolean }) => {
@@ -208,11 +220,16 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
         if (m.status === 'rejected') throw m.reason;
         setMentions(m.value);
         setIndex(i.status === 'fulfilled' ? i.value : null);
+        setIndexUnavailable(
+          i.status === 'rejected' && !(i.reason instanceof AssetFeedError && i.reason.code === 'unknown_asset'),
+        );
+        setUpdatedAt(new Date());
         setError(null);
       } catch (e) {
         if (signal.cancelled) return;
         setMentions(null);
         setIndex(null);
+        setIndexUnavailable(false);
         setKeyIsNotTheProblem(e instanceof AssetFeedError && e.code === 'terminal_auth');
         setError(describeError(e));
       } finally {
@@ -222,11 +239,14 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
     [apiKey, coin, days],
   );
 
-  // Reload when the coin, the window or the key changes, then every 15 minutes.
+  // Reload when the coin, the window or the key changes, then once an hour.
   useEffect(() => {
     const signal = { cancelled: false };
+    signalRef.current = signal;
     setMentions(null);
     setIndex(null);
+    setIndexUnavailable(false);
+    setUpdatedAt(null);
     setError(null);
     void refresh(signal);
     const timer = apiKey ? setInterval(() => void refresh(signal), REFRESH_MS) : undefined;
@@ -239,6 +259,10 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
   const attention = useMemo(() => (mentions ? summarizeAttention(mentions.series) : null), [mentions]);
   const latestIndex = useMemo(() => (index ? latestIndexPoint(index.series) : null), [index]);
   const mood = moodFromIndex(latestIndex?.value);
+
+  const refreshNow = () => {
+    if (!loading) void refresh(signalRef.current);
+  };
 
   const saveKey = () => {
     const trimmed = keyDraft.trim();
@@ -263,8 +287,8 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
           <MessageSquareText className="h-4 w-4" /> AssetFeed mentions
         </div>
         <p className="text-terminal-muted">
-          Shows how often the selected coin is talked about and how bullish the talk is. It needs an AssetFeed API key;
-          a free key is enough to try it. Get one at{' '}
+          Shows how often the selected coin is talked about and how bullish the talk is. It needs an AssetFeed API key
+          from{' '}
           <a className="underline" href="https://assetfeed.com/api" target="_blank" rel="noreferrer">assetfeed.com/api</a>.
         </p>
         <form
@@ -287,6 +311,12 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
             Save
           </button>
         </form>
+        <p className="rounded border border-yellow-500/40 bg-yellow-500/5 p-2 text-xs">
+          AssetFeed is a paid API. A free key comes with 100 credits a month, which covers only a limited number of
+          requests. This widget makes two requests an hour while it is open, and two more each time you refresh it by
+          hand. See{' '}
+          <a className="underline" href="https://assetfeed.com/pricing" target="_blank" rel="noreferrer">AssetFeed pricing</a>.
+        </p>
         <p className="text-xs text-terminal-muted">
           The key stays in this browser and is sent only to your terminal server, which calls AssetFeed for you.
         </p>
@@ -299,20 +329,31 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-medium">
           <MessageSquareText className="h-4 w-4" /> {coin ?? 'No coin'} mentions
-          {loading && <Loader2 className="h-3 w-3 animate-spin" aria-label="Loading" />}
         </div>
-        <div className="flex gap-1" role="group" aria-label="Days">
-          {ASSETFEED_WINDOWS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => chooseDays(value)}
-              aria-pressed={days === value}
-              className={`rounded px-2 py-0.5 text-xs ${days === value ? 'bg-terminal-accent/20' : 'text-terminal-muted'}`}
-            >
-              {value}d
-            </button>
-          ))}
+        <div className="flex items-center gap-1">
+          <div className="flex gap-1" role="group" aria-label="Days">
+            {ASSETFEED_WINDOWS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => chooseDays(value)}
+                aria-pressed={days === value}
+                className={`rounded px-2 py-0.5 text-xs ${days === value ? 'bg-terminal-accent/20' : 'text-terminal-muted'}`}
+              >
+                {value}d
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={refreshNow}
+            disabled={loading}
+            aria-label={loading ? 'Loading' : 'Refresh now'}
+            title="Refresh now (two AssetFeed requests)"
+            className="rounded p-1 text-terminal-muted hover:text-current disabled:cursor-default"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 
@@ -344,10 +385,16 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
                 <span className="text-terminal-muted">No mention counts yet</span>
               )}
             </div>
-            <div className={MOOD_CLASS[mood]}>
-              {MOOD_LABEL[mood]}
-              {latestIndex ? ` (${Math.round(latestIndex.value)}/100)` : ''}
-            </div>
+            {indexUnavailable ? (
+              <div className="text-terminal-muted" title="The sentiment request failed; it is tried again on the next refresh.">
+                Sentiment unavailable
+              </div>
+            ) : (
+              <div className={MOOD_CLASS[mood]}>
+                {MOOD_LABEL[mood]}
+                {latestIndex ? ` (${Math.round(latestIndex.value)}/100)` : ''}
+              </div>
+            )}
             {attention?.isSpike && attention.ratio !== null && (
               <div className="flex items-center gap-1 text-orange-500">
                 <Flame className="h-4 w-4" /> {attention.ratio.toFixed(1)}x the usual
@@ -360,6 +407,7 @@ const AssetFeedMentionsWidget: React.FC<{ widgetId: string; selectedGroupId?: st
               Data:{' '}
               <a className="underline" href="https://assetfeed.com" target="_blank" rel="noreferrer">AssetFeed</a>. Bars: mentions per day.
               Line: sentiment index (0 bearish, 100 bullish).
+              {updatedAt && ` Updated ${updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, refreshes once an hour.`}
             </p>
             <button type="button" className="self-start whitespace-nowrap underline" onClick={forgetKey}>
               Remove key
