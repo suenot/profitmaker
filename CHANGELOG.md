@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.5] - 2026-12-15
+
+### Fixed
+
+- Live sync no longer dies after the SSO token expires. The sync socket sends the current token on every reconnect instead of the one captured at page load; after a rejected token it reconnects by itself as soon as a new token appears (re-login or refresh); and a reconnect is marked online only after the server accepts the token.
+
 ## [3.8.4] - 2026-12-15
 
 ### Fixed

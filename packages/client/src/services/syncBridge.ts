@@ -34,6 +34,12 @@ let online = false;
 let clientId = '';
 /** Highest state:changed rev we've applied, for dropping stale/duplicate events. */
 let lastRev = 0;
+/** Token sent with the latest `authenticate`, to tell a refreshed token from the rejected one. */
+let lastAuthToken: string | undefined;
+/** Polls for a new token while the server has rejected ours (it disconnects on auth_error). */
+let authRetryTimer: ReturnType<typeof setInterval> | null = null;
+/** How often to look for a fresh token after an auth_error. Local check only, no request. */
+export const AUTH_RETRY_MS = 15_000;
 
 /**
  * True while we are applying a remote change (hydrate or state:changed). Store
@@ -546,16 +552,44 @@ function reconcileGroupId(localId: string, serverId: string): void {
 
 // ---- lifecycle ----------------------------------------------------------------
 
+function stopAuthRetry(): void {
+  if (authRetryTimer) clearInterval(authRetryTimer);
+  authRetryTimer = null;
+}
+
+/**
+ * After an auth_error the server drops the socket and socket.io does not
+ * reconnect on its own. Wait until the token changes (SSO refresh, new login,
+ * new API token) and connect again; the connect handler sends the new token.
+ */
+function startAuthRetry(): void {
+  stopAuthRetry();
+  const rejected = lastAuthToken;
+  authRetryTimer = setInterval(() => {
+    const token = resolveToken();
+    if (!token || token === rejected) return;
+    stopAuthRetry();
+    console.log('[syncBridge] token changed after auth_error, reconnecting');
+    if (socket?.connected) socket.emit('authenticate', { token: (lastAuthToken = token) });
+    else socket?.connect();
+  }, AUTH_RETRY_MS);
+}
+
 function connectSocket(): void {
   const base = resolveBase();
-  const token = resolveToken();
   const url = deriveSocketUrl(base);
 
   socket = io(url, { transports: ['websocket'], reconnection: true });
 
-  socket.on('connect', () => socket?.emit('authenticate', { token }));
+  // Resolve the token on every (re)connect: a JWT captured at startup expires
+  // (24 h) and would fail every later reconnect until a page reload (#82).
+  socket.on('connect', () => {
+    lastAuthToken = resolveToken();
+    socket?.emit('authenticate', { token: lastAuthToken });
+  });
 
   socket.on('authenticated', async () => {
+    stopAuthRetry();
     online = true;
     console.log('[syncBridge] socket authenticated, hydrating');
     try {
@@ -568,6 +602,7 @@ function connectSocket(): void {
   socket.on('auth_error', (e: { error?: string }) => {
     console.warn('[syncBridge] socket auth failed:', e?.error);
     online = false;
+    startAuthRetry();
   });
 
   socket.on('state:changed', (evt: StateChangedEvent) => applyStateChanged(evt));
@@ -582,16 +617,12 @@ function connectSocket(): void {
     console.log('[syncBridge] socket disconnected (offline → localStorage only)');
   });
 
-  // On reconnect, re-hydrate to catch up on anything missed while offline.
-  socket.io.on('reconnect', async () => {
-    console.log('[syncBridge] reconnected, re-hydrating');
-    online = true;
+  // On reconnect, reset the rev cursor. Going online and re-hydrating wait
+  // for 'authenticated' (the connect handler re-authenticates with a fresh
+  // token), so a rejected token never marks the bridge online.
+  socket.io.on('reconnect', () => {
+    console.log('[syncBridge] reconnected, re-authenticating');
     lastRev = 0;
-    try {
-      await hydrate();
-    } catch (err) {
-      console.warn('[syncBridge] re-hydrate failed', err);
-    }
   });
 }
 
