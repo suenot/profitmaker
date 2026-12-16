@@ -5,6 +5,7 @@ import type {
   LeverageMarketType,
   SetLeverageResult,
 } from '@profitmaker/types';
+import { validateTransfer } from '../providers/transfers';
 import { providerRegistry } from '../providers';
 import { getSsoContextFromRequest } from '../middleware/requireUser';
 import {
@@ -350,6 +351,72 @@ export const exchangeRoutes = new Elysia({ prefix: '/api/exchange' })
     }
     return { success: true, provider: served, data };
   }, { body: configWithSymbol })
+
+  // --- transfers between the wallets of one exchange (#49) ----------------
+
+  // Public: which wallets exist is exchange metadata, no keys involved.
+  .post('/transferAccounts', async ({ body, set }) => {
+    const { config, providerId } = body;
+    const { instance, providerId: served } = await resolve(config, providerId);
+    if (!instance.transferAccounts) {
+      set.status = 501;
+      return { error: 'This data provider does not support transfers' };
+    }
+    return { success: true, provider: served, data: await instance.transferAccounts() };
+  }, { body: configOnly })
+
+  .post('/transferBalances', async ({ body, request, set }) => {
+    const { account, providerId } = body;
+    const resolved = await resolveAuthedConfig(request, body, 'read', set);
+    if ('error' in resolved) return resolved;
+    const { config } = resolved;
+    if (!body.accountId) { const credErr = requireCreds(config, set); if (credErr) return { error: credErr }; }
+    const { instance, providerId: served } = await resolve(config, providerId);
+    if (!instance.trading?.fetchTransferBalances) {
+      set.status = 501;
+      return { error: 'This data provider does not support transfers' };
+    }
+    return { success: true, provider: served, data: await instance.trading.fetchTransferBalances(account) };
+  }, {
+    body: t.Object({
+      config: t.Optional(configSchema),
+      account: t.String({ minLength: 1 }),
+      ...providerIdField,
+      ...accountIdField,
+    }),
+  })
+
+  // Moves money between the user's own wallets: trade-level access, and the
+  // wallet names are checked against the exchange's list before ccxt sees them.
+  .post('/transfer', async ({ body, request, set }) => {
+    const { code, amount, fromAccount, toAccount, providerId } = body;
+    const resolved = await resolveAuthedConfig(request, body, 'trade', set);
+    if ('error' in resolved) return resolved;
+    const { config } = resolved;
+    if (!body.accountId) { const credErr = requireCreds(config, set); if (credErr) return { error: credErr }; }
+    const { instance, providerId: served } = await resolve(config, providerId);
+    if (!instance.transferAccounts || !instance.trading?.transfer) {
+      set.status = 501;
+      return { error: 'This data provider does not support transfers' };
+    }
+    const transferRequest = { code: code.trim().toUpperCase(), amount, fromAccount, toAccount };
+    const problem = validateTransfer(transferRequest, await instance.transferAccounts());
+    if (problem) {
+      set.status = 400;
+      return { error: problem };
+    }
+    return { success: true, provider: served, data: await instance.trading.transfer(transferRequest) };
+  }, {
+    body: t.Object({
+      config: t.Optional(configSchema),
+      code: t.String({ minLength: 1 }),
+      amount: t.Number(),
+      fromAccount: t.String({ minLength: 1 }),
+      toAccount: t.String({ minLength: 1 }),
+      ...providerIdField,
+      ...accountIdField,
+    }),
+  })
 
   .post('/fetchOrderBook', async ({ body }) => {
     const { config, symbol, limit, providerId } = body;

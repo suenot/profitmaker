@@ -42,6 +42,7 @@ Built-in types:
 | `scalper` | `ScalperWidget.tsx` | private | Cluster + bubbles + DOM on one shared price axis, with click-trading |
 | `userTradingData` | `UserTradingDataWidget.tsx` | private | Tabs: trades, positions, open orders (real, per account) |
 | `leverages` | `LeveragesWidget.tsx` | private | Leverage per pair on one account (swap/futures), with single and bulk set |
+| `transfer` | `TransferWidget.tsx` | private | Move funds between the wallets of one exchange account (spot, funding, futures, margin) |
 | `deals` | `DealsWidget.tsx` | private | Deal tracking aggregated from real trade history |
 | `orderForm` | `OrderForm.tsx` | private | Place buy/sell orders — live ticker + real balance |
 | `dataProviderSettings` | `DataProviderSettingsWidget.tsx` | diagnostics | Configure data providers |
@@ -101,6 +102,22 @@ go via the central-accounts `{ accountId }` flow.
   first and report per-symbol failures — an open position makes the exchange
   refuse the change. A donut summarizes how many pairs sit in each leverage
   bucket (1x, 2-5x, 6-10x, 11-20x, 21-50x, 50x+).
+
+- **Transfer** (`TransferWidget.tsx`, helpers in `transfer.ts`) — moves funds
+  between the wallets of one exchange account. The wallet list comes from the
+  server (`POST /api/exchange/transferAccounts`, public): ccxt's
+  `accountsByType` with aliases folded into one entry per wallet (binance:
+  Spot, Funding, USD-margined futures, Coin-margined futures, Cross margin,
+  Options; okx: Trading, Funding; bybit: Unified trading, Funding, ...). An
+  exchange without `has.transfer` or with fewer than two wallets shows
+  "Transfers not available". Balances of both sides come from
+  `/transferBalances` (`want: 'read'`); the asset list shows what the source
+  wallet holds, stablecoins first; Max fills the free balance and an amount
+  above it disables the button. Every transfer is confirmed in a dialog, then
+  sent to `/transfer` (`want: 'trade'`). The server checks the request before
+  ccxt sees it: known wallet names, different source and target, amount above
+  zero; the currency is upper-cased. On success the widget shows the
+  exchange's transfer id and status and reloads both balances.
 
 - **Scalper** (`ScalperWidget.tsx`, helpers under `widgets/scalper/`) — the
   scalper.marketmaker panel, ported from `scalper-iced` (Unlicense). Several

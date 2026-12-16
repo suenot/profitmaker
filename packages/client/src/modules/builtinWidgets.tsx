@@ -11,6 +11,7 @@ import PortfolioWidget from '@/components/widgets/Portfolio';
 import UserBalancesWidget, { UserBalancesHeaderActions } from '@/components/widgets/UserBalancesWidget';
 import UserTradingDataWidget, { UserTradingDataHeaderActions } from '@/components/widgets/UserTradingDataWidget';
 import LeveragesWidget from '@/components/widgets/LeveragesWidget';
+import TransferWidget from '@/components/widgets/TransferWidget';
 import HeatmapWidget from '@/components/widgets/HeatmapWidget';
 import AssetFeedMentionsWidget from '@/components/widgets/AssetFeedMentionsWidget';
 import FuturesStatsWidget from '@/components/widgets/FuturesStatsWidget';
@@ -245,6 +246,16 @@ const BUILTIN_DEFINITIONS: BuiltinWidgetDefinition[] = [
     defaultSize: { width: 780, height: 620 },
     showGroupSelector: false,
     Component: adaptComponent(LeveragesWidget),
+  },
+  {
+    type: 'transfer',
+    title: 'Transfer',
+    description: 'Move funds between the wallets of one exchange account: spot, funding, futures, margin',
+    icon: 'ArrowLeftRight',
+    category: 'private',
+    defaultSize: { width: 380, height: 420 },
+    showGroupSelector: false,
+    Component: adaptComponent(TransferWidget),
   },
   {
     type: 'deals',

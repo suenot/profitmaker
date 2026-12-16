@@ -9,6 +9,10 @@ import type {
   LeverageSetting,
   LeverageTarget,
   SetLeverageResult,
+  TransferAccounts,
+  TransferBalances,
+  TransferRequest,
+  TransferResult,
 } from '@profitmaker/types';
 import { getOHLCVLimit, getTradesLimit, logExchangeLimits } from '../../utils/exchangeLimits';
 import { mergeTrades } from '../utils/mergeTrades';
@@ -128,6 +132,12 @@ export interface DataActions {
     target: LeverageTarget,
     opts?: { dryRun?: boolean },
   ) => Promise<SetLeverageResult[]>;
+
+  // Transfers between the wallets of one exchange account (#49). The wallet
+  // list is public metadata; balances need 'read', the transfer needs 'trade'.
+  transferAccounts: (accountId: string) => Promise<TransferAccounts>;
+  fetchTransferBalances: (accountId: string, account: string) => Promise<TransferBalances>;
+  transferFunds: (accountId: string, request: TransferRequest) => Promise<TransferResult>;
 
   // Central store data updates
   updateCandles: (exchange: string, symbol: string, candles: Candle[], timeframe?: Timeframe, market?: MarketType) => void;
@@ -967,5 +977,24 @@ export const createDataActions: StateCreator<
       dryRun: opts?.dryRun,
     });
     return results || [];
+  },
+
+  transferAccounts: async (accountId: string): Promise<TransferAccounts> => {
+    const { account, serverProvider } = await resolveLeverageContext(accountId, 'read', get);
+    if (!serverProvider.trading.transferAccounts) return { supported: false, accounts: [] };
+    return serverProvider.trading.transferAccounts(account.exchange);
+  },
+
+  fetchTransferBalances: async (accountId: string, wallet: string): Promise<TransferBalances> => {
+    const { account, serverProvider, creds } = await resolveLeverageContext(accountId, 'read', get);
+    if (!serverProvider.trading.transferBalances) throw new Error('Transfers are not supported by this data provider');
+    return (await serverProvider.trading.transferBalances(creds, account.exchange, wallet)) || {};
+  },
+
+  transferFunds: async (accountId: string, request: TransferRequest): Promise<TransferResult> => {
+    // Moving money is a trading action: ask for the 'trade' grant up front.
+    const { account, serverProvider, creds } = await resolveLeverageContext(accountId, 'trade', get);
+    if (!serverProvider.trading.transfer) throw new Error('Transfers are not supported by this data provider');
+    return serverProvider.trading.transfer(creds, account.exchange, request);
   }
  });

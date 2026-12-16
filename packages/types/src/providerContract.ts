@@ -16,6 +16,7 @@ import type {
   LeverageTarget,
   SetLeverageResult,
 } from './leverage';
+import type { TransferAccounts, TransferBalances, TransferRequest, TransferResult } from './transfers';
 
 /**
  * Formal market-data provider contract.
@@ -248,6 +249,13 @@ export interface ProviderTrading {
     target: LeverageTarget,
     opts?: { marketType?: LeverageMarketType; dryRun?: boolean },
   ): Promise<SetLeverageResult[]>;
+
+  /** Wallets of the exchange that funds can move between (#49). Public metadata. */
+  transferAccounts?(exchange: string): Promise<TransferAccounts>;
+  /** Free balances of one wallet (a TransferAccount id). */
+  transferBalances?(auth: TradeAuth, exchange: string, account: string): Promise<TransferBalances>;
+  /** Move funds between two wallets of one exchange. Needs a trade-level grant. */
+  transfer?(auth: TradeAuth, exchange: string, request: TransferRequest): Promise<TransferResult>;
 }
 
 // --- tiny provider registry (module-system seam) ---------------------------

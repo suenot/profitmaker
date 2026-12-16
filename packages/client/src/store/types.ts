@@ -26,7 +26,7 @@ import type {
   SetLeverageResult
 } from '../types/dataProviders';
 import type { User } from './userStore';
-import type { FuturesStats } from '@profitmaker/types';
+import type { FuturesStats, TransferAccounts, TransferBalances, TransferRequest, TransferResult } from '@profitmaker/types';
 
 // Store state interface
 export interface DataProviderState {
@@ -144,6 +144,12 @@ export interface DataProviderActions {
     target: LeverageTarget,
     opts?: { dryRun?: boolean },
   ) => Promise<SetLeverageResult[]>;
+
+  // Transfers between the wallets of one exchange account (#49). The wallet
+  // list is public metadata; balances need 'read', the transfer needs 'trade'.
+  transferAccounts: (accountId: string) => Promise<TransferAccounts>;
+  fetchTransferBalances: (accountId: string, account: string) => Promise<TransferBalances>;
+  transferFunds: (accountId: string, request: TransferRequest) => Promise<TransferResult>;
 
   // Central store data updates
   updateCandles: (exchange: string, symbol: string, candles: Candle[], timeframe?: Timeframe, market?: MarketType) => void;
