@@ -2,6 +2,38 @@ import { create } from 'zustand';
 import { MarketType } from '@/types/dataProviders';
 import type { WidgetLookOverride } from '@/hooks/useWidgetLook';
 
+export type TradesSideFilter = 'all' | 'buy' | 'sell';
+export type TradesSortBy = 'timestamp' | 'price' | 'amount';
+export type TradesSortOrder = 'asc' | 'desc';
+
+/**
+ * Tape filters from the settings drawer. Bounds stay strings so a half-typed
+ * number ("0.") survives a re-render; an empty or unparsable bound is ignored.
+ */
+export interface TradesFilters {
+  side: TradesSideFilter;
+  minPrice: string;
+  maxPrice: string;
+  minAmount: string;
+  maxAmount: string;
+}
+
+export const defaultTradesFilters: TradesFilters = {
+  side: 'all',
+  minPrice: '',
+  maxPrice: '',
+  minAmount: '',
+  maxAmount: '',
+};
+
+/** The drawer's view settings and their defaults; "Reset to Default" restores these. */
+export const defaultTradesViewSettings = {
+  filters: defaultTradesFilters,
+  sortBy: 'timestamp' as TradesSortBy,
+  sortOrder: 'desc' as TradesSortOrder,
+  autoScroll: true,
+};
+
 interface TradesWidgetState {
   isAggregatedTrades: boolean;
   tradesLimit: number;
@@ -24,6 +56,11 @@ interface TradesWidgetState {
   mergeSamePrice: boolean;
   /** This widget's own look; unset values follow the active preset. */
   look?: WidgetLookOverride;
+  filters: TradesFilters;
+  sortBy: TradesSortBy;
+  sortOrder: TradesSortOrder;
+  /** Keep the newest print in view when the tape is ordered by time. */
+  autoScroll: boolean;
 }
 
 interface TradesWidgetsStore {
@@ -45,6 +82,7 @@ const defaultTradesState: TradesWidgetState = {
   highlightLarge: true,
   soundOnLarge: false,
   mergeSamePrice: false,
+  ...defaultTradesViewSettings,
 };
 
 export const useTradesWidgetsStore = create<TradesWidgetsStore>((set, get) => ({
@@ -52,7 +90,10 @@ export const useTradesWidgetsStore = create<TradesWidgetsStore>((set, get) => ({
   
   getWidget: (widgetId: string) => {
     const { widgets } = get();
-    return widgets[widgetId] || { ...defaultTradesState };
+    // Defaults under the saved entry, so state saved before a field existed
+    // (or a partial payload from the sync bridge) still reads every field.
+    const saved = widgets[widgetId];
+    return saved ? { ...defaultTradesState, ...saved } : { ...defaultTradesState };
   },
   
   updateWidget: (widgetId: string, updates: Partial<TradesWidgetState>) => {
@@ -60,7 +101,8 @@ export const useTradesWidgetsStore = create<TradesWidgetsStore>((set, get) => ({
       widgets: {
         ...state.widgets,
         [widgetId]: {
-          ...state.widgets[widgetId] || defaultTradesState,
+          ...defaultTradesState,
+          ...state.widgets[widgetId],
           ...updates
         }
       }

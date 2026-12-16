@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -8,7 +8,13 @@ import { Separator } from '../ui/separator';
 import { Badge } from '../ui/badge';
 import { Filter, ArrowUp, ArrowDown, Settings2, Play, Pause, RefreshCw } from 'lucide-react';
 import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
-import { useTradesWidgetsStore } from '../../store/tradesWidgetStore';
+import {
+  useTradesWidgetsStore,
+  defaultTradesViewSettings,
+  type TradesFilters,
+  type TradesSideFilter,
+  type TradesSortBy,
+} from '../../store/tradesWidgetStore';
 import { WidgetStyleSettings } from './WidgetStyleSettings';
 import { useGroupStore } from '../../store/groupStore';
 import { MarketType } from '../../types/dataProviders';
@@ -53,22 +59,11 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
   const symbol = selectedGroup?.tradingPair || 'BTC/USDT';
   const market = (selectedGroup?.market as MarketType) || 'spot';
 
-  // Filters state
-  const [filters, setFilters] = useState({
-    side: 'all', // 'all', 'buy', 'sell'
-    minPrice: '',
-    maxPrice: '',
-    minAmount: '',
-    maxAmount: '',
-    showLastN: '100'
-  });
-
-  // Sorting state
-  const [sortBy, setSortBy] = useState<'timestamp' | 'price' | 'amount'>('timestamp');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-
-  // Display state
-  const [autoScroll, setAutoScroll] = useState(true);
+  // Filters, sorting and auto-scroll live in the widget store, which the tape
+  // reads (#78); the drawer only edits them.
+  const { filters, sortBy, sortOrder, autoScroll } = widgetState;
+  const setFilter = (patch: Partial<TradesFilters>) =>
+    updateWidget(widgetId, { filters: { ...filters, ...patch } });
 
   // Get current subscription info
   const activeSubscriptions = useActiveSubscriptions();
@@ -360,10 +355,10 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
         </div>
 
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div>
             <div>
               <Label className="text-xs text-terminal-muted">Side</Label>
-              <Select value={filters.side} onValueChange={(value) => setFilters(prev => ({ ...prev, side: value }))}>
+              <Select value={filters.side} onValueChange={(value) => setFilter({ side: value as TradesSideFilter })}>
                 <SelectTrigger className="mt-1">
                   <SelectValue />
                 </SelectTrigger>
@@ -374,16 +369,6 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <Label className="text-xs text-terminal-muted">Show last</Label>
-              <Input
-                type="number"
-                value={filters.showLastN}
-                onChange={(e) => setFilters(prev => ({ ...prev, showLastN: e.target.value }))}
-                placeholder="100"
-                className="mt-1"
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -392,7 +377,7 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
               <Input
                 type="number"
                 value={filters.minPrice}
-                onChange={(e) => setFilters(prev => ({ ...prev, minPrice: e.target.value }))}
+                onChange={(e) => setFilter({ minPrice: e.target.value })}
                 placeholder="0"
                 className="mt-1"
               />
@@ -402,7 +387,7 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
               <Input
                 type="number"
                 value={filters.maxPrice}
-                onChange={(e) => setFilters(prev => ({ ...prev, maxPrice: e.target.value }))}
+                onChange={(e) => setFilter({ maxPrice: e.target.value })}
                 placeholder="No limit"
                 className="mt-1"
               />
@@ -415,7 +400,7 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
               <Input
                 type="number"
                 value={filters.minAmount}
-                onChange={(e) => setFilters(prev => ({ ...prev, minAmount: e.target.value }))}
+                onChange={(e) => setFilter({ minAmount: e.target.value })}
                 placeholder="0"
                 className="mt-1"
               />
@@ -425,7 +410,7 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
               <Input
                 type="number"
                 value={filters.maxAmount}
-                onChange={(e) => setFilters(prev => ({ ...prev, maxAmount: e.target.value }))}
+                onChange={(e) => setFilter({ maxAmount: e.target.value })}
                 placeholder="No limit"
                 className="mt-1"
               />
@@ -447,7 +432,7 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
           <div>
             <Label className="text-xs text-terminal-muted">Sort by</Label>
             <div className="flex items-center gap-2 mt-1">
-              <Select value={sortBy} onValueChange={(value: any) => setSortBy(value)}>
+              <Select value={sortBy} onValueChange={(value) => updateWidget(widgetId, { sortBy: value as TradesSortBy })}>
                 <SelectTrigger className="flex-1">
                   <SelectValue />
                 </SelectTrigger>
@@ -460,7 +445,8 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')}
+                aria-label={sortOrder === 'asc' ? 'Ascending order' : 'Descending order'}
+                onClick={() => updateWidget(widgetId, { sortOrder: sortOrder === 'asc' ? 'desc' : 'asc' })}
               >
                 {sortOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />}
               </Button>
@@ -481,12 +467,12 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
         <div className="flex items-center justify-between">
           <div>
             <Label htmlFor="auto-scroll" className="text-sm text-terminal-text">Auto-scroll to new trades</Label>
-            <p className="text-xs text-terminal-muted">Automatically scroll to show latest trades</p>
+            <p className="text-xs text-terminal-muted">Keep the newest trade in view when sorted by time</p>
           </div>
           <Switch
             id="auto-scroll"
             checked={autoScroll}
-            onCheckedChange={setAutoScroll}
+            onCheckedChange={(checked) => updateWidget(widgetId, { autoScroll: checked })}
           />
         </div>
       </div>
@@ -499,19 +485,7 @@ const TradesSettingsWrapper: React.FC<TradesSettingsWrapperProps> = ({
 
       {/* Action Buttons */}
       <div className="space-y-3">
-        <Button variant="outline" className="w-full" onClick={() => {
-          setFilters({
-            side: 'all',
-            minPrice: '',
-            maxPrice: '',
-            minAmount: '',
-            maxAmount: '',
-            showLastN: '100'
-          });
-          setSortBy('timestamp');
-          setSortOrder('desc');
-          setAutoScroll(true);
-        }}>
+        <Button variant="outline" className="w-full" onClick={() => updateWidget(widgetId, { ...defaultTradesViewSettings })}>
           Reset to Default
         </Button>
       </div>
