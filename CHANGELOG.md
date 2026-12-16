@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.30] - 2026-12-16
+
+### Fixed
+
+- Order rounding refuses a market whose step has more than 12 decimals instead of snapping to a coarser grid. Large prices with float noise, such as `100000.20000000001` after one stepper click, are now snapped instead of sent raw. A value that cannot be snapped exactly makes the order form refuse the order with a clear message (#115).
+
 ## [3.8.29] - 2026-12-16
 
 ### Changed
