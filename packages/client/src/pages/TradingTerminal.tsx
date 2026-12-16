@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import Widget from '@/components/WidgetSimple';
 import WidgetMenu from '@/components/WidgetMenu';
 import TabNavigation from '@/components/TabNavigation';
@@ -9,7 +9,8 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import AlignmentGuides from '@/components/AlignmentGuides';
 import { GuideLineType } from '@/types/alignmentGuides';
 import CollapsedWidgetsZone from '@/components/CollapsedWidgetsZone';
-import { TimezoneToggle, timeInTz, type TZValue, TZ_OPTIONS } from '@/components/status/TimezoneToggle';
+import { TimezoneToggle, type TZValue, TZ_OPTIONS } from '@/components/status/TimezoneToggle';
+import { StatusClock, SecondsAgo } from '@/components/status/StatusClock';
 import { ConnectionIndicator, type ConnectionStatus } from '@/components/status/ConnectionIndicator';
 import { useServerHealth } from '@/hooks/useServerHealth';
 
@@ -17,7 +18,6 @@ const TZ_STORAGE_KEY = 'tz';
 
 const TradingTerminal: React.FC = () => {
   const [contextMenuPosition, setContextMenuPosition] = useState<{ x: number; y: number } | null>(null);
-  const [currentTime, setCurrentTime] = useState(new Date());
   // Timezone for the status-bar clock, controlled here so the clock re-renders
   // when the shared TimezoneToggle changes it. Persisted under the same key the
   // toggle uses when uncontrolled, so the two stay in sync across reloads.
@@ -83,15 +83,6 @@ const TradingTerminal: React.FC = () => {
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     setContextMenuPosition({ x: e.clientX, y: e.clientY });
-  }, []);
-
-  // Update current time every second
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-
-    return () => clearInterval(timer);
   }, []);
 
   // Debug logging for dashboard changes
@@ -184,7 +175,7 @@ const TradingTerminal: React.FC = () => {
       
       <div className="fixed bottom-2 right-2 flex items-center gap-2">
         <div className="flex items-center text-terminal-muted text-xs bg-terminal-accent/30 px-3 py-1 rounded-md">
-          <span className="font-mono tabular-nums">{timeInTz(currentTime, tz)}</span>
+          <StatusClock tz={tz} />
         </div>
         <ConnectionIndicator
           status={connStatus}
@@ -203,7 +194,7 @@ const TradingTerminal: React.FC = () => {
                 <div>
                   <span className="text-gray-400">Updated: </span>
                   <span className="text-gray-300">
-                    {Math.max(0, Math.round((currentTime.getTime() - health.lastCheckedAt) / 1000))}s ago
+                    <SecondsAgo since={health.lastCheckedAt} />
                   </span>
                 </div>
               </div>
