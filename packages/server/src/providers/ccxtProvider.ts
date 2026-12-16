@@ -12,6 +12,7 @@ import type {
 } from '@profitmaker/types';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { readFuturesStats } from './futuresStats';
+import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
 /**
  * Highest leverage a market allows, read from the metadata ccxt already loaded.
@@ -370,6 +371,12 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
         return { symbol, leverage, success: false, message: message.slice(0, 160) };
       }
     },
+    async fetchTransferBalances(account) {
+      return readTransferBalances(await instanceP, account);
+    },
+    async transfer(request) {
+      return runTransfer(await instanceP, request);
+    },
   };
 
   return {
@@ -409,6 +416,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
     async fetchFuturesStats(symbol) {
       return readFuturesStats(await instanceP, symbol);
+    },
+    async transferAccounts() {
+      return listTransferAccounts(await instanceP);
     },
     async watch(dataType, symbol, timeframe) {
       if (disposed) throw new Error('Provider instance disposed');

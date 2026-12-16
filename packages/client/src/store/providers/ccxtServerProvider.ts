@@ -26,6 +26,7 @@ import type {
   LeverageMarketType,
   LeverageTarget,
   FetchTradesOptions,
+  TransferRequest,
 } from '@profitmaker/types';
 import { isAccountRef } from '@profitmaker/types';
 import { io, Socket } from 'socket.io-client';
@@ -1068,6 +1069,16 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
           leverage: target,
           dryRun: opts?.dryRun,
         });
+      },
+      async transferAccounts(exchange: string) {
+        // Public metadata: no account, no keys.
+        return self.makeRequest('/api/exchange/transferAccounts', { config: self.credsConfig({}, exchange) });
+      },
+      async transferBalances(auth: TradeAuth, exchange: string, account: string) {
+        return self.makeRequest('/api/exchange/transferBalances', { ...self.authBody(auth, exchange), account });
+      },
+      async transfer(auth: TradeAuth, exchange: string, request: TransferRequest) {
+        return self.makeRequest('/api/exchange/transfer', { ...self.authBody(auth, exchange), ...request });
       },
     };
   }

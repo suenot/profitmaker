@@ -1,5 +1,6 @@
 import type { ExchangeCapabilities } from './providerContract';
 import type { FuturesStats } from './futuresStats';
+import type { TransferAccounts, TransferBalances, TransferRequest, TransferResult } from './transfers';
 import type {
   LeverageMarket,
   LeverageMarketType,
@@ -97,6 +98,13 @@ export interface ServerProviderInstance {
    */
   fetchFuturesStats?(symbol: string): Promise<FuturesStats | null>;
 
+  /**
+   * Wallets of the exchange that funds can move between (spot, funding,
+   * futures...). Public: read from exchange metadata, no keys needed. Optional:
+   * a provider without it answers 501 on /transferAccounts.
+   */
+  transferAccounts?(): Promise<TransferAccounts>;
+
   /** Optional authenticated trading; absent ⇒ provider is read-only. */
   trading?: ServerProviderTrading;
 
@@ -142,6 +150,11 @@ export interface ServerProviderTrading {
   fetchLeverages(symbols?: string[], options?: { refresh?: boolean }): Promise<LeverageSetting[]>;
   /** Set leverage for one pair. */
   setLeverage(leverage: number, symbol: string, params?: Record<string, unknown>): Promise<SetLeverageResult>;
+
+  /** Free balances of one wallet (a TransferAccount id). Optional. */
+  fetchTransferBalances?(account: string): Promise<TransferBalances>;
+  /** Move funds between two wallets of the same exchange. Optional. */
+  transfer?(request: TransferRequest): Promise<TransferResult>;
 }
 
 /**

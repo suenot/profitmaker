@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ArrowLeftRight,
   ArrowUpDown,
   BarChart3,
   Bell,
@@ -39,6 +40,7 @@ import {
  * SDK contract for module-provided icons).
  */
 const ICONS: Record<string, React.ComponentType<LucideProps>> = {
+  ArrowLeftRight,
   ArrowUpDown,
   BarChart3,
   Bell,
