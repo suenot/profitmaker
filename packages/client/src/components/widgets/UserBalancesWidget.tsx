@@ -15,6 +15,9 @@ import {
   STALE_PRICE_HINT,
   type UsdValue,
 } from './userBalancePricing';
+import { groupBalancesByAccount, pickAccounts, type AccountSectionHeader, type BalanceListItem } from './userBalancesView';
+
+const EMPTY_ACCOUNTS: ExchangeAccount[] = [];
 
 interface UserBalancesWidgetProps {
   dashboardId?: string;
@@ -90,10 +93,12 @@ export const UserBalancesHeaderActions: React.FC<{ widgetId: string }> = ({ widg
   const [isRefreshing, setIsRefreshing] = useState(false);
   
   const activeUser = users.find(u => u.id === activeUserId);
+  const selectedAccountId = useUserBalancesWidgetStore((s) => s.getWidget(widgetId).settings.selectedAccountId);
   // Central accounts: keys live server-side, so we no longer gate on
   // acc.key/privateKey (always absent in the browser). Any listed central
   // account (own or shared-with-read) is balance-readable via the accountId flow.
-  const accountsWithKeys = activeUser?.accounts?.filter(acc => !!acc.id) || [];
+  // Refresh only the accounts this widget shows (#46).
+  const accountsWithKeys = pickAccounts(activeUser?.accounts?.filter(acc => !!acc.id) || EMPTY_ACCOUNTS, selectedAccountId);
   const hasValidAccounts = accountsWithKeys.length > 0;
 
   // Clear balance data for a specific account
@@ -190,6 +195,13 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
   // Widget settings integration
   const { getWidget } = useUserBalancesWidgetStore();
   const widgetSettings = getWidget(widgetId).settings;
+
+  // The accounts this widget shows (#46): all, or the one picked in its settings.
+  // Balances are fetched and listed for these only.
+  const visibleAccounts = useMemo(
+    () => pickAccounts(activeUser?.accounts ?? EMPTY_ACCOUNTS, widgetSettings.selectedAccountId),
+    [activeUser?.accounts, widgetSettings.selectedAccountId],
+  );
   
   // Debug user state
   useEffect(() => {
@@ -232,7 +244,6 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
   // balance or the account list changes, not on every market tick (#73).
   const balanceMap = useBalanceMap();
   const allBalances = useMemo(() => {
-    if (!activeUser?.accounts) return [];
     
     const balances: Array<{
       accountId: string;
@@ -243,7 +254,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
       timestamp?: number;
     }> = [];
     
-    activeUser.accounts.forEach(account => {
+    visibleAccounts.forEach(account => {
       // Central accounts have no client-side keys; every listed account is
       // balance-readable server-side via the accountId flow.
       ['trading', 'funding'].forEach(walletType => {
@@ -263,7 +274,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
     });
     
     return balances;
-  }, [activeUser, balanceMap]);
+  }, [visibleAccounts, balanceMap]);
 
   // Debug logging for balance subscription
   useEffect(() => {
@@ -441,17 +452,8 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
 
   // Subscribe to balances for all user accounts
   const subscribeToAllAccounts = useCallback(async () => {
-    if (!activeUser?.accounts) {
-      console.log(`🚫 [UserBalances] No active user or accounts available`);
-      return;
-    }
-    
-    console.log(`🚀 [UserBalances] Starting balance fetch for ${activeUser.accounts.length} central accounts:`,
-      activeUser.accounts.map(acc => ({ exchange: acc.exchange, label: acc.label || acc.email }))
-    );
-
     resetFailedBalanceAccounts(widgetId);
-    for (const account of activeUser.accounts) {
+    for (const account of visibleAccounts) {
       // Central accounts: no client-side keys; balances resolve server-side via
       // the accountId flow (want:'read'). No client-key gate.
       try {
@@ -467,7 +469,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
         recordFailedBalanceAccount(widgetId, account, error);
       }
     }
-  }, [activeUser?.accounts, initializeBalanceData, widgetId]);
+  }, [visibleAccounts, initializeBalanceData, widgetId]);
 
 
 
@@ -483,10 +485,10 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
 
   // Auto-fetch balances when user changes
   useEffect(() => {
-    if (activeUser?.accounts && activeUser.accounts.length > 0) {
+    if (visibleAccounts.length > 0) {
       subscribeToAllAccounts();
     }
-  }, [activeUser?.accounts, subscribeToAllAccounts]);
+  }, [visibleAccounts, subscribeToAllAccounts]);
 
   // Central accounts: every listed account (own or shared-with-read) is
   // balance-readable server-side — no client-side key gate.
@@ -511,20 +513,46 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
           </span>
         </div>
         <div className="text-xs text-terminal-muted mt-1">
-          {filteredAndSortedBalances.length} assets • {accountsWithKeys.length} accounts
+          {filteredAndSortedBalances.length} assets • {visibleAccounts.length} accounts
         </div>
       </div>
     );
   };
 
+  // Table items: plain rows, or per-account sections with a header each (#46).
+  const tableItems = useMemo<BalanceListItem<(typeof filteredAndSortedBalances)[number]>[]>(
+    () =>
+      widgetSettings.groupByAccount
+        ? groupBalancesByAccount(filteredAndSortedBalances)
+        : filteredAndSortedBalances.map((row) => ({ kind: 'row' as const, row })),
+    [filteredAndSortedBalances, widgetSettings.groupByAccount],
+  );
+
   // Virtualization setup
   const parentRef = React.useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({
-    count: filteredAndSortedBalances.length,
+    count: tableItems.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 50,
+    estimateSize: (index) => (tableItems[index]?.kind === 'header' ? 32 : 50),
     overscan: 5,
   });
+
+  const renderAccountHeader = (header: AccountSectionHeader, style?: React.CSSProperties) => (
+    <div
+      key={`account-${header.accountId}`}
+      className="flex items-center justify-between gap-2 py-1.5 px-3 text-xs font-medium border-b border-terminal-border bg-terminal-accent/20 text-terminal-text"
+      style={style}
+    >
+      <span className="truncate">
+        {header.exchange} • {header.label}
+      </span>
+      <span className="shrink-0 text-terminal-muted">
+        {header.rows} assets •{' '}
+        <span className="text-emerald-600 dark:text-emerald-400">${formatCurrency(header.usdTotal, 'USD')}</span>
+        {header.unpriced > 0 && ` + ${header.unpriced} unpriced`}
+      </span>
+    </div>
+  );
 
   const renderBalanceRow = useCallback((balance: Balance & { 
     accountId: string; 
@@ -766,7 +794,7 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
               formatCurrency={formatCurrency}
             />
           </div>
-        ) : filteredAndSortedBalances.length > 50 ? (
+        ) : tableItems.length > 50 ? (
           // Use virtualization for large table lists
           <div ref={parentRef} className="h-full overflow-auto">
             <div
@@ -777,23 +805,26 @@ const UserBalancesWidget: React.FC<UserBalancesWidgetProps> = ({
               }}
             >
               {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                const balance = filteredAndSortedBalances[virtualRow.index];
-                return renderBalanceRow(balance, virtualRow.index, {
+                const item = tableItems[virtualRow.index];
+                const style: React.CSSProperties = {
                   position: 'absolute',
                   top: 0,
                   left: 0,
                   width: '100%',
                   height: `${virtualRow.size}px`,
                   transform: `translateY(${virtualRow.start}px)`,
-                });
+                };
+                return item.kind === 'header'
+                  ? renderAccountHeader(item, style)
+                  : renderBalanceRow(item.row, virtualRow.index, style);
               })}
             </div>
           </div>
         ) : (
           // Render table normally for smaller lists
           <div className="h-full overflow-auto">
-            {filteredAndSortedBalances.map((balance, index) =>
-              renderBalanceRow(balance, index)
+            {tableItems.map((item, index) =>
+              item.kind === 'header' ? renderAccountHeader(item) : renderBalanceRow(item.row, index)
             )}
           </div>
         )}
