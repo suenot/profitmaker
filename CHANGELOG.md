@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.40] - 2026-12-16
+
+### Added
+
+- Balance footer: the bottom-left pill now shows the active user's real portfolio value in USD across all accounts and wallets, and today's change in USD and percent. While the terminal is open it re-reads stale balances once an hour and keeps an hourly snapshot of the total in the browser (IndexedDB, 90 days, per user, timestamps in µs); today's change is measured from yesterday's last snapshot. The change is hidden while an account is not loaded, so a missing account never reads as a loss; assets without a USD price are listed in the tooltip. (#39)
+
 ## [3.8.39] - 2026-12-16
 
 ### Added
