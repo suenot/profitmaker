@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useDataProviderPick } from '../store/dataProviderSelectors';
 import { useUserStore } from '../store/userStore';
 import { useGroupStore } from '../store/groupStore';
@@ -63,7 +63,7 @@ export const MarketsWidget: React.FC = () => {
   }, []);
 
   const activeUser = users.find(u => u.id === activeUserId);
-  const availableAccounts = activeUser?.accounts || [];
+  const availableAccounts = useMemo(() => activeUser?.accounts || [], [activeUser]);
   
   // Get unique exchanges from user accounts OR all supported exchanges from providers if no account selected
   const availableExchanges = selectedAccountId 
@@ -88,21 +88,29 @@ export const MarketsWidget: React.FC = () => {
     // If no account selected and no exchange selected, don't auto-select
   }, [selectedAccountId, selectedExchange, availableAccounts]);
 
+  // Each load takes a ticket; only the newest one may write state. Without it,
+  // switching exchanges fast let a slow answer for the old exchange overwrite
+  // the new one and clear the spinner while the new request was still out (#117).
+  const loadTicket = useRef(0);
+
   // Load markets when exchange changes
   const loadMarkets = useCallback(async () => {
     if (!selectedExchange) return;
 
+    const ticket = ++loadTicket.current;
     setLoading(true);
     setError(null);
     try {
       const markets = await getMarketsForExchange(selectedExchange);
+      if (ticket !== loadTicket.current) return;
       setAvailableMarkets(markets);
     } catch (err) {
+      if (ticket !== loadTicket.current) return;
       console.error('Failed to load markets:', err);
       setAvailableMarkets([]);
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setLoading(false);
+      if (ticket === loadTicket.current) setLoading(false);
     }
   }, [selectedExchange, getMarketsForExchange]);
 
