@@ -6,6 +6,18 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-16
+
+### Added
+
+- Trading hotkeys can be rebound. The settings of the Scalper and of the DOM Ladder list every action with its key: click it and press the new key. Bindings are shared by both widgets and saved in this browser; Reset keys restores T, Y, D, Space, Escape, R and Shift.
+- A key belongs to one action: taking a key that is in use moves it and says which action lost it. Ctrl or Cmd with a digit stays reserved for the Scalper panes.
+- Keys match the physical key, so they work in any keyboard layout (T is T on a Russian layout too). Button tooltips and the ladder key strip show the current keys.
+
+### Changed
+
+- A trading key with Ctrl, Alt or Cmd held is now a different key: Ctrl+T no longer places a market buy.
+
 ## [3.8.41] - 2026-12-16
 
 ### Added

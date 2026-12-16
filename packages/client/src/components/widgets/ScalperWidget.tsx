@@ -45,6 +45,8 @@ import TickChartPane from './scalper/panes/TickChartPane';
 import TapePane from './scalper/panes/TapePane';
 import { OrderPane, PnlPane, PositionPane } from './scalper/panes/BottomPanes';
 import { useScalperWidgetsStore } from '../../store/scalperWidgetStore';
+import { useHotkeyHandler, useHotkeysStore } from '../../store/hotkeysStore';
+import { withHotkey } from '../../lib/hotkeys';
 
 /**
  * Scalper — the ported scalper.marketmaker panel: several views of the same
@@ -417,6 +419,20 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
 
   const togglePane = useCallback((id: PaneId) => togglePaneInStore(widgetId, id), [togglePaneInStore, widgetId]);
 
+  // Trading keys come from the shared hotkeys store (#47), so the viewer can
+  // rebind them; the defaults are the keys this widget always had.
+  const hotkeys = useHotkeysStore(s => s.bindings);
+  const onHotkey = useHotkeyHandler({
+    toggleFollow: () => setAxis(toggleFollowMode),
+    recenter: () => setAxis(snapToPrice),
+    buyMarket: () => void place('buy', 'market'),
+    sellMarket: () => void place('sell', 'market'),
+    closePosition: () => void closePosition(),
+    cancelAll: () => void cancelAll(),
+    // Emergency: reconcile the exchange after cancel before sizing close.
+    emergencyFlatten: () => void emergencyCancelAndFlatten(),
+  });
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
@@ -433,35 +449,9 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         }
       }
 
-      switch (e.key) {
-        case 'r':
-          setAxis(toggleFollowMode);
-          break;
-        case 'Shift':
-          setAxis(snapToPrice);
-          break;
-        case 't':
-          void place('buy', 'market');
-          break;
-        case 'y':
-          void place('sell', 'market');
-          break;
-        case 'd':
-          void closePosition();
-          break;
-        case ' ':
-          e.preventDefault();
-          void cancelAll();
-          break;
-        case 'Escape':
-          // Emergency: reconcile the exchange after cancel before sizing close.
-          void emergencyCancelAndFlatten();
-          break;
-        default:
-          return;
-      }
+      onHotkey(e);
     },
-    [togglePane, place, closePosition, cancelAll, emergencyCancelAndFlatten],
+    [togglePane, onHotkey],
   );
 
   // --- pane drag & divider resize ------------------------------------------
@@ -643,7 +633,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         <button
           onClick={() => void place('buy', 'market')}
           disabled={busy || !canTrade}
-          title="Buy at market (t)"
+          title={withHotkey('Buy at market', hotkeys.buyMarket)}
           className="px-1.5 py-0.5 rounded disabled:opacity-40"
           style={{ background: t.BID_GREEN, color: '#04120f' }}
         >
@@ -652,7 +642,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         <button
           onClick={() => void place('sell', 'market')}
           disabled={busy || !canTrade}
-          title="Sell at market (y)"
+          title={withHotkey('Sell at market', hotkeys.sellMarket)}
           className="px-1.5 py-0.5 rounded disabled:opacity-40"
           style={{ background: t.ASK_RED, color: '#1a0505' }}
         >
@@ -661,7 +651,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         <button
           onClick={() => void cancelAll()}
           disabled={busy || !openOrders.length}
-          title="Cancel all working orders (Space)"
+          title={withHotkey('Cancel all working orders', hotkeys.cancelAll)}
           className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
           style={{ color: t.TEXT_BRIGHT }}
         >
@@ -671,7 +661,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
           <button
             onClick={() => void closePosition()}
             disabled={busy}
-            title="Flatten the position (d)"
+            title={withHotkey('Flatten the position', hotkeys.closePosition)}
             className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
             style={{ color: t.SPREAD_YELLOW }}
           >

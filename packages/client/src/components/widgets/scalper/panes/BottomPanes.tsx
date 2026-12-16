@@ -2,6 +2,8 @@ import React from 'react';
 import { formatVolume } from '../scalperModel';
 import type { PnlSummary } from '../scalperPnl';
 import * as t from '../scalperTheme';
+import { useHotkeysStore } from '../../../../store/hotkeysStore';
+import { withHotkey } from '../../../../lib/hotkeys';
 
 /**
  * The scalper's bottom bar: position, order entry, session P&L.
@@ -39,6 +41,7 @@ export const PositionPane: React.FC<PositionPaneProps> = ({
   onClose,
   onCancelAll,
 }) => {
+  const hotkeys = useHotkeysStore(s => s.bindings);
   const size = Number(position?.contracts ?? 0);
   const side = !size ? 'flat' : position?.side === 'short' || size < 0 ? 'short' : 'long';
   const sideColor = side === 'long' ? t.BID_GREEN : side === 'short' ? t.ASK_RED : t.TEXT_DIM;
@@ -58,7 +61,7 @@ export const PositionPane: React.FC<PositionPaneProps> = ({
         <button
           onClick={onClose}
           disabled={busy || !size}
-          title="Flatten the position (d)"
+          title={withHotkey('Flatten the position', hotkeys.closePosition)}
           className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
           style={{ color: t.TEXT_BRIGHT, fontSize: 11 }}
         >
@@ -67,7 +70,7 @@ export const PositionPane: React.FC<PositionPaneProps> = ({
         <button
           onClick={onCancelAll}
           disabled={busy || !openOrderCount}
-          title="Cancel every working order (Space)"
+          title={withHotkey('Cancel every working order', hotkeys.cancelAll)}
           className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
           style={{ color: t.TEXT_BRIGHT, fontSize: 11 }}
         >
@@ -94,7 +97,9 @@ export const OrderPane: React.FC<OrderPaneProps> = ({
   canTrade,
   onBuy,
   onSell,
-}) => (
+}) => {
+  const hotkeys = useHotkeysStore(s => s.bindings);
+  return (
   <Section title="Order">
     <div className="flex items-center gap-1">
       <span style={{ color: t.TEXT_PRIMARY, fontSize: 11 }}>Qty</span>
@@ -110,7 +115,7 @@ export const OrderPane: React.FC<OrderPaneProps> = ({
       <button
         onClick={onBuy}
         disabled={busy || !canTrade}
-        title="Buy at market (t)"
+        title={withHotkey('Buy at market', hotkeys.buyMarket)}
         className="px-3 py-0.5 rounded disabled:opacity-40"
         style={{ background: t.BID_GREEN, color: '#04120f' }}
       >
@@ -119,7 +124,7 @@ export const OrderPane: React.FC<OrderPaneProps> = ({
       <button
         onClick={onSell}
         disabled={busy || !canTrade}
-        title="Sell at market (y)"
+        title={withHotkey('Sell at market', hotkeys.sellMarket)}
         className="px-3 py-0.5 rounded disabled:opacity-40"
         style={{ background: t.ASK_RED, color: '#1a0505' }}
       >
@@ -130,7 +135,8 @@ export const OrderPane: React.FC<OrderPaneProps> = ({
       <div style={{ color: t.TEXT_DIM, fontSize: 10 }}>Pick an account on this widget's group to trade</div>
     )}
   </Section>
-);
+  );
+};
 
 export interface PnlPaneProps {
   summary: PnlSummary;
