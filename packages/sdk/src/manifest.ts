@@ -6,8 +6,10 @@ import { z } from 'zod';
  * - recommended package name: `profitmaker-module-<id>` or `@scope/profitmaker-module-<id>`
  *
  * The `profitmaker` key in the module's package.json is the manifest,
- * validated against this schema by the server before install completes
- * and by the client before loading a bundle.
+ * validated against this schema by the server: on install and when a dev
+ * module is loaded. The client never parses it; it gets the already
+ * validated manifest from the server's module list and only checks
+ * `minTerminalApi` against the host before loading a bundle.
  */
 
 export const MODULE_KEYWORD = 'profitmaker-module';
