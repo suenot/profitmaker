@@ -13,6 +13,7 @@ import UserTradingDataWidget, { UserTradingDataHeaderActions } from '@/component
 import LeveragesWidget from '@/components/widgets/LeveragesWidget';
 import HeatmapWidget from '@/components/widgets/HeatmapWidget';
 import AssetFeedMentionsWidget from '@/components/widgets/AssetFeedMentionsWidget';
+import FuturesStatsWidget from '@/components/widgets/FuturesStatsWidget';
 import FootprintWidget from '@/components/widgets/FootprintWidget';
 import DomLadderWidget from '@/components/widgets/DomLadderWidget';
 import DomLadderSettingsWrapper from '@/components/widgets/DomLadderSettingsWrapper';
@@ -173,6 +174,17 @@ const BUILTIN_DEFINITIONS: BuiltinWidgetDefinition[] = [
     showGroupSelector: true,
     needsTransparentGroup: true,
     Component: adaptComponent(AssetFeedMentionsWidget),
+  },
+  {
+    type: 'futuresStats',
+    title: 'Futures Stats',
+    description: 'Funding rate and countdown, open interest, mark and index price of the pair\'s perpetual',
+    icon: 'Percent',
+    category: 'public',
+    defaultSize: { width: 440, height: 400 },
+    showGroupSelector: true,
+    needsTransparentGroup: true,
+    Component: adaptComponent(FuturesStatsWidget),
   },
 
   // ---- Private Data ----

@@ -26,6 +26,7 @@ import type {
   SetLeverageResult
 } from '../types/dataProviders';
 import type { User } from './userStore';
+import type { FuturesStats } from '@profitmaker/types';
 
 // Store state interface
 export interface DataProviderState {
@@ -122,6 +123,9 @@ export interface DataProviderActions {
 
   // Infinite scroll: Load historical candles before given timestamp
   loadHistoricalCandles: (exchange: string, symbol: string, timeframe: Timeframe, market: MarketType, beforeTimestamp: number) => Promise<Candle[]>;
+
+  // Futures market statistics (#50): funding, open interest, mark/index
+  fetchFuturesStats: (exchange: string, symbol: string) => Promise<FuturesStats>;
 
   // User trading data methods
   fetchMyTrades: (accountId: string, symbol?: string, since?: number, limit?: number) => Promise<Trade[]>;

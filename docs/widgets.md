@@ -36,6 +36,7 @@ Built-in types:
 | `footprint` | `FootprintWidget.tsx` | public | Cluster chart: bid/ask volume per price, imbalances, POC |
 | `heatmap` | `HeatmapWidget.tsx` | public | Order-book depth over time, with trades on top |
 | `assetfeedMentions` | `AssetFeedMentionsWidget.tsx` | public | How often the selected coin is talked about and how bullish the talk is ([AssetFeed](https://assetfeed.com/api) API key) |
+| `futuresStats` | `FuturesStatsWidget.tsx` | public | Funding rate and countdown, open interest, mark/index price and basis of the pair's perpetual |
 | `userBalances` | `UserBalancesWidget.tsx` | private | Real balances across all accounts, table or pie view (Recharts), USD-valued |
 | `dom` | `DomLadderWidget.tsx` | private | Price ladder with click-to-trade and scalper hotkeys |
 | `scalper` | `ScalperWidget.tsx` | private | Cluster + bubbles + DOM on one shared price axis, with click-trading |
@@ -324,3 +325,27 @@ with its date.
 - **Sentiment.** If the index request fails (usage limit, network), the widget shows "Sentiment unavailable" rather
   than "Not enough posts", which is kept for days with too few posts.
 - **Coins only.** The pair `BTC/USDT` (or `BTC/USDT:USDT`) is read as the coin `BTC`.
+
+## Futures Stats widget
+
+`futuresStats` shows what the derivatives market of the group's pair looks like right now. A spot pair such as
+`BTC/USDT` shows its perpetual (`BTC/USDT:USDT`); a contract symbol is shown as is.
+
+- **Price.** Mark price (what the exchange uses for P&L and liquidations), index price (the spot price it tracks)
+  and the basis between them in percent.
+- **Funding.** The rate of the coming settlement in percent per interval, the interval, the simple yearly rate
+  (rate × settlements a day × 365, shown only when the interval is known), a countdown to the settlement and the
+  predicted next rate when the exchange publishes one. Positive funding means longs pay shorts.
+- **Open interest.** Value in the quote currency, and the amount in coins (linear contracts) or contracts (inverse).
+  When the exchange gives only the amount, the value is amount × contract size × mark price (linear) or
+  amount × contract size (inverse).
+- **Activity.** 24h volume in the quote currency and 24h change.
+- **Dated futures.** When the pair has no perpetual, the nearest live dated future is shown with its expiry instead of
+  funding.
+- **Gaps.** A part the exchange does not offer through ccxt says "Not offered by <exchange>"; a part that failed this
+  time says "Failed to load, retrying". A pair with no derivatives market shows the server's reason.
+- **Calls.** `POST /api/exchange/futuresStats` (`{ config, symbol }`, public, no keys) every 15 seconds. The server
+  reads ticker, funding rate and open interest in parallel with ccxt. When the funding answer has no interval, the
+  server asks `fetchFundingInterval` or measures the gap between the two latest settlements in the funding history,
+  and keeps the result for 6 hours. Times in the answer are integer microseconds (`nextFundingUs`, `expiryUs`,
+  `asOfUs`).

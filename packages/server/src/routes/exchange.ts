@@ -334,6 +334,23 @@ export const exchangeRoutes = new Elysia({ prefix: '/api/exchange' })
     return { success: true, provider: served, data: await instance.fetchTicker(symbol) };
   }, { body: configWithSymbol })
 
+  // Futures market statistics (#50): prices, funding and open interest of the
+  // derivatives market behind the pair. Public data, no credentials.
+  .post('/futuresStats', async ({ body, set }) => {
+    const { config, symbol, providerId } = body;
+    const { instance, providerId: served } = await resolve(config, providerId);
+    if (!instance.fetchFuturesStats) {
+      set.status = 501;
+      return { error: 'This data provider does not serve futures statistics' };
+    }
+    const data = await instance.fetchFuturesStats(symbol);
+    if (!data) {
+      set.status = 404;
+      return { error: `${config.exchangeId} has no perpetual or futures market for ${symbol}` };
+    }
+    return { success: true, provider: served, data };
+  }, { body: configWithSymbol })
+
   .post('/fetchOrderBook', async ({ body }) => {
     const { config, symbol, limit, providerId } = body;
     const { instance, providerId: served } = await resolve(config, providerId);

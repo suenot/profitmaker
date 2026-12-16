@@ -617,6 +617,11 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
         return self.makeRequest('/api/exchange/fetchTicker', { config, symbol });
       },
 
+      /** Prices, funding and open interest of the derivatives market behind `symbol` (#50). */
+      async fetchFuturesStats(symbol: string) {
+        return self.makeRequest('/api/exchange/futuresStats', { config, symbol });
+      },
+
       async fetchOrderBook(symbol: string, limit?: number) {
         return self.makeRequest('/api/exchange/fetchOrderBook', { config, symbol, limit });
       },
