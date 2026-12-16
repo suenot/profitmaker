@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.26] - 2026-12-16
+
+### Fixed
+
+- The Markets diagnostic widget no longer shows the previous exchange's markets, a stale error or a finished spinner when you switch exchanges faster than the server answers: only the newest request may update the list (#117).
+
 ## [3.8.25] - 2026-12-16
 
 ### Fixed
