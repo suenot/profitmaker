@@ -6,6 +6,7 @@ import { Separator } from '../ui/separator';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { useDataProviderPick, useActiveSubscriptions } from '../../store/dataProviderSelectors';
+import RestRequestLog from './RestRequestLog';
 import { ConnectionStatus, DataProvider, ActiveSubscription } from '../../types/dataProviders';
 import { 
   Wifi, 
@@ -630,6 +631,9 @@ export const DataProviderDebugWidget: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      {/* Every REST request of this page (#36) */}
+      <RestRequestLog />
 
       {/* Statistics */}
       <Card>
