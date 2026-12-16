@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.29] - 2026-12-16
+
+### Changed
+
+- The ccxt instance cache no longer claims a per-user namespace it did not have. The field is now `instanceScope`, documented as an isolation key and not an access control. REST calls share one instance per exchange key, matching the exchange's per-key rate limit, and no longer carry a meaningless `u=unscoped` part. Each private-stream subscription still gets its own runtime (#97).
+
 ## [3.8.28] - 2026-12-16
 
 ### Fixed

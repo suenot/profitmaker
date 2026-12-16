@@ -62,19 +62,29 @@ describe('createCacheKey — credential isolation', () => {
     expect(a).not.toBe(b);
   });
 
-  it('namespaces authenticated instances by user id', () => {
-    const creds = { apiKey: 'shared-key', secret: 'shared-secret' };
-    const alice = createCacheKey({ ...base, ...creds, userId: 'user-alice' });
-    const bob = createCacheKey({ ...base, ...creds, userId: 'user-bob' });
+  it('shares one instance per credential tuple when no scope is set (#97)', () => {
+    // One instance per exchange key: the exchange rate-limits per key and ccxt
+    // throttles per instance.
+    const key = createCacheKey({ ...base, apiKey: 'k', secret: 's' });
 
-    expect(alice).not.toBe(bob);
+    expect(key).toMatch(/:live:c=[0-9a-f]{64}$/);
+    expect(key).not.toContain('unscoped');
+  });
+
+  it('gives each instance scope its own entry for the same credentials (#97)', () => {
+    const creds = { apiKey: 'shared-key', secret: 'shared-secret' };
+    const subA = createCacheKey({ ...base, ...creds, instanceScope: 'sso-1:acc-1:sub-a' });
+    const subB = createCacheKey({ ...base, ...creds, instanceScope: 'sso-1:acc-1:sub-b' });
+
+    expect(subA).not.toBe(subB);
+    expect(subA).not.toBe(createCacheKey({ ...base, ...creds }));
   });
 
   it('leaks no fragment of the credentials into the key', () => {
     const apiKey = 'AKIAJ7QX-victim-key';
     const secret = 'super-secret-value';
     const password = 'trading-passphrase';
-    const key = createCacheKey({ ...base, apiKey, secret, password, userId: 'u1' });
+    const key = createCacheKey({ ...base, apiKey, secret, password });
 
     expect(key).not.toContain(secret);
     expect(key).not.toContain(password);
@@ -85,8 +95,8 @@ describe('createCacheKey — credential isolation', () => {
 });
 
 describe('createCacheKey — legitimate reuse still works', () => {
-  it('is stable for the same full credential tuple and user', () => {
-    const config: CCXTInstanceConfig = { ...base, apiKey: 'k', secret: 's', userId: 'u1' };
+  it('is stable for the same full credential tuple', () => {
+    const config: CCXTInstanceConfig = { ...base, apiKey: 'k', secret: 's' };
 
     expect(createCacheKey(config)).toBe(createCacheKey({ ...config }));
   });
