@@ -10,6 +10,7 @@ import { Trade, MarketType } from '../../types/dataProviders';
 import { DollarSign, Hash, Clock, TrendingUp, TrendingDown } from 'lucide-react';
 import { useWidgetLook, type WidgetLookOverride } from '../../hooks/useWidgetLook';
 import { processTrades, newestEdge, newestTrade } from './tradesView';
+import { playTradeBlip } from '../../utils/tradeBlip';
 
 interface TradesWidgetV2Props {
   dashboardId?: string;
@@ -285,19 +286,8 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
     if (newest.price * newest.amount < widgetState.largeTradeValue) return;
 
     try {
-      const AudioCtor = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtor) return;
-      const ctx = new AudioCtor();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
       // Buys ring higher than sells — side is audible without looking.
-      osc.frequency.value = newest.side === 'buy' ? 880 : 440;
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-      osc.onended = () => void ctx.close();
+      playTradeBlip(newest.side === 'buy' ? 'buy' : 'sell');
     } catch {
       // Autoplay policy or no audio device — a missing blip is not worth an error.
     }
