@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { WidgetLookOverride } from '@/hooks/useWidgetLook';
 
+export type OrderBookView = 'book' | 'depth';
+
 interface OrderBookWidgetState {
   exchange: string;
   symbol: string;
@@ -11,6 +13,8 @@ interface OrderBookWidgetState {
   amountDecimals: number;
   /** Price grouping in ticks of the instrument; 1 shows the raw book (#43). */
   groupMultiplier: number;
+  /** Ladder of levels, or the cumulative depth chart (#44). */
+  view: OrderBookView;
   isSubscribed: boolean;
   isLoading: boolean;
   error: string | null;
@@ -32,6 +36,7 @@ interface OrderBookWidgetsStore {
     priceDecimals: number;
     amountDecimals: number;
     groupMultiplier?: number;
+    view?: OrderBookView;
   }) => void;
 }
 
@@ -44,6 +49,7 @@ const defaultOrderBookState: OrderBookWidgetState = {
   priceDecimals: 2,
   amountDecimals: 4,
   groupMultiplier: 1,
+  view: 'book',
   isSubscribed: false,
   isLoading: false,
   error: null,

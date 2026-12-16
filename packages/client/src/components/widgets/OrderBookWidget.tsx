@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { AreaChart as DepthIcon, BookOpen } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { useDataProviderPick, useOrderBookSlice, useActiveSubscriptions } from '../../store/dataProviderSelectors';
@@ -8,6 +9,8 @@ import { useGroupStore } from '../../store/groupStore';
 import { OrderBook, OrderBookEntry, MarketType } from '../../types/dataProviders';
 import { getAdaptivePriceDecimals } from '../../utils/formatters';
 import { useWidgetLook } from '../../hooks/useWidgetLook';
+import OrderBookDepthChart from './OrderBookDepthChart';
+import type { DepthLevel } from './orderBookDepth';
 import { GROUP_MULTIPLIERS, bookTickSize, groupBookSide, stepDecimals, type BookLevel } from './orderBookGrouping';
 
 /** Levels per side read to infer the tick; the top of the book is enough. */
@@ -143,6 +146,32 @@ const BookSide = React.memo(function BookSide({
   );
 });
 
+/** Book / Depth switch in the widget title bar (#44). */
+export const OrderBookHeaderActions: React.FC<{ widgetId: string }> = ({ widgetId }) => {
+  const view = useOrderBookWidgetsStore((s) => s.widgets[widgetId]?.view ?? 'book');
+  const updateWidget = useOrderBookWidgetsStore((s) => s.updateWidget);
+  const button = (target: 'book' | 'depth', label: string, Icon: typeof BookOpen) => (
+    <button
+      type="button"
+      onClick={() => updateWidget(widgetId, { view: target })}
+      className={`p-1 rounded-sm transition-colors ${
+        view === target ? 'bg-terminal-accent text-terminal-text' : 'text-terminal-muted hover:text-terminal-text hover:bg-terminal-widget/50'
+      }`}
+      title={label}
+      aria-label={label}
+      aria-pressed={view === target}
+    >
+      <Icon size={14} />
+    </button>
+  );
+  return (
+    <div className="flex items-center gap-0.5">
+      {button('book', 'Order book', BookOpen)}
+      {button('depth', 'Depth chart', DepthIcon)}
+    </div>
+  );
+};
+
 const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
   dashboardId = 'default',
   widgetId = 'orderbook-widget-v2',
@@ -185,8 +214,9 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
     isLoading,
     error
   } = widget;
-  // State saved before #43 has no grouping yet.
+  // State saved before #43 / #44 has no grouping or view yet.
   const groupMultiplier = widget.groupMultiplier ?? 1;
+  const view = widget.view ?? 'book';
 
   // Get data from store (automatically updated) with market from store
   const rawOrderBook = useOrderBookSlice(exchange, symbol, market);
@@ -457,6 +487,20 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
     return new Date(timestamp).toLocaleTimeString();
   };
 
+  // Depth chart input: the whole book as sent, not cut to the ladder's depth (#44).
+  const depthSides = useMemo(() => {
+    if (view !== 'depth' || !rawOrderBook?.bids || !rawOrderBook?.asks) return null;
+    const toLevel = (entry: OrderBookEntry | [number, number]): DepthLevel | null => {
+      const [price, amount] = Array.isArray(entry) ? entry : [entry?.price, entry?.amount];
+      return typeof price === 'number' && typeof amount === 'number' ? { price, amount } : null;
+    };
+    const isDepthLevel = (level: DepthLevel | null): level is DepthLevel => level !== null;
+    return {
+      bids: (rawOrderBook.bids as (OrderBookEntry | [number, number])[]).map(toLevel).filter(isDepthLevel),
+      asks: (rawOrderBook.asks as (OrderBookEntry | [number, number])[]).map(toLevel).filter(isDepthLevel),
+    };
+  }, [view, rawOrderBook]);
+
   // Bars are scaled to the biggest value in view. Depth bars follow the
   // cumulative setting; the ladder's volume bars always show the level size.
   const maxLevel = useMemo(() => {
@@ -486,6 +530,13 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
                 : 'Subscribe to receive orderbook data'}
           </div>
         </div>
+      ) : view === 'depth' && depthSides ? (
+        <OrderBookDepthChart
+          bids={depthSides.bids}
+          asks={depthSides.asks}
+          priceDecimals={effectivePriceDecimals}
+          amountDecimals={amountDecimals}
+        />
       ) : (
         <div className={`flex-1 flex flex-col ${look.book === 'classic' ? 'space-y-1' : ''}`}>
           {/* Headers */}

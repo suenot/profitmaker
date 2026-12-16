@@ -19,7 +19,7 @@ import ScalperWidget from '@/components/widgets/ScalperWidget';
 import ScalperSettingsWrapper from '@/components/widgets/ScalperSettingsWrapper';
 import OrderFormWidget from '@/components/widgets/OrderForm';
 import TransactionHistoryWidget from '@/components/widgets/TransactionHistory';
-import { OrderBookWidgetV2 } from '@/components/widgets/OrderBookWidget';
+import { OrderBookWidgetV2, OrderBookHeaderActions } from '@/components/widgets/OrderBookWidget';
 import { TradesWidgetV2 } from '@/components/widgets/TradesWidget';
 import { DataProviderSettingsWidget } from '@/components/widgets/DataProviderSettingsWidget';
 import { DataProviderSetupWidget } from '@/components/widgets/DataProviderSetupWidget';
@@ -79,6 +79,9 @@ const PortfolioSettingsPlaceholder: React.FC<WidgetSettingsProps> = () => (
 const headerActionsUserTradingData: React.FC<{ widgetId: string }> = ({ widgetId }) => (
   <UserTradingDataHeaderActions widgetId={widgetId} />
 );
+const headerActionsOrderBook: React.FC<{ widgetId: string }> = ({ widgetId }) => (
+  <OrderBookHeaderActions widgetId={widgetId} />
+);
 const headerActionsUserBalances: React.FC<{ widgetId: string }> = ({ widgetId }) => (
   <UserBalancesHeaderActions widgetId={widgetId} />
 );
@@ -122,6 +125,7 @@ const BUILTIN_DEFINITIONS: BuiltinWidgetDefinition[] = [
     needsTransparentGroup: true,
     Component: adaptComponent(OrderBookWidgetV2),
     Settings: adaptSettings(OrderBookSettingsWrapper),
+    HeaderActions: headerActionsOrderBook,
   },
   {
     type: 'trades',
