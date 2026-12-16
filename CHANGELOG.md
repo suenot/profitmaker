@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.34] - 2026-12-16
+
+### Removed
+
+- The unused `context/WidgetContext.tsx` (457 lines) is deleted. It was an old copy of the widget and group state that nothing rendered or read. Widget state now has one source: `dashboardStore`, `groupStore` and the widget registry (#110).
+
 ## [3.8.33] - 2026-12-16
 
 ### Removed
