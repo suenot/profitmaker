@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.37] - 2026-12-16
+
+### Added
+
+- User Balances: pick all accounts or one account in the widget settings; the widget then loads and lists only that account (the header Refresh too). A "Group by account" switch splits the table into one section per account with its USD subtotal, largest first; rows inside keep the chosen sort. (#46)
+
 ## [3.8.36] - 2026-12-16
 
 ### Fixed

@@ -1,21 +1,27 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
 import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Separator } from '../ui/separator';
-import { Wallet, Table, PieChart, Eye, EyeOff } from 'lucide-react';
+import { Wallet, Table, PieChart, Eye, EyeOff, User } from 'lucide-react';
 import { UserBalancesDisplayType } from '../../store/userBalancesWidgetStore';
+import { useUserStore } from '../../store/userStore';
+import { ALL_ACCOUNTS } from './userBalancesView';
 
 interface UserBalancesSettingsProps {
   showTotal: boolean;
   hideSmallAmounts: boolean;
   displayType: UserBalancesDisplayType;
   smallAmountThreshold: number;
+  selectedAccountId: string;
+  groupByAccount: boolean;
   onShowTotalChange: (value: boolean) => void;
   onHideSmallAmountsChange: (value: boolean) => void;
   onDisplayTypeChange: (value: UserBalancesDisplayType) => void;
   onSmallAmountThresholdChange: (value: number) => void;
+  onAccountChange: (accountId: string) => void;
+  onGroupByAccountChange: (value: boolean) => void;
 }
 
 const UserBalancesSettings: React.FC<UserBalancesSettingsProps> = ({
@@ -23,13 +29,62 @@ const UserBalancesSettings: React.FC<UserBalancesSettingsProps> = ({
   hideSmallAmounts,
   displayType,
   smallAmountThreshold,
+  selectedAccountId,
+  groupByAccount,
   onShowTotalChange,
   onHideSmallAmountsChange,
   onDisplayTypeChange,
-  onSmallAmountThresholdChange
+  onSmallAmountThresholdChange,
+  onAccountChange,
+  onGroupByAccountChange
 }) => {
+  const { users, activeUserId } = useUserStore();
+  const accounts = useMemo(
+    () => users.find((u) => u.id === activeUserId)?.accounts.filter((acc) => !!acc.id) ?? [],
+    [users, activeUserId],
+  );
+  // A picked account that was removed shows as "All", which is what the widget falls back to.
+  const accountValue = accounts.some((acc) => acc.id === selectedAccountId) ? selectedAccountId : ALL_ACCOUNTS;
+
   return (
     <div className="space-y-6 text-terminal-text">
+      {/* Accounts (#46) */}
+      <div className="space-y-4">
+        <div>
+          <Label className="text-sm font-medium text-terminal-text flex items-center gap-2">
+            <User className="w-4 h-4" />
+            Accounts
+          </Label>
+          <p className="text-xs text-terminal-muted">Which accounts the widget loads and shows</p>
+        </div>
+
+        <div className="space-y-3">
+          <Select value={accountValue} onValueChange={onAccountChange}>
+            <SelectTrigger className="w-full bg-terminal-bg border-terminal-border" aria-label="Account">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_ACCOUNTS}>All accounts ({accounts.length})</SelectItem>
+              {accounts.map((account) => (
+                <SelectItem key={account.id} value={account.id}>
+                  {account.exchange} • {account.label || account.email || account.id.slice(0, 8)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <div className="flex items-center justify-between">
+            <div className="flex flex-col">
+              <Label className="text-sm font-medium text-terminal-text">Group by Account</Label>
+              <p className="text-xs text-terminal-muted">Table view: one section per account with its USD subtotal</p>
+            </div>
+            <Switch checked={groupByAccount} onCheckedChange={onGroupByAccountChange} aria-label="Group by account" />
+          </div>
+        </div>
+      </div>
+
+      <Separator className="border-terminal-border" />
+
       {/* Display Settings */}
       <div className="space-y-4">
         <div>

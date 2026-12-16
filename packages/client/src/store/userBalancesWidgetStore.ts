@@ -15,6 +15,10 @@ interface UserBalancesWidgetSettings {
   hideSmallAmounts: boolean;
   displayType: UserBalancesDisplayType;
   smallAmountThreshold: number; // USD threshold for small amounts
+  /** 'all', or the id of the one account to show (#46). */
+  selectedAccountId: string;
+  /** Table view: one section per account with its USD subtotal (#46). */
+  groupByAccount: boolean;
 }
 
 interface UserBalancesWidgetState {
@@ -34,11 +38,14 @@ const defaultSettings: UserBalancesWidgetSettings = {
   hideSmallAmounts: false,
   displayType: 'table',
   smallAmountThreshold: 1.0, // Hide amounts less than $1
+  selectedAccountId: 'all',
+  groupByAccount: false,
 };
 
 const guards: SettingsGuards<UserBalancesWidgetSettings> = {
   displayType: oneOf(...Object.keys({ table: 1, pie: 1 } satisfies Record<UserBalancesDisplayType, 1>)),
   smallAmountThreshold: (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0,
+  selectedAccountId: (v) => typeof v === 'string' && v !== '',
 };
 
 const defaultWidgetState = defaultEntryFactory(defaultSettings);

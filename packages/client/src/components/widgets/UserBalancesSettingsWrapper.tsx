@@ -10,7 +10,7 @@ const UserBalancesSettingsWrapper: React.FC<UserBalancesSettingsWrapperProps> = 
   const { getWidget, updateWidget } = useUserBalancesWidgetStore();
   
   const widget = getWidget(widgetId);
-  const { showTotal, hideSmallAmounts, displayType, smallAmountThreshold } = widget.settings;
+  const { showTotal, hideSmallAmounts, displayType, smallAmountThreshold, selectedAccountId, groupByAccount } = widget.settings;
 
   const handleShowTotalChange = useCallback((value: boolean) => {
     updateWidget(widgetId, { showTotal: value });
@@ -28,16 +28,28 @@ const UserBalancesSettingsWrapper: React.FC<UserBalancesSettingsWrapperProps> = 
     updateWidget(widgetId, { smallAmountThreshold: value });
   }, [widgetId, updateWidget]);
 
+  const handleAccountChange = useCallback((accountId: string) => {
+    updateWidget(widgetId, { selectedAccountId: accountId });
+  }, [widgetId, updateWidget]);
+
+  const handleGroupByAccountChange = useCallback((value: boolean) => {
+    updateWidget(widgetId, { groupByAccount: value });
+  }, [widgetId, updateWidget]);
+
   return (
     <UserBalancesSettings
       showTotal={showTotal}
       hideSmallAmounts={hideSmallAmounts}
       displayType={displayType}
       smallAmountThreshold={smallAmountThreshold}
+      selectedAccountId={selectedAccountId}
+      groupByAccount={groupByAccount}
       onShowTotalChange={handleShowTotalChange}
       onHideSmallAmountsChange={handleHideSmallAmountsChange}
       onDisplayTypeChange={handleDisplayTypeChange}
       onSmallAmountThresholdChange={handleSmallAmountThresholdChange}
+      onAccountChange={handleAccountChange}
+      onGroupByAccountChange={handleGroupByAccountChange}
     />
   );
 };
