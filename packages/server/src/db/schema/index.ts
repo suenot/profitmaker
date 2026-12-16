@@ -1,6 +1,5 @@
 export { users } from './users';
 export { sessions } from './sessions';
-export { exchangeAccounts } from './exchange_accounts';
 export { dashboards, widgets } from './dashboards';
 export { groups } from './groups';
 export { dataProviders } from './providers';
