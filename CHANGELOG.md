@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.21] - 2026-12-16
+
+### Fixed
+
+- REST market-data polling no longer runs forever when a widget unsubscribes while its first fetch is in flight and another widget subscribes to the same stream. Each REST run now owns a polling token; a stopped or replaced run cannot start or keep an interval, so the last unsubscribe always stops polling (#113).
+
 ## [3.8.20] - 2026-12-16
 
 ### Fixed
