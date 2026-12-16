@@ -138,6 +138,14 @@ interface AccountStore {
 // --- helpers ---------------------------------------------------------------
 
 /** Build the identity list from the connected sessions + their loaded accounts. */
+/**
+ * True when two account lists hold the same rows in the same order. Rows are
+ * plain parsed JSON, so comparing their serialized form is exact.
+ */
+export function sameAccounts(a: ExchangeAccount[], b: ExchangeAccount[]): boolean {
+  return a.length === b.length && a.every((row, i) => JSON.stringify(row) === JSON.stringify(b[i]));
+}
+
 export function buildUsers(
   sessions: SsoSession[],
   accountsBySession: Record<string, ExchangeAccount[]>,
@@ -197,11 +205,18 @@ export const useAccountStore = create<AccountStore>((set, get) => ({
         const r = ExchangeAccountSchema.safeParse(item);
         if (r.success) parsed.push(r.data);
       }
-      set((state) => ({
-        loading: false,
-        error: null,
-        accountsBySession: { ...state.accountsBySession, [active.id]: parsed },
-      }));
+      set((state) => {
+        // A reload that returns the same accounts keeps the old array. Widgets
+        // fetch per account when this list changes (User Balances, User Trading
+        // Data), so a new array with the same rows re-ran every request (#40).
+        const previous = state.accountsBySession[active.id];
+        if (previous && sameAccounts(previous, parsed)) return { loading: false, error: null };
+        return {
+          loading: false,
+          error: null,
+          accountsBySession: { ...state.accountsBySession, [active.id]: parsed },
+        };
+      });
     } catch (e) {
       set({ loading: false, error: e instanceof Error ? e.message : 'Failed to load accounts' });
     }

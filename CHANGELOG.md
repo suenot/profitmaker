@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.36] - 2026-12-16
+
+### Fixed
+
+- Opening the account drawer or reloading accounts no longer makes User Balances and User Trading Data fetch every account again when the account list has not changed (#40).
+
 ## [3.8.35] - 2026-12-16
 
 ### Fixed

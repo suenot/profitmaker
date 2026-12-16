@@ -18,7 +18,7 @@ vi.mock('../modules/api', () => ({
   resolveServerToken: () => undefined,
 }));
 
-import { useAccountStore, buildUsers, initAccounts, type ExchangeAccount } from './accountStore';
+import { useAccountStore, buildUsers, initAccounts, sameAccounts, type ExchangeAccount } from './accountStore';
 import { useSessionStore, upsertSession } from '../services/sessionManager';
 
 // --- helpers ---------------------------------------------------------------
@@ -125,6 +125,34 @@ describe('loadAccounts', () => {
   test('no-ops (no fetch) when there is no active session', async () => {
     await useAccountStore.getState().loadAccounts();
     expect(moduleFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('loadAccounts keeps the list reference when nothing changed (#40)', () => {
+  test('an identical reload keeps the array, a changed one replaces it', async () => {
+    seedActiveSession('u1');
+    moduleFetch.mockResolvedValueOnce(jsonResponse([SERVER_ITEM]));
+    await useAccountStore.getState().loadAccounts();
+    const sessionId = Object.keys(useAccountStore.getState().accountsBySession)[0];
+    const first = useAccountStore.getState().accountsBySession[sessionId];
+
+    moduleFetch.mockResolvedValueOnce(jsonResponse([{ ...SERVER_ITEM }]));
+    await useAccountStore.getState().loadAccounts();
+    expect(useAccountStore.getState().accountsBySession[sessionId]).toBe(first);
+    expect(useAccountStore.getState().loading).toBe(false);
+
+    moduleFetch.mockResolvedValueOnce(jsonResponse([{ ...SERVER_ITEM, label: 'Renamed' }]));
+    await useAccountStore.getState().loadAccounts();
+    const third = useAccountStore.getState().accountsBySession[sessionId];
+    expect(third).not.toBe(first);
+    expect(third[0].label).toBe('Renamed');
+  });
+
+  test('sameAccounts compares rows in order', () => {
+    const other = { ...SERVER_ITEM, id: 'cred-2' };
+    expect(sameAccounts([SERVER_ITEM], [{ ...SERVER_ITEM }])).toBe(true);
+    expect(sameAccounts([SERVER_ITEM, other], [other, SERVER_ITEM])).toBe(false);
+    expect(sameAccounts([SERVER_ITEM], [])).toBe(false);
   });
 });
 
