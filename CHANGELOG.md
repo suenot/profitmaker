@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.23] - 2026-12-16
+
+### Fixed
+
+- CLI boolean flags take an optional value: `--is-default false` now turns a flag off, `--is-default` alone still means true, and a boolean the command requires (such as `dashboards delete --confirm`) is required again instead of failing later at runtime (#120).
+
 ## [3.8.22] - 2026-12-16
 
 ### Fixed

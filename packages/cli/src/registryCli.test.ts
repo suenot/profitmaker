@@ -1,0 +1,66 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { Command } from 'commander';
+import { registerRegistryCommands } from './registryCli';
+
+type Seen = { method: string; url: string; body: unknown };
+const realFetch = globalThis.fetch;
+const realWrite = process.stdout.write.bind(process.stdout);
+const realErr = process.stderr.write.bind(process.stderr);
+let seen: Seen[] = [];
+let stderr = '';
+
+function program(): Command {
+  const p = new Command().exitOverride();
+  p.configureOutput({ writeErr: () => {}, writeOut: () => {} });
+  registerRegistryCommands(p);
+  for (const c of p.commands) {
+    c.exitOverride().configureOutput({ writeErr: () => {}, writeOut: () => {} });
+    for (const s of c.commands) s.exitOverride().configureOutput({ writeErr: () => {}, writeOut: () => {} });
+  }
+  return p;
+}
+
+const run = (...argv: string[]) => program().parseAsync(argv, { from: 'user' });
+
+beforeEach(() => {
+  seen = [];
+  stderr = '';
+  process.env.PROFITMAKER_URL = 'http://x';
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    seen.push({ method: init.method ?? 'GET', url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response(JSON.stringify({ data: { ok: true } }), { status: 200 });
+  }) as typeof fetch;
+  process.stdout.write = (() => true) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: string) => { stderr += chunk; return true; }) as typeof process.stderr.write;
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  process.stdout.write = realWrite;
+  process.stderr.write = realErr;
+  process.exitCode = 0;
+});
+
+describe('CLI boolean flags (#120)', () => {
+  it('sets an optional boolean to false', async () => {
+    await run('dashboards', 'update', '--dashboard-id', 'd1', '--is-default', 'false');
+    expect(seen).toEqual([{ method: 'PUT', url: 'http://x/api/dashboards/d1', body: { isDefault: false } }]);
+  });
+
+  it('reads a bare flag as true', async () => {
+    await run('dashboards', 'update', '--dashboard-id', 'd1', '--is-default');
+    expect(seen[0].body).toEqual({ isDefault: true });
+  });
+
+  it('keeps a schema-required boolean required', async () => {
+    await expect(run('dashboards', 'delete', '--dashboard-id', 'd1')).rejects.toThrow(/--confirm/);
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses a value that is not a boolean', async () => {
+    await run('dashboards', 'update', '--dashboard-id', 'd1', '--is-default', 'maybe');
+    expect(seen).toEqual([]);
+    expect(stderr).toContain('isDefault');
+    expect(process.exitCode).toBe(1);
+  });
+});

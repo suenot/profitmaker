@@ -5,8 +5,9 @@ import { ApiClient, ApiError, commands, type Command } from '@profitmaker/mcp';
 /**
  * Turn the shared command registry into `profitmaker <domain> <verb>` CLI
  * subcommands. Flags are derived from each command's zod object schema:
- * booleans become `--flag`, everything else `--flag <value>` (JSON-parsed when
- * the value looks like JSON, so objects/arrays/numbers work). The same ApiClient
+ * booleans become `--flag [true|false]` (`--flag` alone is true), everything
+ * else `--flag <value>` (JSON-parsed when the value looks like JSON, so
+ * objects/arrays/numbers work). The same ApiClient
  * + run() back both the CLI and the MCP server, so behaviour never diverges.
  */
 export function registerRegistryCommands(program: Commander): void {
@@ -29,7 +30,11 @@ export function registerRegistryCommands(program: Commander): void {
       const optional = schema.isOptional?.() || schema instanceof z.ZodOptional;
       const desc = schema.description || '';
       if (isBoolean(schema)) {
-        sub.option(`--${flag}`, desc);
+        // A value is optional, so `--flag false` can turn a boolean off and a
+        // required boolean stays required (#120).
+        const spec = `--${flag} [true|false]`;
+        if (optional) sub.option(spec, desc);
+        else sub.requiredOption(spec, desc);
       } else if (optional) {
         sub.option(`--${flag} <value>`, desc);
       } else {
