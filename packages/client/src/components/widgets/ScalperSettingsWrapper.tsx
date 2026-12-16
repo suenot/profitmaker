@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Button } from '../ui/button';
 import { PANE_LABELS, PANE_ORDER_DEFAULT, defaultLayout, type PaneId } from './scalper/panelLayout';
 import { useScalperWidgetsStore, type BottomSectionId } from '../../store/scalperWidgetStore';
+import HotkeysSettings from './HotkeysSettings';
 
 /**
  * Settings for the Scalper widget: what is shown and how the two aggregations
@@ -175,10 +176,13 @@ const ScalperSettingsWrapper: React.FC<{ widgetId: string; selectedGroupId?: str
         Reset layout
       </Button>
 
+      <Separator />
+
+      <HotkeysSettings />
+
       <p className="text-terminal-muted text-xs">
-        Wheel pans the price axis, Shift+wheel zooms, Ctrl+wheel changes grouping. In the widget:
-        r cycles follow mode, Shift re-centres, t/y buy/sell at market, d flattens, Space cancels
-        every order, Escape does both.
+        Wheel pans the price axis, Shift+wheel zooms, Ctrl+wheel changes grouping, Ctrl+1 to Ctrl+5
+        show or hide the panes.
       </p>
     </div>
   );

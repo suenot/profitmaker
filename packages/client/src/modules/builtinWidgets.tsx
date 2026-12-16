@@ -15,6 +15,7 @@ import HeatmapWidget from '@/components/widgets/HeatmapWidget';
 import AssetFeedMentionsWidget from '@/components/widgets/AssetFeedMentionsWidget';
 import FootprintWidget from '@/components/widgets/FootprintWidget';
 import DomLadderWidget from '@/components/widgets/DomLadderWidget';
+import DomLadderSettingsWrapper from '@/components/widgets/DomLadderSettingsWrapper';
 import ScalperWidget from '@/components/widgets/ScalperWidget';
 import ScalperSettingsWrapper from '@/components/widgets/ScalperSettingsWrapper';
 import OrderFormWidget from '@/components/widgets/OrderForm';
@@ -209,6 +210,7 @@ const BUILTIN_DEFINITIONS: BuiltinWidgetDefinition[] = [
     showGroupSelector: true,
     needsTransparentGroup: true,
     Component: adaptComponent(DomLadderWidget),
+    Settings: adaptSettings(DomLadderSettingsWrapper),
   },
   {
     type: 'scalper',

@@ -11,6 +11,8 @@ import {
   type PrivateTradingSubscription,
 } from '../../services/privateTradingStream';
 import type { MarketType, OrderBookEntry } from '../../types/dataProviders';
+import { useHotkeyHandler, useHotkeysStore } from '../../store/hotkeysStore';
+import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
 
 /**
  * DOM ladder — a price ladder with click-to-trade.
@@ -451,23 +453,21 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
   );
 
   // Hotkeys, scoped to a focused ladder so they cannot fire while the user is
-  // typing elsewhere in the terminal.
-  const onKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
-      // A held key auto-repeats keydown; one press must stay one order.
-      if (e.repeat) return;
-      const key = e.key.toLowerCase();
-      if (key === 't') { e.preventDefault(); void place('buy', 'market'); }
-      else if (key === 'y') { e.preventDefault(); void place('sell', 'market'); }
-      else if (key === 'd') { e.preventDefault(); void closePosition(); }
-      else if (key === 'r') { e.preventDefault(); setFollowMode((m) => (m === 'auto' ? 'locked' : 'auto')); }
-      else if (e.key === ' ') { e.preventDefault(); void cancelAll(); }
-      else if (e.key === 'Escape') { e.preventDefault(); void emergencyCancelAndFlatten(); }
-      else if (e.key === 'Shift') { setCenterPrice(midPrice); setFollowMode('auto'); }
+  // typing elsewhere in the terminal. The keys come from the shared hotkeys
+  // store (#47); the handler skips inputs and auto-repeat (one press, one order).
+  const hotkeys = useHotkeysStore((s) => s.bindings);
+  const onKeyDown = useHotkeyHandler({
+    buyMarket: () => void place('buy', 'market'),
+    sellMarket: () => void place('sell', 'market'),
+    closePosition: () => void closePosition(),
+    toggleFollow: () => setFollowMode((m) => (m === 'auto' ? 'locked' : 'auto')),
+    cancelAll: () => void cancelAll(),
+    emergencyFlatten: () => void emergencyCancelAndFlatten(),
+    recenter: () => {
+      setCenterPrice(midPrice);
+      setFollowMode('auto');
     },
-    [place, closePosition, cancelAll, emergencyCancelAndFlatten, midPrice],
-  );
+  });
 
   const positionSize = Number(position?.contracts ?? 0);
   const positionSide = position?.side as string | undefined;
@@ -486,7 +486,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
 
         <button
           onClick={() => setFollowMode((m) => (m === 'auto' ? 'locked' : 'auto'))}
-          title="Follow mode (r) — auto keeps the market centered"
+          title={`${withHotkey('Follow mode', hotkeys.toggleFollow)} — auto keeps the market centered`}
           className="px-1.5 py-0.5 rounded border border-terminal-border text-terminal-muted hover:bg-terminal-accent/30 flex items-center gap-1"
         >
           {followMode === 'auto' ? <Crosshair size={11} /> : followMode === 'locked' ? <Lock size={11} /> : <MoveVertical size={11} />}
@@ -494,7 +494,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         </button>
         <button
           onClick={() => { setCenterPrice(midPrice); setFollowMode('auto'); }}
-          title="Snap to price (Shift)"
+          title={withHotkey('Snap to price', hotkeys.recenter)}
           className="px-1.5 py-0.5 rounded border border-terminal-border text-terminal-muted hover:bg-terminal-accent/30"
         >
           <Unlock size={11} />
@@ -548,7 +548,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         <span>{openOrders.length} working</span>
         <span>step {priceStep ? priceStep.toFixed(priceDecimals) : '—'}</span>
         {!canTrade && <span className="text-amber-400">no account — read-only</span>}
-        <span className="ml-auto">t buy · y sell · d close · space cancel · esc flatten · r follow</span>
+        <span className="ml-auto">{hotkeyHint(hotkeys)}</span>
       </div>
 
       {error && <div className="mb-1 text-[10px] text-red-400 truncate" title={error}>{error}</div>}
