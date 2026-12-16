@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.25] - 2026-12-16
+
+### Fixed
+
+- The large-print sound on the trades tape now plays through one shared audio context instead of creating and closing a new one per print, so a busy tape no longer runs into the browser limit on audio contexts and goes silent (#116).
+
 ## [3.8.24] - 2026-12-16
 
 ### Fixed
