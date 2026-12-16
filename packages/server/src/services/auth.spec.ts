@@ -9,7 +9,7 @@ vi.mock('drizzle-orm', async (importOriginal) => ({
   or: (...args: unknown[]) => ({ op: 'or', args }),
 }));
 
-const { createSession, validateSession, deleteSession, hashSessionToken } = await import('./auth');
+const { createSession, validateSession, deleteSession, hashSessionToken, sweepExpiredSessions } = await import('./auth');
 
 type Cond = { op: 'eq' | 'lt'; col: string; value: unknown } | { op: 'or'; args: Cond[] };
 type Row = { id: string; user_id: string; token: string; expires_at: Date };
@@ -83,5 +83,32 @@ describe('session tokens at rest', () => {
     const token = await createSession(db, 'u1', -1);
     expect(await validateSession(db, token)).toBeNull();
     expect(rows).toHaveLength(0);
+  });
+});
+
+describe('sweepExpiredSessions (#98)', () => {
+  it('deletes expired sessions and logs nothing when the DB is up', async () => {
+    rows = [
+      { id: 's1', user_id: 'u1', token: 'a', expires_at: new Date(Date.now() - 1000) },
+      { id: 's2', user_id: 'u1', token: 'b', expires_at: new Date(Date.now() + 60_000) },
+    ];
+    const log = vi.fn();
+    await sweepExpiredSessions(db, log);
+    expect(rows.map((r) => r.id)).toEqual(['s2']);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('resolves and logs one line when the DB is down, so the hourly timer never leaks a rejection', async () => {
+    const downDb = {
+      delete: () => ({
+        where: async () => {
+          throw new Error('connect ECONNREFUSED');
+        },
+      }),
+    } as never;
+    const log = vi.fn();
+    await expect(sweepExpiredSessions(downDb, log)).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('[sessions] expired-session cleanup failed:', 'connect ECONNREFUSED');
   });
 });

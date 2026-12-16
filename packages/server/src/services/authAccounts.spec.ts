@@ -175,6 +175,24 @@ describe('fetchCredentials', () => {
     ).rejects.toMatchObject({ status: 503 });
   });
 
+  it('bounds the credential fetch with a live timeout signal (#98)', async () => {
+    const { fetchCredentials } = await importFresh(SECRET_ENV);
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => { throw new TypeError('network down'); });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchCredentials({ ssoUserId: 'u1', credentialId: 'cred-1', want: 'read' }).catch(() => undefined);
+    const init = fetchMock.mock.calls[0][1];
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(init?.signal?.aborted).toBe(false);
+  });
+
+  it('throws 503 when the auth service times out, same as unreachable (#98)', async () => {
+    const { fetchCredentials } = await importFresh(SECRET_ENV);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }));
+    await expect(
+      fetchCredentials({ ssoUserId: 'u1', credentialId: 'cred-1', want: 'read' }),
+    ).rejects.toMatchObject({ status: 503, message: 'auth service is unreachable' });
+  });
+
   it('throws 502 when a 200 response is missing key material', async () => {
     const { fetchCredentials } = await importFresh(SECRET_ENV);
     vi.stubGlobal('fetch', vi.fn(async () => makeResponse({ status: 200, body: { access_level: 'read' } })));
@@ -361,5 +379,18 @@ describe('proxyMeExchanges', () => {
     const res = await proxyMeExchanges({ bearer: 'JWT', method: 'GET' });
     expect(res.status).toBe(502);
     expect(res.body).toMatchObject({ error: expect.any(String) });
+  });
+});
+
+describe('proxyMeExchanges timeout (#98)', () => {
+  it('passes a timeout signal and answers 503 when auth times out', async () => {
+    const { proxyMeExchanges } = await importFresh(SECRET_ENV);
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await proxyMeExchanges({ bearer: 'JWT', method: 'GET' });
+    expect(res).toEqual({ status: 503, body: { error: 'auth service is unreachable' } });
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 });

@@ -1,4 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { outboundTimeout } from './outboundFetch';
 
 type BillingModel = 'free' | 'per_operation' | 'active_subscription_time' | 'provider_units';
 
@@ -196,6 +197,7 @@ export class UsageMeter {
     try {
       const response = await this.fetchFn(`${this.authServiceUrl}/api/v1/internal/pricing/snapshot/profitmaker`, {
         headers: { 'X-Internal-Secret': this.internalSecret },
+        signal: outboundTimeout(),
       });
       if (!response.ok) return;
       const envelope = await response.json() as PricingSnapshotEnvelope;
@@ -220,6 +222,8 @@ export class UsageMeter {
     try {
       const response = await this.fetchFn(`${this.authServiceUrl}/api/v1/internal/usage/events:batch`, {
         method: 'POST',
+        // A hung ingest would hold `flushing` true and stop every later flush.
+        signal: outboundTimeout(),
         headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': this.internalSecret },
         body: JSON.stringify({ service: 'profitmaker', service_id: 'profitmaker', batch_id: randomUUID(), events }),
       });

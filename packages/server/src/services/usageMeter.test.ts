@@ -44,6 +44,8 @@ describe('UsageMeter', () => {
     await meter.flush();
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toMatch(/\/api\/v1\/internal\/usage\/events:batch$/);
+    // A hung ingest must time out, or `flushing` stays true and stops later flushes (#98).
+    expect(requests[0]?.init?.signal).toBeInstanceOf(AbortSignal);
 
     const body = JSON.parse(String(requests[0]?.init?.body));
     expect(body.events[0]).toMatchObject({
