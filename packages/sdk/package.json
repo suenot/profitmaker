@@ -1,6 +1,9 @@
 {
   "name": "@profitmaker/module-sdk",
   "version": "1.0.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "description": "SDK for building Profitmaker terminal modules (widgets + backend services)",
   "type": "module",
   "main": "src/index.ts",
