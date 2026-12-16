@@ -113,7 +113,7 @@ async function buildRuntime(
     // Each subscription owns exactly one runtime lease. It is still scoped by
     // SSO identity and account, while teardown can close it without disturbing
     // another symbol or browser tab.
-    userId: `${subscription.ssoUserId}:${subscription.accountId}:${subscription.id}`,
+    instanceScope: `${subscription.ssoUserId}:${subscription.accountId}:${subscription.id}`,
   };
   return { runtime: await getCCXTInstance(config, { lease: true }), config };
 }

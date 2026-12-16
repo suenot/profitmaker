@@ -17,11 +17,13 @@ export interface CCXTInstanceConfig {
   password?: string;
   sandbox?: boolean;
   /**
-   * Authenticated caller who owns this instance. Authenticated instances are
-   * namespaced by it so two identities never share one, even if they somehow
-   * present the same credential tuple. Omitted for public/anonymous configs.
+   * Optional isolation key, not an access control (the credential fingerprint
+   * is). Configs with the same credentials and no scope share one instance, so
+   * one exchange key gets one ccxt rate limiter. A caller that needs a runtime
+   * of its own sets a scope unique to it: each private-stream subscription does,
+   * so it can close or replace its runtime without touching another one.
    */
-  userId?: string;
+  instanceScope?: string;
 }
 
 interface CacheEntry {
@@ -148,7 +150,7 @@ const credentialFingerprint = (config: CCXTInstanceConfig): string => {
  * Cache key for a ccxt instance.
  *
  * SECURITY: an authenticated entry is reusable ONLY by a caller presenting the
- * exact same full credential tuple, under the same user id. This previously
+ * exact same full credential tuple. This previously
  * keyed on `apiKey.substring(0, 8)` and ignored the secret entirely, so anyone
  * who supplied a matching 8-char prefix (with any secret at all) was handed
  * back another user's fully-authenticated instance — enough to read their
@@ -156,6 +158,12 @@ const credentialFingerprint = (config: CCXTInstanceConfig): string => {
  *
  * Credential-less configs are public market data and are deliberately shared
  * process-wide; they carry nothing worth isolating.
+ *
+ * There is no per-user namespace (#97). A caller who presents the full tuple can
+ * already act on that exchange account, so sharing the instance grants nothing
+ * more. One instance per key is also what the exchange expects: it rate-limits
+ * per API key, and ccxt's enableRateLimit throttles per instance. Only an
+ * explicit `instanceScope` splits one key into several instances.
  */
 export const createCacheKey = (config: CCXTInstanceConfig): string => {
   const parts = [
@@ -170,7 +178,7 @@ export const createCacheKey = (config: CCXTInstanceConfig): string => {
     return parts.join(':');
   }
 
-  parts.push(`u=${config.userId ?? 'unscoped'}`);
+  if (config.instanceScope) parts.push(`s=${config.instanceScope}`);
   parts.push(`c=${credentialFingerprint(config)}`);
   return parts.join(':');
 };

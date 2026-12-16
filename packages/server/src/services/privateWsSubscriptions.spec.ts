@@ -80,7 +80,7 @@ describe('private websocket subscriptions', () => {
     expect(mocks.getCCXTInstance).toHaveBeenCalledWith(
       expect.objectContaining({
         ccxtType: 'pro',
-        userId: expect.stringContaining('sso-user-1:account-1:'),
+        instanceScope: expect.stringContaining('sso-user-1:account-1:'),
         apiKey: 'SERVER_ONLY_KEY',
         secret: 'SERVER_ONLY_SECRET',
       }),
