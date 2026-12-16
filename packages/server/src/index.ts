@@ -24,7 +24,7 @@ import { cleanupCache } from './services/ccxtCache';
 import { sweepCredentialCache } from './services/authAccounts';
 import { sweepLoginThrottle } from './services/loginThrottle';
 import { warmEgressIp } from './services/egressIp';
-import { validateSession, deleteExpiredSessions } from './services/auth';
+import { validateSession, sweepExpiredSessions } from './services/auth';
 import { matchesApiToken } from './services/apiToken';
 import { getBootstrapUser } from './services/bootstrapUser';
 import { getSsoUserFromToken } from './services/ssoAuth';
@@ -478,7 +478,7 @@ setInterval(() => sweepCredentialCache(), 60 * 1000);
 setInterval(() => sweepLoginThrottle(), 5 * 60 * 1000);
 
 // Cleanup expired sessions every hour
-setInterval(() => deleteExpiredSessions(db), 60 * 60 * 1000);
+setInterval(() => void sweepExpiredSessions(db), 60 * 60 * 1000);
 
 console.log(`Profitmaker API server running on port ${PORT} (Elysia/Bun)`);
 console.log(`WebSocket server running on port ${PORT + 1} (Socket.IO)`);

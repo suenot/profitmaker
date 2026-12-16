@@ -1,3 +1,4 @@
+import { outboundTimeout } from './outboundFetch';
 /**
  * Central exchange-account credential fetch + account proxy helpers against the
  * MarketMaker auth service (https://auth.marketmaker.cc).
@@ -153,6 +154,7 @@ export async function fetchCredentials(args: {
   try {
     res = await fetch(`${AUTH_INTERNAL_URL}${INTERNAL_CREDS_PATH}`, {
       method: 'POST',
+      signal: outboundTimeout(),
       headers: {
         'Content-Type': 'application/json',
         // Server-to-server secret. NEVER logged.
@@ -165,7 +167,7 @@ export async function fetchCredentials(args: {
       }),
     });
   } catch {
-    // Network/DNS/TLS failure reaching auth — not the caller's fault.
+    // Network/DNS/TLS failure or timeout reaching auth — not the caller's fault.
     throw new AuthAccountsError(503, 'auth service is unreachable');
   }
 
@@ -263,6 +265,7 @@ export async function proxyMeExchanges(args: {
   try {
     res = await fetch(url, {
       method,
+      signal: outboundTimeout(),
       headers: {
         Authorization: `Bearer ${bearer}`,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),

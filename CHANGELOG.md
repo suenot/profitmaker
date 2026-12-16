@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.20] - 2026-12-16
+
+### Fixed
+
+- The hourly expired-session cleanup no longer raises an unhandled rejection on every tick while the database is down; it logs one line and retries next hour (#98).
+- Calls to auth.marketmaker.cc (exchange credentials, `/api/me/exchanges` proxy, usage pricing and ingest) and the npm module search now give up after 10 s. A peer that never answers is reported like an unreachable one (503 or 502) instead of holding the request open; a hung usage ingest can no longer stop all later flushes (#98).
+
 ## [3.8.19] - 2026-12-16
 
 ### Security

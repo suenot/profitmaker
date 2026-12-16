@@ -6,6 +6,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { moduleManager } from '../modules/manager';
 import { peekRequestIdentity } from '../modules/requestIdentity';
 import { MODULE_KEYWORD } from '@profitmaker/module-sdk';
+import { outboundTimeout } from '../services/outboundFetch';
 
 const NPM_SEARCH = 'https://registry.npmjs.org/-/v1/search';
 
@@ -137,7 +138,7 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
       const text = q ? `${q} keywords:${MODULE_KEYWORD}` : `keywords:${MODULE_KEYWORD}`;
       const url = `${NPM_SEARCH}?text=${encodeURIComponent(text)}&size=50`;
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: outboundTimeout() });
         if (!res.ok) {
           set.status = 502;
           return { error: 'npm registry search failed', status: res.status };

@@ -105,3 +105,19 @@ export async function deleteExpiredSessions(
 ): Promise<void> {
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
 }
+
+/**
+ * Timer-safe cleanup: never rejects. The hourly sweep fires whether or not the
+ * DB is up, and a rejected promise nobody awaits is an unhandledRejection on
+ * every tick while it is down (#98). Log one line and try again next hour.
+ */
+export async function sweepExpiredSessions(
+  db: Database,
+  log: (...args: unknown[]) => void = console.error,
+): Promise<void> {
+  try {
+    await deleteExpiredSessions(db);
+  } catch (err) {
+    log('[sessions] expired-session cleanup failed:', err instanceof Error ? err.message : String(err));
+  }
+}
