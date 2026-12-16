@@ -1,0 +1,5 @@
+[install]
+# Keep the hoisted node_modules layout. A text bun.lock created by Bun 1.3
+# defaults workspaces to the isolated linker; the Docker image and the runtime
+# module loader expect packages under the root node_modules.
+linker = "hoisted"

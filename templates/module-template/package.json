@@ -4,8 +4,14 @@
   "description": "Example Profitmaker terminal module — backend service + a widget",
   "type": "module",
   "license": "MIT",
-  "keywords": ["profitmaker-module"],
-  "files": ["dist", "package.json", "README.md"],
+  "keywords": [
+    "profitmaker-module"
+  ],
+  "files": [
+    "dist",
+    "package.json",
+    "README.md"
+  ],
   "scripts": {
     "build": "bun run build:frontend && bun run build:backend",
     "build:frontend": "vite build",
@@ -18,7 +24,11 @@
     "displayName": "Example Module",
     "description": "A reference module: a backend heartbeat service and a hello widget.",
     "minTerminalApi": ">=1.0.0",
-    "permissions": ["market-data", "storage", "jobs"],
+    "permissions": [
+      "market-data",
+      "storage",
+      "jobs"
+    ],
     "frontend": {
       "entry": "dist/frontend/index.js",
       "style": "dist/frontend/style.css",
@@ -33,8 +43,13 @@
     },
     "backend": {
       "entry": "dist/backend/index.js",
-      "routes": ["/hello", "/state"],
-      "services": ["heartbeat"]
+      "routes": [
+        "/hello",
+        "/state"
+      ],
+      "services": [
+        "heartbeat"
+      ]
     }
   },
   "peerDependencies": {
@@ -43,9 +58,9 @@
   "devDependencies": {
     "@profitmaker/module-sdk": "workspace:*",
     "@types/react": "^18.3.0",
-    "elysia": "^1.3.0",
+    "elysia": "^1.4.32",
     "react": "^18.3.0",
     "typescript": "^5.5.3",
-    "vite": "^5.4.0"
+    "vite": "^8.4.4"
   }
 }

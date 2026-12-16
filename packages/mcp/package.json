@@ -12,17 +12,25 @@
     ".": "./src/index.ts",
     "./commands": "./src/commands/index.ts"
   },
-  "files": ["src"],
+  "files": [
+    "src"
+  ],
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
-  "keywords": ["profitmaker", "trading", "terminal", "mcp", "agent"],
+  "keywords": [
+    "profitmaker",
+    "trading",
+    "terminal",
+    "mcp",
+    "agent"
+  ],
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@profitmaker/types": "workspace:*",
     "socket.io-client": "^4.8.1",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   }
 }

@@ -39,9 +39,9 @@ function normalizeDashboard(d: Raw, widgets: Widget[]): Raw {
   };
 }
 
-function issue(error: { issues: Array<{ path: (string | number)[]; message: string }> }): string {
+function issue(error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> }): string {
   const first = error.issues[0];
-  return first ? `${first.path.join('.') || '(root)'}: ${first.message}` : 'invalid';
+  return first ? `${first.path.map(String).join('.') || '(root)'}: ${first.message}` : 'invalid';
 }
 
 /**
