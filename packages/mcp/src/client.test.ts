@@ -42,3 +42,13 @@ describe('module lifecycle commands (#100)', () => {
     expect(err.message).toContain('PROFITMAKER_MODULES_ADMIN_TOKEN');
   });
 });
+
+describe('modules_search (#119)', () => {
+  it('returns the results list the server sends', async () => {
+    const results = [{ name: 'profitmaker-module-x', version: '1.0.0', description: '', keywords: ['profitmaker-module'] }];
+    const seen = stubFetch(200, { results });
+    const api = new ApiClient({ baseUrl: 'http://x', token: 'bearer' });
+    expect(await cmd('modules_search').run({ api }, { query: 'x y' })).toEqual(results);
+    expect(seen[0].url).toBe('http://x/api/modules/search?q=x%20y');
+  });
+});

@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.22] - 2026-12-16
+
+### Fixed
+
+- The `modules_search` MCP and CLI command now returns the module list the server sends (`results`). It read `data` and `objects`, keys the server never sends, so agents got the raw wrapper object (#119).
+
 ## [3.8.21] - 2026-12-16
 
 ### Fixed

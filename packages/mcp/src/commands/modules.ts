@@ -30,8 +30,9 @@ export const moduleCommands: Command[] = [
     description: 'Search the npm registry for installable Profitmaker modules (packages with the profitmaker-module keyword).',
     input: z.object({ query: z.string().describe('Search text') }),
     run: async ({ api }, { query }) => {
+      // The server answers { results: [{ name, version, description, keywords }] }.
       const r = await api.get(`/api/modules/search?q=${encodeURIComponent(query)}`);
-      return r.data ?? r.objects ?? r;
+      return r.results ?? r;
     },
   }),
 
