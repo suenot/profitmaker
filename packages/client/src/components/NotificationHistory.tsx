@@ -9,15 +9,13 @@ import {
   CheckCheck,
   Trash2
 } from 'lucide-react';
-import { 
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -177,29 +175,23 @@ const NotificationHistory: React.FC<NotificationHistoryProps> = ({ open, onOpenC
   }, [notifications]);
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-w-md ml-auto h-full">
-        <DrawerHeader className="border-b">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Bell className="h-5 w-5" />
-              <DrawerTitle>Notifications</DrawerTitle>
-              {unreadCount > 0 && (
-                <Badge variant="destructive" className="ml-2">
-                  {unreadCount}
-                </Badge>
-              )}
-            </div>
-            <DrawerClose asChild>
-              <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                <X className="h-4 w-4" />
-              </Button>
-            </DrawerClose>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      {/* Right-side panel on the shared Radix Sheet (#194); its close button sits top-right */}
+      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+        <SheetHeader className="space-y-1.5 border-b p-4 pr-12">
+          <div className="flex items-center gap-2">
+            <Bell className="h-5 w-5" />
+            <SheetTitle className="leading-none tracking-tight">Notifications</SheetTitle>
+            {unreadCount > 0 && (
+              <Badge variant="destructive" className="ml-2">
+                {unreadCount}
+              </Badge>
+            )}
           </div>
-          <DrawerDescription>
+          <SheetDescription>
             History of all notifications
-          </DrawerDescription>
-        </DrawerHeader>
+          </SheetDescription>
+        </SheetHeader>
         
         <div className="flex-1 flex flex-col min-h-0">
           {notifications.length === 0 ? (
@@ -271,8 +263,8 @@ const NotificationHistory: React.FC<NotificationHistoryProps> = ({ open, onOpenC
             </>
           )}
         </div>
-      </DrawerContent>
-    </Drawer>
+      </SheetContent>
+    </Sheet>
   );
 };
 

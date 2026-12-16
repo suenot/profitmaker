@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import SettingsDrawer from './SettingsDrawer';
 import { useSettingsDrawerStore } from '@/store/settingsDrawerStore';
 import { useWidgetRegistry } from '@/modules/registry';
@@ -7,7 +7,13 @@ const WidgetSettingsManager: React.FC = () => {
   const { isOpen, widgetId, widgetType, widgetTitle, groupId, closeDrawer } = useSettingsDrawerStore();
   const getDefinition = useWidgetRegistry(s => s.getDefinition);
 
+  // closeDrawer clears the target at once, but the sheet keeps rendering through
+  // its slide-out animation: show the last target until it is gone (#194).
+  const last = useRef({ widgetId, widgetType, widgetTitle, groupId });
+  if (widgetId && widgetType) last.current = { widgetId, widgetType, widgetTitle, groupId };
+
   const renderSettings = () => {
+    const { widgetId, widgetType, groupId } = last.current;
     if (!widgetId || !widgetType) return null;
 
     const definition = getDefinition(widgetType);
@@ -22,7 +28,7 @@ const WidgetSettingsManager: React.FC = () => {
     <SettingsDrawer
       isOpen={isOpen}
       onClose={closeDrawer}
-      title={`${widgetTitle || 'Widget'} Settings`}
+      title={`${last.current.widgetTitle || 'Widget'} Settings`}
     >
       {renderSettings()}
     </SettingsDrawer>

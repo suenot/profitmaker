@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.13.1] - 2026-12-16
+
+### Fixed
+
+- Widget settings and notification history now share one Radix `Sheet` panel. Both close on Escape, a backdrop click or the close button, keep keyboard focus inside while open and give it back to the gear or bell button afterwards.
+- The notification history no longer opens under floating dashboard panels (it sat at z-index 3000) and no longer shows a bottom-sheet drag handle or scales the page behind it.
+- Widget settings keep their content while the panel slides out instead of going blank.
+- Removed the `vaul` dependency and the unused `components/ui/drawer.tsx`.
+
 ## [3.13.0] - 2026-12-16
 
 ### Security
