@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useCallback, useRef, useState } from 'react';
 import { ChevronDown, AlertCircle, AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { usePlaceOrderStore } from '../../store/placeOrderStore';
-import type { ExtendedOrderValidationRules } from '../../store/placeOrderStore';
+import type { OrderValidationRules } from '../../types/orders';
 import { useGroupStore } from '../../store/groupStore';
 import { useDataProviderPick, useTickerSlice, useBalanceSlice } from '../../store/dataProviderSelectors';
 import { useOrderFormWidgetStore } from '../../store/orderFormWidgetStore';
@@ -176,7 +176,7 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
 
         if (isCancelled) return;
 
-        const rules: ExtendedOrderValidationRules = {
+        const rules: OrderValidationRules = {
           symbol: constraints,
           // Both sides' budgets: a buy spends quote, a sell spends base. Kept
           // fresh by the balance-sync effect below.

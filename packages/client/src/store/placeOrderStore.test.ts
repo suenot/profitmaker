@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { usePlaceOrderStore } from './placeOrderStore';
-import type { ExtendedOrderValidationRules } from './placeOrderStore';
+import type { OrderValidationRules } from '../types/orders';
 
 const mocks = vi.hoisted(() => ({
   executeOrder: vi.fn(),
@@ -21,7 +21,7 @@ const WIDGET = 'test-widget';
  * A realistic BTC/USDT spot market: 0.0001 BTC lot, 0.01 USDT tick, 10 USDT
  * minimum notional. The account holds 100,000 USDT and 2 BTC.
  */
-function makeRules(overrides: Partial<ExtendedOrderValidationRules> = {}): ExtendedOrderValidationRules {
+function makeRules(overrides: Partial<OrderValidationRules> = {}): OrderValidationRules {
   return {
     symbol: {
       minNotional: 10,
@@ -46,7 +46,7 @@ function makeRules(overrides: Partial<ExtendedOrderValidationRules> = {}): Exten
 
 function setup(
   form: { amount: number; type?: 'market' | 'limit'; price?: number } = { amount: 0.01 },
-  rules: ExtendedOrderValidationRules | null = makeRules(),
+  rules: OrderValidationRules | null = makeRules(),
 ) {
   const store = usePlaceOrderStore.getState();
   store.initializeWidget(WIDGET, 'group-1');

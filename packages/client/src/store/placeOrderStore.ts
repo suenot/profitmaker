@@ -13,40 +13,6 @@ import type {
 } from '../types/orders';
 import { roundToStep, safeStep, notionalValue, feeRateOrDefault, buyCostWithFee, maxBuyAmount, generateClientOrderId } from '../utils/orderMath';
 
-/**
- * Balances needed to validate BOTH sides of an order. A buy spends quote
- * (e.g. USDT), a sell spends base (e.g. BTC) — checking a sell against the
- * quote balance blocks sells you can cover and admits sells you cannot.
- */
-export interface OrderBalances {
-  /** Quote-currency available: the spend budget for a BUY. */
-  available: number;
-  /** Quote currency code (e.g. "USDT"). */
-  currency: string;
-  /** Base-currency available: the sellable holding for a SELL. */
-  baseAvailable?: number;
-  /** Base currency code (e.g. "BTC"). */
-  baseCurrency?: string;
-}
-
-/**
- * TODO(types): `src/types/orders.ts` and `packages/types/src/orders.ts` are
- * duplicate, already-diverged copies of this contract. These two extensions
- * should be folded into the shared package once those are merged.
- */
-export interface ExtendedOrderValidationRules extends Omit<OrderValidationRules, 'balance'> {
-  balance: OrderBalances;
-}
-
-export interface OrderSubmitResponse extends PlaceOrderResponse {
-  /**
-   * Non-fatal problems that occurred after the entry order was accepted —
-   * most importantly an attached stop-loss that failed to place. The entry
-   * succeeded, so this is not an error, but it must never be silent.
-   */
-  warnings?: string[];
-}
-
 interface PlaceOrderWidgetState {
   // Basic order form state
   formData: OrderFormData;
@@ -58,12 +24,12 @@ interface PlaceOrderWidgetState {
   // Order validation and estimates
   validationErrors: OrderValidationError[];
   orderEstimate: OrderEstimate | null;
-  validationRules: ExtendedOrderValidationRules | null;
+  validationRules: OrderValidationRules | null;
 
   // UI state
   isLoading: boolean;
   isSubmitting: boolean;
-  lastOrderResponse: OrderSubmitResponse | null;
+  lastOrderResponse: PlaceOrderResponse | null;
 
   // Advanced options
   advancedOptions: AdvancedOrderOptions;
@@ -88,14 +54,14 @@ interface PlaceOrderWidgetsStore {
   // Validation and estimates
   validateOrder: (widgetId: string, sideOverride?: OrderSide) => Promise<OrderValidationError[]>;
   calculateEstimate: (widgetId: string) => Promise<OrderEstimate | null>;
-  updateValidationRules: (widgetId: string, rules: ExtendedOrderValidationRules) => void;
+  updateValidationRules: (widgetId: string, rules: OrderValidationRules) => void;
 
   /**
    * Submit an order. `side` is passed explicitly rather than read back from
    * `formData` so that a click can never be executed against a side written by
    * a later click.
    */
-  placeOrder: (widgetId: string, side: OrderSide, clientOrderId?: string) => Promise<OrderSubmitResponse>;
+  placeOrder: (widgetId: string, side: OrderSide, clientOrderId?: string) => Promise<PlaceOrderResponse>;
   
   // UI state management
   setLoading: (widgetId: string, loading: boolean) => void;
@@ -405,7 +371,7 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
       return estimate;
     },
     
-    updateValidationRules: (widgetId: string, rules: ExtendedOrderValidationRules) => {
+    updateValidationRules: (widgetId: string, rules: OrderValidationRules) => {
       set((state) => {
         if (!state.widgets[widgetId]) {
           state.widgets[widgetId] = { ...defaultWidgetState };
@@ -414,7 +380,7 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
       });
     },
     
-    placeOrder: async (widgetId: string, side: OrderSide, clientOrderId?: string): Promise<OrderSubmitResponse> => {
+    placeOrder: async (widgetId: string, side: OrderSide, clientOrderId?: string): Promise<PlaceOrderResponse> => {
       // Submit mutex. This runs to the first `await` without interruption, so
       // claiming the flag here — before any validation or dynamic import — is a
       // real lock: a second click cannot get past this point while the first is
@@ -425,8 +391,8 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
       }
       get().setSubmitting(widgetId, true);
 
-      const fail = (message: string): OrderSubmitResponse => {
-        const response: OrderSubmitResponse = { success: false, error: message };
+      const fail = (message: string): PlaceOrderResponse => {
+        const response: PlaceOrderResponse = { success: false, error: message };
         set((state) => {
           if (state.widgets[widgetId]) {
             state.widgets[widgetId].lastOrderResponse = response;

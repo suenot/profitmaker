@@ -1,12 +1,12 @@
 import type {
   PlaceOrderRequest,
+  PlaceOrderResponse,
   AdvancedOrderOptions
 } from '../types/orders';
 import type { CCXTServerProvider } from '../types/dataProviders';
 import type { AccountRef } from '@profitmaker/types';
 import { createCCXTServerProvider } from '../store/providers/ccxtServerProvider';
 import { useDataProviderStore } from '../store/dataProviderStore';
-import type { OrderSubmitResponse } from '../store/placeOrderStore';
 import { generateClientOrderId } from '../utils/orderMath';
 
 /**
@@ -32,7 +32,7 @@ export function isRejectedStatus(status: unknown): boolean {
 export async function executeOrder(
   orderRequest: PlaceOrderRequest,
   advancedOptions?: AdvancedOrderOptions
-): Promise<OrderSubmitResponse> {
+): Promise<PlaceOrderResponse> {
   try {
     console.log(`🚀 [OrderExecution] Executing order:`, orderRequest);
 
@@ -243,7 +243,7 @@ export async function executeOrder(
     }
 
     // Format response
-    const response: OrderSubmitResponse = {
+    const response: PlaceOrderResponse = {
       success: true,
       orderId: ccxtOrder.id,
       ...(warnings.length > 0 ? { warnings } : {}),
