@@ -325,7 +325,8 @@ const OrderBookSettingsWrapper: React.FC<OrderBookSettingsWrapperProps> = ({ wid
               showCumulative: true,
               priceDecimals: 2,
               amountDecimals: 4,
-              groupMultiplier: 1
+              groupMultiplier: 1,
+              view: 'book'
             });
           }}
         >

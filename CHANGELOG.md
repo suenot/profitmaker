@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.39] - 2026-12-16
+
+### Added
+
+- Order Book: a depth chart view. Two buttons in the widget title bar switch between the ladder and a cumulative depth chart: bids step up to the left of the mid, asks to the right, over a window centred on the mid. A strip on top shows the bid and ask size in that window and the mid price, and a tooltip shows depth at any price. The view is stored per widget. (#44)
+
 ## [3.8.38] - 2026-12-16
 
 ### Added

@@ -42,6 +42,16 @@ vi.mock('../../hooks/useWidgetLook', () => ({
   useWidgetLook: () => ({ book: 'classic', tape: 'classic', rowHeight: 20 }),
 }));
 
+// jsdom has no layout: give charts a fixed size instead of measuring.
+vi.mock('recharts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('recharts')>();
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: React.ReactElement }) =>
+      React.cloneElement(children as React.ReactElement<{ width: number; height: number }>, { width: 600, height: 300 }),
+  };
+});
+
 // jsdom has no layout, so render every row instead of the visible window.
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
@@ -50,7 +60,7 @@ vi.mock('@tanstack/react-virtual', () => ({
   }),
 }));
 
-import { OrderBookWidgetV2 } from './OrderBookWidget';
+import { OrderBookHeaderActions, OrderBookWidgetV2 } from './OrderBookWidget';
 import { useOrderBookWidgetsStore } from '../../store/orderBookWidgetStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -99,5 +109,33 @@ describe('OrderBookWidget price grouping (#43)', () => {
     // Asks round up, bids round down: 100.12 and 100.18 share the 100.2 row.
     expect(prices()).toEqual(['100.4', '100.2', '100.0', '99.9']);
     expect(host.textContent).toContain('3.0000');
+  });
+
+  it('switches to the depth chart from the title bar and back (#44)', async () => {
+    await act(async () => {
+      root.render(
+        <>
+          <OrderBookHeaderActions widgetId={W} />
+          <OrderBookWidgetV2 widgetId={W} />
+        </>,
+      );
+    });
+    const depthButton = host.querySelector('button[aria-label="Depth chart"]') as HTMLButtonElement;
+    expect(depthButton.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => depthButton.click());
+    expect(useOrderBookWidgetsStore.getState().getWidget(W).view).toBe('depth');
+    expect(depthButton.getAttribute('aria-pressed')).toBe('true');
+
+    const chart = host.querySelector('[aria-label="Depth chart"]:not(button)');
+    expect(chart).toBeTruthy();
+    // Window is the shorter reach from the mid (100.095): bids reach 0.145, asks 0.215,
+    // so every bid is in and the 100.31 ask is out.
+    expect(chart!.textContent).toContain('Bids 7.0000');
+    expect(chart!.textContent).toContain('Asks 3.0000');
+    expect(host.querySelectorAll('.recharts-area-area')).toHaveLength(2);
+    expect(prices()).toEqual([]);
+
+    await act(async () => (host.querySelector('button[aria-label="Order book"]') as HTMLButtonElement).click());
+    expect(prices()).toHaveLength(6);
   });
 });
