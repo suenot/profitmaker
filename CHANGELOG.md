@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.33] - 2026-12-16
+
+### Removed
+
+- The unused alignment-guide code is removed: about 730 lines that never drew a guide. Widget snapping to edges and to other widgets works as before. It lives in `WidgetSimple` and never used this code (#111).
+
 ## [3.8.32] - 2026-12-16
 
 ### Fixed

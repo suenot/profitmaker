@@ -6,8 +6,6 @@ import { useDashboardStore } from '@/store/dashboardStore';
 import { useWidgetRegistry } from '@/modules/registry';
 import UnknownWidgetPlaceholder from '@/modules/UnknownWidgetPlaceholder';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
-import AlignmentGuides from '@/components/AlignmentGuides';
-import { GuideLineType } from '@/types/alignmentGuides';
 import CollapsedWidgetsZone from '@/components/CollapsedWidgetsZone';
 import { TimezoneToggle, type TZValue, TZ_OPTIONS } from '@/components/status/TimezoneToggle';
 import { StatusClock, SecondsAgo } from '@/components/status/StatusClock';
@@ -52,34 +50,7 @@ const TradingTerminal: React.FC = () => {
   const activeDashboard = dashboards.find(d => d.id === activeDashboardId);
   const widgets = activeDashboard?.widgets || [];
   const mainContainerRef = useRef<HTMLDivElement>(null);
-  const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null);
-  const [guideLines, setGuideLines] = useState<GuideLineType[]>([]);
-  
-  // Simple alignment guides without complex type dependencies
-  const [calculateGuides, clearGuides] = [
-    () => ([]), // Placeholder for calculateGuides
-    () => {} // Placeholder for clearGuides
-  ];
-  
-  const handleWidgetMove = useCallback((widgetId: string, rect: DOMRect) => {
-    setActiveWidgetId(widgetId);
-    // Placeholder for guides calculation
-    setGuideLines([]);
-    return { x: null, y: null };
-  }, []);
-  
-  const handleWidgetResize = useCallback((widgetId: string, rect: DOMRect) => {
-    setActiveWidgetId(widgetId);
-    // Placeholder for guides calculation
-    setGuideLines([]);
-    return { x: null, y: null };
-  }, []);
-  
-  const handleWidgetDragEnd = useCallback(() => {
-    setActiveWidgetId(null);
-    setGuideLines([]);
-  }, []);
-  
+
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     setContextMenuPosition({ x: e.clientX, y: e.clientY });
@@ -98,8 +69,6 @@ const TradingTerminal: React.FC = () => {
         className="flex-1 p-0 h-[calc(100vh-86px)] relative"
         style={{ marginTop: 0 }}
       >
-        <AlignmentGuides guideLines={guideLines} />
-        
         {widgets.map((widget) => {
           const definition = definitions[widget.type];
           const WidgetComponent = definition?.Component;
