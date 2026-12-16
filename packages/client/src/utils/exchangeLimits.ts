@@ -189,7 +189,5 @@ export function logExchangeLimits(exchange: string, requestedLimit: number, data
   
   if (requestedLimit > maxLimit) {
     console.warn(`⚠️ [${exchange}] Requested ${dataType} limit (${requestedLimit}) exceeds maximum (${maxLimit}). Using maximum.`);
-  } else {
-    console.log(`✅ [${exchange}] Using ${dataType} limit: ${requestedLimit}/${maxLimit}`);
   }
 } 

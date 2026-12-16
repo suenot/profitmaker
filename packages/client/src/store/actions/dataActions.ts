@@ -420,17 +420,6 @@ export const createDataActions: StateCreator<
   },
 
   updateTicker: (exchange: string, symbol: string, ticker: Ticker, market: MarketType = 'spot') => {
-    console.log(`🎯 [Ticker] Saving data for ${exchange}:${market}:${symbol}:`, {
-      exchange,
-      market,
-      symbol,
-      ticker,
-      bid: ticker.bid,
-      ask: ticker.ask,
-      midPrice: ticker.midPrice,
-      timestamp: ticker.timestamp
-    });
-    
     set(state => {
       if (!state.marketData.ticker[exchange]) {
         state.marketData.ticker[exchange] = {};
@@ -444,15 +433,7 @@ export const createDataActions: StateCreator<
         ...ticker,
         lastUpdate: Date.now()
       };
-      
-      console.log(`✅ [Ticker] Data saved to state:`, {
-        exchange,
-        market,
-        symbol,
-        savedSuccessfully: !!state.marketData.ticker[exchange][market][symbol],
-        allExchanges: Object.keys(state.marketData.ticker)
-      });
-      
+
       updateMatchingSubscriptionTimestamps(state.activeSubscriptions, exchange, symbol, 'ticker', undefined, market);
     });
   },

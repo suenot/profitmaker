@@ -85,16 +85,6 @@ const TradingTerminal: React.FC = () => {
     setContextMenuPosition({ x: e.clientX, y: e.clientY });
   }, []);
 
-  // Debug logging for dashboard changes
-  React.useEffect(() => {
-    console.log('TradingTerminal: Dashboard changed', {
-      activeDashboardId,
-      activeDashboard: activeDashboard?.title,
-      widgetsCount: widgets.length,
-      widgets: widgets.map(w => ({ id: w.id, title: w.title, position: w.position }))
-    });
-  }, [activeDashboardId, activeDashboard, widgets]);
-  
   return (
     <div 
       className="min-h-screen bg-terminal-bg text-terminal-text flex flex-col"

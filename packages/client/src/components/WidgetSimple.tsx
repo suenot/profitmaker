@@ -277,11 +277,6 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
   // Handle drag end with useCallback
   const handleDragEnd = useCallback(() => {
     if (isDragging && activeDashboardId) {
-      console.log('WidgetSimple: Drag end', {
-        widgetId: id,
-        dashboardId: activeDashboardId,
-        newPosition: currentPosition
-      });
       // Save final position to store
       moveWidget(activeDashboardId, id, currentPosition.x, currentPosition.y);
     }
@@ -353,12 +348,6 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
   // Handle resize end with useCallback
   const handleResizeEnd = useCallback(() => {
     if (isResizing && activeDashboardId) {
-      console.log('WidgetSimple: Resize end', {
-        widgetId: id,
-        dashboardId: activeDashboardId,
-        newPosition: currentPosition,
-        newSize: currentSize
-      });
       // Save final position and size to store
       moveWidget(activeDashboardId, id, currentPosition.x, currentPosition.y);
       resizeWidget(activeDashboardId, id, currentSize.width, currentSize.height);
@@ -381,13 +370,6 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
       y: e.clientY - currentPosition.y
     });
     setIsDragging(true);
-    console.log('WidgetSimple: Drag start', { 
-      widgetId: id, 
-      dashboardId: activeDashboardId,
-      clickPos: { x: e.clientX, y: e.clientY },
-      widgetPos: currentPosition,
-      offset: { x: e.clientX - currentPosition.x, y: e.clientY - currentPosition.y }
-    });
   };
 
   // Handle resize start - ENHANCED for multiple directions
@@ -406,14 +388,6 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
       position: currentPosition,
       size: currentSize,
       mousePos: { x: e.clientX, y: e.clientY }
-    });
-    
-    console.log('WidgetSimple: Resize start', { 
-      widgetId: id, 
-      dashboardId: activeDashboardId,
-      direction,
-      startPosition: currentPosition,
-      startSize: currentSize
     });
   };
 

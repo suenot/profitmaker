@@ -203,8 +203,6 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    console.log(`🌐 [CCXTServer] Making request to ${url}`);
-
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), this.timeout);
@@ -242,8 +240,6 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
    * Выполняет HTTP запрос через прокси сервера для обхода CORS
    */
   async makeProxyRequest(url: string, method: string = 'GET', headers: Record<string, string> = {}, body?: any): Promise<any> {
-    console.log(`🌐 [CCXTServer] Proxying ${method} ${url}`);
-
     try {
       const response = await this.makeRequest('/api/proxy/request', {
         url,

@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.32] - 2026-12-16
+
+### Fixed
+
+- Production builds no longer contain `console.log`, `console.debug` or `console.info` calls; warnings and errors stay. The worst per-event debug dumps are deleted from the source too (per ticker write, per HTTP request, per chart pan, per trade print, per widget drag), so dev sessions with DevTools open stop serializing thousands of objects a second (#105).
+
 ## [3.8.31] - 2026-12-16
 
 ### Fixed

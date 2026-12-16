@@ -342,21 +342,6 @@ const Chart: React.FC<ChartProps> = ({
     if (!chart || !chartDataLoaded) return;
 
     const handleRangeUpdate = async (range: [number, number]) => {
-      console.log(`📊 [Chart] ===== INFINITE SCROLL EVENT ===== Range updated: [${new Date(range[0]).toISOString()}, ${new Date(range[1]).toISOString()}]`);
-      console.log(`📊 [Chart] Current NightVision structure:`, {
-        hasHub: !!nightVisionRef.current?.hub,
-        hasMainOv: !!nightVisionRef.current?.hub?.mainOv,
-        hasMainOvData: !!nightVisionRef.current?.hub?.mainOv?.data,
-        mainOvDataLength: nightVisionRef.current?.hub?.mainOv?.data?.length,
-        hasData: !!nightVisionRef.current?.data,
-        hasPanes: !!nightVisionRef.current?.data?.panes,
-        panesLength: nightVisionRef.current?.data?.panes?.length,
-        hasOverlays: !!nightVisionRef.current?.data?.panes?.[0]?.overlays,
-        overlaysLength: nightVisionRef.current?.data?.panes?.[0]?.overlays?.length,
-        hasOverlayData: !!nightVisionRef.current?.data?.panes?.[0]?.overlays?.[0]?.data,
-        overlayDataLength: nightVisionRef.current?.data?.panes?.[0]?.overlays?.[0]?.data?.length,
-      });
-      
       // Extract oldest timestamp from chart data if not set
       let effectiveOldestTimestamp = oldestTimestampRef.current;
       if (!effectiveOldestTimestamp) {
@@ -381,7 +366,6 @@ const Chart: React.FC<ChartProps> = ({
         const buffer = totalRange * 0.2; // 20% buffer
 
         const shouldLoad = (rangeStart - effectiveOldestTimestamp) <= buffer;
-        console.log(`🔍 [Chart] Should load more data: ${shouldLoad} (rangeStart=${new Date(rangeStart).toISOString()}, oldestTimestamp=${new Date(effectiveOldestTimestamp).toISOString()}, buffer=${Math.round(buffer / 1000)}s)`);
 
                  if (shouldLoad) {
            console.log(`📜 [Chart] Triggering historical data load...`);
