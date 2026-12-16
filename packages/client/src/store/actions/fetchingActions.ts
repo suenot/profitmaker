@@ -82,6 +82,32 @@ const stopLiveStream = (subscriptionKey: string): void => {
   stream.release?.();
 };
 
+/**
+ * REST polling ownership (#113). Every startRestFetching run claims a fresh
+ * token for its subscription key; stopDataFetching and a socket recovery drop
+ * it, and a newer run replaces it. A run whose token is no longer current must
+ * not start or keep an interval. Without this, a widget that unsubscribes
+ * while the first fetch is in flight, followed by a re-subscribe, leaves the
+ * old run to store its interval on the new entry and poll forever.
+ * The sequence is global, so a key deleted and claimed again never reuses a
+ * token that a stale run still holds.
+ */
+let restPollSeq = 0;
+const restPollOwners = new Map<string, number>();
+
+const claimRestPolling = (subscriptionKey: string): number => {
+  const token = ++restPollSeq;
+  restPollOwners.set(subscriptionKey, token);
+  return token;
+};
+
+const ownsRestPolling = (subscriptionKey: string, token: number): boolean =>
+  restPollOwners.get(subscriptionKey) === token;
+
+const releaseRestPolling = (subscriptionKey: string): void => {
+  restPollOwners.delete(subscriptionKey);
+};
+
 const toCandles = (rows: any[]) =>
   rows.map((c: any[]) => ({
     timestamp: c[0],
@@ -187,6 +213,10 @@ export const createFetchingActions: StateCreator<
   },
 
   stopDataFetching: (subscriptionKey: string) => {
+    // Before the early return: a REST run still in its first fetch has no
+    // intervalId yet, and must not start one after this stop.
+    releaseRestPolling(subscriptionKey);
+
     const subscription = get().activeSubscriptions[subscriptionKey];
     if (!subscription || !subscription.isActive) {
       return;
@@ -437,6 +467,7 @@ export const createFetchingActions: StateCreator<
           if (onFallback()) {
             // The socket is back: stop polling.
             const sub = get().activeSubscriptions[subscriptionKey];
+            releaseRestPolling(subscriptionKey);
             if (sub?.intervalId) clearInterval(sub.intervalId);
             set(state => {
               const live = state.activeSubscriptions[subscriptionKey];
@@ -468,16 +499,26 @@ export const createFetchingActions: StateCreator<
       return;
     }
 
+    // Claimed before the first await, so a stop during any of them counts.
+    const subscriptionKey = get().getSubscriptionKey(exchange, symbol, dataType, timeframe, market, provider.id);
+    const token = claimRestPolling(subscriptionKey);
+    // A browser timer id, as stored on the subscription.
+    let intervalId: number | undefined;
+
     try {
       const exchangeInstance = await getServerInstance(provider, exchange, market, 'metadata');
 
-      const subscriptionKey = get().getSubscriptionKey(exchange, symbol, dataType, timeframe, market, provider.id);
       const interval = get().dataFetchSettings.restIntervals[dataType];
 
       console.log(`🔄 Starting REST polling: ${exchange} ${symbol} ${dataType} every ${interval}ms`);
 
       const fetchData = async () => {
         try {
+          if (!ownsRestPolling(subscriptionKey, token)) {
+            // A stop or a newer run took over: this timer is nobody's.
+            if (intervalId !== undefined) clearInterval(intervalId);
+            return;
+          }
           const subscription = get().activeSubscriptions[subscriptionKey];
           if (!subscription?.isActive) return;
 
@@ -545,14 +586,16 @@ export const createFetchingActions: StateCreator<
       // The widget can unmount while that first fetch is in flight, in which
       // case unsubscribe already deleted the subscription. Starting an interval
       // now would orphan it: there would be no subscription left to hang the
-      // intervalId on, so nothing could ever clear it.
-      if (!get().activeSubscriptions[subscriptionKey]) {
-        console.log(`🛑 Subscription ${subscriptionKey} went away during the initial fetch — not starting REST interval`);
+      // intervalId on, so nothing could ever clear it. A re-subscribe in the
+      // meantime recreates the entry, so its existence is not enough: only the
+      // run that still owns the polling token may start the interval (#113).
+      if (!ownsRestPolling(subscriptionKey, token) || !get().activeSubscriptions[subscriptionKey]) {
+        console.log(`🛑 Subscription ${subscriptionKey} was stopped or restarted during the initial fetch — not starting REST interval`);
         return;
       }
 
       // Start interval
-      const intervalId = setInterval(fetchData, interval) as any;
+      intervalId = setInterval(fetchData, interval) as unknown as number;
 
       let intervalStored = false;
       set(state => {
