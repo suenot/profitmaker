@@ -1,5 +1,9 @@
-# Production deploy on Server 1 (89.179.247.80) behind Traefik.
-# Secrets live in .env on the server (POSTGRES_PASSWORD, API_TOKEN) — never committed.
+# Production deploy behind Traefik (host: profitmaker-api.marketmaker.cc).
+# Every ${VAR} below comes from .env on the server, never committed:
+#   required: POSTGRES_PASSWORD, API_TOKEN
+#   trading via central accounts: AUTH_INTERNAL_SECRET (absent: accountId trading answers 503)
+#   optional: ALLOWED_ORIGINS, USAGE_METERING_ENABLED, LISTINGAPIS_API_KEY, MODULES_ADMIN_TOKEN,
+#             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
 # Routing: https://profitmaker-api.marketmaker.cc → :3001 (REST + static client),
 #          same host /socket.io → :3002 (Socket.IO). Client provider config:
 #          serverUrl = socketUrl = https://profitmaker-api.marketmaker.cc
