@@ -1,4 +1,5 @@
 import type { ExchangeCapabilities } from './providerContract';
+import type { FuturesStats } from './futuresStats';
 import type {
   LeverageMarket,
   LeverageMarketType,
@@ -87,6 +88,14 @@ export interface ServerProviderInstance {
   watch(dataType: ServerWatchDataType, symbol: string, timeframe?: string): Promise<unknown>;
   /** Whether the underlying instance supports a given watch type. */
   supportsWatch(dataType: ServerWatchDataType): boolean;
+
+  /**
+   * Prices, funding and open interest of the derivatives market behind
+   * `symbol` (#50). A spot pair resolves to its perpetual. Resolves null when
+   * the exchange has no derivatives market for the pair. Optional: a provider
+   * without it answers 501 on /futuresStats.
+   */
+  fetchFuturesStats?(symbol: string): Promise<FuturesStats | null>;
 
   /** Optional authenticated trading; absent ⇒ provider is read-only. */
   trading?: ServerProviderTrading;

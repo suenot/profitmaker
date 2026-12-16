@@ -3,6 +3,7 @@ import type { DataProviderStore } from '../types';
 import type { DataType, DataFetchMethod, Candle, Trade, OrderBook, Ticker, ExchangeBalances, ActiveSubscription, Timeframe, MarketType, WalletType, DataProvider } from '../../types/dataProviders';
 import type {
   AccountRef,
+  FuturesStats,
   LeverageMarket,
   LeverageMarketType,
   LeverageSetting,
@@ -106,6 +107,9 @@ export interface DataActions {
   
   // Infinite scroll: Load historical candles before given timestamp
   loadHistoricalCandles: (exchange: string, symbol: string, timeframe: Timeframe, market: MarketType, beforeTimestamp: number) => Promise<Candle[]>;
+
+  // Futures market statistics (#50): funding, open interest, mark/index
+  fetchFuturesStats: (exchange: string, symbol: string) => Promise<FuturesStats>;
   
   // User trading data methods
   fetchMyTrades: (accountId: string, symbol?: string, since?: number, limit?: number) => Promise<Trade[]>;
@@ -717,6 +721,17 @@ export const createDataActions: StateCreator<
       console.error(`❌ [Ticker] Failed to load ticker for ${exchange}:${market}:${symbol}:`, error);
       throw error;
     }
+  },
+
+  // Futures market statistics (#50). Public data through a metadata instance;
+  // the server resolves a spot pair to its perpetual.
+  fetchFuturesStats: async (exchange: string, symbol: string): Promise<FuturesStats> => {
+    const provider = get().getProviderForExchange(exchange);
+    if (!provider || provider.type !== 'ccxt-server') {
+      throw new Error(`No CCXT server provider found for exchange: ${exchange}`);
+    }
+    const exchangeInstance = await createExchangeInstanceForProvider(provider, exchange, 'futures', false);
+    return exchangeInstance.fetchFuturesStats(symbol);
   },
 
   // Infinite scroll: Load historical candles before given timestamp

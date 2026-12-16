@@ -9,3 +9,4 @@ export * from './dashboard';
 export * from './chart';
 export * from './leverage';
 export * from './privateTrading';
+export * from './futuresStats';

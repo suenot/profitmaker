@@ -11,6 +11,7 @@ import type {
   LeverageSetting,
 } from '@profitmaker/types';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
+import { readFuturesStats } from './futuresStats';
 
 /**
  * Highest leverage a market allows, read from the metadata ccxt already loaded.
@@ -405,6 +406,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async getMarket(symbol) {
       const ex = await instanceP;
       return ex.markets?.[symbol] ?? null;
+    },
+    async fetchFuturesStats(symbol) {
+      return readFuturesStats(await instanceP, symbol);
     },
     async watch(dataType, symbol, timeframe) {
       if (disposed) throw new Error('Provider instance disposed');

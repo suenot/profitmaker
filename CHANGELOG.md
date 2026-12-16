@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-16
+
+### Added
+
+- Futures Stats widget (#50). For the group's pair it shows the perpetual's mark and index price with the basis between them, the funding rate per interval with its simple yearly rate, a countdown to the next settlement (and the predicted next rate where the exchange publishes one), open interest in the quote currency and in coins, and 24h volume and change. A pair without a perpetual shows the nearest dated future with its expiry. Parts an exchange does not offer are marked as such instead of showing zeros. Refreshes every 15 s.
+- Public endpoint `POST /api/exchange/futuresStats` (`{ config, symbol }`) and the optional provider method `fetchFuturesStats`. A spot pair resolves to its linear perpetual; when the funding answer has no interval, the server measures it from the funding history and caches it for 6 hours. Times in the answer are integer microseconds.
+
 ## [3.10.0] - 2026-12-16
 
 ### Added
