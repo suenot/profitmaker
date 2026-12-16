@@ -9,7 +9,8 @@
   },
   "files": ["src"],
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": ["profitmaker", "trading", "terminal", "cli"],
   "license": "MIT",

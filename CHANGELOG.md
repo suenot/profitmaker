@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.27] - 2026-12-16
+
+### Changed
+
+- Every workspace package (server, client, types, sdk, cli, mcp, modules) now has a `typecheck` script, and CI runs the root `bun run typecheck` plus the CLI tests, so a type error in the types, SDK, CLI or MCP package fails the build instead of going unnoticed (#109).
+
 ## [3.8.26] - 2026-12-16
 
 ### Fixed

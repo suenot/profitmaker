@@ -30,13 +30,14 @@ jobs:
         run: bun run test
         working-directory: packages/mcp
 
-      - name: Server typecheck
-        run: bunx tsc --noEmit
-        working-directory: packages/server
+      - name: CLI tests
+        run: bun run test
+        working-directory: packages/cli
 
-      - name: Client typecheck
+      # Every workspace package with a typecheck script: server, client, types,
+      # sdk, cli, mcp and the modules (#109).
+      - name: Typecheck
         run: bun run typecheck
-        working-directory: packages/client
 
       # Errors fail the step. Warnings (mostly the `any` backlog) are capped by
       # --max-warnings in the lint script, so the count can only go down (#107).
