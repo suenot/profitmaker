@@ -1,5 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import {
+  defaultEntryFactory,
+  oneOf,
+  sanitizeSettings,
+  widgetSettingsPersistOptions,
+  type SettingsGuards,
+} from './utils/persistedWidgetSettings';
 
 export type UserBalancesDisplayType = 'table' | 'pie';
 
@@ -29,41 +36,27 @@ const defaultSettings: UserBalancesWidgetSettings = {
   smallAmountThreshold: 1.0, // Hide amounts less than $1
 };
 
-const defaultWidgetState = (widgetId: string): UserBalancesWidgetState => ({
-  widgetId,
-  settings: { ...defaultSettings }
-});
+const guards: SettingsGuards<UserBalancesWidgetSettings> = {
+  displayType: oneOf(...Object.keys({ table: 1, pie: 1 } satisfies Record<UserBalancesDisplayType, 1>)),
+  smallAmountThreshold: (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0,
+};
+
+const defaultWidgetState = defaultEntryFactory(defaultSettings);
 
 export const useUserBalancesWidgetStore = create<UserBalancesWidgetStore>()(
   persist(
     (set, get) => ({
       widgets: new Map(),
       
-      getWidget: (widgetId: string) => {
-        const widget = get().widgets.get(widgetId);
-        if (!widget) {
-          const newWidget = defaultWidgetState(widgetId);
-          set(state => ({
-            widgets: new Map(state.widgets).set(widgetId, newWidget)
-          }));
-          return newWidget;
-        }
-        return widget;
-      },
+      // A pure read: components call it during render (#118).
+      getWidget: (widgetId: string) => get().widgets.get(widgetId) ?? defaultWidgetState(widgetId),
       
       updateWidget: (widgetId: string, updates: Partial<UserBalancesWidgetSettings>) => {
         set(state => {
           const newWidgets = new Map(state.widgets);
-          const existingWidget = newWidgets.get(widgetId) || defaultWidgetState(widgetId);
-          
-          newWidgets.set(widgetId, {
-            ...existingWidget,
-            settings: {
-              ...existingWidget.settings,
-              ...updates
-            }
-          });
-          
+          const existing = newWidgets.get(widgetId) ?? defaultWidgetState(widgetId);
+          // Validated: updates also arrive untyped from the sync bridge.
+          newWidgets.set(widgetId, { widgetId, settings: sanitizeSettings(updates, existing.settings, guards) });
           return { widgets: newWidgets };
         });
       },
@@ -72,16 +65,10 @@ export const useUserBalancesWidgetStore = create<UserBalancesWidgetStore>()(
         get().updateWidget(widgetId, settings);
       }
     }),
-    {
-      name: 'user-balances-widget-store',
-      partialize: (state) => ({
-        widgets: Array.from(state.widgets.entries())
-      }),
-      onRehydrateStorage: () => (state) => {
-        if (state && Array.isArray(state.widgets)) {
-          state.widgets = new Map(state.widgets);
-        }
-      }
-    }
+    widgetSettingsPersistOptions<UserBalancesWidgetSettings, UserBalancesWidgetStore>(
+      'user-balances-widget-store',
+      defaultSettings,
+      guards,
+    )
   )
 ); 

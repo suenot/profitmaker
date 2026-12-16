@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.35] - 2026-12-16
+
+### Fixed
+
+- Saved settings of the Order Form, Trading Data and Balances widgets are validated when they load. A field added after the settings were saved now reads its default instead of `undefined`. A broken entry is dropped instead of crashing the widget, and bad values from the sync bridge are ignored. Reading settings during render no longer writes to the store (#118).
+
 ## [3.8.34] - 2026-12-16
 
 ### Removed

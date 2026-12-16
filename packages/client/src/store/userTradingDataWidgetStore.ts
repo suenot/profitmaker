@@ -1,5 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import {
+  defaultEntryFactory,
+  oneOf,
+  sanitizeSettings,
+  widgetSettingsPersistOptions,
+  type SettingsGuards,
+} from './utils/persistedWidgetSettings';
 
 export type TradingDataTab = 'trades' | 'positions' | 'orders';
 
@@ -41,10 +48,13 @@ const defaultSettings: UserTradingDataWidgetSettings = {
   tradesLimit: 100,
 };
 
-const defaultWidgetState = (widgetId: string): UserTradingDataWidgetState => ({
-  widgetId,
-  settings: { ...defaultSettings }
-});
+const guards: SettingsGuards<UserTradingDataWidgetSettings> = {
+  activeTab: oneOf(...Object.keys({ trades: 1, positions: 1, orders: 1 } satisfies Record<TradingDataTab, 1>)),
+  selectedAccountId: (v) => typeof v === 'string' && v !== '',
+  tradesLimit: (v) => Number.isInteger(v) && (v as number) > 0,
+};
+
+const defaultWidgetState = defaultEntryFactory(defaultSettings);
 
 export const useUserTradingDataWidgetStore = create<UserTradingDataWidgetStore>()(
   persist(
@@ -52,31 +62,15 @@ export const useUserTradingDataWidgetStore = create<UserTradingDataWidgetStore>(
       widgets: new Map(),
       refreshHandlers: new Map(),
 
-      getWidget: (widgetId: string) => {
-        const widget = get().widgets.get(widgetId);
-        if (!widget) {
-          const newWidget = defaultWidgetState(widgetId);
-          set(state => ({
-            widgets: new Map(state.widgets).set(widgetId, newWidget)
-          }));
-          return newWidget;
-        }
-        return widget;
-      },
+      // A pure read: components call it during render (#118).
+      getWidget: (widgetId: string) => get().widgets.get(widgetId) ?? defaultWidgetState(widgetId),
       
       updateWidget: (widgetId: string, updates: Partial<UserTradingDataWidgetSettings>) => {
         set(state => {
           const newWidgets = new Map(state.widgets);
-          const existingWidget = newWidgets.get(widgetId) || defaultWidgetState(widgetId);
-          
-          newWidgets.set(widgetId, {
-            ...existingWidget,
-            settings: {
-              ...existingWidget.settings,
-              ...updates
-            }
-          });
-          
+          const existing = newWidgets.get(widgetId) ?? defaultWidgetState(widgetId);
+          // Validated: updates also arrive untyped from the sync bridge.
+          newWidgets.set(widgetId, { widgetId, settings: sanitizeSettings(updates, existing.settings, guards) });
           return { widgets: newWidgets };
         });
       },
@@ -100,16 +94,11 @@ export const useUserTradingDataWidgetStore = create<UserTradingDataWidgetStore>(
         return handler ? handler() : undefined;
       }
     }),
-    {
-      name: 'user-trading-data-widget-store',
-      partialize: (state) => ({
-        widgets: Array.from(state.widgets.entries())
-      }),
-      onRehydrateStorage: () => (state) => {
-        if (state && Array.isArray(state.widgets)) {
-          state.widgets = new Map(state.widgets);
-        }
-      }
-    }
+    // Only `widgets` is saved; refresh handlers stay in memory.
+    widgetSettingsPersistOptions<UserTradingDataWidgetSettings, UserTradingDataWidgetStore>(
+      'user-trading-data-widget-store',
+      defaultSettings,
+      guards,
+    )
   )
 ); 
