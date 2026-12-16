@@ -520,9 +520,13 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
       }
     },
     
+    // Clearing a flag on a widget that is gone is a no-op: an async load or a
+    // submit that finishes after the form unmounted must not bring its state
+    // back as an orphaned entry (#114).
     setLoading: (widgetId: string, loading: boolean) => {
       set((state) => {
         if (!state.widgets[widgetId]) {
+          if (!loading) return;
           state.widgets[widgetId] = { ...defaultWidgetState };
         }
         state.widgets[widgetId].isLoading = loading;
@@ -532,6 +536,7 @@ export const usePlaceOrderStore = create<PlaceOrderWidgetsStore>()(
     setSubmitting: (widgetId: string, submitting: boolean) => {
       set((state) => {
         if (!state.widgets[widgetId]) {
+          if (!submitting) return;
           state.widgets[widgetId] = { ...defaultWidgetState };
         }
         state.widgets[widgetId].isSubmitting = submitting;
