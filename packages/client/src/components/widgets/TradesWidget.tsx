@@ -59,15 +59,6 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
   const rawTrades = useTradesSlice(exchange, symbol, market);
   const activeSubscriptions = useActiveSubscriptions();
   
-  // Debug logging for store data
-  useEffect(() => {
-    console.log(`📊 [TradesWidget] Store data for ${exchange}:${market}:${symbol} - ${rawTrades.length} trades`);
-    if (rawTrades.length > 0) {
-      console.log(`📊 [TradesWidget] Store: First trade: ${JSON.stringify(rawTrades[0])}`);
-      console.log(`📊 [TradesWidget] Store: Last trade: ${JSON.stringify(rawTrades[rawTrades.length - 1])}`);
-    }
-  }, [rawTrades.length, exchange, symbol, market]);
-  
   // Check if there's an active subscription for current exchange/symbol
   const currentSubscription = activeSubscriptions.find(sub => 
     sub.key.exchange === exchange && 
@@ -111,8 +102,6 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
           // Trades автоматически сохранены в store через initializeTradesData
           setIsDataLoaded(true);
           console.log(`✅ [TradesWidget] Initial trades loaded via REST: ${trades.length} trades`);
-          console.log(`📊 [TradesWidget] First trade: ${JSON.stringify(trades[0])}`);
-          console.log(`📊 [TradesWidget] Last trade: ${JSON.stringify(trades[trades.length - 1])}`);
         } else {
           console.warn(`⚠️ [TradesWidget] No initial trades received via REST`);
           setIsDataLoaded(true); // Считаем загруженным даже если пусто

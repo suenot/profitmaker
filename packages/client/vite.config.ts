@@ -57,5 +57,9 @@ export default defineConfig(({ mode }) => ({
     define: {
       global: 'globalThis',
     },
+    // Production bundles drop debug logging (#105): the data paths log per
+    // ticker, trade, request and chart pan, and with DevTools open that
+    // serializes thousands of objects a second. warn and error stay.
+    pure: mode === 'production' ? ['console.log', 'console.debug', 'console.info'] : [],
   },
 }));
