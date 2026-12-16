@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.19] - 2026-12-16
+
+### Security
+
+- `docker-compose.prod.yml` no longer names the server's IP address, only its public hostname. Its header now lists every variable the file reads from the server `.env` (required, needed for central-account trading, optional), where it listed only two of thirteen (#104).
+
 ## [3.8.18] - 2026-12-16
 
 ### Changed
