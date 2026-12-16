@@ -307,3 +307,31 @@ describe('placeOrder — grid rounding', () => {
     expect(mocks.executeOrder.mock.calls[0][0].amount).toBe(0.5);
   });
 });
+
+describe('removed widget (#114)', () => {
+  it('does not bring back the state of a widget removed while its order was in flight', async () => {
+    let settle!: (response: unknown) => void;
+    mocks.executeOrder.mockImplementation(() => new Promise(resolve => { settle = resolve; }));
+    const submitted = setup({ amount: 0.01 }).placeOrder(WIDGET, 'buy');
+    await vi.waitFor(() => expect(mocks.executeOrder).toHaveBeenCalledTimes(1));
+
+    // The order form unmounts mid-submit.
+    usePlaceOrderStore.getState().removeWidget(WIDGET);
+    settle({ success: true, orderId: 'order-1' });
+    await submitted;
+
+    expect(usePlaceOrderStore.getState().widgets[WIDGET]).toBeUndefined();
+  });
+
+  it('clearing the loading or submitting flag of a missing widget changes nothing', () => {
+    const store = usePlaceOrderStore.getState();
+    store.setLoading(WIDGET, false);
+    store.setSubmitting(WIDGET, false);
+    expect(usePlaceOrderStore.getState().widgets).toEqual({});
+  });
+
+  it('setting a flag still creates the entry, as the submit mutex needs it', () => {
+    usePlaceOrderStore.getState().setSubmitting(WIDGET, true);
+    expect(usePlaceOrderStore.getState().widgets[WIDGET].isSubmitting).toBe(true);
+  });
+});

@@ -36,7 +36,8 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
     updateValidationRules,
     placeOrder,
     setLoading,
-    clearLastResponse
+    clearLastResponse,
+    removeWidget
   } = usePlaceOrderStore();
 
   const { getGroupById, selectedGroupId: globalSelectedGroupId } = useGroupStore();
@@ -124,6 +125,11 @@ const OrderFormWidget: React.FC<OrderFormWidgetProps> = ({
     // to the NEXT init); the settings panel is the place to change live values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initializeWidget, updateFormData, widgetId, currentGroupId]);
+
+  // This store is not persisted: drop the form state when the widget unmounts,
+  // so closed order forms do not pile up in it (#114). Mounting again
+  // initializes a fresh entry anyway.
+  useEffect(() => () => removeWidget(widgetId), [removeWidget, widgetId]);
 
   // Update form symbol when group changes. If the form already held a symbol, the
   // instrument changed under it (a group retarget from the UI or an agent via MCP):

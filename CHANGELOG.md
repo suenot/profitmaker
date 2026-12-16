@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.24] - 2026-12-16
+
+### Fixed
+
+- Closing an order form widget now drops its form state, and a submit or market-data load that finishes after the widget closed no longer brings that state back. Before, every closed order form left an entry in memory for the rest of the session (#114).
+
 ## [3.8.23] - 2026-12-16
 
 ### Fixed
