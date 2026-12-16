@@ -9,6 +9,8 @@ interface OrderBookWidgetState {
   showCumulative: boolean;
   priceDecimals: number;
   amountDecimals: number;
+  /** Price grouping in ticks of the instrument; 1 shows the raw book (#43). */
+  groupMultiplier: number;
   isSubscribed: boolean;
   isLoading: boolean;
   error: string | null;
@@ -29,6 +31,7 @@ interface OrderBookWidgetsStore {
     showCumulative: boolean;
     priceDecimals: number;
     amountDecimals: number;
+    groupMultiplier?: number;
   }) => void;
 }
 
@@ -40,6 +43,7 @@ const defaultOrderBookState: OrderBookWidgetState = {
   showCumulative: true,
   priceDecimals: 2,
   amountDecimals: 4,
+  groupMultiplier: 1,
   isSubscribed: false,
   isLoading: false,
   error: null,

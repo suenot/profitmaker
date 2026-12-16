@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.38] - 2026-12-16
+
+### Added
+
+- Order Book: price grouping. A picker next to the Price column header offers steps of 1, 2, 5, 10, 25, 50, 100, 250, 500 and 1000 ticks, with the tick read from the book. Levels are summed per bucket (size and notional); bids round down and asks round up, so the grouped book never crosses and every row is a tradable price. The step is stored per widget. (#43)
+
 ## [3.8.37] - 2026-12-16
 
 ### Added
