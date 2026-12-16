@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.31] - 2026-12-16
+
+### Fixed
+
+- The status-bar clock and the "Updated Ns ago" health line now tick in their own small components. Before, the 1-second clock state lived in the terminal page, so the whole dashboard (every widget wrapper, the tab bar, the menus) re-rendered every second (#106).
+
 ## [3.8.30] - 2026-12-16
 
 ### Fixed
