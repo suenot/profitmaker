@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
 import ChartSettings from './ChartSettings';
+import ChartIndicatorsSettings from './ChartIndicatorsSettings';
+import { Separator } from '../ui/separator';
 import { useChartWidgetsStore } from '@/store/chartWidgetStore';
 import { useDataProviderPick, useActiveSubscriptions } from '@/store/dataProviderSelectors';
 import { useGroupStore } from '@/store/groupStore';
@@ -176,24 +178,28 @@ const ChartSettingsWrapper: React.FC<ChartSettingsWrapperProps> = ({ widgetId, s
   }
 
   return (
-    <ChartSettings
-      exchange={exchange}
-      symbol={symbol}
-      timeframe={timeframe}
-      market={market}
-      isSubscribed={isSubscribedFromSubscription}
-      isLoading={widget.isLoading}
-      error={widget.error}
-      dataFetchMethod={dataFetchSettings.method}
-      connectionStatus={getConnectionStatus()}
-      onExchangeChange={handleExchangeChange}
-      onSymbolChange={handleSymbolChange}
-      onTimeframeChange={handleTimeframeChange}
-      onMarketChange={handleMarketChange}
-      onSubscribe={handleSubscribe}
-      onUnsubscribe={handleUnsubscribe}
-      isReadOnly={false} // Поля редактируются и обновляют groupStore
-    />
+    <div className="space-y-6">
+      <ChartSettings
+        exchange={exchange}
+        symbol={symbol}
+        timeframe={timeframe}
+        market={market}
+        isSubscribed={isSubscribedFromSubscription}
+        isLoading={widget.isLoading}
+        error={widget.error}
+        dataFetchMethod={dataFetchSettings.method}
+        connectionStatus={getConnectionStatus()}
+        onExchangeChange={handleExchangeChange}
+        onSymbolChange={handleSymbolChange}
+        onTimeframeChange={handleTimeframeChange}
+        onMarketChange={handleMarketChange}
+        onSubscribe={handleSubscribe}
+        onUnsubscribe={handleUnsubscribe}
+        isReadOnly={false} // Поля редактируются и обновляют groupStore
+      />
+      <Separator />
+      <ChartIndicatorsSettings widgetId={widgetId} />
+    </div>
   );
 };
 
