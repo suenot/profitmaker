@@ -9,6 +9,8 @@ import { useChartWidgetsStore } from '../../store/chartWidgetStore';
 import { widgetSubscriberId } from '../../store/utils/subscribers';
 import { Timeframe, MarketType, ChartUpdateEvent, Candle } from '../../types/dataProviders';
 import TimeframeSelect from '../ui/TimeframeSelect';
+import { withIndicators, refreshIndicators, indicatorsIn, type NvPane } from '../../lib/indicators';
+import { useChartIndicatorsStore, enabledIndicators } from '../../store/chartIndicatorsStore';
 
 // Theme-aware chart colors
 const getChartColors = (theme: 'dark' | 'light') => {
@@ -87,6 +89,15 @@ const Chart: React.FC<ChartProps> = ({
   // Chart widget store - только для timeframe и настроек виджета
   const { getWidget, updateWidget } = useChartWidgetsStore();
   const widgetState = getWidget(widgetId);
+
+  // Indicators drawn on this chart (#48). The REST load reads them through a
+  // ref, so a toggle redraws from the loaded candles instead of refetching.
+  const indicatorSettings = useChartIndicatorsStore((s) => s.getWidget(widgetId).settings);
+  const enabledIndicatorIds = useMemo(() => enabledIndicators(indicatorSettings), [indicatorSettings]);
+  const enabledIndicatorsRef = useRef(enabledIndicatorIds);
+  useEffect(() => {
+    enabledIndicatorsRef.current = enabledIndicatorIds;
+  }, [enabledIndicatorIds]);
 
   // Проверка полноты выбранного инструмента. Candles are public market data —
   // no account and no credentials required, so `account` is deliberately NOT
@@ -316,7 +327,7 @@ const Chart: React.FC<ChartProps> = ({
           }
 
           // Обновляем chart напрямую
-          nightVisionRef.current.data = { panes };
+          nightVisionRef.current.data = { panes: withIndicators(panes, ohlcvData, enabledIndicatorsRef.current) };
           nightVisionRef.current.update("data");
           
           setChartDataLoaded(true);
@@ -335,6 +346,18 @@ const Chart: React.FC<ChartProps> = ({
 
     loadInitialData();
   }, [isChartInitialized, exchange, symbol, timeframe, market, showVolume, initializeChartData, chartColors]);
+
+  // Indicator toggles redraw from the candles already on the chart (#48).
+  useEffect(() => {
+    const nv = nightVisionRef.current;
+    if (!nv || !chartDataLoaded) return;
+    const panes: NvPane[] | undefined = nv.data?.panes;
+    const rows = panes?.[0]?.overlays?.[0]?.data;
+    if (!panes || !rows) return;
+    if (indicatorsIn(panes).join() === enabledIndicatorIds.join()) return;
+    nv.data = { ...nv.data, panes: withIndicators(panes, rows, enabledIndicatorIds) };
+    nv.update('data');
+  }, [enabledIndicatorIds, chartDataLoaded]);
 
   // Infinite scroll: Load historical data when user scrolls left
   useEffect(() => {
@@ -493,6 +516,9 @@ const Chart: React.FC<ChartProps> = ({
            const newOldestTimestamp = historicalCandles[0].timestamp;
            oldestTimestampRef.current = newOldestTimestamp;
            
+           const candleRows = nightVisionRef.current.hub?.mainOv?.data ?? nightVisionRef.current.data?.panes?.[0]?.overlays?.[0]?.data;
+           if (candleRows) refreshIndicators(nightVisionRef.current.data?.panes, candleRows);
+
            // Force chart update
            nightVisionRef.current.update("data");
            console.log(`✅ [Chart] Updated chart with historical data, new oldestTimestamp: ${new Date(newOldestTimestamp).toISOString()}`);
@@ -627,6 +653,7 @@ const Chart: React.FC<ChartProps> = ({
             ];
           }
           mainData.push(...newOhlcvData);
+          refreshIndicators(chartInstance.data?.panes, mainData);
           chartInstance.update("data");
           console.log(`📈 [Chart] Added ${newOhlcvData.length} new candles`);
         }
@@ -648,6 +675,7 @@ const Chart: React.FC<ChartProps> = ({
             ];
             
             mainData[lastIndex] = updatedCandle;
+            refreshIndicators(chartInstance.data?.panes, mainData);
             chartInstance.update(); // Efficient update without "data" parameter
             console.log(`🔄 [Chart] Updated last candle: close=${event.data.lastCandle.close}`);
           }

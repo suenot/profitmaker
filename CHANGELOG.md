@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-16
+
+### Added
+
+- Chart widget indicators: SMA 20, EMA 50 and Bollinger 20, 2 over the candles; RSI 14 and MACD 12, 26, 9 in their own panes. Turn them on per chart in Widget Settings, under Indicators; the choice is saved in this browser.
+- Indicators follow live candles and history loaded on scroll, and turning one on or off redraws from the candles already loaded, without a refetch. Indicator scales keep the price decimals of the instrument.
+
 ## [3.9.0] - 2026-12-16
 
 ### Added
