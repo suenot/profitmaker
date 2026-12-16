@@ -59,7 +59,7 @@ export async function executeOrder(
     const { symbol, side, type, amount, price, stopPrice } = orderRequest;
     
     let ccxtOrderType: string;
-    let orderParams: any = {};
+    const orderParams: any = {};
     const clientOrderId = orderRequest.clientOrderId ?? generateClientOrderId();
 
     // Map our order types to CCXT order types

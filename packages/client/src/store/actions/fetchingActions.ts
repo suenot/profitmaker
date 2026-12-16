@@ -270,7 +270,7 @@ export const createFetchingActions: StateCreator<
           watchMethod = 'watchTrades';
           hasSupport = !!exchangeInstance.has?.[watchMethod];
           break;
-        case 'orderbook':
+        case 'orderbook': {
           // Use intelligent method selection for orderbook
           const methodSelection = get().selectOptimalOrderBookMethod(exchange, exchangeInstance);
           watchMethod = methodSelection.selectedMethod;
@@ -283,6 +283,7 @@ export const createFetchingActions: StateCreator<
             }
           });
           break;
+        }
         default:
           throw new Error(`Unsupported data type: ${dataType}`);
       }
@@ -481,7 +482,7 @@ export const createFetchingActions: StateCreator<
           if (!subscription?.isActive) return;
 
           switch (dataType) {
-            case 'candles':
+            case 'candles': {
               // Get optimal limit for REST candles
               const candleLimit = getOHLCVLimit(exchange);
               logExchangeLimits(exchange, candleLimit, 'ohlcv');
@@ -498,7 +499,8 @@ export const createFetchingActions: StateCreator<
                 get().updateCandles(exchange, symbol, formattedCandles, timeframe, market);
               }
               break;
-            case 'trades':
+            }
+            case 'trades': {
               // Get subscription config for aggregate setting
               const subscription = get().activeSubscriptions[subscriptionKey];
               const isAggregated = subscription?.config?.isAggregated ?? true;
@@ -522,12 +524,14 @@ export const createFetchingActions: StateCreator<
                 get().updateTrades(exchange, symbol, trades, market);
               }
               break;
-            case 'orderbook':
+            }
+            case 'orderbook': {
               const orderbook = await exchangeInstance.fetchOrderBook(symbol);
               if (orderbook) {
                 get().updateOrderBook(exchange, symbol, orderbook, market);
               }
               break;
+            }
           }
         } catch (error) {
           console.error(`❌ REST fetch error for ${subscriptionKey}:`, error);
@@ -618,7 +622,7 @@ export const createFetchingActions: StateCreator<
 
       console.log(`💰 [Balance] Fetching ${walletType} balance for account ${accountId} (${exchange}) via server`);
 
-      let balanceData = await serverProvider.trading.fetchBalance(creds, exchange, walletParam);
+      const balanceData = await serverProvider.trading.fetchBalance(creds, exchange, walletParam);
 
       if (!balanceData) {
         console.warn(`⚠️ [Balance] No balance data received for account ${accountId} (${exchange}:${walletType})`);

@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.17] - 2026-12-16
+
+### Changed
+
+- CI now fails on client typecheck errors and client lint errors. Both steps used to run with `continue-on-error`. The 23 lint errors are fixed (case-block declarations, prefer-const, empty interfaces, a `require` in the Tailwind config). The 208 existing `any`s are warnings now, and the lint script caps all warnings at 243 with `--max-warnings`: a new `any` fails CI, and the cap goes down as the backlog is typed (#107).
+
 ## [3.8.16] - 2026-12-16
 
 ### Fixed

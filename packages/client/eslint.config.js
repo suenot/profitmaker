@@ -24,6 +24,13 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-unused-vars": "off",
+      // `const self = this` keeps the outer instance reachable from object-literal
+      // methods, which get their own `this`; only that one name is allowed.
+      "@typescript-eslint/no-this-alias": ["error", { allowedNames: ["self"] }],
+      // Existing `any`s are a backlog, not a gate (#107). They warn, and the
+      // lint script's --max-warnings budget stops new ones from landing; lower
+      // the budget as they are typed.
+      "@typescript-eslint/no-explicit-any": "warn",
     },
   }
 );

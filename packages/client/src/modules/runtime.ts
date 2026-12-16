@@ -118,7 +118,6 @@ function useModuleSocket(moduleId: string): ModuleSocket | null {
       setSocket(null);
     };
     // providers is included so a server-url/token change reconnects the socket.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moduleId, providers]);
 
   return socket;
