@@ -8,6 +8,9 @@
     "profitmaker": "src/bin.ts"
   },
   "files": ["src"],
+  "scripts": {
+    "test": "bun test"
+  },
   "keywords": ["profitmaker", "trading", "terminal", "cli"],
   "license": "MIT",
   "dependencies": {
