@@ -1,3 +1,5 @@
+// First import: wraps fetch before any other module runs (#36).
+import './services/requestLogInstall'
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import '@fontsource-variable/geist'

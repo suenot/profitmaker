@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.41] - 2026-12-16
+
+### Added
+
+- Data Provider Debug widget: a REST requests panel that lists every request the page makes, newest first, with time, method, status and duration, a filter and a failed count. Durations are measured in microseconds and shown in µs by default; a µs / ms switch is remembered per browser. Secret query values (tokens, keys, signatures) are masked, and only the last 300 requests are kept, in memory. (#36)
+
 ## [3.8.40] - 2026-12-16
 
 ### Added
