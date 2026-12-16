@@ -1,7 +1,7 @@
 {
   "name": "profitmaker",
   "private": true,
-  "version": "3.8.32",
+  "version": "3.8.33",
   "engines": {
     "node": "24.x"
   },
