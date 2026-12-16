@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.18] - 2026-12-16
+
+### Changed
+
+- Order, deal, chart, dashboard and group types now have one source: `@profitmaker/types`. The client files under `src/types/` are re-export shims, so the copies can no longer drift apart (#103).
+- The shared `OrderValidationRules` now carries the fields the order form really uses (`OrderBalances` with base-side balances, `balanceLoaded`, `marketPrice`, `takerFeeRate`), and `PlaceOrderResponse` carries `warnings` for a failed attached stop-loss. The client-only `ExtendedOrderValidationRules` and `OrderSubmitResponse` are gone.
+- A test fails if a client type file stops being a pure re-export again. Client lint warning budget lowered from 243 to 241.
+
 ## [3.8.17] - 2026-12-16
 
 ### Changed
