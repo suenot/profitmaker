@@ -28,7 +28,7 @@ export const uiCommands: Command[] = [
     input: z.object({
       widgetId: z.string(),
       widgetType: z.string().describe('e.g. chart, orderbook, trades'),
-      settings: z.record(z.any()).describe('e.g. { "timeframe": "5m" } for a chart'),
+      settings: z.record(z.string(), z.any()).describe('e.g. { "timeframe": "5m" } for a chart'),
     }),
     run: async ({ api }, payload) => {
       const r = await api.post('/api/ui/command', { type: 'set_widget_settings', payload });

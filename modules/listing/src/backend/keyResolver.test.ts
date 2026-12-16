@@ -27,9 +27,13 @@ function consoleSpy() {
 }
 
 describe('createKeyResolver', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
   it('mints via POST with secret header and the fixed issue body', async () => {
+    // Pin the clock so the minted epoch and the expected value share one "now":
+    // under Vitest 5 real time drifted ~100 ms between the two reads (#192).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
     const { resolver, fetchImpl } = resolverWith();
     const issuedAt = Date.now();
     fetchImpl.mockResolvedValueOnce(issueResponse(168, 'sk_first'));

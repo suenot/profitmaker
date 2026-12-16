@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => ({
   ],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   define: {
@@ -25,7 +25,15 @@ export default defineConfig(({ mode }) => ({
     'process.env': {},
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
+      // Production bundles drop debug logging (#105): the data paths log per
+      // ticker, trade, request and chart pan, and with DevTools open that
+      // serializes thousands of objects a second. warn and error stay.
+      // Vite 8 no longer applies esbuild.pure, so the calls are marked pure
+      // for Rolldown's tree-shaking instead (#192).
+      treeshake: mode === 'production'
+        ? { manualPureFunctions: ['console.log', 'console.debug', 'console.info'] }
+        : undefined,
       external: [
         'http-proxy-agent',
         'https-proxy-agent',
@@ -52,14 +60,5 @@ export default defineConfig(({ mode }) => ({
   optimizeDeps: {
     exclude: ['ccxt'],
     include: ['buffer', 'process'],
-  },
-  esbuild: {
-    define: {
-      global: 'globalThis',
-    },
-    // Production bundles drop debug logging (#105): the data paths log per
-    // ticker, trade, request and chart pan, and with DevTools open that
-    // serializes thousands of objects a second. warn and error stay.
-    pure: mode === 'production' ? ['console.log', 'console.debug', 'console.info'] : [],
   },
 }));

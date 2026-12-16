@@ -54,7 +54,7 @@ export const widgetCommands: Command[] = [
       defaultTitle: z.string().optional(),
       userTitle: z.string().optional(),
       groupId: z.string().optional(),
-      config: z.record(z.any()).optional(),
+      config: z.record(z.string(), z.any()).optional(),
       showGroupSelector: z.boolean().optional(),
       isVisible: z.boolean().optional(),
     }),
@@ -70,7 +70,7 @@ export const widgetCommands: Command[] = [
     input: z.object({
       widgetId: z.string(),
       userTitle: z.string().optional(),
-      config: z.record(z.any()).optional(),
+      config: z.record(z.string(), z.any()).optional(),
       groupId: z.string().optional(),
       showGroupSelector: z.boolean().optional(),
       isVisible: z.boolean().optional(),

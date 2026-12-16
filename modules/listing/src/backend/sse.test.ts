@@ -162,18 +162,21 @@ it('recovers to up when SSE reconnects while polling', async () => {
     onListing: (l) => seen.push(l.id),
     onStatus: (s) => statuses.push(s),
     fetchImpl,
+    // Polls land at t=30s and t=59s, apart from the SSE retry at t=61s: fake
+    // timers promise no order for two timers due in the same millisecond (#192).
+    pollIntervalMs: 29_000,
   });
   svc.start();
   await vi.advanceTimersByTimeAsync(0); // failure #1
   await vi.advanceTimersByTimeAsync(1_000); // failure #2 -> polling
-  await vi.advanceTimersByTimeAsync(30_000); // poll #1
+  await vi.advanceTimersByTimeAsync(30_000); // t=31s: poll #1 ran at t=30s
   expect(seen).toEqual([7]);
 
-  await vi.advanceTimersByTimeAsync(30_000); // t=61s: poll #2 + SSE retry succeeds
+  await vi.advanceTimersByTimeAsync(30_000); // t=61s: poll #2 at t=59s, then SSE retry succeeds
   expect(seen).toEqual([7, 8, 9]);
   expect(svc.getStatus().status).toBe('up');
 
-  await vi.advanceTimersByTimeAsync(30_000); // t=91s: would-be poll tick never fires
+  await vi.advanceTimersByTimeAsync(30_000); // t=91s: would-be poll tick (t=88s) never fires
   expect(getListings).toHaveBeenCalledTimes(2);
   expect(fetchImpl).toHaveBeenCalledTimes(3);
   expect(statuses).toEqual(['reconnecting', 'polling', 'up']);

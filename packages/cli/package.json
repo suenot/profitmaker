@@ -7,17 +7,24 @@
   "bin": {
     "profitmaker": "src/bin.ts"
   },
-  "files": ["src"],
+  "files": [
+    "src"
+  ],
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
-  "keywords": ["profitmaker", "trading", "terminal", "cli"],
+  "keywords": [
+    "profitmaker",
+    "trading",
+    "terminal",
+    "cli"
+  ],
   "license": "MIT",
   "dependencies": {
     "@profitmaker/mcp": "workspace:*",
     "@profitmaker/types": "workspace:*",
     "commander": "^12.1.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   }
 }

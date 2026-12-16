@@ -19,17 +19,28 @@
     "./runtime/zustand": "./runtime/zustand.js",
     "./runtime/sdk": "./runtime/sdk.js"
   },
-  "files": ["src", "runtime"],
-  "keywords": ["profitmaker", "trading", "terminal", "module", "sdk"],
+  "files": [
+    "src",
+    "runtime"
+  ],
+  "keywords": [
+    "profitmaker",
+    "trading",
+    "terminal",
+    "module",
+    "sdk"
+  ],
   "license": "MIT",
   "dependencies": {
     "@profitmaker/types": "workspace:*",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "react": "^18.0.0"
   },
   "peerDependenciesMeta": {
-    "react": { "optional": true }
+    "react": {
+      "optional": true
+    }
   }
 }

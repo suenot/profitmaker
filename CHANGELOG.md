@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-16
+
+### Security
+
+- `bun audit` is clean: 45 vulnerable packages (5 critical, 25 high) are down to 0.
+- The binary `bun.lockb` is replaced by the text `bun.lock`, so dependency changes are reviewable in diffs. `bunfig.toml` keeps the hoisted `node_modules` layout, and the Docker image installs from the new lockfile.
+- Major updates: Vite 8 (Rolldown), Vitest 5, react-router-dom 7, Zod 4, ccxt 4.5.97, Elysia 1.4.32, MCP SDK 1.32.
+- Production bundles still drop `console.log`, `console.debug` and `console.info` (#105): Vite 8 ignores `esbuild.pure`, so the calls are now marked pure for Rolldown tree-shaking.
+- Removed unused `@tanstack/react-router`, `@tanstack/router-devtools` and `@tailwindcss/typography`.
+- Root `overrides` lift transitive `esbuild`, `svelte` and `ws` to patched versions.
+
 ## [3.12.1] - 2026-12-16
 
 ### Removed

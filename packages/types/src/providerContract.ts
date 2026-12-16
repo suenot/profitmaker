@@ -128,7 +128,7 @@ export const createOrderParamsSchema = z.object({
   amount: z.number(),
   price: z.number().optional(),
   market: marketTypeSchema.optional(),
-  params: z.record(z.any()).optional(),
+  params: z.record(z.string(), z.any()).optional(),
 });
 export type CreateOrderParams = z.infer<typeof createOrderParamsSchema>;
 

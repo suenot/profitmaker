@@ -1,11 +1,15 @@
 {
   "name": "profitmaker",
   "private": true,
-  "version": "3.12.1",
+  "version": "3.13.0",
   "engines": {
     "node": "24.x"
   },
-  "workspaces": ["packages/*", "templates/*", "modules/*"],
+  "workspaces": [
+    "packages/*",
+    "templates/*",
+    "modules/*"
+  ],
   "scripts": {
     "dev": "bun --filter '@profitmaker/client' dev",
     "build": "bun --filter '@profitmaker/client' build",
@@ -17,5 +21,10 @@
   },
   "devDependencies": {
     "typescript": "^5.5.3"
+  },
+  "overrides": {
+    "esbuild": "^0.28.2",
+    "svelte": "^5.61.1",
+    "ws": "^8.23.3"
   }
 }

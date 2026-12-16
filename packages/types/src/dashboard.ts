@@ -11,7 +11,7 @@ export const WidgetPositionSchema = z.object({
 export type WidgetPosition = z.infer<typeof WidgetPositionSchema>;
 
 // Widget configuration schema
-export const WidgetConfigSchema = z.record(z.any()).optional();
+export const WidgetConfigSchema = z.record(z.string(), z.any()).optional();
 export type WidgetConfig = z.infer<typeof WidgetConfigSchema>;
 
 // Built-in widget types. Kept for reference/defaults; the schema no longer

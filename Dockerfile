@@ -2,7 +2,8 @@ FROM oven/bun:1.3 AS base
 WORKDIR /app
 
 # Install dependencies
-COPY package.json bun.lockb ./
+# bunfig.toml pins the hoisted linker the runtime stage relies on (#192).
+COPY package.json bun.lock bunfig.toml ./
 COPY packages/types/package.json packages/types/
 COPY packages/sdk/package.json packages/sdk/
 COPY packages/server/package.json packages/server/
