@@ -532,7 +532,6 @@ socket.emit('unsubscribe', { subscriptionId: '...' });
 | `dashboards` | User dashboards (title, layout config) |
 | `widgets` | Widgets within dashboards (type, position, config) |
 | `groups` | Instrument linking groups (color, pair, exchange) |
-| `exchange_accounts` | Legacy local credential table (encrypted). Still in the schema, but `/api/accounts` now proxies to the auth vault — see [Exchange Accounts](#exchange-accounts-central-accounts) |
 | `data_providers` | CCXT provider configurations |
 | `user_settings` | Key-value settings per user |
 | `widget_settings` | Per-widget per-user settings |

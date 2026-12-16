@@ -195,7 +195,6 @@ users
 ├── dashboards
 │   └── widgets           (position, config, per-dashboard)
 ├── groups                (instrument linking)
-├── exchange_accounts     (schema reserved; SSO keys live in the auth.marketmaker.cc vault)
 ├── data_providers        (ccxt-server provider configs)
 ├── user_settings         (key-value: theme, activeDashboardId, etc.)
 └── widget_settings       (per-widget, per-user configs)

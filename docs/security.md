@@ -156,13 +156,11 @@ to the server **inline per request**, inside the `config` object of an
 - Requires inline `apiKey` + `secret` for any private operation when no
   `accountId` is present (`requireCreds`).
 
-> **Note on at-rest storage.** A `exchange_accounts` table exists in the schema
-> (`packages/server/src/db/schema/exchange_accounts.ts`) with
-> `key_encrypted` / `secret_encrypted` / `password_encrypted` columns for a
-> future server-side encrypted store, but **no route or service currently reads
-> or writes it** — there is no server-side encryption helper yet. Until that
-> lands, self-host credentials are supplied inline at call time (and held only in
-> memory), not persisted in the DB.
+> **Note on at-rest storage.** The server has no at-rest key store of its own:
+> self-host credentials are supplied inline at call time and held only in
+> memory. The unused `exchange_accounts` table was dropped in #112. Pluggable
+> key sources (encrypted instance DB, env/file, Cloudflare, KeyBook, custom) are
+> planned in #190.
 
 ### Legacy browser-side encryption (being phased out)
 

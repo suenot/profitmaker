@@ -6,11 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.12.1] - 2026-12-16
+
+### Removed
+
+- The unused `exchange_accounts` table and its schema file. No code read or wrote it (keys live in the auth.marketmaker.cc vault or arrive inline per request), and its encrypted-key columns suggested an at-rest store that does not exist. Migration `0001_drop_exchange_accounts` drops it (`IF EXISTS`); the table was empty on prod. Pluggable key sources are planned in #190.
+
 ## [3.12.0] - 2026-12-16
 
 ### Added
 
-- - **Transfer widget** (#49): move funds between the wallets of one exchange account (spot, funding, USD- and coin-margined futures, margin, options, as the exchange names them). Pick the account, the source and target wallets (or swap them), the asset and the amount (Max fills the free balance); both balances are shown, and every transfer needs a confirmation. The server lists the wallets from ccxt with aliases folded into one entry each, checks the wallet names, the amount and that source and target differ before anything reaches the exchange, and requires a trade-level grant. New endpoints: `POST /api/exchange/transferAccounts`, `/transferBalances`, `/transfer`.
+- **Transfer widget** (#49): move funds between the wallets of one exchange account (spot, funding, USD- and coin-margined futures, margin, options, as the exchange names them). Pick the account, the source and target wallets (or swap them), the asset and the amount (Max fills the free balance); both balances are shown, and every transfer needs a confirmation. The server lists the wallets from ccxt with aliases folded into one entry each, checks the wallet names, the amount and that source and target differ before anything reaches the exchange, and requires a trade-level grant. New endpoints: `POST /api/exchange/transferAccounts`, `/transferBalances`, `/transfer`.
 
 ## [3.11.0] - 2026-12-16
 

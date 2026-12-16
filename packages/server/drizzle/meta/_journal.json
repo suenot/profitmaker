@@ -8,6 +8,13 @@
       "when": 1784545431875,
       "tag": "0000_faulty_skreet",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797416643667,
+      "tag": "0001_drop_exchange_accounts",
+      "breakpoints": true
     }
   ]
 }
