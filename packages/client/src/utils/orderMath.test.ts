@@ -89,6 +89,29 @@ describe('roundToStep', () => {
   it('handles satoshi-grade tick sizes', () => {
     expect(roundToStep(0.123456789, 1e-8, 'floor')).toBe(0.12345678);
   });
+
+  it('refuses a step finer than it can represent instead of snapping to a coarser grid (#115)', () => {
+    // Capping at 12 decimals used to turn a 5e-13 grid into a 1e-12 one.
+    expect(() => roundToStep(1, 5e-13, 'floor')).toThrow(RangeError);
+    expect(() => roundToStep(1, 5e-13, 'floor')).toThrow(/step size 5e-13/);
+    // 12 decimals is still fine.
+    expect(roundToStep(0.123456789012, 1e-12, 'floor')).toBe(0.123456789012);
+    expect(roundToStep(3e-12, 2e-12, 'floor')).toBe(2e-12);
+  });
+
+  it('snaps a large noisy price rather than passing it through raw (#115)', () => {
+    // One "+" click of 0.1 on a 100000.1 price leaves 11 decimals of noise.
+    // Scaling by 1e11 left the safe-integer range and the raw value went out.
+    const clicked = 100000.1 + 0.1;
+    expect(clicked).toBe(100000.20000000001);
+    expect(roundToStep(clicked, 0.01, 'floor')).toBe(100000.2);
+    expect(roundToStep(clicked, 0.01, 'ceil')).toBe(100000.2);
+  });
+
+  it('refuses a value too large to snap at the step precision (#115)', () => {
+    // 1e12 with 8 step decimals needs 1e20, past the safe-integer range.
+    expect(() => roundToStep(1e12, 1e-8, 'floor')).toThrow(RangeError);
+  });
 });
 
 describe('isUsableStep / safeStep', () => {

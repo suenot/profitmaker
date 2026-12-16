@@ -14,8 +14,8 @@ import type { OrderFormData, AdvancedOrderOptions } from '../types/orders';
 /**
  * Largest number of decimals we are willing to scale by. 1e15 is the last power
  * of ten below Number.MAX_SAFE_INTEGER, so capping at 12 leaves headroom for the
- * integer part of realistic prices (a 6-figure price scaled by 1e12 is ~1e17 —
- * hence the additional safety check in `roundToStep`).
+ * integer part of realistic prices. A 6-figure price scaled by 1e12 is ~1e17, so
+ * `roundToStep` also lowers the scale to what the value's size allows.
  */
 const MAX_DECIMALS = 12;
 
@@ -52,17 +52,35 @@ export type RoundingMode = 'floor' | 'ceil' | 'nearest';
  *
  * Values of zero or less collapse to 0 (negative sizes/prices are invalid and
  * are rejected by validation before they reach an exchange).
+ *
+ * Throws a RangeError when the value cannot be put on the grid exactly: a step
+ * with more than MAX_DECIMALS decimals, or a value too large to scale to the
+ * step's precision inside the safe-integer range. Snapping to a coarser grid,
+ * or sending the raw value, would be silently wrong (#115). The order store
+ * turns the error into a refused order.
  */
 export function roundToStep(value: number, step: number, mode: RoundingMode = 'floor'): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
   if (!Number.isFinite(step) || step <= 0) return value;
 
-  const decimals = Math.min(Math.max(decimalPlaces(value), decimalPlaces(step)), MAX_DECIMALS);
-  const scale = 10 ** decimals;
+  const stepDecimals = decimalPlaces(step);
+  if (stepDecimals > MAX_DECIMALS) {
+    throw new RangeError(
+      `Cannot snap to step size ${step}: it has ${stepDecimals} decimals, more than the ${MAX_DECIMALS} supported.`,
+    );
+  }
 
-  // Bail out rather than corrupt the value if scaling would leave the
-  // integer-safe range (only reachable with absurdly large inputs).
-  if (value * scale > Number.MAX_SAFE_INTEGER) return value;
+  // Decimals of the value beyond what fits the safe-integer range are float
+  // noise at that magnitude (a double holds ~16 significant digits), so the
+  // scale drops them, but never below the step's own precision.
+  const headroom = Math.floor(Math.log10(Number.MAX_SAFE_INTEGER / value));
+  const decimals = Math.min(Math.max(decimalPlaces(value), stepDecimals), MAX_DECIMALS, headroom);
+  const scale = 10 ** decimals;
+  if (decimals < stepDecimals || value * scale > Number.MAX_SAFE_INTEGER) {
+    throw new RangeError(
+      `Cannot snap ${value} to step size ${step}: the value is too large for ${stepDecimals}-decimal precision.`,
+    );
+  }
 
   // Rounding here is what actually kills accumulated float noise: three "+"
   // clicks of 0.1 arrive as 0.30000000000000004 and scale to exactly 3e11.
