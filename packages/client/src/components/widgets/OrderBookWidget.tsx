@@ -8,6 +8,11 @@ import { useGroupStore } from '../../store/groupStore';
 import { OrderBook, OrderBookEntry, MarketType } from '../../types/dataProviders';
 import { getAdaptivePriceDecimals } from '../../utils/formatters';
 import { useWidgetLook } from '../../hooks/useWidgetLook';
+import { GROUP_MULTIPLIERS, bookTickSize, groupBookSide, stepDecimals, type BookLevel } from './orderBookGrouping';
+
+/** Levels per side read to infer the tick; the top of the book is enough. */
+const TICK_SAMPLE_LEVELS = 50;
+const formatStep = (step: number): string => step.toFixed(stepDecimals(step));
 
 interface OrderBookWidgetV2Props {
   dashboardId?: string;
@@ -180,9 +185,31 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
     isLoading,
     error
   } = widget;
+  // State saved before #43 has no grouping yet.
+  const groupMultiplier = widget.groupMultiplier ?? 1;
 
   // Get data from store (automatically updated) with market from store
   const rawOrderBook = useOrderBookSlice(exchange, symbol, market);
+
+  // The instrument's tick, read off the book and kept per instrument; it only
+  // shrinks as finer gaps show up, so the grouping steps do not jump (#43).
+  const instrumentKey = `${exchange}:${symbol}:${market}`;
+  const [tickState, setTickState] = useState<{ key: string; tick: number } | null>(null);
+  useEffect(() => {
+    if (!rawOrderBook?.bids || !rawOrderBook?.asks) return;
+    const priceOf = (entry: OrderBookEntry | [number, number]) => (Array.isArray(entry) ? entry[0] : entry?.price);
+    const prices = [
+      ...(rawOrderBook.bids as (OrderBookEntry | [number, number])[]).slice(0, TICK_SAMPLE_LEVELS),
+      ...(rawOrderBook.asks as (OrderBookEntry | [number, number])[]).slice(0, TICK_SAMPLE_LEVELS),
+    ].map(priceOf).filter((price): price is number => typeof price === 'number');
+    if (prices.length === 0) return;
+    setTickState((prev) => {
+      const tick = bookTickSize(prices, prev?.key === instrumentKey ? prev.tick : undefined);
+      return prev?.key === instrumentKey && prev.tick === tick ? prev : { key: instrumentKey, tick };
+    });
+  }, [rawOrderBook, instrumentKey]);
+  const tickSize = tickState?.key === instrumentKey ? tickState.tick : undefined;
+  const groupStep = tickSize !== undefined && groupMultiplier > 1 ? tickSize * groupMultiplier : undefined;
   const activeSubscriptions = useActiveSubscriptions();
 
   // Check if there's an active subscription for current exchange/symbol/market
@@ -231,9 +258,18 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
         };
       };
 
-      // Take only needed depth and filter null values
-      const bids = (rawOrderBook.bids as (OrderBookEntry | [number, number])[]).slice(0, displayDepth).map(formatEntry).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
-      const asks = (rawOrderBook.asks as (OrderBookEntry | [number, number])[]).slice(0, displayDepth).map(formatEntry).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+      const isLevel = (entry: BookLevel | null): entry is BookLevel => Boolean(entry);
+      const rawBids = rawOrderBook.bids as (OrderBookEntry | [number, number])[];
+      const rawAsks = rawOrderBook.asks as (OrderBookEntry | [number, number])[];
+
+      // Take only needed depth and filter null values. Grouped, the whole book
+      // is bucketed first so each shown row holds every level in its range (#43).
+      const bids = groupStep
+        ? groupBookSide(rawBids.map(formatEntry).filter(isLevel), groupStep, 'bid').slice(0, displayDepth)
+        : rawBids.slice(0, displayDepth).map(formatEntry).filter(isLevel);
+      const asks = groupStep
+        ? groupBookSide(rawAsks.map(formatEntry).filter(isLevel), groupStep, 'ask').slice(0, displayDepth)
+        : rawAsks.slice(0, displayDepth).map(formatEntry).filter(isLevel);
 
     // Add cumulative volumes if needed
     if (showCumulative) {
@@ -266,9 +302,11 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
       console.error(`❌ [OrderBook-${widgetId}] Error processing orderbook data:`, error);
       return null;
     }
-  }, [rawOrderBook, displayDepth, showCumulative, widgetId]);
+  }, [rawOrderBook, displayDepth, showCumulative, widgetId, groupStep]);
 
   const effectivePriceDecimals = useMemo(() => {
+    // Grouped prices are multiples of the step: print exactly its decimals.
+    if (groupStep) return stepDecimals(groupStep);
     if (!processedOrderBook) return priceDecimals;
 
     return getAdaptivePriceDecimals(
@@ -278,7 +316,7 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
       ],
       priceDecimals,
     );
-  }, [processedOrderBook, priceDecimals]);
+  }, [processedOrderBook, priceDecimals, groupStep]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -457,7 +495,25 @@ const OrderBookWidgetV2Inner: React.FC<OrderBookWidgetV2Props> = ({
             }`}
             style={look.book === 'classic' ? undefined : { fontSize: 'var(--row-font)', height: look.rowHeight }}
           >
-            <div>Price</div>
+            <div className="flex items-center gap-1 min-w-0">
+              <span>Price</span>
+              {tickSize !== undefined && (
+                <select
+                  aria-label="Price grouping"
+                  title="Price grouping"
+                  value={groupMultiplier}
+                  onChange={(e) => updateWidget(widgetId, { groupMultiplier: Number(e.target.value) })}
+                  className="min-w-0 cursor-pointer rounded border border-terminal-border bg-transparent px-0.5 font-mono text-terminal-muted outline-none hover:text-terminal-text"
+                  style={{ fontSize: 'inherit' }}
+                >
+                  {GROUP_MULTIPLIERS.map((m) => (
+                    <option key={m} value={m} className="bg-terminal-widget text-terminal-text">
+                      {formatStep(tickSize * m)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="text-right">Volume</div>
             <div className="text-right">{showCumulative ? 'Cumul.' : 'Total'}</div>
           </div>
