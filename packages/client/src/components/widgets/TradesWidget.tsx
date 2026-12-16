@@ -9,6 +9,7 @@ import { useGroupStore } from '../../store/groupStore';
 import { Trade, MarketType } from '../../types/dataProviders';
 import { DollarSign, Hash, Clock, TrendingUp, TrendingDown } from 'lucide-react';
 import { useWidgetLook, type WidgetLookOverride } from '../../hooks/useWidgetLook';
+import { processTrades, newestEdge, newestTrade } from './tradesView';
 
 interface TradesWidgetV2Props {
   dashboardId?: string;
@@ -85,19 +86,6 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
     isAggregated: boolean;
     tradesLimit: number;
   } | null>(null);
-
-  // Filters state (можно потом вынести в store)
-  const [filters] = useState({
-    side: 'all',
-    minPrice: '',
-    maxPrice: '',
-    minAmount: '',
-    maxAmount: ''
-  });
-
-  // Sorting state (можно потом вынести в store)
-  const [sortBy] = useState<'timestamp' | 'price' | 'amount'>('timestamp');
-  const [sortOrder] = useState<'asc' | 'desc'>('desc');
 
   // REST data initialization
   useEffect(() => {
@@ -274,90 +262,15 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
     };
   }, [dashboardId, widgetId, exchange, symbol, market, widgetState.isAggregatedTrades, unsubscribe, updateWidget]);
 
-  // Apply filters and sorting
-  const processedTrades = useMemo(() => {
-    let filtered = [...rawTrades];
-
-    // Filter by trade side
-    if (filters.side !== 'all') {
-      filtered = filtered.filter(trade => trade.side === filters.side);
-    }
-
-    // Filter by price
-    if (filters.minPrice) {
-      const minPrice = parseFloat(filters.minPrice);
-      if (!isNaN(minPrice)) {
-        filtered = filtered.filter(trade => trade.price >= minPrice);
-      }
-    }
-    if (filters.maxPrice) {
-      const maxPrice = parseFloat(filters.maxPrice);
-      if (!isNaN(maxPrice)) {
-        filtered = filtered.filter(trade => trade.price <= maxPrice);
-      }
-    }
-
-    // Filter by volume
-    if (filters.minAmount) {
-      const minAmount = parseFloat(filters.minAmount);
-      if (!isNaN(minAmount)) {
-        filtered = filtered.filter(trade => trade.amount >= minAmount);
-      }
-    }
-    if (filters.maxAmount) {
-      const maxAmount = parseFloat(filters.maxAmount);
-      if (!isNaN(maxAmount)) {
-        filtered = filtered.filter(trade => trade.amount <= maxAmount);
-      }
-    }
-
-    // Sorting
-    filtered.sort((a, b) => {
-      let comparison = 0;
-      switch (sortBy) {
-        case 'timestamp':
-          comparison = a.timestamp - b.timestamp;
-          break;
-        case 'price':
-          comparison = a.price - b.price;
-          break;
-        case 'amount':
-          comparison = a.amount - b.amount;
-          break;
-      }
-      return sortOrder === 'asc' ? comparison : -comparison;
-    });
-
-    // Merge consecutive prints at one price and side. Exchanges split a single
-    // aggressive order into one print per resting order it consumed, so a 40-BTC
-    // sweep can arrive as thirty rows — merging restores the order the trader
-    // actually sent, which is what the tape is being read for.
-    if (widgetState.mergeSamePrice && filtered.length > 1) {
-      const merged: Trade[] = [];
-      for (const trade of filtered) {
-        const prev = merged[merged.length - 1];
-        if (prev && prev.price === trade.price && prev.side === trade.side) {
-          merged[merged.length - 1] = {
-            ...prev,
-            amount: prev.amount + trade.amount,
-            // Keep the newest timestamp so the row stays where the eye expects.
-            timestamp: Math.max(prev.timestamp, trade.timestamp),
-          };
-        } else {
-          merged.push({ ...trade });
-        }
-      }
-      filtered = merged;
-    }
-
-    // Limit the number of displayed trades
-    const limit = widgetState.tradesLimit;
-    if (limit > 0) {
-      filtered = filtered.slice(0, limit);
-    }
-
-    return filtered;
-  }, [rawTrades, filters, sortBy, sortOrder, widgetState.tradesLimit, widgetState.mergeSamePrice]);
+  // Apply the drawer's filters, sort, merge and cap (#78)
+  const { filters, sortBy, sortOrder } = widgetState;
+  const processedTrades = useMemo(() => processTrades(rawTrades, {
+    filters,
+    sortBy,
+    sortOrder,
+    mergeSamePrice: widgetState.mergeSamePrice,
+    limit: widgetState.tradesLimit,
+  }), [rawTrades, filters, sortBy, sortOrder, widgetState.tradesLimit, widgetState.mergeSamePrice]);
 
   // Blip on a large print. Tracks the newest trade seen rather than the list
   // contents, so re-renders (scrolling, settings changes) stay silent and only a
@@ -365,7 +278,8 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
   const lastSoundedRef = useRef<number>(0);
   useEffect(() => {
     if (!widgetState.soundOnLarge || !widgetState.largeTradeValue) return;
-    const newest = processedTrades[0];
+    // The list may be ordered by price or size, so look the newest print up.
+    const newest = newestTrade(processedTrades);
     if (!newest || newest.timestamp <= lastSoundedRef.current) return;
     lastSoundedRef.current = newest.timestamp;
     if (newest.price * newest.amount < widgetState.largeTradeValue) return;
@@ -453,6 +367,7 @@ const TradesWidgetV2Inner: React.FC<TradesWidgetV2Props> = ({
           showTableHeader={widgetState.showTableHeader}
           largeTradeValue={widgetState.highlightLarge ? widgetState.largeTradeValue : 0}
           look={widgetState.look}
+          followEdge={widgetState.autoScroll ? newestEdge(sortBy, sortOrder) : null}
         />
       </div>
 
@@ -501,8 +416,21 @@ const VirtualizedTradesList: React.FC<{
   /** Quote value at or above which a row is emphasized; 0 disables it. */
   largeTradeValue?: number;
   look?: WidgetLookOverride;
-}> = ({ trades, currentSubscription, showTableHeader, largeTradeValue = 0, look: override }) => {
+  /** Edge to keep in view as prints arrive (auto-scroll); null leaves the scroll alone. */
+  followEdge?: 'top' | 'bottom' | null;
+}> = ({ trades, currentSubscription, showTableHeader, largeTradeValue = 0, look: override, followEdge = null }) => {
   const parentRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll: when the row at the followed edge changes, bring that edge
+  // back into view. Keyed on the edge row, so re-renders that add no print
+  // leave a reader's scroll position alone.
+  const edgeRow = followEdge === 'top' ? trades[0] : followEdge === 'bottom' ? trades[trades.length - 1] : undefined;
+  const edgeKey = edgeRow ? `${trades.length}:${edgeRow.id}:${edgeRow.timestamp}:${edgeRow.amount}` : '';
+  useEffect(() => {
+    const el = parentRef.current;
+    if (!el || !followEdge || !edgeKey) return;
+    el.scrollTop = followEdge === 'top' ? 0 : el.scrollHeight;
+  }, [followEdge, edgeKey]);
   const look = useWidgetLook(override);
   // The original tape keeps its 20px rows; other styles take the preset's height.
   const rowHeight = look.tape === 'classic' && !override?.rowHeight ? 20 : look.rowHeight;

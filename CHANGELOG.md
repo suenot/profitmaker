@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.16] - 2026-12-16
+
+### Fixed
+
+- Trades settings drawer: the Filters, Sorting and Auto-scroll sections now change the tape. They used to edit local state the widget never read, so nothing happened. The settings now live in the per-widget trades store and sync with the rest of its settings. An oldest-first tape now trims old prints, not the newest ones. The "Show last" field is gone: it repeated Trades Limit and did nothing (#78).
+
 ## [3.8.15] - 2026-12-15
 
 ### Changed
