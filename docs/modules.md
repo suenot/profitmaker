@@ -29,8 +29,10 @@ Recommended package name: `profitmaker-module-<id>` or
 ## Manifest reference
 
 The `profitmaker` key is validated against `ModuleManifestSchema`
-(`@profitmaker/module-sdk`) on install (server) and before loading a bundle
-(client). A module must declare at least one of `frontend` or `backend`.
+(`@profitmaker/module-sdk`) by the server, on install and when a dev module
+is loaded. The client receives the validated manifest from the server's module
+list and only checks `minTerminalApi` before loading a bundle. A module must
+declare at least one of `frontend` or `backend`.
 
 | Field | Type | Required | Default | Notes |
 |-------|------|----------|---------|-------|

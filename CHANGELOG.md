@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.8.28] - 2026-12-16
+
+### Fixed
+
+- The SDK manifest comment and `docs/modules.md` no longer claim the client validates module manifests. The server validates them on install and on dev load; the client only checks `minTerminalApi` (#102).
+
 ## [3.8.27] - 2026-12-16
 
 ### Changed
