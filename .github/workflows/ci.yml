@@ -34,16 +34,12 @@ jobs:
         run: bunx tsc --noEmit
         working-directory: packages/server
 
-      # TODO: both of these are RED at the time this workflow landed (order of 10
-      # tsc errors, order of 230 eslint errors). They are non-blocking so CI can
-      # gate the checks that already pass. Flip both to blocking — drop
-      # continue-on-error — once the backlog is cleared.
-      - name: Client typecheck (non-blocking — see TODO above)
+      - name: Client typecheck
         run: bun run typecheck
         working-directory: packages/client
-        continue-on-error: true
 
-      - name: Client lint (non-blocking — see TODO above)
+      # Errors fail the step. Warnings (mostly the `any` backlog) are capped by
+      # --max-warnings in the lint script, so the count can only go down (#107).
+      - name: Client lint
         run: bun run lint
         working-directory: packages/client
-        continue-on-error: true

@@ -162,8 +162,8 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
     const viewportHeight = window.innerHeight;
 
     const size = definition.defaultSize;
-    let x = Math.max(20, Math.floor((viewportWidth - size.width) / 2));
-    let y = Math.max(80, Math.floor((viewportHeight - size.height) / 2));
+    const x = Math.max(20, Math.floor((viewportWidth - size.width) / 2));
+    const y = Math.max(80, Math.floor((viewportHeight - size.height) / 2));
 
     // Calculate z-index to be higher than all existing widgets
     const dashboard = getActiveDashboard();

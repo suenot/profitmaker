@@ -447,8 +447,8 @@ export const useDashboardStore = create<DashboardStore>()(
             const COLLAPSED_WIDGET_HEIGHT = 40;
             const totalWidgetsWidth = collapsedIndex * (COLLAPSED_WIDGET_WIDTH + spacing);
             
-            let x = Math.max(spacing, (viewportWidth - totalWidgetsWidth) / 2 + collapsedIndex * (COLLAPSED_WIDGET_WIDTH + spacing));
-            let y = window.innerHeight - COLLAPSED_WIDGET_HEIGHT - spacing;
+            const x = Math.max(spacing, (viewportWidth - totalWidgetsWidth) / 2 + collapsedIndex * (COLLAPSED_WIDGET_WIDTH + spacing));
+            const y = window.innerHeight - COLLAPSED_WIDGET_HEIGHT - spacing;
             
             // Set collapsed position
             widget.position.x = x;

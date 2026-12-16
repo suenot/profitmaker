@@ -294,8 +294,8 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
       const deltaX = e.clientX - resizeStartData.mousePos.x;
       const deltaY = e.clientY - resizeStartData.mousePos.y;
       
-      let newPosition = { ...resizeStartData.position };
-      let newSize = { ...resizeStartData.size };
+      const newPosition = { ...resizeStartData.position };
+      const newSize = { ...resizeStartData.size };
       
       // Calculate new position and size based on resize direction
       switch (resizeDirection) {
