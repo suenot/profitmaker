@@ -34,8 +34,12 @@ jobs:
         run: bun run test
         working-directory: packages/cli
 
+      - name: Window manager core tests
+        run: bun run test
+        working-directory: packages/wm-core
+
       # Every workspace package with a typecheck script: server, client, types,
-      # sdk, cli, mcp and the modules (#109).
+      # wm-core, sdk, cli, mcp and the modules (#109).
       - name: Typecheck
         run: bun run typecheck
 

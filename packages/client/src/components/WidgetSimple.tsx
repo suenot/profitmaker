@@ -7,6 +7,7 @@ import InstrumentHeaderControl from './ui/InstrumentHeaderControl';
 import { useGroupStore } from '@/store/groupStore';
 import { useSettingsDrawerStore } from '@/store/settingsDrawerStore';
 import { useWidgetRegistry } from '@/modules/registry';
+import { dragTo, frameStyle, grabOffset, resizeTo, snapTargets, type Area, type ResizeDirection } from '@profitmaker/wm-core';
 
 interface WidgetSimpleProps {
   id: string;
@@ -25,12 +26,11 @@ interface WidgetSimpleProps {
   onRemove: () => void;
 }
 
-const SNAP_DISTANCE = 8; // Snap distance in pixels
 const HEADER_HEIGHT = 0; // Header + tabs navigation height in pixels
-const COLLAPSED_WIDGET_HEIGHT = 40; // Height of collapsed widget header
-const COLLAPSED_WIDGET_WIDTH = 200; // Width of collapsed widget
 
-type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+// Area widgets are kept in: the browser window. Known defect: widgets are
+// positioned inside <main>, which starts lower, so the bottom edge is off.
+const viewportArea = (): Area => ({ width: window.innerWidth, height: window.innerHeight, top: HEADER_HEIGHT });
 
 const WidgetSimple: React.FC<WidgetSimpleProps> = ({
   id,
@@ -92,8 +92,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
 
   // Get other widgets for snapping
   const activeDashboard = dashboards.find(d => d.id === activeDashboardId);
-  const otherWidgets = activeDashboard?.widgets.filter(w => w.id !== id) || [];
-  const collapsedWidgets = activeDashboard?.widgets.filter(w => w.id !== id && w.isMinimized) || [];
+  const snapRects = snapTargets(activeDashboard?.widgets ?? [], id);
 
   // Check if widget is collapsed
   const isCollapsed = activeDashboard?.widgets.find(w => w.id === id)?.isMinimized || false;
@@ -193,86 +192,16 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
     }
   }, [activeDashboardId, id, bringWidgetToFront, isMaximized]);
 
-  // Snapping logic
-  const applySnapping = useCallback((x: number, y: number, width: number, height: number) => {
-    let snappedX = x;
-    let snappedY = y;
-
-    // Snap to viewport edges
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    
-    // Left edge
-    if (Math.abs(x) < SNAP_DISTANCE) {
-      snappedX = 0;
-    }
-    // Right edge
-    if (Math.abs(x + width - viewportWidth) < SNAP_DISTANCE) {
-      snappedX = viewportWidth - width;
-    }
-    // Top edge (accounting for header height)
-    if (Math.abs(y - HEADER_HEIGHT) < SNAP_DISTANCE) {
-      snappedY = HEADER_HEIGHT;
-    }
-    // Bottom edge
-    if (Math.abs(y + height - viewportHeight) < SNAP_DISTANCE) {
-      snappedY = viewportHeight - height;
-    }
-
-    // Snap to other widgets
-    otherWidgets.forEach(widget => {
-      const wPos = widget.position;
-      
-      // Snap to left/right edges of other widgets
-      if (Math.abs(x - wPos.x) < SNAP_DISTANCE) {
-        snappedX = wPos.x;
-      }
-      if (Math.abs(x - (wPos.x + wPos.width)) < SNAP_DISTANCE) {
-        snappedX = wPos.x + wPos.width;
-      }
-      if (Math.abs((x + width) - wPos.x) < SNAP_DISTANCE) {
-        snappedX = wPos.x - width;
-      }
-      if (Math.abs((x + width) - (wPos.x + wPos.width)) < SNAP_DISTANCE) {
-        snappedX = wPos.x + wPos.width - width;
-      }
-
-      // Snap to top/bottom edges of other widgets
-      if (Math.abs(y - wPos.y) < SNAP_DISTANCE) {
-        snappedY = wPos.y;
-      }
-      if (Math.abs(y - (wPos.y + wPos.height)) < SNAP_DISTANCE) {
-        snappedY = wPos.y + wPos.height;
-      }
-      if (Math.abs((y + height) - wPos.y) < SNAP_DISTANCE) {
-        snappedY = wPos.y - height;
-      }
-      if (Math.abs((y + height) - (wPos.y + wPos.height)) < SNAP_DISTANCE) {
-        snappedY = wPos.y + wPos.height - height;
-      }
-    });
-
-    return { x: snappedX, y: snappedY };
-  }, [otherWidgets]);
-
   // Handle drag with useCallback to prevent recreation
   const handleDrag = useCallback((e: MouseEvent) => {
     if (isDragging) {
-      // Fixed logic: calculate position relative to initial click
-      let newX = e.clientX - dragOffset.x;
-      let newY = e.clientY - dragOffset.y;
-      
-      // Apply screen boundaries
-      newX = Math.max(0, Math.min(newX, window.innerWidth - currentSize.width));
-      newY = Math.max(HEADER_HEIGHT, Math.min(newY, window.innerHeight - currentSize.height));
-      
-      // Apply snapping
-      const snapped = applySnapping(newX, newY, currentSize.width, currentSize.height);
+      // Position relative to the initial click, kept inside screen boundaries, then snapped
+      const snapped = dragTo({ x: e.clientX, y: e.clientY }, dragOffset, currentSize, snapRects, viewportArea());
       
       // Update local state immediately for smooth visual feedback
       setCurrentPosition({ x: snapped.x, y: snapped.y });
     }
-  }, [isDragging, dragOffset.x, dragOffset.y, currentSize.width, currentSize.height, applySnapping]);
+  }, [isDragging, dragOffset, currentSize, snapRects]);
 
   // Handle drag end with useCallback
   const handleDragEnd = useCallback(() => {
@@ -286,64 +215,22 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
   // Handle resize with useCallback - ENHANCED for all directions
   const handleResize = useCallback((e: MouseEvent) => {
     if (isResizing && resizeStartData && resizeDirection) {
-      const deltaX = e.clientX - resizeStartData.mousePos.x;
-      const deltaY = e.clientY - resizeStartData.mousePos.y;
-      
-      const newPosition = { ...resizeStartData.position };
-      const newSize = { ...resizeStartData.size };
-      
-      // Calculate new position and size based on resize direction
-      switch (resizeDirection) {
-        case 'n': // North (top edge)
-          newPosition.y = Math.min(resizeStartData.position.y + deltaY, resizeStartData.position.y + resizeStartData.size.height - 150);
-          newSize.height = Math.max(150, resizeStartData.size.height - deltaY);
-          break;
-        case 's': // South (bottom edge)
-          newSize.height = Math.max(150, resizeStartData.size.height + deltaY);
-          break;
-        case 'e': // East (right edge)
-          newSize.width = Math.max(250, resizeStartData.size.width + deltaX);
-          break;
-        case 'w': // West (left edge)
-          newPosition.x = Math.min(resizeStartData.position.x + deltaX, resizeStartData.position.x + resizeStartData.size.width - 250);
-          newSize.width = Math.max(250, resizeStartData.size.width - deltaX);
-          break;
-        case 'ne': // North-East (top-right corner)
-          newPosition.y = Math.min(resizeStartData.position.y + deltaY, resizeStartData.position.y + resizeStartData.size.height - 150);
-          newSize.height = Math.max(150, resizeStartData.size.height - deltaY);
-          newSize.width = Math.max(250, resizeStartData.size.width + deltaX);
-          break;
-        case 'nw': // North-West (top-left corner)
-          newPosition.x = Math.min(resizeStartData.position.x + deltaX, resizeStartData.position.x + resizeStartData.size.width - 250);
-          newPosition.y = Math.min(resizeStartData.position.y + deltaY, resizeStartData.position.y + resizeStartData.size.height - 150);
-          newSize.width = Math.max(250, resizeStartData.size.width - deltaX);
-          newSize.height = Math.max(150, resizeStartData.size.height - deltaY);
-          break;
-        case 'se': // South-East (bottom-right corner)
-          newSize.width = Math.max(250, resizeStartData.size.width + deltaX);
-          newSize.height = Math.max(150, resizeStartData.size.height + deltaY);
-          break;
-        case 'sw': // South-West (bottom-left corner)
-          newPosition.x = Math.min(resizeStartData.position.x + deltaX, resizeStartData.position.x + resizeStartData.size.width - 250);
-          newSize.width = Math.max(250, resizeStartData.size.width - deltaX);
-          newSize.height = Math.max(150, resizeStartData.size.height + deltaY);
-          break;
-      }
-      
-      // Apply bounds checking
-      newPosition.x = Math.max(0, Math.min(newPosition.x, window.innerWidth - newSize.width));
-      newPosition.y = Math.max(HEADER_HEIGHT, Math.min(newPosition.y, window.innerHeight - newSize.height));
-      
-      // Apply snapping
-      const snapped = applySnapping(newPosition.x, newPosition.y, newSize.width, newSize.height);
-      newPosition.x = snapped.x;
-      newPosition.y = snapped.y;
+      // New size from the resize direction (min 250x150); the position is then
+      // kept inside the bounds and snapped
+      const next = resizeTo(
+        { ...resizeStartData.position, ...resizeStartData.size },
+        resizeStartData.mousePos,
+        { x: e.clientX, y: e.clientY },
+        resizeDirection,
+        snapRects,
+        viewportArea(),
+      );
       
       // Update local state immediately for smooth visual feedback
-      setCurrentPosition(newPosition);
-      setCurrentSize(newSize);
+      setCurrentPosition({ x: next.x, y: next.y });
+      setCurrentSize({ width: next.width, height: next.height });
     }
-  }, [isResizing, resizeStartData, resizeDirection, applySnapping]);
+  }, [isResizing, resizeStartData, resizeDirection, snapRects]);
 
   // Handle resize end with useCallback
   const handleResizeEnd = useCallback(() => {
@@ -365,10 +252,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
     }
     
     // Save offset relative to current widget position in viewport
-    setDragOffset({
-      x: e.clientX - currentPosition.x,
-      y: e.clientY - currentPosition.y
-    });
+    setDragOffset(grabOffset({ x: e.clientX, y: e.clientY }, currentPosition));
     setIsDragging(true);
   };
 
@@ -458,14 +342,11 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
         isMaximized && "border-0",
         isCollapsed && "overflow-hidden"
       )}
-      style={{
-        left: isMaximized ? 0 : `${currentPosition.x}px`,
-        top: isMaximized ? 0 : `${currentPosition.y}px`,
-        width: isMaximized ? '100vw' : `${currentSize.width}px`,
-        height: isMaximized ? '100vh' : isCollapsed ? 'var(--widget-header-h)' : `${currentSize.height}px`,
-        zIndex: isMaximized ? 10001 : (isCollapsed ? 10000 : zIndex),
-        position: isMaximized ? 'fixed' : 'absolute',
-      }}
+      style={frameStyle(
+        { x: currentPosition.x, y: currentPosition.y, width: currentSize.width, height: currentSize.height },
+        zIndex,
+        { maximized: isMaximized, collapsed: isCollapsed },
+      )}
       onClick={handleWidgetClick}
     >
       <div 

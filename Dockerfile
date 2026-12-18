@@ -10,6 +10,7 @@ COPY packages/server/package.json packages/server/
 COPY packages/client/package.json packages/client/
 COPY packages/cli/package.json packages/cli/
 COPY packages/mcp/package.json packages/mcp/
+COPY packages/wm-core/package.json packages/wm-core/
 COPY templates/module-template/package.json templates/module-template/
 # Workspaces glob includes modules/* — the lockfile records them, so every
 # workspace package.json must exist before `bun install --frozen-lockfile`.

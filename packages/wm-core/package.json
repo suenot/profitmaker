@@ -1,0 +1,16 @@
+{
+  "name": "@profitmaker/wm-core",
+  "version": "0.1.0",
+  "description": "Window rules of the Profitmaker dashboard: snapping, bounds, resize, z-order, collapse. No framework, no DOM access.",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14"
+  }
+}

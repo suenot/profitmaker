@@ -48,6 +48,7 @@
         "@hookform/resolvers": "^3.9.0",
         "@profitmaker/module-sdk": "workspace:*",
         "@profitmaker/types": "workspace:*",
+        "@profitmaker/wm-core": "workspace:*",
         "@radix-ui/react-accordion": "^1.2.0",
         "@radix-ui/react-alert-dialog": "^1.1.1",
         "@radix-ui/react-aspect-ratio": "^1.1.0",
@@ -180,6 +181,13 @@
       "version": "0.3.0",
       "dependencies": {
         "zod": "^4.6.7",
+      },
+    },
+    "packages/wm-core": {
+      "name": "@profitmaker/wm-core",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
       },
     },
     "templates/module-template": {
@@ -393,6 +401,8 @@
     "@profitmaker/server": ["@profitmaker/server@workspace:packages/server"],
 
     "@profitmaker/types": ["@profitmaker/types@workspace:packages/types"],
+
+    "@profitmaker/wm-core": ["@profitmaker/wm-core@workspace:packages/wm-core"],
 
     "@radix-ui/react-accordion": ["@radix-ui/react-accordion@1.3.4", "", { "dependencies": { "@radix-ui/react-collapsible": "1.2.4", "@radix-ui/react-collection": "1.2.3", "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-context": "1.3.2", "@radix-ui/react-direction": "1.2.2", "@radix-ui/react-id": "1.1.6", "@radix-ui/react-primitive": "2.2.3", "@radix-ui/react-use-controllable-state": "1.3.3", "@radix-ui/utils": "0.0.5" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-vTIcgelV8+t+Y52l/uJ9bwxaatOK3HYXfFvqNWMXA4Q8O5tLCozLXGTI0T8wv1dvoURireu1Vxro8ufE7t6tPw=="],
 

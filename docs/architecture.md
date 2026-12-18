@@ -11,6 +11,7 @@ packages/
 ├── types/    @profitmaker/types        Shared TypeScript types, Zod schemas (incl. provider contracts)
 ├── sdk/      @profitmaker/module-sdk    Module SDK: TerminalAPI types, manifest schema, vite preset, runtime shims
 ├── server/   @profitmaker/server       Elysia (Bun) + Socket.IO backend (+ provider registry, module manager)
+├── wm-core/  @profitmaker/wm-core      Window rules without a framework: snapping, bounds, resize, z-order, collapse
 └── client/   @profitmaker/client       React 18 + Vite frontend (+ widget registry, module runtime)
 ```
 
@@ -22,6 +23,7 @@ packages/
 ```
 @profitmaker/client
   ├── @profitmaker/types
+  ├── @profitmaker/wm-core
   └── @profitmaker/module-sdk
         └── @profitmaker/types
 
@@ -262,6 +264,12 @@ Widgets are React components rendered inside a `WidgetSimple` container that pro
 - Title bar with minimize, maximize, settings, close
 - Group color indicator
 - Z-index management (bring to front on click)
+
+The rules behind these (8 px snapping, the 250 x 150 minimum size, bounds,
+z-order, collapse slots, the frame style) are plain functions in
+`packages/wm-core`, covered by table tests and a fuzz test against the
+previous client code; `WidgetSimple` and `dashboardStore` only wire them to
+mouse events and the store. See its README for the exact rules.
 
 Widgets are resolved through a dynamic **WidgetRegistry**
 (`packages/client/src/modules/registry.ts`), a Zustand store mapping a `type`
