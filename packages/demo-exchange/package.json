@@ -1,0 +1,16 @@
+{
+  "name": "@profitmaker/demo-exchange",
+  "version": "0.1.0",
+  "description": "Invented, repeatable market data and an in-memory paper account for tests, E2E runs and demo builds. No network, no framework, no Node APIs.",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14"
+  }
+}
