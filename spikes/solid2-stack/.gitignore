@@ -1,0 +1,4 @@
+node_modules
+dist
+dist-analyze
+e2e/out*

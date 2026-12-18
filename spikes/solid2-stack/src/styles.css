@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+@theme {
+  --color-terminal-bg: #0b0e11;
+  --color-terminal-surface: #15191e;
+  --color-terminal-border: #2a3038;
+  --color-terminal-accent: #f0b90b;
+}
+
+:root {
+  --widget-header-h: 2rem;
+  color-scheme: dark;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center gap-1.5 rounded border border-terminal-border bg-terminal-surface px-3 py-1.5 text-sm hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-terminal-accent;
+  }
+  .menu-item {
+    @apply flex cursor-default select-none items-center rounded px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-zinc-700;
+  }
+}

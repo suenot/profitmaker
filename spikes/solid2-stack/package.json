@@ -1,0 +1,36 @@
+{
+  "name": "solid2-stack-spike",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4317 --strictPort",
+    "test": "vitest run",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "solid-js": "2.0.5",
+    "@solidjs/web": "2.0.5",
+    "@solidjs/router": "2.0.1",
+    "@kobalte/core": "2.1.1",
+    "solid-sonner": "1.0.0",
+    "@tanstack/virtual-core": "3.22.2",
+    "lucide": "1.94.0",
+    "night-vision": "0.4.0",
+    "idb": "8.0.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "vite": "8.4.4",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@solidjs/compiler": "2.0.4",
+    "@tailwindcss/vite": "4.3.5",
+    "tailwindcss": "4.3.5",
+    "vitest": "5.1.2",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "jsdom": "31.3.0",
+    "fake-indexeddb": "6.2.9"
+  }
+}
