@@ -13,6 +13,7 @@ import {
 } from '@/types/dashboard';
 import { sync } from '@/services/syncBridge';
 import { salvageDashboardState, DASHBOARD_BACKUP_KEY } from './dashboardSalvage';
+import { nextZIndex, toggleCollapse } from '@profitmaker/wm-core';
 
 // Helper function for generating uuid (v4, simple)
 function uuidv4() {
@@ -270,10 +271,7 @@ export const useDashboardStore = create<DashboardStore>()(
           // Ensure new widget has proper z-index (higher than all existing widgets)
           let zIndex = widgetData.position.zIndex;
           if (!zIndex || zIndex <= 0) {
-            const maxZIndex = dashboard.widgets.length > 0 
-              ? Math.max(...dashboard.widgets.map(w => w.position.zIndex || 1))
-              : 1;
-            zIndex = maxZIndex + 1;
+            zIndex = nextZIndex(dashboard.widgets.map(w => w.position.zIndex));
           }
           
           const widget: Widget = {
@@ -396,11 +394,8 @@ export const useDashboardStore = create<DashboardStore>()(
           const widget = dashboard.widgets.find(w => w.id === widgetId);
           if (!widget) return;
 
-          // Find maximum z-index among all widgets
-          const maxZIndex = Math.max(...dashboard.widgets.map(w => w.position.zIndex || 1));
-
-          // Set current widget z-index higher than maximum
-          widget.position.zIndex = maxZIndex + 1;
+          // Set current widget z-index higher than the maximum among all widgets
+          widget.position.zIndex = nextZIndex(dashboard.widgets.map(w => w.position.zIndex));
           dashboard.updatedAt = getCurrentTimestamp();
         });
 
@@ -432,36 +427,9 @@ export const useDashboardStore = create<DashboardStore>()(
           const widget = dashboard.widgets.find(w => w.id === widgetId);
           if (!widget) return;
           
-          if (widget.isMinimized) {
-            // Restore from minimized state
-            if (widget.preCollapsePosition) {
-              widget.position = { ...widget.preCollapsePosition };
-              widget.preCollapsePosition = undefined;
-            }
-          } else {
-            // Save current position before minimizing
-            widget.preCollapsePosition = { ...widget.position };
-            
-            // Calculate collapsed position
-            const collapsedWidgets = dashboard.widgets.filter(w => w.id !== widgetId && w.isMinimized);
-            const collapsedIndex = collapsedWidgets.length;
-            const viewportWidth = window.innerWidth;
-            const spacing = 10;
-            const COLLAPSED_WIDGET_WIDTH = 200;
-            const COLLAPSED_WIDGET_HEIGHT = 40;
-            const totalWidgetsWidth = collapsedIndex * (COLLAPSED_WIDGET_WIDTH + spacing);
-            
-            const x = Math.max(spacing, (viewportWidth - totalWidgetsWidth) / 2 + collapsedIndex * (COLLAPSED_WIDGET_WIDTH + spacing));
-            const y = window.innerHeight - COLLAPSED_WIDGET_HEIGHT - spacing;
-            
-            // Set collapsed position
-            widget.position.x = x;
-            widget.position.y = y;
-            widget.position.width = COLLAPSED_WIDGET_WIDTH;
-            widget.position.height = COLLAPSED_WIDGET_HEIGHT;
-          }
-          
-          widget.isMinimized = !widget.isMinimized;
+          // Restore the saved position, or save it and move to the next collapsed slot
+          const collapsedCount = dashboard.widgets.filter(w => w.id !== widgetId && w.isMinimized).length;
+          Object.assign(widget, toggleCollapse(widget, collapsedCount, { width: window.innerWidth, height: window.innerHeight }));
           dashboard.updatedAt = getCurrentTimestamp();
         });
 

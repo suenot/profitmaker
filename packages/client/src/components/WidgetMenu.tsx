@@ -5,6 +5,7 @@ import { Bug, ChevronRight, Package, BookOpen } from 'lucide-react';
 import { useWidgetRegistry } from '@/modules/registry';
 import { resolveIcon } from '@/modules/resolveIcon';
 import type { BuiltinWidgetDefinition } from '@/modules/builtinWidgets';
+import { newWidgetPosition, nextZIndex } from '@profitmaker/wm-core';
 
 interface MenuWidgetItem {
   type: string;
@@ -158,19 +159,12 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
     }
 
     // Calculate position for new widget
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-
     const size = definition.defaultSize;
-    const x = Math.max(20, Math.floor((viewportWidth - size.width) / 2));
-    const y = Math.max(80, Math.floor((viewportHeight - size.height) / 2));
+    const { x, y } = newWidgetPosition(size, { width: window.innerWidth, height: window.innerHeight });
 
     // Calculate z-index to be higher than all existing widgets
     const dashboard = getActiveDashboard();
-    const maxZIndex = dashboard?.widgets?.length > 0
-      ? Math.max(...dashboard.widgets.map(w => w.position.zIndex || 1))
-      : 1;
-    const newZIndex = maxZIndex + 1;
+    const newZIndex = nextZIndex((dashboard?.widgets ?? []).map(w => w.position.zIndex));
 
     const title = definition.title;
 

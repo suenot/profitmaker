@@ -182,6 +182,7 @@ profitmaker/
 │   │       │                 # defaultDashboard
 │   │       └── middleware/    # requireUser (session validation)
 │   ├── types/              # @profitmaker/types -- shared types (incl. provider contracts)
+│   ├── wm-core/            # @profitmaker/wm-core -- window rules (snapping, resize, z-order)
 │   └── sdk/                # @profitmaker/module-sdk -- module SDK
 ├── package.json            # Bun workspace root
 └── vite.config.ts          # Frontend build config

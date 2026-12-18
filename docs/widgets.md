@@ -193,6 +193,9 @@ Every widget is wrapped in `WidgetSimple` (`src/components/WidgetSimple.tsx`), w
 - **Group selector** -- colored circle showing the widget's group
 - **Z-index** -- click brings widget to front
 
+The exact rules (8 px snapping, 250 x 150 minimum size, bounds, collapse slots,
+z-order) live in `packages/wm-core`; see its README.
+
 ### Props
 
 ```typescript

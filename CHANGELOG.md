@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.13.2] - 2026-12-19
+
+### Changed
+
+- The window rules (snapping, bounds, drag, resize, z-order, collapse and the frame style) moved out of the React components into the new framework-free package `@profitmaker/wm-core` (#197). Widgets behave exactly as before: a seeded fuzz test compares the package with a copy of the old code on 3000 random cases per rule, and CI runs it. The SolidJS client (#196) will use the same package.
+
 ## [3.13.1] - 2026-12-16
 
 ### Fixed
