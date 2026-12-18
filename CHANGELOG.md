@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.13.3] - 2026-12-19
+
+### Added
+
+- `docs/port-solid/stack.md` records the stack trial for the SolidJS 2 client (#199). The trial app (Solid 2.0.5, Vite 8, router 2, Kobalte, solid-sonner, Tailwind 4, a virtual list and night-vision) passes 18 browser checks, and its first load is 81.5 kB gzip. The page also says which Bun 1.4.5 tools the repo will use (`bun check`, oxlint) and which it will not (`bun test` for the server, `Bun.password`, `Bun.sql`), and confirms zod 4 as the schema library. The trial code stays on the `spike/199-solid2-stack` branch.
+
 ## [3.13.2] - 2026-12-19
 
 ### Changed
