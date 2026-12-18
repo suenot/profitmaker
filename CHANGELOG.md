@@ -6,6 +6,18 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-12-19
+
+### Added
+
+- Demo mode for the server (#201). `PROFITMAKER_DEMO=1` replaces the ccxt provider with the built-in `demo` provider: an invented market (tickers, order books, trades, candles, futures statistics) and paper accounts with orders, positions, leverage and transfers. No request reaches a real exchange, and no exchange keys are needed. The same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same answers on every run and machine, so tests, screenshots and the public demo can rely on them. What the demo does not simulate is listed in `docs/data-providers.md`.
+- The invented venue is its own package, `@profitmaker/demo-exchange`: no dependencies, integer microsecond time, tested in CI.
+- `/health` says whether demo mode is on (`demo`), and the startup log names the release.
+
+### Fixed
+
+- `/health` `version` now reports the release (3.14.0), the same number as this changelog and the git tag. It used to report the server package version (0.4.0).
+
 ## [3.13.3] - 2026-12-19
 
 ### Added

@@ -7,6 +7,7 @@ vi.mock('../services/ccxtCache', () => ({
   getCCXTInstance: vi.fn(async (config: { exchangeId: string }) => ({ id: config.exchangeId })),
 }));
 vi.mock('../providers', () => ({
+  isDemoMode: vi.fn(() => false),
   providerRegistry: {
     register: vi.fn(),
     unregister: vi.fn(() => true),
@@ -17,7 +18,7 @@ vi.mock('../providers', () => ({
 import type { ModulePermission, ServerProviderFactory } from '@profitmaker/module-sdk';
 import { buildBackendModuleContext, ModulePermissionError } from './context';
 import { getCCXTInstance } from '../services/ccxtCache';
-import { providerRegistry } from '../providers';
+import { isDemoMode, providerRegistry } from '../providers';
 
 const fakeIo = { of: () => ({}) } as never;
 let dir: string;
@@ -59,6 +60,12 @@ describe('module context permissions (#101)', () => {
     expect(getCCXTInstance).not.toHaveBeenCalled();
     await expect(build(['private-data']).ctx.ccxt.getInstance(creds)).resolves.toEqual({ id: 'binance' });
     await expect(build(['orders']).ctx.ccxt.getInstance(creds)).resolves.toEqual({ id: 'binance' });
+  });
+
+  it('keeps real exchanges out of reach in demo mode (#201)', async () => {
+    vi.mocked(isDemoMode).mockReturnValueOnce(true);
+    await expect(build(['market-data']).ctx.ccxt.getInstance({ exchangeId: 'binance' })).rejects.toMatchObject({ name: 'NotSupported' });
+    expect(getCCXTInstance).not.toHaveBeenCalled();
   });
 
   it('gates provider registration on provider', () => {

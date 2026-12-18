@@ -20,6 +20,19 @@ bun server:dev
 curl http://localhost:3001/health
 ```
 
+`GET /health` needs no authentication and answers:
+
+| Field | Meaning |
+|-------|---------|
+| `status` | `ok` while the process serves requests |
+| `timestamp` | Server time, ISO 8601 |
+| `version` | The release from the root `package.json`: the same number as the CHANGELOG entry and the git tag |
+| `ccxtVersion` | The installed ccxt package |
+| `socketPort` | The Socket.IO port (`PORT + 1`) |
+| `uptime` | Seconds since the start |
+| `db` | `true` when the database answers |
+| `demo` | `true` when the server runs on the demo provider (`PROFITMAKER_DEMO`), see [Demo provider](data-providers.md#demo-provider) |
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -28,6 +41,7 @@ curl http://localhost:3001/health
 | `PORT` | `3001` | HTTP API port |
 | `API_TOKEN` | `your-secret-token` | Server-to-server auth token |
 | `MODULES_ADMIN_TOKEN` | _(unset)_ | Operator shared secret for the module lifecycle routes (sent as the `X-Modules-Admin-Token` header). Optional when SSO admins exist — a caller with an `admin`/`superuser` role for `MODULES_ADMIN_SERVICE` is authorized without it. With neither path available, module management fails closed (`503`). See [docs/modules.md](modules.md). |
+| `PROFITMAKER_DEMO` | _(unset)_ | `1` runs the server on invented data and paper accounts. With `PROFITMAKER_DEMO_NOW` and `PROFITMAKER_DEMO_SEED` in [configuration.md](configuration.md#server). |
 | `MODULES_ADMIN_SERVICE` | `profitmaker` | SSO service whose `admin`/`superuser` role authorizes the module lifecycle routes. Roles are granted in the auth-service admin UI. |
 
 ## Authentication

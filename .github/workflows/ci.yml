@@ -38,8 +38,12 @@ jobs:
         run: bun run test
         working-directory: packages/wm-core
 
+      - name: Demo exchange tests
+        run: bun run test
+        working-directory: packages/demo-exchange
+
       # Every workspace package with a typecheck script: server, client, types,
-      # wm-core, sdk, cli, mcp and the modules (#109).
+      # wm-core, demo-exchange, sdk, cli, mcp and the modules (#109).
       - name: Typecheck
         run: bun run typecheck
 

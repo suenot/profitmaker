@@ -10,7 +10,7 @@ import type {
 } from '@profitmaker/module-sdk';
 
 import { getCCXTInstance } from '../services/ccxtCache';
-import { providerRegistry } from '../providers';
+import { isDemoMode, providerRegistry } from '../providers';
 
 /**
  * Directory holding installed-module state files (`<id>.json`). One file per
@@ -223,6 +223,10 @@ export function buildBackendModuleContext(
     io: io.of(`/m/${id}`),
     ccxt: {
       getInstance: (config) => {
+        // Demo mode serves invented data only; a real exchange stays out of reach.
+        if (isDemoMode()) {
+          return Promise.reject(Object.assign(new Error('ctx.ccxt is not available in demo mode'), { name: 'NotSupported' }));
+        }
         const withKeys = !!(config.apiKey || config.secret || config.password);
         if (withKeys ? !(granted.has('private-data') || granted.has('orders')) : !granted.has('market-data')) {
           return Promise.reject(

@@ -7,8 +7,8 @@ Profitmaker is **backend-required**: all market data and trading go through a
 CCXT — the `window.ccxt` CDN bundle and the `ccxt-browser` provider were removed
 in Stage 2. The client provider implements the `MarketDataProvider` contract
 (`@profitmaker/types`); on the server, requests are dispatched through a
-pluggable **provider registry** (the built-in `ccxt`, or a module-supplied
-provider). See [architecture.md](./architecture.md#server-provider-registry).
+pluggable **provider registry** (the built-in `ccxt`, the built-in `demo` in
+[demo mode](#demo-provider), or a module-supplied provider). See [architecture.md](./architecture.md#server-provider-registry).
 
 ## Two provider contracts
 
@@ -81,6 +81,51 @@ For **public** market data (candles, trades, order book, ticker) no credentials
 are involved. For **authenticated** calls (balances, trades, orders, positions,
 ledger) see [Authenticated calls](#authenticated-calls) below — the browser sends
 no keys; the server attaches them.
+
+## Demo provider
+
+`PROFITMAKER_DEMO=1` starts the server on the built-in `demo` provider instead of
+`ccxt` (#201). It serves an invented market and paper accounts from
+`@profitmaker/demo-exchange`, so the terminal, the tests and the public demo run
+without exchange keys, and no request reaches a real exchange. `/health` reports
+`demo: true`. Settings: [configuration.md](configuration.md#server).
+
+- **Market.** Every exchange id gets an invented venue with 21 listed symbols:
+  spot pairs, USDT perpetuals and two dated BTC futures. Any other well-formed
+  linear symbol (`PEPE/USDT`, `PEPE/USDT:USDT`) gets an invented market on
+  request; inverse contracts (`BTC/USD:BTC`) are refused as `BadSymbol`.
+  Prices, books, trades and candles are pure functions of the seed and the time:
+  the same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same
+  answers on every run and every machine.
+- **Paper accounts.** One account per exchange id and API key. The key only
+  names the account: any non-empty `apiKey` and `secret` work (`demo`/`demo`),
+  and the same key reaches the same account from every request. A new account
+  starts with two weeks of invented history: deposits, trades, a long BTC and a
+  short ETH perpetual. Market orders fill at once at the best price; limit orders
+  that do not cross rest until the invented price reaches them, then fill at
+  their price. Spot and derivatives use separate wallets (`spot`, `funding`,
+  `future`); `/transfer` moves funds between them.
+- **Streams.** Socket.IO `subscribe` for ticker, order book (100 levels), trades,
+  candles and balance. Each stream answers at once, then every 1 s (ticker,
+  candles, balance), 0.5 s (trades) or 0.25 s (order book). A trade stream sends
+  the last 100 trades, then only new ones; a balance stream sends only changes.
+  With a frozen clock the snapshots repeat and the trade stream goes quiet.
+
+What the demo does not do:
+
+- No funding payments, liquidations, expiry settlement or partial fills.
+- No trigger orders: an order with stop, take-profit or trailing params is
+  refused as `NotSupported`.
+- Private streams (`private:subscribe`) are refused; balances still stream
+  through `subscribe`.
+- `GET /api/exchange/list` still lists the exchanges ccxt knows. It reads the
+  installed ccxt package and makes no request.
+- A request with an `accountId` still fetches the stored keys from the auth
+  service; the demo uses them only to name the paper account.
+- `InsufficientFunds` and `InvalidOrder` answer HTTP 500 with a generic message,
+  as they do on ccxt.
+- Module providers stay reachable by an explicit `providerId`, and module code
+  can still make its own network requests. `ctx.ccxt.getInstance` is refused.
 
 ## Provider Selection
 
