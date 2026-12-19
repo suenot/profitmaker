@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { clampPosition, dragTo, grabOffset, resizeTo, type Area, type Rect, type ResizeDirection } from '../src';
+import { clampPosition, dragTo, grabOffset, resizeTo, workArea, type Area, type Rect, type ResizeDirection } from '../src';
 
 const area: Area = { width: 1000, height: 800, top: 0 };
 
@@ -18,6 +18,18 @@ describe('clampPosition', () => {
 
   test('y never goes above the area top', () => {
     expect(clampPosition(10, 20, { width: 300, height: 200 }, { ...area, top: 86 })).toEqual({ x: 10, y: 86 });
+  });
+});
+
+describe('workArea', () => {
+  test('the client size of the work area, from its top-left corner', () => {
+    expect(workArea({ clientWidth: 1600, clientHeight: 951 })).toEqual({ width: 1600, height: 951, top: 0 });
+  });
+
+  test('a drag stops at the bottom of the work area, not of the window', () => {
+    // E2E drag-snap: a 1600 x 1000 window with a 49 px tab bar over the work area.
+    const p = dragTo({ x: 900, y: 1400 }, { x: 10, y: 5 }, { width: 400, height: 330 }, [], workArea({ clientWidth: 1600, clientHeight: 951 }));
+    expect(p.y).toBe(951 - 330);
   });
 });
 

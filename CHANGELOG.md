@@ -6,6 +6,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.24.0] - 2026-12-20
+
+### Fixed
+- Widgets stay inside the work area (#229). Drag and resize measured their bounds from the browser window while widgets sit under the tab bar, so a widget dragged down went past the bottom of the window by the height of the tab bar (49 px). Both clients now use the work area; the window rules live in `@profitmaker/wm-core` 0.2.0.
+- Other widgets no longer snap to a collapsed widget (#229). A collapsed widget is parked at the bottom of the window, under the collapsed zone, and its invisible slot attracted widgets dragged near it.
+
 ## [3.23.0] - 2026-12-19
 
 ### Added

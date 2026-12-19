@@ -1,7 +1,7 @@
 export * from './constants';
 export type * from './types';
 export { snapPosition, snapTargets } from './snap';
-export { clampPosition, dragTo, grabOffset, resizeTo } from './gesture';
+export { clampPosition, dragTo, grabOffset, resizeTo, workArea, type ClientSize } from './gesture';
 export {
   collapsedSlot,
   frameStyle,

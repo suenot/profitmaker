@@ -66,11 +66,15 @@ describe('snapTargets', () => {
     { id: 'c', position: { x: 100, y: 200, width: 200, height: 40 }, isMinimized: true },
   ];
 
-  test('every other widget, collapsed ones included (known defect)', () => {
-    expect(snapTargets(widgets, 'a')).toEqual([widgets[1]!.position, widgets[2]!.position]);
+  test('every other widget that is not collapsed', () => {
+    expect(snapTargets(widgets, 'a')).toEqual([widgets[1]!.position]);
   });
 
-  test('an unknown id returns every widget', () => {
-    expect(snapTargets(widgets, 'zzz')).toHaveLength(3);
+  test('a collapsed widget snaps to the others like any widget', () => {
+    expect(snapTargets(widgets, 'c')).toEqual([widgets[0]!.position, widgets[1]!.position]);
+  });
+
+  test('an unknown id returns every widget that is not collapsed', () => {
+    expect(snapTargets(widgets, 'zzz')).toHaveLength(2);
   });
 });

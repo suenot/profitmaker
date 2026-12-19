@@ -415,9 +415,10 @@ def drag_snap(s: Scenario) -> None:
         ('order-form', 'orderForm', 405, 0, (1250, 80, 350, 550)),
         # Past the top-left corner: clamped to (0, 0).
         ('balance', 'portfolio', -100, -100, (0, 0, 800, 350)),
-        # Past the bottom: clamped to innerHeight - height, measured from the
-        # workspace top, so the bottom ends below the window (known defect).
-        ('transaction-history', 'transactionHistory', 0, 400, (690, 670, 400, 330)),
+        # Past the bottom: clamped to the bottom of the work area (951 px high
+        # under the 49 px tab bar), so the widget ends at the window's bottom
+        # edge (#229; the React client of v3.13.1 stopped 49 px below it).
+        ('transaction-history', 'transactionHistory', 0, 400, (690, 621, 400, 330)),
     ]
     for step, wtype, dx, dy, rect in plan:
         s.drag(wtype, dx, dy)

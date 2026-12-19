@@ -4,7 +4,12 @@
  * The legacy functions below are verbatim copies of that code, with
  * window.innerWidth / innerHeight turned into parameters. They are the oracle:
  * wm-core must give the same numbers for any input. When a rule changes on
- * purpose (the two known defects), change the oracle in the same commit.
+ * purpose, change the oracle in the same commit.
+ *
+ * Changed on purpose (#229): the clients pass the work area's size where the
+ * legacy code read the window's (the math is the same, so only the callers
+ * changed), and collapsed widgets are no longer snap targets (the legacy
+ * callers below filter them out).
  */
 import { describe, expect, test } from 'bun:test';
 import {
@@ -203,7 +208,7 @@ describe('wm-core matches the React client before the extraction', () => {
       const offset = { x: num(0, 400), y: num(0, 30) };
       const pointer = { x: num(-300, vw + 300), y: num(-300, vh + 300) };
       const self = widgets[0]?.id ?? 'self';
-      const others = widgets.filter((w) => w.id !== self);
+      const others = widgets.filter((w) => w.id !== self && !w.isMinimized); // #229: collapsed widgets do not snap
       const expected = legacyDrag(pointer.x, pointer.y, offset, size, others, vw, vh);
       const actual = dragTo(pointer, offset, size, snapTargets(widgets, self), { width: vw, height: vh, top: 0 });
       expect(actual).toEqual(expected);
@@ -219,7 +224,7 @@ describe('wm-core matches the React client before the extraction', () => {
       const pointer = { x: num(-500, vw + 500), y: num(-500, vh + 500) };
       const direction = DIRECTIONS[int(0, 7)]!;
       const self = widgets[0]?.id ?? 'self';
-      const others = widgets.filter((w) => w.id !== self);
+      const others = widgets.filter((w) => w.id !== self && !w.isMinimized); // #229: collapsed widgets do not snap
       const expected = legacyResize(
         { position: { x: start.x, y: start.y }, size: { width: start.width, height: start.height }, mousePos },
         pointer.x, pointer.y, direction, others, vw, vh,
