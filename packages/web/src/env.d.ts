@@ -1,3 +1,9 @@
+declare module 'virtual:pm-themes' {
+  import type { CatalogTheme } from './appearance/catalog';
+  export const THEMES: CatalogTheme[];
+}
+declare module 'virtual:pm-themes.css';
+
 /** Root package version, set by vite.config.ts. */
 declare const __PM_VERSION__: string;
 

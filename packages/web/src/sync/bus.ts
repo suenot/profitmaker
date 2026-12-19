@@ -45,6 +45,8 @@ export interface BusDeps {
   notify?: (title: string, message?: string) => void;
   /** Debounce of frame writes (drag end, resize end, raise), ms. */
   framesDelayMs?: number;
+  /** The local identity (SSO session id or "token"), kept with the settings copy. */
+  identity?: () => string | null;
 }
 
 const LOCAL = 'local-';
@@ -149,7 +151,7 @@ export function createBus(deps: BusDeps) {
   async function load(): Promise<void> {
     const user = owner();
     const [dashList, groupList, settings] = await Promise.all([exec('dashboards.list', {}), exec('groups.list', {}), exec('settings.list', {})]);
-    if (user) userSettings.setAll(user, settings.settings);
+    if (user) userSettings.setAll(user, settings.settings, deps.identity?.() ?? null);
     const serverHasData = dashList.dashboards.length > 0 || groupList.groups.length > 0;
     const localHasData = workspace.state.dashboards.length > 0 || groups.state.groups.length > 0;
     if (!serverHasData && localHasData && !(await backend.getMeta(SYNC_IMPORTED_FLAG))) {

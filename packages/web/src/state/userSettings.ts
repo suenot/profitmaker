@@ -10,6 +10,12 @@ import { isRow } from './sanitize';
 export interface UserSettingsDoc {
   /** User id the copy belongs to; null before the first sign-in. */
   owner: string | null;
+  /**
+   * The local identity that signed in as owner (an SSO session id, or
+   * "token" for the API token). Known before the server answers, so the copy
+   * can be used on the first render when the identity is the same.
+   */
+  identity: string | null;
   values: Record<string, unknown>;
 }
 
@@ -19,7 +25,11 @@ export const MODULES_OFF = 'modules.disabled';
 
 export function loadUserSettings(data: unknown, version: number): UserSettingsDoc | undefined {
   if (version !== USER_SETTINGS_VERSION || !isRow(data)) return undefined;
-  return { owner: typeof data.owner === 'string' ? data.owner : null, values: isRow(data.values) ? data.values : {} };
+  return {
+    owner: typeof data.owner === 'string' ? data.owner : null,
+    identity: typeof data.identity === 'string' ? data.identity : null,
+    values: isRow(data.values) ? data.values : {},
+  };
 }
 
 const stringList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -30,7 +40,7 @@ export function createUserSettings(host: DocHost) {
   const doc = host.define<UserSettingsDoc>({
     name: 'user-settings',
     version: USER_SETTINGS_VERSION,
-    initial: () => ({ owner: null, values: {} }),
+    initial: () => ({ owner: null, identity: null, values: {} }),
     load: loadUserSettings,
   });
   const state = doc.state;
@@ -45,9 +55,14 @@ export function createUserSettings(host: DocHost) {
     /** Module ids the user hid. */
     modulesOff: (owner: string | null) => stringList(get(owner, MODULES_OFF)),
     /** The server's full list for this user replaces the copy. */
-    setAll(owner: string, values: Record<string, unknown>) {
-      doc.replace({ owner, values: { ...values } });
+    setAll(owner: string, values: Record<string, unknown>, identity: string | null = null) {
+      doc.replace({ owner, identity, values: { ...values } });
     },
+    /**
+     * The owner to read the copy as before the stream names the user: the
+     * saved owner when this browser still has the identity that saved it.
+     */
+    ownerAtStart: (identity: string | null): string | null => (identity !== null && state.identity === identity ? state.owner : null),
     /** One key changed (here or on the server). */
     set(owner: string, key: string, value: unknown) {
       doc.update((d) => {

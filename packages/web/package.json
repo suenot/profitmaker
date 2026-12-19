@@ -1,7 +1,7 @@
 {
   "name": "@profitmaker/web",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Profitmaker terminal on SolidJS 2 (replaces packages/client after the cutover).",
   "scripts": {
@@ -12,11 +12,16 @@
     "typecheck": "bun check"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@kobalte/core": "2.1.1",
     "@profitmaker/types": "workspace:*",
+    "@profitmaker/wm-core": "workspace:*",
     "@solidjs/router": "2.0.1",
     "@solidjs/web": "2.0.5",
     "idb": "8.0.4",
-    "solid-js": "2.0.5"
+    "lucide": "1.94.0",
+    "solid-js": "2.0.5",
+    "solid-sonner": "1.0.0"
   },
   "devDependencies": {
     "@solidjs/compiler": "2.0.4",

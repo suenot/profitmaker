@@ -185,16 +185,20 @@ describe('user settings (parity fix 1)', () => {
   it('knows the off-lists from the saved copy before the server answers, for its owner only', async () => {
     const backend = memoryBackend();
     const first = await initState({ backend, storage: null });
-    first.stores.userSettings.setAll('user-1', { 'builtinWidgets.disabled': ['heatmap', 'footprint'], 'modules.disabled': ['listing'] });
+    first.stores.userSettings.setAll('user-1', { 'builtinWidgets.disabled': ['heatmap', 'footprint'], 'modules.disabled': ['listing'] }, 'sso:user-1');
     await first.host.flush();
     first.host.dispose();
 
     // Next start: nothing asked from the server yet.
     const next = await initState({ backend, storage: null });
+    expect(next.stores.userSettings.ownerAtStart('sso:user-1')).toBe('user-1');
+    expect(next.stores.userSettings.ownerAtStart('sso:someone-else')).toBeNull();
     expect(next.stores.userSettings.builtinOff('user-1')).toEqual(['heatmap', 'footprint']);
     expect(next.stores.userSettings.modulesOff('user-1')).toEqual(['listing']);
     expect(next.stores.userSettings.builtinOff('user-2')).toEqual([]);
     expect(next.stores.userSettings.builtinOff(null)).toEqual([]);
+
+    expect(next.stores.userSettings.ownerAtStart(null)).toBeNull();
 
     next.stores.userSettings.set('user-2', 'builtinWidgets.disabled', ['dom']);
     flush();

@@ -1,0 +1,76 @@
+import { ArrowLeftRight, ArrowUpDown, BookOpen, Bug, ChartColumn, ChartLine, ChartPie, Columns3, FileText, Gauge, Globe, Grid3x3, Handshake, Layers, MessageSquareText, Package, Percent, Rows3, Server, Settings, TrendingUp, Wallet, type IconNode } from 'lucide';
+
+/**
+ * The built-in widget types (as in the React client's builtinWidgets): what
+ * the add menu and the Module Store list. Components come with each widget in
+ * Phase 4; until then a frame shows the type.
+ */
+export type WidgetCategory = 'public' | 'private' | 'diagnostics' | 'system' | 'modules';
+
+export interface WidgetInfo {
+  type: string;
+  title: string;
+  menuLabel?: string;
+  description?: string;
+  icon: IconNode;
+  category: WidgetCategory;
+  defaultSize: { width: number; height: number };
+  showGroupSelector: boolean;
+  /** Bound to the transparent group when added (trading and market widgets). */
+  needsTransparentGroup?: boolean;
+  /** Cannot be switched off (the Module Store). */
+  locked?: boolean;
+  /** Legacy alias: not listed in the Module Store. */
+  hiddenFromStore?: boolean;
+  /** Registered in dev builds only. */
+  dev?: boolean;
+}
+
+const w = (info: WidgetInfo) => info;
+
+export const BUILTIN_WIDGETS: readonly WidgetInfo[] = [
+  w({ type: 'chart', title: 'Chart', description: 'Live OHLCV candlestick chart', icon: ChartLine, category: 'public', defaultSize: { width: 650, height: 330 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'orderbook', title: 'Order Book', description: 'Live order book — depth and spread', icon: BookOpen, category: 'public', defaultSize: { width: 500, height: 650 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'trades', title: 'Trades', description: 'Live trade feed', icon: ArrowUpDown, category: 'public', defaultSize: { width: 600, height: 550 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'footprint', title: 'Footprint', description: 'Cluster chart: bid/ask volume per price, imbalances, POC', icon: Grid3x3, category: 'public', defaultSize: { width: 820, height: 560 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'heatmap', title: 'Heatmap', description: 'Order-book depth over time, with trades on top', icon: Layers, category: 'public', defaultSize: { width: 760, height: 520 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'assetfeedMentions', title: 'AssetFeed Mentions', description: 'How often the selected coin is talked about, and how bullish the talk is (AssetFeed API key)', icon: MessageSquareText, category: 'public', defaultSize: { width: 420, height: 300 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'futuresStats', title: 'Futures Stats', description: "Funding rate and countdown, open interest, mark and index price of the pair's perpetual", icon: Percent, category: 'public', defaultSize: { width: 440, height: 400 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'userBalances', title: 'User Balances', description: 'Balances across every account, table or pie', icon: Wallet, category: 'private', defaultSize: { width: 700, height: 600 }, showGroupSelector: false }),
+  w({ type: 'userTradingData', title: 'User Trading Data', description: 'Trades, positions and open orders per account', icon: ChartColumn, category: 'private', defaultSize: { width: 800, height: 650 }, showGroupSelector: false }),
+  w({ type: 'dom', title: 'DOM Ladder', description: 'Price ladder with click-to-trade and scalper hotkeys', icon: Rows3, category: 'private', defaultSize: { width: 560, height: 700 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'scalper', title: 'Scalper', description: 'Cluster, bubbles and DOM on one shared price axis, with click-trading', icon: Columns3, category: 'private', defaultSize: { width: 1200, height: 760 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'leverages', title: 'Leverages', description: 'Leverage per pair, with single and bulk set', icon: Gauge, category: 'private', defaultSize: { width: 780, height: 620 }, showGroupSelector: false }),
+  w({ type: 'transfer', title: 'Transfer', description: 'Move funds between the wallets of one exchange account: spot, funding, futures, margin', icon: ArrowLeftRight, category: 'private', defaultSize: { width: 380, height: 420 }, showGroupSelector: false }),
+  w({ type: 'deals', title: 'Deals', description: 'Deal tracking built from real trade history', icon: Handshake, category: 'private', defaultSize: { width: 900, height: 600 }, showGroupSelector: false }),
+  w({ type: 'orderForm', title: 'Place Order', description: 'Place buy/sell orders', icon: FileText, category: 'private', defaultSize: { width: 350, height: 550 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'dataProviderSettings', title: 'Data Provider Settings', description: 'Configure data providers', icon: Settings, category: 'diagnostics', defaultSize: { width: 500, height: 450 }, showGroupSelector: false }),
+  w({ type: 'dataProviderSetup', title: 'Data Provider Setup', description: 'Initial data-provider setup', icon: Settings, category: 'diagnostics', defaultSize: { width: 500, height: 400 }, showGroupSelector: false }),
+  w({ type: 'portfolio', title: 'Balance', description: 'Cross-account allocation overview', icon: ChartPie, category: 'system', defaultSize: { width: 800, height: 350 }, showGroupSelector: false }),
+  w({ type: 'transactionHistory', title: 'Transaction History', description: 'Exchange ledger grouped by date', icon: FileText, category: 'system', defaultSize: { width: 400, height: 330 }, showGroupSelector: false }),
+  w({ type: 'custom', title: 'Custom', hiddenFromStore: true, icon: ChartPie, category: 'system', defaultSize: { width: 800, height: 350 }, showGroupSelector: false }),
+  w({ type: 'system.moduleStore', title: 'Module Store', description: 'Browse, install and toggle modules', locked: true, icon: Package, category: 'system', defaultSize: { width: 700, height: 550 }, showGroupSelector: false }),
+  w({ type: 'system.docs', title: 'API & Agents', description: 'Driving the terminal via REST, CLI and MCP', icon: BookOpen, category: 'system', defaultSize: { width: 760, height: 600 }, showGroupSelector: false }),
+  w({ type: 'exchanges', title: 'Exchanges Diagnostic', description: 'Exchange diagnostics', icon: Globe, category: 'diagnostics', defaultSize: { width: 600, height: 500 }, showGroupSelector: false, dev: true }),
+  w({ type: 'markets', title: 'Markets Diagnostic', description: 'Market diagnostics', icon: Server, category: 'diagnostics', defaultSize: { width: 500, height: 450 }, showGroupSelector: false, dev: true }),
+  w({ type: 'pairs', title: 'Pairs Diagnostic', description: 'Trading-pair diagnostics', icon: TrendingUp, category: 'diagnostics', defaultSize: { width: 650, height: 550 }, showGroupSelector: false, dev: true }),
+  w({ type: 'dataProviderDebug', title: 'Data Provider Debug', description: 'Raw provider internals', icon: Bug, category: 'diagnostics', defaultSize: { width: 700, height: 500 }, showGroupSelector: false, dev: true }),
+];
+
+/** The legacy camelCase alias of the order book: rendered from saved layouts, not offered in the menu. */
+export const ALIASES: Readonly<Record<string, string>> = { orderBook: 'orderbook' };
+
+export function widgetInfo(type: string): WidgetInfo | undefined {
+  const t = ALIASES[type] ?? type;
+  return BUILTIN_WIDGETS.find((x) => x.type === t);
+}
+
+/**
+ * The widgets the add menu offers: built-ins of this build (dev-only ones in
+ * dev builds), minus those the user switched off in the Module Store. The
+ * locked Module Store is never off.
+ */
+export function offeredWidgets(opts: { off: readonly string[]; dev: boolean }): WidgetInfo[] {
+  const off = new Set(opts.off);
+  return BUILTIN_WIDGETS.filter((x) => (opts.dev || !x.dev) && (x.locked || !off.has(x.type)));
+}

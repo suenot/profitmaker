@@ -62,6 +62,20 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `dataProviderDebug` | Data Provider Debug | diagnostics | 700×500 | no | no | no | — | dev builds only | React |
 | `orderBook` | Order Book | system | 500×650 | yes | yes | yes | — | legacy camelCase alias of `orderbook`, registered after the built-ins, not in the add menu | React |
 
+## Shell
+
+| Behavior | Where it is proved | Status |
+|---|---|---|
+| Dashboard tabs: switch, rename on double click (Enter or blur saves, Esc cancels), close, add; the URL hash follows the tab | browser smoke of 3.23.0 | Solid (3.23.0) |
+| Add-widget menu on right click: public, private, modules, diagnostics submenu, Module Store and API & Agents entries | `shell.test.tsx`, browser smoke | Solid (3.23.0) |
+| Status bar: clock in the chosen zone, connection pill with ping, zone toggle | browser smoke | Solid (3.23.0) |
+| Notifications: toasts and the history panel | browser smoke | Solid (3.23.0) |
+| Appearance menu and settings panel | `appearance.test.ts`, browser smoke | Solid (3.23.0) |
+| Sign-in chip: identities, switch, add login, log out | `sessions.test.ts` | Solid (3.23.0) |
+| Server gate: connecting screen, connection form, backend-down and token banners | browser smoke | Solid (3.23.0) |
+| "Manage accounts" (exchange accounts drawer) and the balance footer | needs the account widgets | React (Phase 4, batch B) |
+| Widget frames with window controls | Phase 3 | React (frames without controls in 3.23.0) |
+
 ## Widget settings
 
 | Widget | Settings | Status |
@@ -81,16 +95,16 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 
 | Setting | Where | Stored in | Status |
 |---|---|---|---|
-| Theme and mode | Appearance | `appearance.v2` (reads the legacy `themeId` and `theme`) | React |
-| Film grain texture, reset to defaults | Appearance | `appearance.v2` | React |
-| Time zone | status bar | `tz` | React |
+| Theme and mode | Appearance | `appearance.v2` (reads the legacy `themeId` and `theme`) | Changed (3.23.0): palettes come from the themes catalog (kind `terminal`: Graphite, Onyx, Gold, Dusk, Ladder); Gold and Dusk gained light palettes; saved React palette ids map to them |
+| Film grain texture, reset to defaults | Appearance | `appearance.v2` | Solid (3.23.0) |
+| Time zone | status bar | `tz` | Solid (3.23.0) |
 | Time unit (µs or ms) | REST request log | `profitmaker.timeUnit` | React |
 | Built-in widgets switched off | Module Store | server setting `builtinWidgets.disabled` (not browser storage) | React |
 | Modules switched off | Module Store | server setting `modules.disabled` (not browser storage) | React |
 | Admin token for installing modules | Module Store | `pm.modules-admin-token` | React |
 | AssetFeed API key and period in days | AssetFeed Mentions | `profitmaker.assetfeed.apiKey`, `profitmaker.assetfeed.days` | React |
-| Right-click hint, dismissed | first right click | `rightClickInfoDismissed` | React |
-| Cookie consent | banner | `cookie-consent` | React |
+| Right-click hint, dismissed | first right click | `rightClickInfoDismissed` | Solid (3.23.0) |
+| Cookie consent | banner | `cookie-consent` | Solid (3.23.0) |
 
 ## Hotkeys
 
@@ -149,7 +163,7 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 
 | # | React client | SolidJS client | Proof | Status |
 |---|---|---|---|---|
-| 1 | Built-in widgets register before the first render, and the user's off-lists (`builtinWidgets.disabled`, `modules.disabled`) arrive later from the server. Until they arrive, a widget the user switched off can briefly show in the add menu; a sweep after modules load hides it again. | The add menu and the Module Store read the off-lists from the local IndexedDB copy at start, so the first render is already right. On a first visit, with no local copy yet, the menu lists widgets only after the server settings arrive. | unit test: an off-list in the local copy hides the widget on the first render | Changed (to do, Phase 2): the local copy is read at start since 3.20.0 (`user-settings`, test "user settings (parity fix 1)"); the add menu uses it in 3.23.0 |
+| 1 | Built-in widgets register before the first render, and the user's off-lists (`builtinWidgets.disabled`, `modules.disabled`) arrive later from the server. Until they arrive, a widget the user switched off can briefly show in the add menu; a sweep after modules load hides it again. | The add menu and the Module Store read the off-lists from the local IndexedDB copy at start, so the first render is already right. On a first visit, with no local copy yet, the menu lists widgets only after the server settings arrive. | unit test: an off-list in the local copy hides the widget on the first render | Changed (3.23.0): `packages/web/src/shell/shell.test.tsx`, "hides a widget switched off in the saved settings on the first render" |
 | 2 | The groups menu shows a group's account as its raw id (a UUID on the demo data). | The menu shows the account name; the id appears only when no known account matches it. | E2E `groups`, reference updated | Changed (to do, Phase 3) |
 | 3 | Place Order opens with "Amount must be greater than 0" before the user types anything. | A field shows its error once the user has edited it; Buy and Sell show every error of the form. | unit test and E2E `widgets/orderForm`, reference updated | Changed (to do, Phase 4, batch B) |
 | 4 | The default chart logs "[Chart] Failed to load initial data" and an exchanges-list error on load, and still shows candles. | The default dashboard opens with no console errors. The cause is found when the chart is ported. | E2E `default` fails on any console error in the SolidJS client | Changed (to do, Phase 4, batch A) |
