@@ -225,7 +225,6 @@ export const handlers: CommandHandlers = {
     }
   },
   'settings.set': async (ctx, i) => {
-    if (i.value === undefined) throw ContractError.of('BAD_REQUEST', 'value: Invalid input: a JSON value is required');
     await internalJson(ctx.caller, 'PUT', `/api/settings/${enc(i.key)}`, { value: i.value });
     return { value: { key: i.key, value: i.value } };
   },

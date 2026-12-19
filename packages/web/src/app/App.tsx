@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { For, Show, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { APP_VERSION } from '../lib/version';
 import type { AppState } from '../state';
@@ -42,7 +42,7 @@ export function App(props: { app: AppState; runtime: RuntimeStatus; serverUrl: s
           fallback={<p class="p-6 text-sm text-terminal-muted">No saved dashboards in this browser yet.</p>}
         >
           {(dashboard) => (
-            <For each={dashboard().widgets}>
+            <For each={dashboard().widgets.filter((w) => w.is_visible)}>
               {(w) => (
                 <section
                   class="absolute flex flex-col overflow-hidden rounded-md border border-terminal-border bg-terminal-widget"
@@ -72,16 +72,32 @@ export function App(props: { app: AppState; runtime: RuntimeStatus; serverUrl: s
       </footer>
 
       <Show when={props.runtime.state === 'ready' && props.runtime.reload}>
-        <div role="alertdialog" aria-modal="true" class="fixed inset-0 z-50 grid place-items-center bg-black/70">
-          <div class="max-w-sm rounded-lg border border-terminal-border bg-terminal-widget p-5 text-sm">
-            <p class="mb-4">The server was updated. Reload the page to keep working.</p>
-            <button type="button" class="rounded bg-terminal-accent px-3 py-1.5" onClick={() => location.reload()}>
-              Reload
-            </button>
-          </div>
-        </div>
+        <ReloadDialog />
       </Show>
     </div>
+  );
+}
+
+/** A native modal: focus moves in and stays, the page behind is inert. */
+function ReloadDialog() {
+  let dialog: HTMLDialogElement | undefined;
+  onSettled(() => {
+    if (dialog && !dialog.open) dialog.showModal?.();
+  });
+  return (
+    <dialog
+      ref={(el) => (dialog = el)}
+      aria-labelledby="reload-title"
+      class="m-auto max-w-sm rounded-lg border border-terminal-border bg-terminal-widget p-5 text-sm text-terminal-text backdrop:bg-black/70"
+      onCancel={(e) => e.preventDefault()}
+    >
+      <p id="reload-title" class="mb-4">
+        The server was updated. Reload the page to keep working.
+      </p>
+      <button type="button" autofocus class="rounded bg-terminal-accent px-3 py-1.5" onClick={() => location.reload()}>
+        Reload
+      </button>
+    </dialog>
   );
 }
 

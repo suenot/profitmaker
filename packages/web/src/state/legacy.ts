@@ -124,8 +124,12 @@ export function legacyGroup(v: unknown, version: number): Group | undefined {
 export async function migrateLegacyStorage(host: DocHost, stores: Stores, storage: Storage): Promise<LegacyReport | null> {
   if (await host.backend.getMeta(LEGACY_FLAG)) return null;
   const report: LegacyReport = { moved: [], dropped: 0, token_moved: false };
+  // A document already saved by this client (an earlier start whose flag
+  // write failed) is newer than the React data: leave it as it is.
+  const saved = await host.backend.getDocs(['workspace', 'groups', 'deals', 'connection', 'hotkeys', 'notifications', 'prefs']);
+  const fresh = (name: string) => !saved.has(name);
 
-  const dash = readPersisted(storage, LEGACY_KEYS.dashboards);
+  const dash = fresh('workspace') ? readPersisted(storage, LEGACY_KEYS.dashboards) : undefined;
   if (dash) {
     const list = Array.isArray(dash.state.dashboards) ? dash.state.dashboards : [];
     const dashboards: DashboardWithWidgets[] = [];
@@ -138,14 +142,14 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
     report.moved.push(LEGACY_KEYS.dashboards);
   }
 
-  const groups = readPersisted(storage, LEGACY_KEYS.groups);
+  const groups = fresh('groups') ? readPersisted(storage, LEGACY_KEYS.groups) : undefined;
   if (groups) {
     const list = Array.isArray(groups.state.groups) ? groups.state.groups.flatMap((g) => legacyGroup(g, groups.version) ?? []) : [];
     stores.groups.doc.replace({ groups: list, selected_group_id: pickSelected(list, str(groups.state.selectedGroupId)) });
     report.moved.push(LEGACY_KEYS.groups);
   }
 
-  const deals = readPersisted(storage, LEGACY_KEYS.deals);
+  const deals = fresh('deals') ? readPersisted(storage, LEGACY_KEYS.deals) : undefined;
   if (deals && Array.isArray(deals.state.deals)) {
     stores.deals.doc.replace({
       deals: deals.state.deals.filter((d) => isRow(d) && typeof d.id === 'string' && Array.isArray(d.trades)) as Deal[],
@@ -153,11 +157,12 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
     report.moved.push(LEGACY_KEYS.deals);
   }
 
-  const providers = readPersisted(storage, LEGACY_KEYS.providers);
+  const providers = fresh('connection') ? readPersisted(storage, LEGACY_KEYS.providers) : undefined;
   if (providers) {
     const all = isRow(providers.state.providers) ? Object.values(providers.state.providers) : [];
     const servers = all.filter((p): p is Row => isRow(p) && p.type === 'ccxt-server' && isRow(p.config));
-    const primary = servers.find((p) => p.id === 'primary-server') ?? servers[0];
+    // The React client used the connected server first, then primary-server.
+    const primary = servers.find((p) => p.status === 'connected') ?? servers.find((p) => p.id === 'primary-server') ?? servers[0];
     const config = (primary?.config ?? {}) as Row;
     const legacyFetch = isRow(providers.state.dataFetchSettings) ? providers.state.dataFetchSettings : {};
     stores.connection.doc.replace({
@@ -172,13 +177,13 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
     report.moved.push(LEGACY_KEYS.providers);
   }
 
-  const hotkeys = readPersisted(storage, LEGACY_KEYS.hotkeys);
+  const hotkeys = fresh('hotkeys') ? readPersisted(storage, LEGACY_KEYS.hotkeys) : undefined;
   if (hotkeys) {
     stores.hotkeys.doc.replace({ bindings: mergeBindings(hotkeys.state.bindings) });
     report.moved.push(LEGACY_KEYS.hotkeys);
   }
 
-  const notifications = readPersisted(storage, LEGACY_KEYS.notifications);
+  const notifications = fresh('notifications') ? readPersisted(storage, LEGACY_KEYS.notifications) : undefined;
   if (notifications && Array.isArray(notifications.state.notifications)) {
     const items = notifications.state.notifications
       .flatMap((n) => (isRow(n) ? (sanitizeNotification({ ...n, ts_us: us(n.timestamp) }) ?? []) : []))
@@ -226,13 +231,14 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
     prefsMoved = true;
     report.moved.push(LEGACY_KEYS.cookieConsent);
   }
-  if (prefsMoved) stores.prefs.doc.replace(prefs);
+  if (prefsMoved && fresh('prefs')) stores.prefs.doc.replace(prefs);
 
   if (storage.getItem(LEGACY_KEYS.syncImported)) {
     await host.backend.setMeta(SYNC_IMPORTED_FLAG, true);
     report.moved.push(LEGACY_KEYS.syncImported);
   }
 
+  // flush rejects when the documents could not be saved: no flag then, and the next start moves them again.
   await host.flush();
   await host.backend.setMeta(LEGACY_FLAG, { at_ts_us: Date.now() * 1000, moved: report.moved, dropped: report.dropped });
   return report;

@@ -132,6 +132,24 @@ describe('moving the React client state', () => {
     host.dispose();
   });
 
+  it('prefers the connected server and keeps documents saved before a failed flag write', async () => {
+    const storage = reactStorage();
+    storage.setItem(LEGACY_KEYS.providers, JSON.stringify({
+      state: { providers: {
+        'primary-server': { id: 'primary-server', type: 'ccxt-server', status: 'disconnected', config: { serverUrl: 'https://old.example.com' } },
+        other: { id: 'other', type: 'ccxt-server', status: 'connected', config: { serverUrl: 'https://live.example.com' } },
+      } },
+      version: 2,
+    }));
+    const backend = memoryBackend();
+    await backend.putDocs([['workspace', { v: 1, data: { dashboards: [], active_dashboard_id: null }, saved_ts_us: 0, tab: 't' }]]);
+    const { stores, host } = await initState({ backend, storage });
+    expect(stores.connection.state.server_url).toBe('https://live.example.com');
+    expect(stores.workspace.state.dashboards).toEqual([]);
+    expect(stores.groups.state.groups).toHaveLength(2);
+    host.dispose();
+  });
+
   it('starts empty when there is nothing to move', async () => {
     const { stores, legacy, host } = await initState({ backend: memoryBackend(), storage: reactStorageEmpty() });
     expect(legacy).toEqual({ moved: [], dropped: 0, token_moved: false });

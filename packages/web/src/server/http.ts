@@ -64,29 +64,49 @@ async function errorOf(res: Response): Promise<ApiError> {
   return new ApiError(code, message, res.status, res.status >= 500);
 }
 
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * The access token may travel only where nobody on the way can read it:
+ * https, a loopback server, or the page's own origin (a page served over
+ * plain HTTP already shares that channel).
+ */
+export function canSendToken(url: string, pageOrigin: string | undefined = globalThis.location?.origin): boolean {
+  const u = new URL(url);
+  return u.protocol === 'https:' || LOOPBACK.has(u.hostname) || u.origin === pageOrigin;
+}
+
 export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
+  const url = urlOf(target.baseUrl(), path, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', 'x-client-id': CLIENT_ID };
   const token = target.token();
-  if (token) headers.authorization = `Bearer ${token}`;
+  if (token) {
+    if (!canSendToken(url)) {
+      throw new ApiError('FORBIDDEN', `refusing to send the access token over plain HTTP to ${new URL(url).host}; use https`, 0, false);
+    }
+    headers.authorization = `Bearer ${token}`;
+  }
   if (body !== undefined) headers['content-type'] = 'application/json';
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout.signal]) : timeout.signal;
-  let res: Response;
+  // The deadline covers the body too: headers can arrive and the body stall.
   try {
-    res = await fetch(urlOf(target.baseUrl(), path, opts.query), {
+    const res = await fetch(url, {
       method,
       headers,
       signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    if (!res.ok) throw await errorOf(res);
+    return (await res.json()) as T;
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     if (opts.signal?.aborted) throw err;
     if (timeout.signal.aborted) throw new ApiError('TIMEOUT', 'the server did not answer in time', 0, true);
+    if (err instanceof SyntaxError) throw new ApiError('INTERNAL', 'the server answered something that is not JSON', 0, false);
     throw new ApiError('NETWORK', err instanceof Error ? err.message : 'the server cannot be reached', 0, true);
   } finally {
     clearTimeout(timer);
   }
-  if (!res.ok) throw await errorOf(res);
-  return (await res.json()) as T;
 }

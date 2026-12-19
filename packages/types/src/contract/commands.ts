@@ -64,7 +64,14 @@ const account = z.object({
 const limit = z.number().int().positive().max(1000).optional();
 const sinceUs = z.number().int().nonnegative().optional().describe('Start time, µs since the epoch.');
 const jsonObject = z.record(z.string(), z.unknown());
-const settingKey = z.string().min(1).max(200).describe('Setting key, e.g. builtinWidgets.disabled');
+const settingKey = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/, 'letters, digits and _ . : -, starting with a letter or digit')
+  .describe('Setting key, e.g. builtinWidgets.disabled');
+const settingValue = z
+  .unknown()
+  .refine((v) => v !== undefined && v !== null, 'a JSON value other than null is required; settings.delete removes a setting')
+  .describe('Any JSON value except null.');
 
 /** Answer of a command the open terminal page carried out. */
 export const uiResultSchema = z
@@ -466,7 +473,7 @@ export const COMMANDS = {
     name: 'settings.set',
     title: 'Set a setting',
     description: 'Set one terminal setting of the current user to a JSON value. Open pages apply it at once.',
-    input: z.object({ key: settingKey, value: z.unknown() }),
+    input: z.object({ key: settingKey, value: settingValue }),
     output: z.object({ key: z.string(), value: z.unknown() }),
     access: 'write',
     target: 'server',

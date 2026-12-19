@@ -21,8 +21,8 @@ export const settingsRoutes = new Elysia({ prefix: '/api/settings' })
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
     const rows = await repos.settings.list(user.id);
-    const result: Record<string, any> = {};
-    for (const row of rows) result[row.key] = row.value;
+    // fromEntries makes every key an own property, whatever its name.
+    const result: Record<string, any> = Object.fromEntries(rows.map((row) => [row.key, row.value]));
     return { success: true, data: result };
   })
 

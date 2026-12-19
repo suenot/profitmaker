@@ -159,6 +159,10 @@ describe('runCommand', () => {
     expect((await runCommand('settings.list', {}, req())).value).toEqual({ settings: { theme: 'dark', 'builtinWidgets.disabled': ['heatmap'] } });
     expect((await runCommand('settings.delete', { key: 'theme' }, req())).value).toEqual({ deleted: 'theme' });
     await expect(runCommand('settings.set', { key: 'theme' }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(runCommand('settings.set', { key: 'theme', value: null }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    for (const key of ['.', '..', '__proto__', 'a/b', '']) {
+      await expect(runCommand('settings.get', { key }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    }
   });
 
   it('the operator header goes only to operator commands', async () => {

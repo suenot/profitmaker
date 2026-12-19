@@ -4773,8 +4773,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$",
             "description": "Setting key, e.g. builtinWidgets.disabled"
           }
         },
@@ -4812,11 +4811,12 @@
         "properties": {
           "key": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$",
             "description": "Setting key, e.g. builtinWidgets.disabled"
           },
-          "value": {}
+          "value": {
+            "description": "Any JSON value except null."
+          }
         },
         "required": [
           "key",
@@ -4853,8 +4853,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$",
             "description": "Setting key, e.g. builtinWidgets.disabled"
           }
         },

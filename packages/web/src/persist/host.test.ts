@@ -135,6 +135,45 @@ describe('document host', () => {
     b.dispose();
   });
 
+  it('keeps documents pending when a write fails, and retries', async () => {
+    const inner = memoryBackend();
+    let refuse = true;
+    const backend: Backend = { ...inner, putDocs: async (e) => { if (refuse) throw new Error('quota'); await inner.putDocs(e); } };
+    const host = createDocHost({ backend, delayMs: 5 });
+    const board = host.define(boardSpec);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    board.update((d) => { d.title = 'kept'; });
+    await expect(host.flush()).rejects.toThrow('quota');
+    expect(host.pending()).toEqual(['board']);
+    refuse = false;
+    await tick(40); // the retry timer writes it
+    expect(host.pending()).toEqual([]);
+    expect((await inner.getDocs(['board'])).get('board')?.data).toMatchObject({ title: 'kept' });
+    warn.mockRestore();
+    host.dispose();
+  });
+
+  it('ignores another tab\'s version read while this tab changed the document', async () => {
+    const inner = memoryBackend();
+    const hub = memoryChannelHub();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const slowB: Backend = { ...inner, getDocs: async (n) => { await gate; return inner.getDocs(n); } };
+    const a = createDocHost({ backend: inner, channel: hub.open() });
+    const b = createDocHost({ backend: slowB, channel: hub.open() });
+    const boardA = a.define(boardSpec);
+    const boardB = b.define(boardSpec);
+    boardA.update((d) => { d.title = 'from A'; });
+    await a.flush();
+    await tick(5); // B got the message and is reading
+    boardB.update((d) => { d.title = 'from B'; });
+    release();
+    await tick(10);
+    expect(boardB.state.title).toBe('from B');
+    a.dispose();
+    b.dispose();
+  });
+
   it('round-trips through IndexedDB', async () => {
     const backend = await idbBackend('pm-test-roundtrip');
     const host = createDocHost({ backend });

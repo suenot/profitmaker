@@ -62,7 +62,7 @@ export interface DocHost {
   define<T extends object>(spec: DocSpec<T>): Doc<T>;
   /** Reads every defined document from the backend; call once before the first render. */
   load(): Promise<void>;
-  /** Writes the changed documents now. */
+  /** Writes the changed documents now; rejects when the backend refuses (they stay pending). */
   flush(): Promise<void>;
   /** Names of documents with changes not yet written. */
   pending(): string[];
@@ -97,6 +97,9 @@ export function createDocHost(opts: DocHostOptions): DocHost {
   let firstDirtyAt = 0;
   let writing: Promise<void> = Promise.resolve();
   let disposed = false;
+  /** Local changes per document, so a read from another tab can tell it went stale meanwhile. */
+  const localSeq = new Map<string, number>();
+  let failures = 0;
 
   const decode = (spec: DocSpec<object>, stored: StoredDoc | undefined): object | undefined => {
     if (!stored) return undefined;
@@ -119,13 +122,19 @@ export function createDocHost(opts: DocHostOptions): DocHost {
     const wait = Math.max(0, Math.min(delayMs, firstDirtyAt + maxDelayMs - t));
     timer = setTimeout(() => {
       timer = null;
-      void flush();
+      flushQuietly();
     }, wait);
   };
 
   const markDirty = (name: string) => {
     dirty.add(name);
+    localSeq.set(name, (localSeq.get(name) ?? 0) + 1);
     schedule();
+  };
+
+  /** A timer or page-hide write: a failure is already logged and kept pending. */
+  const flushQuietly = () => {
+    flush().catch(() => undefined);
   };
 
   async function writeNow(): Promise<void> {
@@ -143,9 +152,24 @@ export function createDocHost(opts: DocHostOptions): DocHost {
     });
     try {
       await backend.putDocs(batch);
+      failures = 0;
       channel?.post({ type: 'docs', names, tab: tabId });
     } catch (err) {
-      console.warn('[persist] could not save the terminal state; it stays in this tab', err);
+      // Keep the documents pending (newer edits are already in dirty) and try
+      // again later, waiting longer after each failure.
+      for (const n of names) dirty.add(n);
+      failures++;
+      console.warn('[persist] could not save the terminal state; it stays in this tab and is retried', err);
+      if (!disposed && !timer) {
+        timer = setTimeout(
+          () => {
+            timer = null;
+            flushQuietly();
+          },
+          Math.min(30_000, delayMs * 2 ** failures),
+        );
+      }
+      throw err;
     }
   }
 
@@ -155,19 +179,22 @@ export function createDocHost(opts: DocHostOptions): DocHost {
       timer = null;
     }
     // One write at a time, in order: a later flush waits for the one in flight.
-    writing = writing.then(writeNow, writeNow);
-    return writing;
+    const next = writing.then(writeNow, writeNow);
+    writing = next.catch(() => undefined);
+    return next;
   }
 
   async function onMessage(message: DocsMessage): Promise<void> {
     if (message.tab === tabId || disposed) return;
     const names = message.names.filter((n) => entries.has(n) && !dirty.has(n));
     if (!names.length) return;
+    const seqAtRead = new Map(names.map((n) => [n, localSeq.get(n) ?? 0]));
     const stored = await backend.getDocs(names);
     const applied: string[] = [];
     for (const name of names) {
       const entry = entries.get(name);
-      if (!entry || dirty.has(name)) continue;
+      // Changed here while reading (saved or not): this tab's version is newer.
+      if (!entry || dirty.has(name) || (localSeq.get(name) ?? 0) !== seqAtRead.get(name)) continue;
       const data = decode(entry.spec, stored.get(name));
       if (data) {
         apply(entry, data);
@@ -225,9 +252,9 @@ export function createDocHost(opts: DocHostOptions): DocHost {
       return () => remoteListeners.delete(fn);
     },
     flushOnHide(target = window) {
-      const onHide = () => void flush();
+      const onHide = () => flushQuietly();
       const onVisibility = () => {
-        if (target.document?.visibilityState === 'hidden') void flush();
+        if (target.document?.visibilityState === 'hidden') flushQuietly();
       };
       target.addEventListener('pagehide', onHide);
       target.document?.addEventListener('visibilitychange', onVisibility);

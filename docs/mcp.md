@@ -104,7 +104,7 @@ down. Agents can branch on the code.
 | `account_my_trades` | `account my-trades` | read | `account_id`, `exchange`, market?, provider?, symbol?, since_us?, limit? | Get the fills of a central exchange account, oldest first. Needs an SSO sign-in. |
 | `settings_list` | `settings list` | read | — | List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store). |
 | `settings_get` | `settings get` | read | `key` | Get one terminal setting of the current user. value is null when it was never set and has no default. |
-| `settings_set` | `settings set` | write | `key`, value? | Set one terminal setting of the current user to a JSON value. Open pages apply it at once. |
+| `settings_set` | `settings set` | write | `key`, `value` | Set one terminal setting of the current user to a JSON value. Open pages apply it at once. |
 | `settings_delete` | `settings delete` | write | `key` | Remove one terminal setting of the current user, so its default applies again. |
 | `providers_list` | `providers list` | read | — | List the data providers of the server with their capabilities and health. Pass an id as provider to market commands to pin it. |
 | `modules_search` | `modules search` | read | `query` | Search npm for installable Profitmaker modules (packages with the profitmaker-module keyword). |
