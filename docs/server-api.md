@@ -493,7 +493,10 @@ preferred body shape carries **no secrets**:
   `live`, the mode its page loaded in (`demo` in `/health`). On `createOrder`,
   `cancelOrder`, `setLeverages` and `transfer` the server answers `409` when it
   now runs in the other mode, and `400` for any other value. A call without the
-  header (CLI, MCP, scripts, a page that could not read the mode) is not checked.
+  header (CLI, MCP, scripts) is not checked. The terminal makes no market-data or
+  trading call to a server before it has read that server's mode, so its orders,
+  cancels, leverage changes and transfers always carry the header, unless the
+  server is too old to report a mode.
 
 | Endpoint | Body | Description |
 |----------|------|-------------|

@@ -10,7 +10,9 @@ import { EXPECT_MODE_HEADER, type ServerMode } from '@profitmaker/types';
  * answer: a later answer does not change it, because the page still shows what
  * it loaded. A server too old to report its mode is remembered as such, and the
  * page sends it no header. A read that fails is not remembered, so the next call
- * reads again.
+ * reads again. Market data, account calls and orders through the server
+ * provider wait for this read, so what a page shows and what it sends belong to
+ * the mode it read.
  */
 
 const HEALTH_TIMEOUT_MS = 5_000;

@@ -249,14 +249,15 @@ export function buildBackendModuleContext(
     },
     providers: {
       register: (factory) => {
-        if (!granted.has('provider')) {
-          throw new ModulePermissionError(id, 'provider', 'ctx.providers.register()');
-        }
         // A demo server trades on paper only. A module provider would receive the
         // keys of the requests it serves and could reach a real exchange with them,
-        // so on a demo server the demo provider is the only one (#201).
+        // so on a demo server the demo provider is the only one, whatever the
+        // module's permissions (#201).
         if (isDemoMode()) {
           throw Object.assign(new Error('ctx.providers.register() is not available in demo mode'), { name: 'NotSupported' });
+        }
+        if (!granted.has('provider')) {
+          throw new ModulePermissionError(id, 'provider', 'ctx.providers.register()');
         }
         providerRegistry.register(factory, id);
         registeredProviderIds.add(factory.id);

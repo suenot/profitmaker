@@ -76,10 +76,12 @@ describe('module context permissions (#101)', () => {
     expect(providerRegistry.register).toHaveBeenCalledWith(factory, 'demo');
   });
 
-  it('refuses provider registration in demo mode, so no request keys reach a module (#201)', () => {
-    vi.mocked(isDemoMode).mockReturnValueOnce(true);
+  it('refuses provider registration in demo mode whatever the permissions, so no request keys reach a module (#201)', () => {
+    vi.mocked(isDemoMode).mockReturnValueOnce(true).mockReturnValueOnce(true);
     const factory = { id: 'rust-feed' } as unknown as ServerProviderFactory;
     expect(() => build(['provider']).ctx.providers.register(factory)).toThrow(/demo mode/);
+    // Without the permission it is the same refusal, not a permission error.
+    expect(() => build([]).ctx.providers.register(factory)).toThrow(/demo mode/);
     expect(providerRegistry.register).not.toHaveBeenCalled();
   });
 

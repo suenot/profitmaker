@@ -130,11 +130,12 @@ exchange. `/health` reports
 - **Mode switch.** The terminal's exchange calls carry the mode its page loaded
   in (`X-Profitmaker-Expect-Mode`, read from `/health`). After a restart in the
   other mode, either way, the server refuses that page's orders, cancels,
-  leverage changes and transfers (409) until the page is reloaded. This needs a
-  page that has read the server's mode: the terminal reads the mode of its main
-  server before it opens, and of every other server in the background, asking
-  again every 30 seconds while the read fails. Until then the page sends no
-  mode and the server checks nothing, as with the CLI, MCP and scripts. Servers
+  leverage changes and transfers (409) until the page is reloaded. The terminal
+  reads the mode of its main server before it opens, and of every other server
+  before its first request or stream to it: until the read succeeds, that server
+  gets no exchange call and no market-data stream, and each new request reads
+  again. So the prices a page shows and the orders it sends belong to one mode.
+  The CLI, MCP and scripts send no mode, and the server does not check them. Servers
   before 3.14.0 have no demo mode and ignore the header, so a demo server is
   never rolled back past 3.14.0 ([Demo mode in Docker](docker.md#demo-mode)).
   Their `/health` names no mode, and a page keeps that answer: after such a
