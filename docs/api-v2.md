@@ -53,7 +53,7 @@ Account routes need an SSO sign-in: the server fetches the keys of `account_id` 
 
 ```text
 client                                   server
-                                          {op:"hello", server_version, contract_version}
+                                          {op:"hello", server_version, contract_version, connection_id}
 {op:"auth", token}                    ->  {op:"authenticated", user_id}
 {op:"subscribe", id:"1", channel:{exchange, market, symbol, type, timeframe?, provider?}}
                                       ->  {op:"subscribed", id:"1", topic, provider, transport, interval_ms}
@@ -63,6 +63,7 @@ client                                   server
 {op:"resync", topic}                  ->  {op:"book_snapshot", topic, seq, data}
 {op:"unsubscribe", topic}             ->  {op:"unsubscribed", topic}
 {op:"ping", id?}                      ->  {op:"pong", id?}
+{op:"command", id, name, input}       ->  {op:"command:result", id, ok, result | error}
                                           {op:"state:changed", event}      (signed in)
                                           {op:"ui:command", command_id, type, payload}
 {op:"ui:result", command_id, ok, error?, data?}
@@ -75,6 +76,16 @@ client                                   server
 - **Push and pull.** A provider that streams (ccxt pro, the demo venue, remote providers) pushes. One that cannot, or an exchange without the watch method, is polled at the old client cadence: trades 1 s, candles 5 s, order book 0.5 s, ticker 10 min. `subscribed` names the transport.
 - **Failures.** A failing source fails over to the next provider that serves the topic, then retries with a pause that doubles from 1 s to 60 s (`status` messages). A symbol nobody lists or a type nobody streams ends the topic with a fatal `error`.
 - **Origin.** A browser origin outside `ALLOWED_ORIGINS` gets 403 before the upgrade.
+
+## Commands
+
+Every action a page, an agent or a script can take is a command of the catalog in `@profitmaker/types/contract` (`COMMANDS`): dashboards, widgets, groups, market and account reads, providers, modules, runtime and the live page. Each has a zod input and output, an access level (`read`, `write`, `trade`) and a target (`server`, or `ui` when the open page carries it out).
+
+- `GET /api/v2/commands` lists the catalog with JSON Schemas (also `docs/contracts/v1/commands.json`).
+- `POST /api/v2/commands/:name` runs one: the body is the input, the answer is the output. Errors are the usual `{ error }` with a code; `NO_UI_CLIENT` (503) when a `ui` command finds no open page.
+- On the stream, `{op:"command", id, name, input}` runs one for a signed-in socket and answers `{op:"command:result", id, ok, result | error}`. The `state:changed` events it causes carry the socket's `connection_id` (from `hello`) as `origin`.
+
+State commands run the v1 routes in-process, so their checks and events stay in one place; their answers are contract objects (snake_case, `*_ts_us`). The [MCP server](mcp.md) and the [CLI](cli.md) are built from the same catalog. Every signed-in caller has `read` and `write`; `trade` is granted to nobody yet.
 
 ## Providers
 

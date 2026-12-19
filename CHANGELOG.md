@@ -6,6 +6,18 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.18.0] - 2026-12-19
+
+### Added
+- One command catalog (#216) in `@profitmaker/types/contract`: 39 commands for dashboards, widgets, groups, market and account reads, providers, modules, runtime and the live page, each described once with its input and output schema, access level and target. `POST /api/v2/commands/:name` runs any of them and `GET /api/v2/commands` lists them with JSON Schemas (also in `docs/contracts/v1/commands.json`); the stream runs them too (`command` message), so a page can use one socket for data and actions. State commands go through the same checks and `state:changed` events as before, and answer contract objects with microsecond times.
+- New commands: delete a group, symbols of a market, trading rules of a symbol, futures stats, account balances, orders, positions and fills, and the runtime info.
+
+### Changed
+- MCP server 2.0 (`@profitmaker/mcp`) on MCP SDK v2 (`@modelcontextprotocol/server` 2.6, spec 2026-07-28) instead of `@modelcontextprotocol/sdk` 1.x. Its tools are built from the catalog with input and output schemas, structured results and read-only and destructive hints, and each calls the server's command endpoint. Tool names follow the catalog and inputs are snake_case; `docs/mcp.md` has the table of renames, and its tool reference is generated from the catalog. Errors name the server's code, such as `NO_UI_CLIENT` when no terminal page is open.
+- CLI 2.0: subcommands come from the same catalog (`profitmaker market ticker`, `profitmaker groups set-context`), flags are kebab-case of snake_case fields, and `null` clears a field.
+- Contract 1.1.0: the stream's `command` and `command:result` messages, `connection_id` in `hello`, the `NO_UI_CLIENT` error code, and the dashboard, widget and group schemas.
+- The hosted server reports `cloud` in `GET /api/runtime` (`PROFITMAKER_MODE` in `docker-compose.prod.yml`).
+
 ## [3.17.0] - 2026-12-19
 
 ### Added

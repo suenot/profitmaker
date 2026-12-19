@@ -24,7 +24,7 @@ memory for one request, never on disk. See [Security](security.md).
 
 Every exchange CCXT supports for market data, more than 100. Trading support
 depends on what CCXT implements for that exchange.
-`marketdata_list_exchanges` (MCP) or `profitmaker marketdata list-exchanges`
+`market_exchanges` (MCP) or `profitmaker market exchanges`
 prints the list your server can serve.
 
 ## The terminal shows a yellow "needs an access token" banner

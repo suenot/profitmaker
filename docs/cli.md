@@ -1,9 +1,11 @@
 # Profitmaker CLI
 
-`profitmaker` is a shell command for driving a running terminal — the same
-command registry the [MCP server](mcp.md) exposes to agents, behind
-`profitmaker <domain> <verb> --flags`. Humans and scripts use the CLI; AI agents
-use MCP; both share one implementation so behaviour never drifts.
+`profitmaker` is a shell command for driving a running terminal. It is the
+command catalog of `@profitmaker/types/contract`, the one the [MCP server](mcp.md)
+exposes to agents, behind `profitmaker <domain> <verb> --flags`: the command
+`widgets.listTypes` is `profitmaker widgets list-types`. Every subcommand calls
+`POST /api/v2/commands/:name`, so the server runs it exactly as for MCP and the
+web client.
 
 ## Setup
 
@@ -34,10 +36,10 @@ scripts.
 
 Flags come straight from each command's input schema:
 
-- `--kebab-case` for `camelCase` fields (e.g. `--dashboard-id`).
-- booleans are presence flags (`--is-default`); everything else takes a value.
-- values that look like JSON are parsed, so objects/arrays/numbers work:
-  `--position '{"x":20,"y":80,"width":700,"height":420}'`.
+- `--kebab-case` for `snake_case` fields (`dashboard_id` is `--dashboard-id`).
+- booleans take `true` or `false`, and a bare flag is true (`--is-default`); everything else takes a value.
+- values that look like JSON are parsed, so objects, arrays and numbers work:
+  `--position '{"x":20,"y":80,"width":700,"height":420}'`; `null` clears a field (`--group-id null`).
 
 ### Examples
 
@@ -53,7 +55,7 @@ profitmaker widgets add --dashboard-id "$DASH" --type chart \
   --position '{"x":20,"y":80,"width":700,"height":420}' --group-id "$GROUP"
 
 # Live data
-profitmaker marketdata get-ticker --exchange bybit --symbol BTC/USDT
+profitmaker market ticker --exchange bybit --symbol BTC/USDT
 
 # Drive the open UI (needs a browser connected to the same server)
 profitmaker dashboards set-active --dashboard-id "$DASH"
@@ -61,12 +63,10 @@ profitmaker ui set-widget-settings --widget-id "$W" --widget-type chart \
   --settings '{"timeframe":"5m"}'
 
 # Retarget every widget on the group at once
-profitmaker groups set-group-context --group-id "$GROUP" --trading-pair ETH/USDT
+profitmaker groups set-context --group-id "$GROUP" --trading-pair ETH/USDT
 ```
 
-See [mcp.md](mcp.md#tool-reference) for the full list of commands (the CLI verbs
-are the tool names with `_` → ` `, e.g. `dashboards_set_active` →
-`dashboards set-active`).
+[mcp.md](mcp.md#tool-reference) lists every command with its CLI form.
 
 ## Extra commands
 
@@ -83,7 +83,7 @@ are the tool names with `_` → ` `, e.g. `dashboards_set_active` →
 through the CLI binary and asserts every step (create dashboard + group +
 chart/orderbook/trades, live ticker/candles, providers list, `ui:command`
 set-active + chart timeframe, group retarget to ETH/USDT, move/resize,
-`get_ui_state`, remove):
+`ui get-state`, remove, group delete):
 
 ```bash
 PROFITMAKER_URL=http://localhost:3001 PROFITMAKER_TOKEN=test-token \

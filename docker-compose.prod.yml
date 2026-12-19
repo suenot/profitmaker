@@ -2,7 +2,7 @@
 # Every ${VAR} below comes from .env on the server, never committed:
 #   required: POSTGRES_PASSWORD, API_TOKEN
 #   trading via central accounts: AUTH_INTERNAL_SECRET (absent: accountId trading answers 503)
-#   optional: ALLOWED_ORIGINS, USAGE_METERING_ENABLED, LISTINGAPIS_API_KEY, MODULES_ADMIN_TOKEN,
+#   optional: ALLOWED_ORIGINS, USAGE_METERING_ENABLED, PROFITMAKER_MODE, LISTINGAPIS_API_KEY, MODULES_ADMIN_TOKEN,
 #             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
 # Routing: https://profitmaker-api.marketmaker.cc → :3001 (REST + static client),
 #          same host /socket.io → :3002 (Socket.IO). Client provider config:
@@ -42,6 +42,8 @@ services:
       - AUTH_INTERNAL_URL=https://auth.marketmaker.cc
       - AUTH_INTERNAL_SECRET=${AUTH_INTERNAL_SECRET}
       - USAGE_METERING_ENABLED=${USAGE_METERING_ENABLED:-0}
+      # Where the server runs, reported by GET /api/runtime: the hosted terminal is cloud.
+      - PROFITMAKER_MODE=${PROFITMAKER_MODE:-cloud}
       - PROFITMAKER_DEMO=${PROFITMAKER_DEMO:-}
       - PROFITMAKER_DEMO_SEED=${PROFITMAKER_DEMO_SEED:-}
       - PROFITMAKER_DEMO_NOW=${PROFITMAKER_DEMO_NOW:-}

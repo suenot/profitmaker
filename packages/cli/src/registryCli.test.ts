@@ -44,12 +44,12 @@ afterEach(() => {
 describe('CLI boolean flags (#120)', () => {
   it('sets an optional boolean to false', async () => {
     await run('dashboards', 'update', '--dashboard-id', 'd1', '--is-default', 'false');
-    expect(seen).toEqual([{ method: 'PUT', url: 'http://x/api/dashboards/d1', body: { isDefault: false } }]);
+    expect(seen).toEqual([{ method: 'POST', url: 'http://x/api/v2/commands/dashboards.update', body: { dashboard_id: 'd1', is_default: false } }]);
   });
 
   it('reads a bare flag as true', async () => {
     await run('dashboards', 'update', '--dashboard-id', 'd1', '--is-default');
-    expect(seen[0].body).toEqual({ isDefault: true });
+    expect(seen[0].body).toEqual({ dashboard_id: 'd1', is_default: true });
   });
 
   it('keeps a schema-required boolean required', async () => {
@@ -60,7 +60,30 @@ describe('CLI boolean flags (#120)', () => {
   it('refuses a value that is not a boolean', async () => {
     await run('dashboards', 'update', '--dashboard-id', 'd1', '--is-default', 'maybe');
     expect(seen).toEqual([]);
-    expect(stderr).toContain('isDefault');
+    expect(stderr).toContain('is_default');
     expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('CLI from the command catalog (#216)', () => {
+  it('names subcommands after the catalog and parses JSON values', async () => {
+    await run('widgets', 'add', '--dashboard-id', 'd1', '--type', 'chart', '--position', '{"x":1,"y":2,"width":300,"height":200}');
+    expect(seen[0]).toEqual({
+      method: 'POST',
+      url: 'http://x/api/v2/commands/widgets.add',
+      body: { dashboard_id: 'd1', type: 'chart', position: { x: 1, y: 2, width: 300, height: 200 } },
+    });
+  });
+
+  it('fills defaults and keeps camelCase verbs as kebab-case', async () => {
+    await run('market', 'ticker', '--exchange', 'binance', '--symbol', 'BTC/USDT');
+    await run('widgets', 'list-types');
+    expect(seen.map((s) => s.url)).toEqual(['http://x/api/v2/commands/market.ticker', 'http://x/api/v2/commands/widgets.listTypes']);
+    expect(seen[0].body).toEqual({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' });
+  });
+
+  it('sends null to clear a field', async () => {
+    await run('widgets', 'update', '--widget-id', 'w1', '--group-id', 'null');
+    expect(seen[0].body).toEqual({ widget_id: 'w1', group_id: null });
   });
 });
