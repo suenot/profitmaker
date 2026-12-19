@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BackendGate from './BackendGate';
 import { expectedServerMode, forgetServerModes } from '../services/serverMode';
 import { useDataProviderStore } from '../store/dataProviderStore';
+import { clearAllSessions, upsertSession } from '../services/sessionManager';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -74,6 +75,7 @@ afterEach(() => {
   container.remove();
   useDataProviderStore.setState(initial, true);
   forgetServerModes();
+  clearAllSessions();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -211,5 +213,35 @@ describe('BackendGate checks a blocked server again until it can open (#201)', (
     await settle();
     expect(terminalShown()).toBe(true);
     expect(expectedServerMode(SERVER)).toBe('live');
+  });
+});
+
+/** An unsigned JWT that expires in an hour: enough for the session store, which only decodes it. */
+function jwt(sub: string): string {
+  const part = (value: object): string => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_');
+  return `${part({ alg: 'none', typ: 'JWT' })}.${part({ sub, exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
+}
+
+const bannerShown = (): boolean => (container.textContent ?? '').includes('The server needs an access token');
+
+describe('BackendGate hides the access-token banner once an SSO session lands (#204)', () => {
+  it('shows the banner after a rejected auth check and hides it when a fresh sign-in lands', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === `${SERVER}/health`
+          ? new Response(JSON.stringify({ status: 'ok', demo: false }), { status: 200 })
+          : new Response(JSON.stringify({ error: 'Access token required' }), { status: 401 }),
+      ),
+    );
+    await renderGate();
+    expect(terminalShown()).toBe(true);
+    expect(bannerShown()).toBe(true);
+
+    act(() => {
+      upsertSession(jwt('sso-user'), { userId: 'sso-user', email: 'user@example.test', username: null, roles: {} });
+    });
+    await settle();
+    expect(bannerShown()).toBe(false);
   });
 });
