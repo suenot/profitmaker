@@ -3,6 +3,7 @@ import { useDataProviderStore } from '../store/dataProviderStore';
 import ConnectionScreen from './ConnectionScreen';
 import { resolveServerToken } from '../modules/api';
 import { getSsoToken } from '../services/ssoClient';
+import { learnServerMode } from '../services/serverMode';
 
 type GateStatus = 'checking' | 'connected' | 'unreachable';
 
@@ -62,11 +63,24 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     }
   }, [serverUrl]);
 
+  // Learn the mode (demo or live) of every server this page talks to, once
+  // each: requests carry it, and a server restarted in the other mode refuses
+  // this page's trading until it is reloaded (#201).
+  useEffect(() => {
+    for (const provider of Object.values(providers)) {
+      const url = (provider?.config as { serverUrl?: string } | undefined)?.serverUrl;
+      if (provider?.type === 'ccxt-server' && url) void learnServerMode(url);
+    }
+  }, [providers]);
+
   // Initial gate check (re-runs whenever the server URL changes).
   useEffect(() => {
     let cancelled = false;
     setStatus('checking');
     checkHealth().then(async (ok) => {
+      if (cancelled) return;
+      // The terminal can trade as soon as it renders, so learn the mode first.
+      if (ok && serverUrl) await learnServerMode(serverUrl);
       if (cancelled) return;
       setStatus(ok ? 'connected' : 'unreachable');
       setRuntimeDisconnected(false);
@@ -78,7 +92,7 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [checkHealth, checkAuth]);
+  }, [checkHealth, checkAuth, serverUrl]);
 
   // Runtime poll once connected.
   useEffect(() => {
@@ -86,12 +100,14 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     pollRef.current = setInterval(async () => {
       const ok = await checkHealth();
       setRuntimeDisconnected(!ok);
+      // Retries a mode probe that failed; does nothing once the mode is known.
+      if (ok && serverUrl) void learnServerMode(serverUrl);
     }, RUNTIME_POLL_MS);
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
       pollRef.current = null;
     };
-  }, [status, checkHealth]);
+  }, [status, checkHealth, serverUrl]);
 
   if (status === 'checking') {
     return (

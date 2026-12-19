@@ -489,6 +489,11 @@ preferred body shape carries **no secrets**:
 - **Legacy inline path** (still supported transitionally): omit `accountId` and
   pass `config.apiKey`/`secret`/`password` inline. Without keys the call returns
   `400` (`"API credentials required"`).
+- **Mode check (#201).** The terminal sends `X-Profitmaker-Expect-Mode: demo` or
+  `live`, the mode its page loaded in (`demo` in `/health`). On `createOrder`,
+  `cancelOrder`, `setLeverages` and `transfer` the server answers `409` when it
+  now runs in the other mode, and `400` for any other value. A call without the
+  header (CLI, MCP, scripts, a page that could not read the mode) is not checked.
 
 | Endpoint | Body | Description |
 |----------|------|-------------|
@@ -573,7 +578,7 @@ bun db:studio    # Open Drizzle Studio GUI
 | `403` | Invalid token / not your resource |
 | `404` | Resource not found |
 | `408` | Request timeout (proxy) |
-| `409` | Conflict (e.g. email already registered) |
+| `409` | Conflict (e.g. email already registered, or a trading call from a page loaded in the other server mode) |
 | `500` | Server error |
 | `503` | No UI client connected (ui:command) |
 | `504` | ui:command timed out waiting for a client ack |

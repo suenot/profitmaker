@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { EXPECT_MODE_HEADER } from '@profitmaker/types';
+import { forgetServerModes, learnServerMode } from '../../services/serverMode';
 import { createCCXTServerProvider } from './ccxtServerProvider';
 import type { CCXTServerProvider } from '../../types/dataProviders';
 import type { AccountRef } from '@profitmaker/types';
@@ -75,11 +77,11 @@ const makeProvider = (): CCXTServerProvider => ({
  * data} envelope so makeRequest resolves. Returns an accessor for the last body.
  */
 function stubFetchCapture() {
-  const calls: Array<{ url: string; body: any }> = [];
+  const calls: Array<{ url: string; body: any; headers: Record<string, string> }> = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: any) => {
-      calls.push({ url, body: JSON.parse(init.body) });
+      calls.push({ url, body: JSON.parse(init.body), headers: init.headers });
       return { ok: true, status: 200, json: async () => ({ success: true, data: { ok: true } }) };
     }) as unknown as typeof fetch,
   );
@@ -198,5 +200,31 @@ describe('proxy fetchTrades forwards the trades variant (#85)', () => {
     expect(tradeCalls).toHaveLength(2);
     expect(tradeCalls[0].body).toMatchObject({ symbol: 'BTC/USDT', limit: 50, params: { fetchTradesMethod: 'publicGetTrades' } });
     expect('params' in tradeCalls[1].body).toBe(false);
+  });
+});
+
+describe('the mode this page loaded in (#201)', () => {
+  const ref: AccountRef = { accountId: 'cred-1', want: 'trade' };
+  const order = { exchange: 'binance', symbol: 'BTC/USDT', type: 'limit', side: 'buy', amount: 1, price: 100, market: 'spot' } as const;
+  afterEach(() => forgetServerModes());
+
+  test('goes with every request once the server reported it', async () => {
+    await learnServerMode('http://localhost:3001/', async () => new Response(JSON.stringify({ status: 'ok', demo: true })));
+    const calls = stubFetchCapture();
+    const provider = createCCXTServerProvider(makeProvider());
+
+    await provider.trading.createOrder(ref, order);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers[EXPECT_MODE_HEADER]).toBe('demo');
+  });
+
+  test('is left out while the server has not reported it', async () => {
+    const calls = stubFetchCapture();
+    const provider = createCCXTServerProvider(makeProvider());
+
+    await provider.trading.createOrder(ref, order);
+
+    expect(calls[0].headers).not.toHaveProperty(EXPECT_MODE_HEADER);
   });
 });

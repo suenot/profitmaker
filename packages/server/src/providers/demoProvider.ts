@@ -222,8 +222,9 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
   // A stream follows whichever paper account the venue holds now.
   const currentAccount = (): PaperAccount => venue.account(config.exchangeId, identity);
   // A request keeps the paper account it started on. If the venue drops that account
-  // mid-request (a long leverage batch on a busy server), the rest of the request is
-  // refused instead of writing to the fresh account that replaced it.
+  // mid-request, the rest of the request is refused instead of writing to the fresh
+  // account that replaced it. Paper writes do not pause (leverageWriteDelayMs is 0), so
+  // a leverage batch ends before another request can drop its account: this is a net.
   let bound: PaperAccount | undefined;
   const account = (): PaperAccount => {
     if (bound === undefined) return (bound = currentAccount());
@@ -278,6 +279,9 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
   };
 
   const trading: ServerProviderTrading = {
+    // Paper writes stay in memory: no rate limit to respect, and without a pause a
+    // leverage batch ends before another request can drop its paper account.
+    leverageWriteDelayMs: 0,
     async createOrder(symbol, type, side, amount, price, params = {}) {
       refuseTriggerOrder(params);
       const request: CreateOrderRequest = { symbol, type, side, amount };

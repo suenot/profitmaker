@@ -38,6 +38,8 @@ const setLeverageMock = vi.fn(async (leverage: number, symbol: string) => ({
 }));
 
 let lastConfig: ProviderRequestConfig | null = null;
+// The pause the fake provider asks for between leverage writes; unset = server default.
+let leverageWriteDelayMs: number | undefined;
 vi.mock('../providers', () => ({
   providerRegistry: {
     resolve: async (config: ProviderRequestConfig) => {
@@ -49,6 +51,7 @@ vi.mock('../providers', () => ({
             leverageMarkets: leverageMarketsMock,
             fetchLeverages: fetchLeveragesMock,
             setLeverage: setLeverageMock,
+            leverageWriteDelayMs,
           },
         },
       };
@@ -73,6 +76,7 @@ async function post(path: string, body: unknown, auth = 'Bearer test') {
 beforeEach(() => {
   vi.clearAllMocks();
   lastConfig = null;
+  leverageWriteDelayMs = undefined;
   ssoMock.mockResolvedValue({ ssoUserId: 'sso-user-1', bearer: 'JWT' });
   fetchCredsMock.mockResolvedValue({
     apiKey: 'K', secret: 'S', accessLevel: 'trade', readOnly: false, credentialId: 'cred-1', ownerUserId: 'o',
@@ -123,6 +127,28 @@ describe('/fetchLeverages', () => {
 });
 
 describe('/setLeverages', () => {
+  it('pauses between writes as the provider asks, 100 ms when it does not say (#201)', async () => {
+    const body = { accountId: 'cred-1', exchange: 'bybit', symbols: ['BTC/USDT:USDT', 'ETH/USDT:USDT'], leverage: 20 };
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    const pauses = () => timer.mock.calls.map(([, ms]) => ms).filter(ms => ms === 0 || ms === 7 || ms === 100);
+    try {
+      await post('/api/exchange/setLeverages', body);
+      expect(pauses()).toEqual([100, 100]);
+      timer.mockClear();
+      leverageWriteDelayMs = 7;
+      await post('/api/exchange/setLeverages', body);
+      expect(pauses()).toEqual([7, 7]);
+      timer.mockClear();
+      leverageWriteDelayMs = 0;
+      const { status, json } = await post('/api/exchange/setLeverages', body);
+      expect(status).toBe(200);
+      expect(json.data).toHaveLength(2);
+      expect(pauses()).toEqual([]);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
   it('forces want=trade and writes every symbol', async () => {
     const { status, json } = await post('/api/exchange/setLeverages', {
       accountId: 'cred-1', exchange: 'bybit', symbols: ['BTC/USDT:USDT', 'ETH/USDT:USDT'], leverage: 20,

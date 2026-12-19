@@ -155,6 +155,13 @@ export interface ServerProviderTrading {
   fetchTransferBalances?(account: string): Promise<TransferBalances>;
   /** Move funds between two wallets of the same exchange. Optional. */
   transfer?(request: TransferRequest): Promise<TransferResult>;
+  /**
+   * Pause in ms between two writes of one `/setLeverages` batch. An exchange
+   * needs one to stay under its rate limit, so the server waits 100 ms when
+   * this is unset. The in-memory demo sets 0: its batch runs without a break,
+   * so no other request lands in the middle of it.
+   */
+  leverageWriteDelayMs?: number;
 }
 
 /**

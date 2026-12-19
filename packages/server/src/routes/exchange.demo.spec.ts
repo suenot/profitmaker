@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
+import { EXPECT_MODE_HEADER } from '@profitmaker/types';
 
 /**
  * The REST routes on the demo provider (#201): invented market data and a paper
@@ -44,11 +45,11 @@ const { exchangeRoutes } = await import('./exchange');
 const T0_MS = Date.parse('2026-06-01T12:00:00Z');
 const PAPER = { exchangeId: 'binance', apiKey: 'demo', secret: 'demo' };
 
-async function post(path: string, body: unknown) {
+async function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   const res = await exchangeRoutes.handle(
     new Request('http://localhost/api/exchange/' + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
     }),
   );
@@ -120,5 +121,56 @@ describe('/api/exchange on the demo provider (#201)', () => {
     });
     expect(status).toBe(200);
     expect(json.data).toEqual([expect.objectContaining({ symbol: 'BTC/USDT:USDT', leverage: 125, success: true })]);
+  });
+});
+
+describe('trading from a page loaded in the other mode (#201)', () => {
+  const saved = process.env.PROFITMAKER_DEMO;
+  beforeEach(() => {
+    process.env.PROFITMAKER_DEMO = '1';
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.PROFITMAKER_DEMO;
+    else process.env.PROFITMAKER_DEMO = saved;
+  });
+
+  const keys = { exchangeId: 'binance', apiKey: 'mode-guard', secret: 'demo' };
+  const openOrders = async () => ((await post('fetchOpenOrders', { config: keys, symbol: 'BTC/USDT' })).json.data as unknown[]).length;
+  const restingBuy = async () => {
+    const last = (await post('fetchTicker', { config: { exchangeId: 'binance' }, symbol: 'BTC/USDT' })).json.data.last as number;
+    return { config: keys, symbol: 'BTC/USDT', type: 'limit', side: 'buy', amount: 0.01, price: Math.round(last / 2) };
+  };
+
+  it('refuses every trading call from a page loaded live, before it reaches the paper account', async () => {
+    const live = { [EXPECT_MODE_HEADER]: 'live' };
+    const before = await openOrders();
+    const calls: [string, object][] = [
+      ['createOrder', await restingBuy()],
+      ['cancelOrder', { config: keys, orderId: '1', symbol: 'BTC/USDT' }],
+      ['setLeverages', { config: { ...keys, marketType: 'swap' }, symbols: ['BTC/USDT:USDT'], leverage: 5 }],
+      ['transfer', { config: keys, code: 'USDT', amount: 1, fromAccount: 'spot', toAccount: 'funding' }],
+    ];
+    for (const [path, body] of calls) {
+      const { status, json } = await post(path, body, live);
+      expect(status, path).toBe(409);
+      expect(json.error).toBe('This page was loaded while the server ran live; it now runs in demo mode. Reload the page before trading.');
+    }
+    expect(await openOrders()).toBe(before);
+    // Reads are not checked: the page can still show what the server has.
+    expect((await post('fetchBalance', { config: keys }, live)).status).toBe(200);
+  });
+
+  it('trades for a page loaded in demo mode and for a client that names no mode', async () => {
+    const before = await openOrders();
+    const order = await restingBuy();
+    expect((await post('createOrder', order, { [EXPECT_MODE_HEADER]: ' Demo ' })).status).toBe(200);
+    expect((await post('createOrder', order)).status).toBe(200);
+    expect(await openOrders()).toBe(before + 2);
+  });
+
+  it('refuses a mode it does not know', async () => {
+    const { status, json } = await post('createOrder', await restingBuy(), { [EXPECT_MODE_HEADER]: 'paper' });
+    expect(status).toBe(400);
+    expect(json.error).toBe('X-Profitmaker-Expect-Mode must be demo or live');
   });
 });

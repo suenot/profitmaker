@@ -128,15 +128,16 @@ What the demo does not do:
 
 - It never reaches a real exchange. A live server switched to demo mode can no
   longer see, cancel or close the orders and positions it placed live: cancel or
-  close them before the switch, or manage them on the exchange.
+  close them before the switch, or manage them on the exchange. A terminal page
+  left open across a switch, either way, gets its orders, cancels, leverage
+  changes and transfers refused (409) until it is reloaded.
 - No funding payments, liquidations, expiry settlement or partial fills. A
   losing position stays open and can always be closed, so the `future` wallet
   can go below zero.
 - Paper accounts live in memory, so a restart loses them. Past 1000 accounts
   the least recently used one is dropped; it comes back with fresh invented
-  history. A request whose account is dropped while it runs (a long leverage
-  batch on a busy server) refuses the rest of its work: the remaining symbols
-  answer "the paper account was reset during this request".
+  history. A leverage batch runs without the pause between writes that an
+  exchange needs, so no other request can drop its account halfway.
 - Ids of orders, trades, ledger entries and transfers count up from the
   server's clock at start, so a restarted server does not repeat them unless
   its clock was set back. With `PROFITMAKER_DEMO_NOW` they start from a fixed

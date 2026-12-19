@@ -8,6 +8,7 @@ import type {
 import { validateTransfer } from '../providers/transfers';
 import { providerRegistry } from '../providers';
 import { withCentralAccount } from '../providers/centralAccount';
+import { checkExpectedMode } from '../providers/demoMode';
 import { getSsoContextFromRequest } from '../middleware/requireUser';
 import {
   fetchCredentials,
@@ -22,6 +23,7 @@ import { getCachedEgressIp } from '../services/egressIp';
 // bulk runs under exchange rate limits (the cadence the standalone tooling uses).
 const MAX_LEVERAGE_READ_BATCH = 50;
 const MAX_LEVERAGE_WRITE_BATCH = 20;
+// Default pause between two leverage writes; a provider can set its own (leverageWriteDelayMs).
 const LEVERAGE_WRITE_DELAY_MS = 100;
 
 interface PublicExchangeError {
@@ -195,6 +197,10 @@ function routingConfig(body: AuthedBody): ProviderRequestConfig {
  * is refused (403) by fetchCredentials. On the legacy path no central access
  * decision exists, so the usual `requireCreds` check applies at the call site.
  *
+ * A 'trade' call is first checked against the mode its page loaded in
+ * (`X-Profitmaker-Expect-Mode`, #201): a page from before a restart in the
+ * other mode gets 409, before any key is fetched.
+ *
  * Returns null on success (writing into `set` on failure), or a config to use.
  */
 async function resolveAuthedConfig(
@@ -203,6 +209,13 @@ async function resolveAuthedConfig(
   required: AccessWant,
   set: { status?: number | string },
 ): Promise<{ config: ProviderRequestConfig } | { error: string }> {
+  if (required === 'trade') {
+    const refusal = checkExpectedMode(request.headers);
+    if (refusal) {
+      set.status = refusal.status;
+      return { error: refusal.error };
+    }
+  }
   const base = routingConfig(body);
   if (!base.exchangeId) {
     set.status = 400;
@@ -682,6 +695,9 @@ export const exchangeRoutes = new Elysia({ prefix: '/api/exchange' })
       caps = new Map(markets.filter(m => m.maxLeverage).map(m => [m.symbol, Math.floor(m.maxLeverage!)]));
     }
 
+    // Each provider sets its own pause between writes: an exchange needs one,
+    // the in-memory demo none (#201).
+    const pause = instance.trading.leverageWriteDelayMs ?? LEVERAGE_WRITE_DELAY_MS;
     const results: SetLeverageResult[] = [];
     for (const symbol of symbols) {
       const target = leverage === 'max' ? caps?.get(symbol) : leverage;
@@ -694,7 +710,7 @@ export const exchangeRoutes = new Elysia({ prefix: '/api/exchange' })
         continue;
       }
       results.push(await instance.trading.setLeverage(target, symbol));
-      await new Promise(r => setTimeout(r, LEVERAGE_WRITE_DELAY_MS));
+      if (pause > 0) await new Promise(r => setTimeout(r, pause));
     }
     return { success: true, provider: served, data: results };
   }, {

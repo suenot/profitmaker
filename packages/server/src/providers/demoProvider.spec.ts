@@ -447,3 +447,9 @@ describe('abortableSleep', () => {
     await expect(abortableSleep(1, controller.signal)).rejects.toThrow('Provider instance disposed');
   });
 });
+
+describe('demo leverage writes', () => {
+  it('ask the server for no pause between them (#201)', () => {
+    expect(trading(frozenFactory().create(SWAP)).leverageWriteDelayMs).toBe(0);
+  });
+});

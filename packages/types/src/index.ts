@@ -11,3 +11,4 @@ export * from './leverage';
 export * from './privateTrading';
 export * from './futuresStats';
 export * from './transfers';
+export * from './serverMode';

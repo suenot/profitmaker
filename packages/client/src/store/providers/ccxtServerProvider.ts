@@ -31,6 +31,7 @@ import type {
 import { isAccountRef } from '@profitmaker/types';
 import { io, Socket } from 'socket.io-client';
 import { getSsoToken } from '../../services/ssoClient';
+import { expectModeHeaders } from '../../services/serverMode';
 
 // Config describing a server-side CCXT instance. Kept here (rather than the
 // deleted ccxtProviderUtils) since the server provider is its only consumer.
@@ -197,6 +198,9 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
     
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      // The mode this page loaded in: after a restart in the other mode the
+      // server refuses this page's trading (#201).
+      ...expectModeHeaders(this.baseUrl),
     };
 
     const token = this.authToken();
