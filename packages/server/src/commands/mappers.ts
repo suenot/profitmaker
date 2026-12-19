@@ -72,6 +72,34 @@ export function toWidget(row: Row): Widget {
   };
 }
 
+/**
+ * A state:changed event for the v2 stream: the v1 row as the contract object
+ * (`Dashboard`, `Widget`, `Group`), settings as `{ key, value }` or
+ * `{ widget_id, settings }`, providers as `{ id }` only (their config can
+ * hold credentials).
+ */
+export function toContractEvent<E extends { domain: string; id: string; data: unknown }>(event: E): E {
+  const row = object(event.data);
+  switch (event.domain) {
+    case 'dashboard':
+      return { ...event, data: toDashboard(row) };
+    case 'widget':
+      return { ...event, data: toWidget(row) };
+    case 'group':
+      return { ...event, data: toGroup(row) };
+    case 'settings':
+      return {
+        ...event,
+        data:
+          typeof row.widgetId === 'string'
+            ? { widget_id: row.widgetId, settings: row.settings ?? null }
+            : { key: typeof row.key === 'string' ? row.key : event.id, value: row.value ?? null },
+      };
+    default:
+      return { ...event, data: { id: event.id } };
+  }
+}
+
 export function toGroup(row: Row): Group {
   return {
     id: String(row.id),

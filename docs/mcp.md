@@ -79,12 +79,14 @@ down. Agents can branch on the code.
 | `widgets_list_types` | `widgets list-types` | read | — | List every widget type that can be added: the built-in ones (chart, orderbook, trades, orderForm, ...) and those of installed modules ('<moduleId>.<widget>'). Call before widgets_add. |
 | `widgets_list` | `widgets list` | read | `dashboard_id` | List the widgets of one dashboard. |
 | `widgets_add` | `widgets add` | write | `dashboard_id`, `type`, `position`, default_title?, user_title?, group_id?, config?, show_group_selector?, is_visible? | Add a widget to a dashboard. type comes from widgets_list_types; position is a frame in pixels. Bind it to a group (group_id) to make it follow that group's instrument. It appears at once. |
-| `widgets_update` | `widgets update` | write | `widget_id`, user_title?, config?, group_id?, show_group_selector?, is_visible?, is_minimized? | Change the title, config, group, visibility or collapsed state of a widget. Only the fields given change. |
+| `widgets_update` | `widgets update` | write | `widget_id`, user_title?, config?, group_id?, show_group_selector?, is_visible?, is_minimized?, position?, pre_collapse_position? | Change the title, config, group, visibility, frame or collapsed state of a widget. Only the fields given change. |
 | `widgets_move` | `widgets move` | write | `widget_id`, `x`, `y` | Move a widget to x, y in pixels, keeping its size. It moves at once in every open page. |
 | `widgets_resize` | `widgets resize` | write | `widget_id`, `width`, `height` | Resize a widget to width, height in pixels, keeping its position. |
+| `widgets_set_frames` | `widgets set-frames` | write | `frames` | Set the frames (x, y, width, height, z_index) of several widgets in one write, e.g. to lay out a dashboard or raise a widget above the others. Widgets that are not yours are skipped. They move at once in every open page. |
 | `widgets_remove` | `widgets remove` | write | `widget_id` | Remove a widget from its dashboard. It disappears at once. |
 | `groups_list` | `groups list` | read | — | List instrument groups. A group holds an exchange, market and trading pair; every widget bound to it shows that instrument. |
 | `groups_create` | `groups create` | write | `name`, color?, trading_pair?, exchange?, market?, account?, description? | Create an instrument group. Bind widgets to it (widgets_add group_id, or groups_assign_widget) so they all show one instrument. |
+| `groups_update` | `groups update` | write | `group_id`, name?, color?, description?, trading_pair?, exchange?, market?, account? | Rename, recolor or describe a group, or change its instrument. Only the fields given change; null clears an optional field. Changing the instrument switches every widget bound to it, as groups_set_context does. |
 | `groups_set_context` | `groups set-context` | write | `group_id`, trading_pair?, exchange?, market?, account? | Change a group's exchange, market, trading pair or account. Every widget bound to it switches at once; an order form bound to it clears the amount and prices the user typed. Ask the user before retargeting a group they trade from. |
 | `groups_delete` | `groups delete` | write | `group_id` | Delete an instrument group. Widgets bound to it keep their place and lose the binding. |
 | `groups_assign_widget` | `groups assign-widget` | write | `widget_id`, `group_id` | Bind a widget to a group so it follows the group's instrument. An order form bound this way clears the amount and prices typed in it. |
@@ -100,6 +102,10 @@ down. Agents can branch on the code.
 | `account_orders` | `account orders` | read | `account_id`, `exchange`, market?, provider?, symbol?, status?, since_us?, limit? | Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in. |
 | `account_positions` | `account positions` | read | `account_id`, `exchange`, market?, provider?, symbols? | Get the open derivatives positions of a central exchange account. Needs an SSO sign-in. |
 | `account_my_trades` | `account my-trades` | read | `account_id`, `exchange`, market?, provider?, symbol?, since_us?, limit? | Get the fills of a central exchange account, oldest first. Needs an SSO sign-in. |
+| `settings_list` | `settings list` | read | — | List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store). |
+| `settings_get` | `settings get` | read | `key` | Get one terminal setting of the current user. value is null when it was never set and has no default. |
+| `settings_set` | `settings set` | write | `key`, value? | Set one terminal setting of the current user to a JSON value. Open pages apply it at once. |
+| `settings_delete` | `settings delete` | write | `key` | Remove one terminal setting of the current user, so its default applies again. |
 | `providers_list` | `providers list` | read | — | List the data providers of the server with their capabilities and health. Pass an id as provider to market commands to pin it. |
 | `modules_search` | `modules search` | read | `query` | Search npm for installable Profitmaker modules (packages with the profitmaker-module keyword). |
 | `modules_install` | `modules install` | write, destructive, operator | `name`, version? | Install a Profitmaker module from npm; no restart. It runs third-party code on the server, so ask the user first. Operator only. |
@@ -110,7 +116,7 @@ down. Agents can branch on the code.
 | `ui_bring_widget_to_front` | `ui bring-widget-to-front` | write, page | `dashboard_id`, `widget_id` | Raise a widget above the others in the open page. Needs a connected page. |
 | `ui_set_widget_settings` | `ui set-widget-settings` | write, page | `widget_id`, `widget_type`, `settings` | Apply settings to a widget in the open page, e.g. { timeframe: '5m' } for a chart. Takes effect at once with no undo: ask the user before changing a widget they work in. Needs a connected page. |
 
-_39 tools._
+_45 tools._
 
 <!-- tools:end -->
 

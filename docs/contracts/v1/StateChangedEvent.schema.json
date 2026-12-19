@@ -25,7 +25,7 @@
       "type": "string"
     },
     "data": {
-      "description": "Row after the change, or the identifying fields of a deleted one."
+      "description": "The item after the change, or as it was before a delete: a Dashboard, Widget or Group; { key, value } for a setting; { widget_id, settings } for widget settings; { id } for a provider."
     },
     "origin": {
       "description": "X-Client-Id of the writer, so it can skip its own echo.",

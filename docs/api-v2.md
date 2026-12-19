@@ -14,8 +14,8 @@ for the React client until the cutover.
 ```json
 {
   "mode": "cloud",
-  "version": "3.17.0",
-  "contract": { "version": "1.0.0", "major": 1 },
+  "version": "3.20.0",
+  "contract": { "version": "1.2.0", "major": 1 },
   "demo": false,
   "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true }
 }
@@ -75,11 +75,12 @@ client                                   server
 - **Order books.** The first message is a snapshot with a `seq`; each delta carries the next `seq`, and a level with amount 0 is removed. A client that sees a gap sends `resync`. After a provider switch the server sends a new snapshot. A client joining a live topic gets the current snapshot at once (the latest ticker or candles for those types).
 - **Push and pull.** A provider that streams (ccxt pro, the demo venue, remote providers) pushes. One that cannot, or an exchange without the watch method, is polled at the old client cadence: trades 1 s, candles 5 s, order book 0.5 s, ticker 10 min. `subscribed` names the transport.
 - **Failures.** A failing source fails over to the next provider that serves the topic, then retries with a pause that doubles from 1 s to 60 s (`status` messages). A symbol nobody lists or a type nobody streams ends the topic with a fatal `error`.
+- **State events.** `state:changed` carries the item in contract shape: a `Dashboard`, `Widget` or `Group` (as it was before a delete), `{ key, value }` for a setting, `{ widget_id, settings }` for widget settings and `{ id }` for a provider. `rev` grows per user; drop an event whose `rev` is not above the last one seen. `origin` is the writer's `connection_id` (stream commands) or `X-Client-Id` (HTTP), so a page can skip its own echo. Socket.IO (v1) keeps sending v1 rows.
 - **Origin.** A browser origin outside `ALLOWED_ORIGINS` gets 403 before the upgrade.
 
 ## Commands
 
-Every action a page, an agent or a script can take is a command of the catalog in `@profitmaker/types/contract` (`COMMANDS`): dashboards, widgets, groups, market and account reads, providers, modules, runtime and the live page. Each has a zod input and output, an access level (`read`, `write`, `trade`) and a target (`server`, or `ui` when the open page carries it out).
+Every action a page, an agent or a script can take is a command of the catalog in `@profitmaker/types/contract` (`COMMANDS`): dashboards, widgets, groups, user settings, market and account reads, providers, modules, runtime and the live page. Each has a zod input and output, an access level (`read`, `write`, `trade`) and a target (`server`, or `ui` when the open page carries it out).
 
 - `GET /api/v2/commands` lists the catalog with JSON Schemas (also `docs/contracts/v1/commands.json`).
 - `POST /api/v2/commands/:name` runs one: the body is the input, the answer is the output. Errors are the usual `{ error }` with a code; `NO_UI_CLIENT` (503) when a `ui` command finds no open page.
