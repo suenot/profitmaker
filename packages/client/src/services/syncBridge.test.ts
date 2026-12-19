@@ -72,3 +72,24 @@ describe('syncBridge socket auth (#82)', () => {
     expect(s.connectCalls).toBe(1); // the retry stops once it fired
   });
 });
+
+describe('syncBridge cleared fields (#205)', () => {
+  it('sends a cleared nullable field as null and leaves other keys alone', async () => {
+    vi.resetModules();
+    const { start, sync } = await import('./syncBridge');
+    start();
+    const s = h.socket as FakeSocket;
+    s.open();
+    s.fire('authenticated'); // online; the hydrate it starts fails on the 503 stub
+
+    sync.groupUpdated('g1', { tradingPair: undefined, account: undefined, exchange: 'binance', name: undefined });
+    sync.widgetUpdated('w1', { userTitle: undefined, groupId: undefined, isMinimized: undefined });
+
+    const bodyFor = (path: string) => {
+      const call = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith(path) && init?.method === 'PUT');
+      return call ? JSON.parse(String(call[1]?.body)) : undefined;
+    };
+    expect(bodyFor('/api/groups/g1')).toEqual({ tradingPair: null, account: null, exchange: 'binance' });
+    expect(bodyFor('/api/widgets/w1')).toEqual({ userTitle: null, groupId: null });
+  });
+});

@@ -446,6 +446,23 @@ function getUiState(): { activeDashboardId: string | undefined; widgets: Array<{
  * Fire-and-forget REST write for a client-originated change. No-ops while
  * applying a remote change (avoids echo) and when offline (localStorage only).
  */
+/**
+ * Nullable server columns. `JSON.stringify` drops `undefined`, so a field the
+ * store cleared has to travel as `null` or the server keeps the old value
+ * (#205). Only keys present in the patch change: a missing key still means
+ * "leave it as is", and required columns never get a null.
+ */
+const NULLABLE_WIDGET_FIELDS = ['userTitle', 'groupId', 'preCollapsePosition'] as const;
+const NULLABLE_GROUP_FIELDS = ['tradingPair', 'account', 'exchange', 'market', 'description'] as const;
+
+function clearedToNull(body: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
+  const out = { ...body };
+  for (const key of fields) {
+    if (key in out && out[key] === undefined) out[key] = null;
+  }
+  return out;
+}
+
 function write(path: string, method: string, body?: unknown): void {
   if (applyingRemote || !online) return;
   api(path, { method, body: body !== undefined ? JSON.stringify(body) : undefined }).catch((err) => {
@@ -483,7 +500,7 @@ export const sync = {
       .catch((err) => console.warn('[syncBridge] widget create failed', err));
   },
   widgetUpdated(widgetId: string, body: Record<string, unknown>): void {
-    write(`/api/widgets/${widgetId}`, 'PUT', body);
+    write(`/api/widgets/${widgetId}`, 'PUT', clearedToNull(body, NULLABLE_WIDGET_FIELDS));
   },
   widgetRemoved(widgetId: string): void {
     write(`/api/widgets/${widgetId}`, 'DELETE');
@@ -535,7 +552,7 @@ export const sync = {
       .catch((err) => console.warn('[syncBridge] group create failed', err));
   },
   groupUpdated(groupId: string, body: Record<string, unknown>): void {
-    write(`/api/groups/${groupId}`, 'PUT', body);
+    write(`/api/groups/${groupId}`, 'PUT', clearedToNull(body, NULLABLE_GROUP_FIELDS));
   },
   groupRemoved(groupId: string): void {
     write(`/api/groups/${groupId}`, 'DELETE');

@@ -45,11 +45,11 @@ export const groupRoutes = new Elysia({ prefix: '/api/groups' })
     body: t.Object({
       name: t.String(),
       color: t.Optional(t.String()),
-      tradingPair: t.Optional(t.String()),
-      account: t.Optional(t.String()),
-      exchange: t.Optional(t.String()),
-      market: t.Optional(t.String()),
-      description: t.Optional(t.String()),
+      tradingPair: t.Optional(t.Nullable(t.String())),
+      account: t.Optional(t.Nullable(t.String())),
+      exchange: t.Optional(t.Nullable(t.String())),
+      market: t.Optional(t.Nullable(t.String())),
+      description: t.Optional(t.Nullable(t.String())),
     }),
   })
 
@@ -68,11 +68,11 @@ export const groupRoutes = new Elysia({ prefix: '/api/groups' })
     body: t.Object({
       name: t.Optional(t.String()),
       color: t.Optional(t.String()),
-      tradingPair: t.Optional(t.String()),
-      account: t.Optional(t.String()),
-      exchange: t.Optional(t.String()),
-      market: t.Optional(t.String()),
-      description: t.Optional(t.String()),
+      tradingPair: t.Optional(t.Nullable(t.String())),
+      account: t.Optional(t.Nullable(t.String())),
+      exchange: t.Optional(t.Nullable(t.String())),
+      market: t.Optional(t.Nullable(t.String())),
+      description: t.Optional(t.Nullable(t.String())),
     }),
   })
 
