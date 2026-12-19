@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Position.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "long",
+        "short"
+      ]
+    },
+    "contracts": {
+      "type": "number",
+      "minimum": 0
+    },
+    "contract_size": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "entry_price": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mark_price": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "liquidation_price": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "notional": {
+      "description": "Position value in the settle currency.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "unrealized_pnl": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "realized_pnl": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "leverage": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "margin_mode": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "cross",
+            "isolated"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "collateral": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "side",
+    "contracts",
+    "contract_size",
+    "entry_price",
+    "mark_price",
+    "liquidation_price",
+    "notional",
+    "unrealized_pnl",
+    "leverage",
+    "margin_mode",
+    "ts_us",
+    "ts_precision"
+  ],
+  "description": "Open derivatives position."
+}

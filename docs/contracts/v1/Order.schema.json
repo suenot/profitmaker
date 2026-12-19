@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Order.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "client_order_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "type": {
+      "type": "string",
+      "description": "Order type as the exchange names it: limit, market, stop_limit..."
+    },
+    "side": {
+      "$ref": "Side.schema.json"
+    },
+    "status": {
+      "$ref": "OrderStatus.schema.json"
+    },
+    "price": {
+      "description": "Limit price, null for a market order.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "trigger_price": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "average": {
+      "description": "Average fill price.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0
+    },
+    "filled": {
+      "type": "number",
+      "minimum": 0
+    },
+    "remaining": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cost": {
+      "description": "Filled amount times average price, in the quote currency.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "reduce_only": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "post_only": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "time_in_force": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fee": {
+      "anyOf": [
+        {
+          "$ref": "Fee.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ts_us": {
+      "description": "When the order was placed.",
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "updated_ts_us": {
+      "description": "Last trade or status change.",
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "id",
+    "client_order_id",
+    "type",
+    "side",
+    "status",
+    "price",
+    "average",
+    "amount",
+    "filled",
+    "remaining",
+    "cost",
+    "fee",
+    "ts_us",
+    "ts_precision"
+  ]
+}

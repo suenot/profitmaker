@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Market.schema.json",
+  "type": "string",
+  "enum": [
+    "spot",
+    "margin",
+    "futures"
+  ],
+  "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+}

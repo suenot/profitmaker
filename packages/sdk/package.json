@@ -2,7 +2,7 @@
   "name": "@profitmaker/module-sdk",
   "version": "1.0.0",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "description": "SDK for building Profitmaker terminal modules (widgets + backend services)",
   "type": "module",

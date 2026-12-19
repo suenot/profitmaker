@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OrderStatus.schema.json",
+  "type": "string",
+  "enum": [
+    "open",
+    "closed",
+    "canceled",
+    "expired",
+    "rejected"
+  ],
+  "description": "open: resting or partly filled; closed: fully filled."
+}

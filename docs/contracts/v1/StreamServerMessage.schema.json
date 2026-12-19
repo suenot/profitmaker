@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "StreamServerMessage.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "hello"
+        },
+        "server_version": {
+          "type": "string"
+        },
+        "contract_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "server_version",
+        "contract_version"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "authenticated"
+        },
+        "user_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "user_id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "subscribed"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Chosen by the client, echoed in the answer."
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider": {
+          "type": "string",
+          "description": "Provider serving the topic now."
+        },
+        "transport": {
+          "$ref": "Transport.schema.json"
+        },
+        "interval_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Poll interval for pull, null for push."
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "topic",
+        "provider",
+        "transport",
+        "interval_ms"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "unsubscribed"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "op",
+        "topic"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "ticker"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "$ref": "Ticker.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "topic",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "trades"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "description": "Trades new since the previous message.",
+          "$ref": "Trades.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "topic",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "candles"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "description": "New or changed candles.",
+          "$ref": "Candles.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "topic",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "book_snapshot"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "data": {
+          "$ref": "OrderBook.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "topic",
+        "seq",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "book_delta"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "$ref": "OrderBookDelta.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "topic",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "status"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "live",
+            "retrying"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retry_in_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "error": {
+          "$ref": "ErrorBody.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "topic",
+        "state",
+        "provider"
+      ],
+      "description": "A topic went live again, or failed and will retry (possibly on another provider)."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "error"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Chosen by the client, echoed in the answer."
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "error": {
+          "$ref": "ErrorBody.schema.json"
+        },
+        "fatal": {
+          "type": "boolean",
+          "description": "The subscription is gone; subscribe again to retry."
+        }
+      },
+      "required": [
+        "op",
+        "error",
+        "fatal"
+      ],
+      "description": "A refused message or a stream that stopped for good."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "pong"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Chosen by the client, echoed in the answer."
+        }
+      },
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "state:changed"
+        },
+        "event": {
+          "$ref": "StateChangedEvent.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "event"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "ui:command"
+        },
+        "command_id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "description": "UI action, e.g. add_widget, set_active_dashboard."
+        },
+        "payload": {}
+      },
+      "required": [
+        "op",
+        "command_id",
+        "type",
+        "payload"
+      ]
+    }
+  ]
+}

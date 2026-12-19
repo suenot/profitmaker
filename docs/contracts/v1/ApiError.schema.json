@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ApiError.schema.json",
+  "type": "object",
+  "properties": {
+    "error": {
+      "$ref": "ErrorBody.schema.json"
+    }
+  },
+  "required": [
+    "error"
+  ],
+  "description": "Body of every failed v2 request."
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DataSupport.schema.json",
+  "type": "object",
+  "properties": {
+    "fetch": {
+      "type": "boolean",
+      "description": "Answers one-off requests."
+    },
+    "stream": {
+      "anyOf": [
+        {
+          "$ref": "Transport.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "How the server streams it; null: no stream."
+    }
+  },
+  "required": [
+    "fetch",
+    "stream"
+  ]
+}

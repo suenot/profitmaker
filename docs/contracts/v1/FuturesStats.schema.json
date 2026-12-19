@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "FuturesStats.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "The contract the numbers belong to, e.g. BTC/USDT:USDT."
+    },
+    "requested_symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "The pair that was asked for; a spot pair resolves to its perpetual."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "swap",
+        "future"
+      ]
+    },
+    "base": {
+      "type": "string"
+    },
+    "quote": {
+      "type": "string"
+    },
+    "settle": {
+      "type": "string"
+    },
+    "linear": {
+      "type": "boolean"
+    },
+    "contract_size": {
+      "type": "number"
+    },
+    "expiry_ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "last_price": {
+      "type": "number"
+    },
+    "mark_price": {
+      "type": "number"
+    },
+    "index_price": {
+      "type": "number"
+    },
+    "change_24h_pct": {
+      "type": "number"
+    },
+    "volume_24h_quote": {
+      "type": "number"
+    },
+    "funding_rate": {
+      "description": "Rate of the coming settlement, a fraction (0.0001 = 0.01%).",
+      "type": "number"
+    },
+    "predicted_funding_rate": {
+      "type": "number"
+    },
+    "funding_interval_hours": {
+      "type": "number"
+    },
+    "next_funding_ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "open_interest": {
+      "description": "Open contracts.",
+      "type": "number"
+    },
+    "open_interest_value": {
+      "description": "Open interest in the quote currency.",
+      "type": "number"
+    },
+    "ts_us": {
+      "description": "When the server read the exchange.",
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "unsupported": {
+      "type": "array",
+      "items": {
+        "$ref": "FuturesStatsSection.schema.json"
+      },
+      "description": "Sections the exchange does not offer."
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "$ref": "FuturesStatsSection.schema.json"
+      },
+      "description": "Sections the exchange offers but failed to return this time."
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "requested_symbol",
+    "kind",
+    "ts_us",
+    "ts_precision",
+    "unsupported",
+    "failed"
+  ],
+  "description": "Prices, funding and open interest of one derivatives market."
+}

@@ -1,0 +1,137 @@
+import { z } from 'zod';
+import { instrumentSchema, timeframeSchema } from './common';
+import { errorBodySchema } from './errors';
+import { candlesSchema, orderBookDeltaSchema, orderBookSchema, tickerSchema, tradesSchema } from './market';
+import { transportSchema } from './providers';
+
+/**
+ * Messages of the WebSocket `/api/v2/stream`. Every message is one JSON
+ * object with an `op`. A browser cannot set headers on a WebSocket, so the
+ * client signs in with an `auth` message; public market data needs none.
+ */
+
+export const STREAM_TYPES = ['ticker', 'orderbook', 'trades', 'candles'] as const;
+export const streamTypeSchema = z.enum(STREAM_TYPES).meta({ id: 'StreamType' });
+export type StreamType = z.infer<typeof streamTypeSchema>;
+
+export const streamChannelSchema = instrumentSchema
+  .extend({
+    type: streamTypeSchema,
+    timeframe: timeframeSchema.optional().describe('Required for candles.'),
+    provider: z.string().min(1).optional().describe('Pin a provider; omitted: the server picks and fails over.'),
+  })
+  .refine((c) => c.type !== 'candles' || c.timeframe !== undefined, {
+    message: 'candles need a timeframe',
+    path: ['timeframe'],
+  })
+  .meta({ id: 'StreamChannel' });
+export type StreamChannel = z.infer<typeof streamChannelSchema>;
+
+/**
+ * Topic of a channel: `{provider}:{exchange}:{market}:{symbol}:{type}:{timeframe}`,
+ * with `auto` for an unpinned provider and an empty timeframe when there is
+ * none. Opaque to clients: they echo it back, never parse it.
+ */
+export function topicOf(channel: Pick<StreamChannel, 'exchange' | 'market' | 'symbol' | 'type' | 'timeframe' | 'provider'>): string {
+  return [
+    channel.provider ?? 'auto',
+    channel.exchange,
+    channel.market,
+    channel.symbol,
+    channel.type,
+    channel.type === 'candles' ? (channel.timeframe ?? '') : '',
+  ].join(':');
+}
+
+const topicSchema = z.string().min(1);
+const requestIdSchema = z.string().min(1).max(128).describe('Chosen by the client, echoed in the answer.');
+
+// --- client -> server -------------------------------------------------------
+
+export const clientMessageSchema = z
+  .discriminatedUnion('op', [
+    z.object({ op: z.literal('auth'), token: z.string().min(1) }),
+    z.object({ op: z.literal('subscribe'), id: requestIdSchema, channel: streamChannelSchema }),
+    z.object({ op: z.literal('unsubscribe'), topic: topicSchema }),
+    z.object({ op: z.literal('resync'), topic: topicSchema }).describe('Ask for a fresh order book snapshot after a seq gap.'),
+    z.object({ op: z.literal('ping'), id: requestIdSchema.optional() }),
+    z
+      .object({
+        op: z.literal('ui:result'),
+        command_id: z.string().min(1),
+        ok: z.boolean(),
+        error: z.string().optional(),
+        data: z.unknown().optional(),
+      })
+      .describe('Answer of the terminal page to a ui:command.'),
+  ])
+  .meta({ id: 'StreamClientMessage' });
+export type StreamClientMessage = z.infer<typeof clientMessageSchema>;
+
+// --- server -> client -------------------------------------------------------
+
+export const stateChangedEventSchema = z
+  .object({
+    domain: z.enum(['dashboard', 'widget', 'group', 'settings', 'provider']),
+    action: z.enum(['created', 'updated', 'deleted']),
+    id: z.string(),
+    data: z.unknown().describe('Row after the change, or the identifying fields of a deleted one.'),
+    origin: z.string().optional().describe('X-Client-Id of the writer, so it can skip its own echo.'),
+    rev: z.number().int().positive().describe('Per-user revision; drop events older than the last one seen.'),
+  })
+  .meta({ id: 'StateChangedEvent' });
+export type StateChangedEvent = z.infer<typeof stateChangedEventSchema>;
+
+export const serverMessageSchema = z
+  .discriminatedUnion('op', [
+    z.object({ op: z.literal('hello'), server_version: z.string(), contract_version: z.string() }),
+    z.object({ op: z.literal('authenticated'), user_id: z.string() }),
+    z.object({
+      op: z.literal('subscribed'),
+      id: requestIdSchema,
+      topic: topicSchema,
+      provider: z.string().describe('Provider serving the topic now.'),
+      transport: transportSchema,
+      interval_ms: z.number().int().positive().nullable().describe('Poll interval for pull, null for push.'),
+    }),
+    z.object({ op: z.literal('unsubscribed'), topic: topicSchema }),
+    z.object({ op: z.literal('ticker'), topic: topicSchema, data: tickerSchema }),
+    z.object({ op: z.literal('trades'), topic: topicSchema, data: tradesSchema.describe('Trades new since the previous message.') }),
+    z.object({ op: z.literal('candles'), topic: topicSchema, data: candlesSchema.describe('New or changed candles.') }),
+    z.object({
+      op: z.literal('book_snapshot'),
+      topic: topicSchema,
+      seq: z.number().int().nonnegative(),
+      data: orderBookSchema,
+    }),
+    z.object({ op: z.literal('book_delta'), topic: topicSchema, data: orderBookDeltaSchema }),
+    z
+      .object({
+        op: z.literal('status'),
+        topic: topicSchema,
+        state: z.enum(['live', 'retrying']),
+        provider: z.string().nullable(),
+        retry_in_ms: z.number().int().nonnegative().optional(),
+        error: errorBodySchema.optional(),
+      })
+      .describe('A topic went live again, or failed and will retry (possibly on another provider).'),
+    z
+      .object({
+        op: z.literal('error'),
+        id: requestIdSchema.optional(),
+        topic: topicSchema.optional(),
+        error: errorBodySchema,
+        fatal: z.boolean().describe('The subscription is gone; subscribe again to retry.'),
+      })
+      .describe('A refused message or a stream that stopped for good.'),
+    z.object({ op: z.literal('pong'), id: requestIdSchema.optional() }),
+    z.object({ op: z.literal('state:changed'), event: stateChangedEventSchema }),
+    z.object({
+      op: z.literal('ui:command'),
+      command_id: z.string(),
+      type: z.string().describe('UI action, e.g. add_widget, set_active_dashboard.'),
+      payload: z.unknown(),
+    }),
+  ])
+  .meta({ id: 'StreamServerMessage' });
+export type StreamServerMessage = z.infer<typeof serverMessageSchema>;

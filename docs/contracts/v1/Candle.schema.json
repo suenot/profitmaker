@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Candle.schema.json",
+  "type": "object",
+  "properties": {
+    "ts_us": {
+      "description": "Open time of the candle.",
+      "$ref": "TsUs.schema.json"
+    },
+    "open": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "high": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "low": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "close": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "volume": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Volume in the base currency."
+    }
+  },
+  "required": [
+    "ts_us",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+  ]
+}

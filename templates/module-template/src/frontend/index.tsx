@@ -27,7 +27,7 @@ import type {
  */
 
 /** Render the group's ticker plus the backend heartbeat counter. */
-function ExampleWidget({ widgetId, groupId, config, updateConfig }: WidgetProps) {
+function ExampleWidget({ widgetId, groupId, config }: WidgetProps) {
   const group = useWidgetGroup(groupId);
 
   // Subscribe to the group's ticker for the lifetime of this component.

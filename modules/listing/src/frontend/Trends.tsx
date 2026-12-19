@@ -15,7 +15,7 @@ function ChangeCell({ value, trend }: { value: number; trend: 'up' | 'down' | 's
 export function TrendsWidget(_props: WidgetProps) {
   const terminal = getTerminal();
   const [data, setData] = React.useState<TrendsData | null>(null);
-  const [updatedAt, setUpdatedAt] = React.useState<number | null>(null);
+  const [_updatedAt, setUpdatedAt] = React.useState<number | null>(null);
   const [win, setWin] = React.useState<Window>('7d');
   const [kind, setKind] = React.useState<Kind>('tickers');
   const [error, setError] = React.useState<string | null>(null);

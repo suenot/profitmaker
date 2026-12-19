@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ErrorCode.schema.json",
+  "type": "string",
+  "enum": [
+    "BAD_REQUEST",
+    "UNAUTHORIZED",
+    "FORBIDDEN",
+    "NOT_FOUND",
+    "CONFLICT",
+    "MODE_MISMATCH",
+    "NOT_SUPPORTED",
+    "NO_PROVIDER",
+    "BAD_SYMBOL",
+    "RATE_LIMITED",
+    "TIMEOUT",
+    "UPSTREAM_UNAVAILABLE",
+    "EXCHANGE_ACCESS_DENIED",
+    "EXCHANGE_IP_NOT_ALLOWED",
+    "INSUFFICIENT_FUNDS",
+    "INVALID_ORDER",
+    "INTERNAL"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MyTrades.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account (central accounts credential id)."
+    },
+    "trades": {
+      "type": "array",
+      "items": {
+        "$ref": "MyTrade.schema.json"
+      },
+      "description": "Fills, oldest first."
+    }
+  },
+  "required": [
+    "account_id",
+    "trades"
+  ]
+}

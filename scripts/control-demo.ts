@@ -61,7 +61,7 @@ async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
       Authorization: `Bearer ${TOKEN}`,
       'Content-Type': 'application/json',
       'X-Client-Id': CLIENT_ID,
-      ...(init?.headers || {}),
+      ...init?.headers,
     },
   });
   const text = await res.text();

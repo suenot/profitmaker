@@ -13,7 +13,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.3"
+          bun-version: "1.4.5"
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -42,13 +42,21 @@ jobs:
         run: bun run test
         working-directory: packages/demo-exchange
 
+      - name: Contract tests
+        run: bun run test
+        working-directory: packages/types
+
+      # docs/contracts holds the JSON Schema copy of contract v1 for other
+      # languages; it must match the zod schemas (#212).
+      - name: Contract files
+        run: bun run contracts:check
+
       # Every workspace package with a typecheck script: server, client, types,
       # wm-core, demo-exchange, sdk, cli, mcp and the modules (#109).
       - name: Typecheck
         run: bun run typecheck
 
-      # Errors fail the step. Warnings (mostly the `any` backlog) are capped by
-      # --max-warnings in the lint script, so the count can only go down (#107).
-      - name: Client lint
+      # Client: eslint, errors fail and warnings are capped by --max-warnings
+      # (#107). Every other package: oxlint, where any warning fails (#212).
+      - name: Lint
         run: bun run lint
-        working-directory: packages/client

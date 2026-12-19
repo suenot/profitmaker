@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Balance.schema.json",
+  "type": "object",
+  "properties": {
+    "currency": {
+      "type": "string",
+      "minLength": 1
+    },
+    "free": {
+      "description": "Available to trade or withdraw.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "used": {
+      "description": "Locked in orders or positions.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "total": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "currency",
+    "free",
+    "used",
+    "total"
+  ],
+  "description": "Balance of one currency. null: the exchange did not report the value."
+}

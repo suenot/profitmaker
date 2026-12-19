@@ -111,7 +111,7 @@ All widgets render **live data** — the demo/placeholder ("not ready") widgets 
 ## Quick Start
 
 ### Prerequisites
-- [Bun](https://bun.sh/) 1.0+
+- [Bun](https://bun.sh/) 1.4.5+ (type checks use `bun check`)
 - [PostgreSQL](https://www.postgresql.org/) 15+
 
 ### Environment Variables

@@ -116,7 +116,7 @@ describe('/api/settings/widget/:widgetId', () => {
       new Request(`http://localhost/api/settings/widget/${widgetId}`, {
         method,
         headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' },
-        body: method === 'PUT' ? JSON.stringify({ settings: { a: 1 } }) : undefined,
+        ...(method === 'PUT' ? { body: JSON.stringify({ settings: { a: 1 } }) } : {}),
       }),
     );
     return { status: response.status, body: await response.json().catch(() => null) };

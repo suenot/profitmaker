@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Timeframe.schema.json",
+  "type": "string",
+  "enum": [
+    "1m",
+    "3m",
+    "5m",
+    "15m",
+    "30m",
+    "1h",
+    "2h",
+    "4h",
+    "6h",
+    "12h",
+    "1d",
+    "1w",
+    "1M"
+  ],
+  "description": "Candle length: m minutes, h hours, d day, w week, M month."
+}

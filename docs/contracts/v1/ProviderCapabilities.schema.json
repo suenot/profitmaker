@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ProviderCapabilities.schema.json",
+  "type": "object",
+  "properties": {
+    "exchanges": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "*"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          }
+        }
+      ],
+      "description": "Exchanges served; '*' means any."
+    },
+    "markets": {
+      "type": "array",
+      "items": {
+        "$ref": "Market.schema.json"
+      }
+    },
+    "data": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "DataType.schema.json"
+      },
+      "additionalProperties": {
+        "$ref": "DataSupport.schema.json"
+      },
+      "description": "Data types served; a missing type is not served."
+    },
+    "trading": {
+      "type": "boolean",
+      "description": "Places and cancels orders."
+    }
+  },
+  "required": [
+    "exchanges",
+    "markets",
+    "data",
+    "trading"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Providers.schema.json",
+  "type": "object",
+  "properties": {
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "ProviderInfo.schema.json"
+      },
+      "description": "Providers, by priority."
+    }
+  },
+  "required": [
+    "providers"
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Balances.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account (central accounts credential id)."
+    },
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "wallet": {
+      "description": "Wallet the balances belong to (spot, funding, futures...), null for the default.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "balances": {
+      "type": "array",
+      "items": {
+        "$ref": "Balance.schema.json"
+      },
+      "description": "Non-zero balances, sorted by currency."
+    }
+  },
+  "required": [
+    "account_id",
+    "exchange",
+    "wallet",
+    "ts_us",
+    "ts_precision",
+    "balances"
+  ],
+  "description": "Balances of one account wallet."
+}

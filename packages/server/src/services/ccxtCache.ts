@@ -126,7 +126,7 @@ const applyKucoinBroker = (exchangeId: string, instanceConfig: any): void => {
   const partner: Record<string, KucoinPartnerLeg> = {};
   if (spot) partner.spot = spot;
   if (future) partner.future = future;
-  instanceConfig.options = { ...(instanceConfig.options || {}), partner };
+  instanceConfig.options = { ...instanceConfig.options, partner };
 
   const leg = exchangeId === 'kucoinfutures' ? future : spot;
   if (leg?.name) instanceConfig.headers['KC-BROKER-NAME'] = leg.name;
@@ -301,7 +301,7 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   // markets. Spread so applyKucoinBroker's own `options` merge below survives.
   const defaultType = CCXT_DEFAULT_TYPE[marketType];
   if (defaultType) {
-    instanceConfig.options = { ...(instanceConfig.options || {}), defaultType };
+    instanceConfig.options = { ...instanceConfig.options, defaultType };
   }
 
   // KuCoin Broker Pro: attribute trades placed through this terminal to the

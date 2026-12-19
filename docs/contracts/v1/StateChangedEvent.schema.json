@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "StateChangedEvent.schema.json",
+  "type": "object",
+  "properties": {
+    "domain": {
+      "type": "string",
+      "enum": [
+        "dashboard",
+        "widget",
+        "group",
+        "settings",
+        "provider"
+      ]
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "created",
+        "updated",
+        "deleted"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "data": {
+      "description": "Row after the change, or the identifying fields of a deleted one."
+    },
+    "origin": {
+      "description": "X-Client-Id of the writer, so it can skip its own echo.",
+      "type": "string"
+    },
+    "rev": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Per-user revision; drop events older than the last one seen."
+    }
+  },
+  "required": [
+    "domain",
+    "action",
+    "id",
+    "data",
+    "rev"
+  ]
+}
