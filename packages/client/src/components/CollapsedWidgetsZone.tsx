@@ -34,11 +34,13 @@ export const CollapsedWidgetsZone: React.FC<CollapsedWidgetsZoneProps> = ({ clas
         "flex items-center justify-center gap-2 p-2",
         className
       )}
+      data-pm-collapsed-zone=""
       style={{ height: COLLAPSED_WIDGET_HEIGHT + 16 }}
     >
       {collapsedWidgets.map((widget, index) => (
         <button
           key={widget.id}
+          data-pm-collapsed-chip={widget.id}
           onClick={() => handleWidgetClick(widget.id)}
           className={cn(
             "flex items-center px-3 py-2 rounded-md transition-all duration-200",

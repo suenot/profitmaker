@@ -173,6 +173,7 @@ const InstrumentHeaderControl: React.FC<InstrumentHeaderControlProps> = ({
       <div className={`flex items-center ${className}`}>
         {/* Unified search button with icon and pair */}
         <button
+          data-pm-part="instrument"
           onClick={handleSearchClick}
           className="flex items-center space-x-2 px-1 py-1 rounded-sm hover:bg-terminal-widget/50 transition-colors flex-shrink-0"
           title="Search trading instrument"
@@ -199,6 +200,7 @@ const InstrumentHeaderControl: React.FC<InstrumentHeaderControlProps> = ({
           
           {/* Direct instruments list popover */}
           <div 
+            data-pm-instrument-menu=""
             className="fixed w-[500px] bg-terminal-widget border border-terminal-border rounded-md shadow-lg z-[9999]"
             style={{
               left: buttonPosition.x,
@@ -211,6 +213,7 @@ const InstrumentHeaderControl: React.FC<InstrumentHeaderControlProps> = ({
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-terminal-muted" />
                 <input
                   ref={searchInputRef}
+                  data-pm-instrument-search=""
                   type="text"
                   value={searchQuery}
                   onChange={(e) => {
@@ -322,6 +325,7 @@ const VirtualizedInstrumentsList: React.FC<{
                 }}
               >
                 <div
+                  data-pm-instrument-row={[instrument.account, instrument.exchange, instrument.market, instrument.pair].join('|')}
                   onClick={() => onSelect(instrument)}
                   className={`px-3 py-3 cursor-pointer border-b border-terminal-border/50 last:border-b-0 ${
                     isCurrentSelection
