@@ -1,0 +1,592 @@
+{
+ "scenario": "widgets",
+ "steps": {
+  "assetfeedMentions": {
+   "widgets": [
+    {
+     "box": [
+      590,
+      399,
+      420,
+      300
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 300,
+     "position": "absolute",
+     "state": "normal",
+     "title": "AssetFeed Mentions",
+     "type": "assetfeedMentions",
+     "width": 420,
+     "x": 590,
+     "y": 350,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "chart": {
+   "widgets": [
+    {
+     "box": [
+      475,
+      384,
+      650,
+      330
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 650,
+     "x": 475,
+     "y": 335,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "dataProviderSettings": {
+   "widgets": [
+    {
+     "box": [
+      550,
+      324,
+      500,
+      450
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 450,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Data Provider Settings",
+     "type": "dataProviderSettings",
+     "width": 500,
+     "x": 550,
+     "y": 275,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "dataProviderSetup": {
+   "widgets": [
+    {
+     "box": [
+      550,
+      349,
+      500,
+      400
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 400,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Data Provider Setup",
+     "type": "dataProviderSetup",
+     "width": 500,
+     "x": 550,
+     "y": 300,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "deals": {
+   "widgets": [
+    {
+     "box": [
+      350,
+      249,
+      900,
+      600
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 600,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Deals",
+     "type": "deals",
+     "width": 900,
+     "x": 350,
+     "y": 200,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "dom": {
+   "widgets": [
+    {
+     "box": [
+      520,
+      199,
+      560,
+      700
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 700,
+     "position": "absolute",
+     "state": "normal",
+     "title": "DOM Ladder",
+     "type": "dom",
+     "width": 560,
+     "x": 520,
+     "y": 150,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "footprint": {
+   "widgets": [
+    {
+     "box": [
+      390,
+      269,
+      820,
+      560
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 560,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Footprint",
+     "type": "footprint",
+     "width": 820,
+     "x": 390,
+     "y": 220,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "futuresStats": {
+   "widgets": [
+    {
+     "box": [
+      580,
+      349,
+      440,
+      400
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 400,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Futures Stats",
+     "type": "futuresStats",
+     "width": 440,
+     "x": 580,
+     "y": 300,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "heatmap": {
+   "widgets": [
+    {
+     "box": [
+      420,
+      289,
+      760,
+      520
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 520,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Heatmap",
+     "type": "heatmap",
+     "width": 760,
+     "x": 420,
+     "y": 240,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "leverages": {
+   "widgets": [
+    {
+     "box": [
+      410,
+      239,
+      780,
+      620
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 620,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Leverages",
+     "type": "leverages",
+     "width": 780,
+     "x": 410,
+     "y": 190,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "menu": {
+   "diagnostics": [
+    "dataProviderSettings",
+    "dataProviderSetup"
+   ],
+   "items": [
+    "chart",
+    "orderbook",
+    "trades",
+    "footprint",
+    "heatmap",
+    "assetfeedMentions",
+    "futuresStats",
+    "userBalances",
+    "userTradingData",
+    "dom",
+    "scalper",
+    "leverages",
+    "transfer",
+    "deals",
+    "orderForm",
+    "system.moduleStore",
+    "system.docs"
+   ],
+   "widgets": [],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "orderForm": {
+   "widgets": [
+    {
+     "box": [
+      625,
+      274,
+      350,
+      550
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": null,
+     "type": "orderForm",
+     "width": 350,
+     "x": 625,
+     "y": 225,
+     "z": 6
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "orderbook": {
+   "widgets": [
+    {
+     "box": [
+      550,
+      224,
+      500,
+      650
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 650,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Order Book",
+     "type": "orderbook",
+     "width": 500,
+     "x": 550,
+     "y": 175,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "scalper": {
+   "widgets": [
+    {
+     "box": [
+      200,
+      169,
+      1200,
+      760
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 760,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Scalper",
+     "type": "scalper",
+     "width": 1200,
+     "x": 200,
+     "y": 120,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "system.docs": {
+   "widgets": [
+    {
+     "box": [
+      420,
+      249,
+      760,
+      600
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 600,
+     "position": "absolute",
+     "state": "normal",
+     "title": "API & Agents",
+     "type": "system.docs",
+     "width": 760,
+     "x": 420,
+     "y": 200,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "system.moduleStore": {
+   "widgets": [
+    {
+     "box": [
+      450,
+      274,
+      700,
+      550
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Module Store",
+     "type": "system.moduleStore",
+     "width": 700,
+     "x": 450,
+     "y": 225,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "trades": {
+   "widgets": [
+    {
+     "box": [
+      500,
+      274,
+      600,
+      550
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Trades",
+     "type": "trades",
+     "width": 600,
+     "x": 500,
+     "y": 225,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "transfer": {
+   "widgets": [
+    {
+     "box": [
+      610,
+      339,
+      380,
+      420
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 420,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Transfer",
+     "type": "transfer",
+     "width": 380,
+     "x": 610,
+     "y": 290,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "userBalances": {
+   "widgets": [
+    {
+     "box": [
+      450,
+      249,
+      700,
+      600
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 600,
+     "position": "absolute",
+     "state": "normal",
+     "title": "User Balances",
+     "type": "userBalances",
+     "width": 700,
+     "x": 450,
+     "y": 200,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "userTradingData": {
+   "widgets": [
+    {
+     "box": [
+      400,
+      224,
+      800,
+      650
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 650,
+     "position": "absolute",
+     "state": "normal",
+     "title": "User Trading Data",
+     "type": "userTradingData",
+     "width": 800,
+     "x": 400,
+     "y": 175,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  }
+ },
+ "viewport": [
+  1600,
+  1000
+ ]
+}

@@ -1,0 +1,7 @@
+# Browser side of the E2E suite (e2e/browser). Installed by `bun run e2e -- setup`.
+# Camoucat is the Camoufox build of Firefox with its Python launcher.
+camoucat==0.5.12
+camoucore==0.8.3
+playwright==1.62.0
+pillow==13.0.0
+numpy==2.5.5

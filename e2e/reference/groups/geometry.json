@@ -1,0 +1,181 @@
+{
+ "scenario": "groups",
+ "steps": {
+  "configured": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      650,
+      330
+     ],
+     "group": "Group: Red (click to change)",
+     "groupColor": "rgb(244, 67, 54)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": null,
+     "type": "chart",
+     "width": 650,
+     "x": 20,
+     "y": 450,
+     "z": 14
+    },
+    {
+     "box": [
+      840,
+      129,
+      350,
+      550
+     ],
+     "group": "Group: Red (click to change)",
+     "groupColor": "rgb(244, 67, 54)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": null,
+     "type": "orderForm",
+     "width": 350,
+     "x": 840,
+     "y": 80,
+     "z": 10
+    },
+    {
+     "box": [
+      20,
+      129,
+      800,
+      350
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 350,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Balance",
+     "type": "portfolio",
+     "width": 800,
+     "x": 20,
+     "y": 80,
+     "z": 1
+    },
+    {
+     "box": [
+      690,
+      499,
+      400,
+      330
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Transaction History",
+     "type": "transactionHistory",
+     "width": 400,
+     "x": 690,
+     "y": 450,
+     "z": 4
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "red": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      650,
+      330
+     ],
+     "group": "Group: Red (click to change)",
+     "groupColor": "rgb(244, 67, 54)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 650,
+     "x": 20,
+     "y": 450,
+     "z": 7
+    },
+    {
+     "box": [
+      840,
+      129,
+      350,
+      550
+     ],
+     "group": "Group: Red (click to change)",
+     "groupColor": "rgb(244, 67, 54)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Place Order",
+     "type": "orderForm",
+     "width": 350,
+     "x": 840,
+     "y": 80,
+     "z": 10
+    },
+    {
+     "box": [
+      20,
+      129,
+      800,
+      350
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 350,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Balance",
+     "type": "portfolio",
+     "width": 800,
+     "x": 20,
+     "y": 80,
+     "z": 1
+    },
+    {
+     "box": [
+      690,
+      499,
+      400,
+      330
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Transaction History",
+     "type": "transactionHistory",
+     "width": 400,
+     "x": 690,
+     "y": 450,
+     "z": 4
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  }
+ },
+ "viewport": [
+  1600,
+  1000
+ ]
+}

@@ -1,0 +1,67 @@
+/**
+ * A throwaway Postgres cluster for one run: initdb into the run's temp dir,
+ * listen on a free loopback port only (no unix socket), no durability.
+ */
+
+import { appendFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { freePort } from './ports';
+import { run, type RunOptions } from './proc';
+
+const KNOWN_DIRS = [
+  '/opt/homebrew/bin',
+  '/usr/local/bin',
+  '/opt/homebrew/opt/postgresql@17/bin',
+  '/opt/homebrew/opt/postgresql@16/bin',
+  '/usr/lib/postgresql/17/bin',
+  '/usr/lib/postgresql/16/bin',
+];
+
+/** Where initdb and pg_ctl live: E2E_PG_BIN, then PATH, then the usual install dirs. */
+export function findPgBin(): string {
+  const fromEnv = Bun.env.E2E_PG_BIN;
+  if (fromEnv) return fromEnv;
+  const onPath = Bun.which('initdb');
+  if (onPath) return dirname(onPath);
+  const known = KNOWN_DIRS.find((dir) => existsSync(join(dir, 'initdb')));
+  if (known) return known;
+  throw new Error('initdb not found: install PostgreSQL 16+ (brew install postgresql@17) or set E2E_PG_BIN');
+}
+
+export interface Postgres {
+  url: string;
+  stop(): Promise<void>;
+}
+
+export async function startPostgres(root: string, env: Record<string, string>): Promise<Postgres> {
+  const bin = findPgBin();
+  const data = join(root, 'pgdata');
+  const opts = (label: string): RunOptions => ({ env, label });
+  await run([join(bin, 'initdb'), '-D', data, '-U', 'pm', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-sync'], opts('initdb'));
+  const port = freePort();
+  appendFileSync(
+    join(data, 'postgresql.conf'),
+    [
+      '',
+      '# e2e: loopback TCP only, no unix socket, no durability',
+      "listen_addresses = '127.0.0.1'",
+      `port = ${port}`,
+      "unix_socket_directories = ''",
+      'fsync = off',
+      'synchronous_commit = off',
+      'full_page_writes = off',
+      '',
+    ].join('\n'),
+  );
+  await run([join(bin, 'pg_ctl'), '-D', data, '-l', join(root, 'postgres.log'), '-w', '-t', '60', 'start'], opts('pg_ctl start'));
+  const stop = async () => {
+    await run([join(bin, 'pg_ctl'), '-D', data, '-m', 'fast', '-w', 'stop'], opts('pg_ctl stop')).catch(() => {});
+  };
+  try {
+    await run([join(bin, 'createdb'), '-h', '127.0.0.1', '-p', String(port), '-U', 'pm', 'profitmaker'], opts('createdb'));
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { url: `postgres://pm@127.0.0.1:${port}/profitmaker`, stop };
+}

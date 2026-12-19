@@ -16,6 +16,8 @@
     "server": "bun --filter '@profitmaker/server' start",
     "server:dev": "bun --filter '@profitmaker/server' dev",
     "test": "bun run --filter '*' test",
+    "e2e": "bun e2e/run.ts",
+    "e2e:update": "bun e2e/run.ts --update",
     "typecheck": "bun --filter '*' typecheck",
     "lint": "bun --filter '@profitmaker/client' lint"
   },

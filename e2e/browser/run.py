@@ -1,0 +1,799 @@
+#!/usr/bin/env python3
+"""Browser side of the Profitmaker E2E suite.
+
+e2e/run.ts starts the stack (server in demo mode, auth stub, blocking proxy),
+then runs this script with its addresses. Every scenario runs in Camoucat (the
+Camoufox build of Firefox), headless, in a fresh browser context, signed in as
+its own user (cookie pm_e2e_user), so it starts from the default dashboard
+whatever ran before it. Output, per scenario:
+
+    <out>/<scenario>/<shot>.png        screenshots
+    <out>/<scenario>/geometry.json     widget rects after each step
+
+and <out>/browser.json: console messages, page errors, blocked requests,
+failed checks, screenshot stability. compare.py diffs the scenario folders
+against e2e/reference.
+
+Determinism: Date in the page is frozen at the demo clock (timers still run),
+Math.random is seeded per scenario, the browser reaches only 127.0.0.1, and a
+screenshot is kept only once the page has stopped changing.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import re
+import sys
+import time
+import traceback
+import zlib
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+from camoucat import Camoucat, DefaultAddons
+from camoucat.fingerprints import load_presets
+from camoucat.utils import resolve_verstr
+
+VIEWPORT = {'width': 1600, 'height': 1000}
+USER_COOKIE = 'pm_e2e_user'
+# Paints over [data-pm-volatile] content (live feeds, the server address) in screenshots.
+MASK_COLOR = '#FF00FF'
+
+# The paper account of the auth stub (e2e/lib/authStub.ts) on the demo provider.
+PAPER_ROW = '00000000-0000-4000-8000-0000000000a1|binance|spot|BTC/USDT'
+PAPER_QUERY = 'paper spot btc/usdt'
+
+# createDefaultDashboard() in packages/client/src/store/dashboardStore.ts.
+DEFAULT_RECTS = {
+    'portfolio': (20, 80, 800, 350),
+    'orderForm': (840, 80, 350, 550),
+    'chart': (20, 450, 650, 330),
+    'transactionHistory': (690, 450, 400, 330),
+}
+DEFAULT_TITLES = {
+    'portfolio': 'Balance',
+    'orderForm': 'Place Order',
+    'chart': 'Chart',
+    'transactionHistory': 'Transaction History',
+}
+COLLAPSED_H = 'var(--widget-header-h)'
+
+# Runs in the page's own JavaScript world, before any page script.
+MAIN_WORLD_JS = """(() => {
+  const FIXED = %(fixed)d;
+  const RealDate = Date;
+  const FrozenDate = new Proxy(RealDate, {
+    construct(target, args, newTarget) { return Reflect.construct(target, args.length ? args : [FIXED], newTarget); },
+    apply() { return new RealDate(FIXED).toString(); },
+    get(target, prop, receiver) { return prop === 'now' ? () => FIXED : Reflect.get(target, prop, receiver); },
+  });
+  Object.defineProperty(RealDate.prototype, 'constructor', { value: FrozenDate, writable: true, configurable: true });
+  globalThis.Date = FrozenDate;
+  let seed = %(seed)d >>> 0;
+  Math.random = () => {
+    seed = (seed + 0x6d2b79f5) >>> 0;
+    let t = seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  try { localStorage.setItem('cookie-consent', 'accepted'); } catch (e) {}
+})();"""
+
+GEOMETRY_JS = """() => {
+  const round = (n) => Math.round(n * 100) / 100;
+  const len = (v) => (v && v.endsWith('px') ? parseFloat(v) : (v || null));
+  const box = (el) => { const r = el.getBoundingClientRect(); return [round(r.x), round(r.y), round(r.width), round(r.height)]; };
+  const ws = document.querySelector('[data-pm-workspace]');
+  return {
+    workspace: ws ? box(ws) : null,
+    widgets: [...document.querySelectorAll('[data-pm-widget]')].map((el) => {
+      const title = el.querySelector('[data-pm-part=title]');
+      const group = el.querySelector('[data-pm-part=group-selector]');
+      return {
+        type: el.dataset.pmWidgetType || null,
+        state: el.dataset.pmState || null,
+        title: title ? title.textContent : null,
+        x: len(el.style.left), y: len(el.style.top), width: len(el.style.width), height: len(el.style.height),
+        z: el.style.zIndex === '' ? null : Number(el.style.zIndex),
+        position: el.style.position || null,
+        box: box(el),
+        group: group ? group.getAttribute('title') : null,
+        groupColor: group ? getComputedStyle(group).backgroundColor : null,
+      };
+    }),
+  };
+}"""
+
+# Waits until the CSS transitions and finite animations running now end (at
+# most 3 s), so a step reads final colors and sizes, not a frame in between.
+# Endless ones (spinners) are left alone.
+SETTLE_JS = """async () => {
+  const running = document.getAnimations().filter((a) => {
+    const end = a.effect ? a.effect.getComputedTiming().endTime : Infinity;
+    return a.playState === 'running' && Number.isFinite(end);
+  });
+  await Promise.race([
+    Promise.all(running.map((a) => a.finished.catch(() => null))),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
+  return running.length;
+}"""
+
+# A free point on a widget header: not on a button, input, link or the title.
+GRAB_JS = """(el) => {
+  const h = el.querySelector('[data-pm-part=header]');
+  const r = h.getBoundingClientRect();
+  const y = r.top + r.height / 2;
+  const free = (x) => {
+    const t = document.elementFromPoint(x, y);
+    return t && h.contains(t) && !t.closest('button,input,a,[data-pm-part=title]');
+  };
+  for (let x = Math.round(r.left + r.width / 2); x < r.right - 4; x += 3) if (free(x)) return [x, y];
+  for (let x = Math.round(r.left + r.width / 2); x > r.left + 4; x -= 3) if (free(x)) return [x, y];
+  return null;
+}"""
+
+# A point where the resize handle itself is the topmost element.
+HANDLE_JS = """(el, dir) => {
+  const hd = el.querySelector('[data-pm-resize="' + dir + '"]');
+  if (!hd) return null;
+  const r = hd.getBoundingClientRect();
+  for (const fx of [0.5, 0.3, 0.7, 0.15, 0.85]) for (const fy of [0.5, 0.3, 0.7]) {
+    const x = r.left + r.width * fx, y = r.top + r.height * fy;
+    const t = document.elementFromPoint(x, y);
+    if (t && (t === hd || hd.contains(t))) return [x, y];
+  }
+  return null;
+}"""
+
+# An empty spot of the workspace, for parking the mouse or opening the menu.
+EMPTY_JS = """([fromRight, fromBottom]) => {
+  const busy = '[data-pm-widget],button,a,input,[data-pm-widget-menu],[data-pm-submenu],[data-pm-group-menu],' +
+    '[data-pm-instrument-menu],[data-pm-collapsed-zone],[data-pm-settings-drawer]';
+  const W = innerWidth, H = innerHeight;
+  const xs = [], ys = [];
+  for (let x = 40; x < W - 40; x += 40) xs.push(fromRight ? W - x : x);
+  for (let y = 120; y < H - 120; y += 40) ys.push(fromBottom ? H - y : y);
+  for (const y of ys) for (const x of xs) {
+    const el = document.elementFromPoint(x, y);
+    if (el && el.closest('[data-pm-workspace]') && !el.closest(busy)) return [x, y];
+  }
+  return null;
+}"""
+
+# A point that is not a control, from the bottom right: used when no part of
+# the workspace is free (a maximized widget, an open drawer).
+PARK_JS = """() => {
+  const controls = 'button,a,input,select,textarea,label,canvas,[role],[tabindex],[contenteditable],' +
+    '[data-pm-resize],[data-pm-part=header],[data-pm-collapsed-chip]';
+  for (let y = innerHeight - 8; y > 8; y -= 24) for (let x = innerWidth - 8; x > 8; x -= 24) {
+    const el = document.elementFromPoint(x, y);
+    if (el && !el.closest(controls)) return [x, y];
+  }
+  return null;
+}"""
+
+TOKENISH = re.compile(r'eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|[A-Za-z0-9+/_=-]{40,}')
+
+
+def redact(text: str) -> str:
+    return TOKENISH.sub('<redacted>', text)[:600]
+
+
+def diff_box(a: bytes | None, b: bytes) -> list[int] | None:
+    """The box (left, top, right, bottom) where two PNG frames differ."""
+    if a is None:
+        return None
+    from PIL import Image, ImageChops
+
+    with Image.open(io.BytesIO(a)) as first, Image.open(io.BytesIO(b)) as second:
+        if first.size != second.size:
+            return [0, 0, *second.size]
+        box = ImageChops.difference(first.convert('RGB'), second.convert('RGB')).getbbox()
+    return list(box) if box else None
+
+
+class CheckFailed(Exception):
+    pass
+
+
+class Scenario:
+    """One scenario's page, output folder and records."""
+
+    def __init__(self, page, name: str, out: Path):
+        self.page = page
+        self.name = name
+        self.dir = out / name
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.steps: dict[str, Any] = {}
+        self.shots: dict[str, Any] = {}
+        self.failed: list[dict[str, Any]] = []
+        self.notes: dict[str, Any] = {}
+
+    # ---- locating -------------------------------------------------------
+    def widget(self, wtype: str):
+        return self.page.locator(f'[data-pm-widget-type="{wtype}"]')
+
+    def part(self, wtype: str, part: str):
+        return self.widget(wtype).locator(f'[data-pm-part="{part}"]')
+
+    def empty_point(self, from_right=True, from_bottom=True) -> tuple[float, float]:
+        point = self.page.evaluate(EMPTY_JS, [from_right, from_bottom])
+        if not point:
+            raise RuntimeError('no empty spot on the workspace')
+        return point[0], point[1]
+
+    def park(self) -> None:
+        """Rests the mouse where hovering changes nothing: an empty spot of the
+        workspace, else (a maximized widget or an open drawer covers it all) the
+        first point from the bottom right that is not a control."""
+        point = self.page.evaluate(EMPTY_JS, [True, True]) or self.page.evaluate(PARK_JS)
+        if not point:
+            raise RuntimeError('no spot to rest the mouse on')
+        self.page.mouse.move(point[0], point[1])
+
+    # ---- gestures -------------------------------------------------------
+    def gesture(self, x: float, y: float, dx: float, dy: float, steps: int = 12) -> None:
+        mouse = self.page.mouse
+        mouse.move(x, y)
+        mouse.down()
+        mouse.move(x + dx, y + dy, steps=steps)
+        mouse.up()
+        self.page.wait_for_timeout(200)
+
+    def drag(self, wtype: str, dx: float, dy: float) -> None:
+        point = self.widget(wtype).evaluate(GRAB_JS)
+        if not point:
+            raise RuntimeError(f'no free point on the header of {wtype}')
+        self.gesture(point[0], point[1], dx, dy)
+
+    def resize(self, wtype: str, direction: str, dx: float, dy: float) -> None:
+        point = self.widget(wtype).evaluate(HANDLE_JS, direction)
+        if not point:
+            raise RuntimeError(f'resize handle {direction} of {wtype} is covered or missing')
+        self.gesture(point[0], point[1], dx, dy)
+
+    def press(self, wtype: str, part: str) -> None:
+        self.part(wtype, part).click()
+        self.page.wait_for_timeout(200)
+
+    def close(self, wtype: str) -> None:
+        self.press(wtype, 'close')
+        self.widget(wtype).wait_for(state='detached')
+
+    def dismiss_overlay(self, popover) -> None:
+        """Closes a portal popover by clicking its full-screen overlay next to it."""
+        box = popover.bounding_box()
+        x = 8 if box and box['x'] > 40 else VIEWPORT['width'] - 8
+        self.page.mouse.click(x, VIEWPORT['height'] / 2)
+        popover.wait_for(state='detached')
+
+    def select_instrument(self, wtype: str, shot: str | None = None) -> str:
+        self.press(wtype, 'instrument')
+        popover = self.page.locator('[data-pm-instrument-menu]')
+        popover.wait_for()
+        self.page.locator('[data-pm-instrument-search]').fill(PAPER_QUERY)
+        row = self.page.locator(f'[data-pm-instrument-row="{PAPER_ROW}"]')
+        try:
+            row.wait_for(timeout=20000)
+        except Exception as error:
+            rows = self.page.evaluate(
+                "() => [...document.querySelectorAll('[data-pm-instrument-row]')].map((e) => e.dataset.pmInstrumentRow).slice(0, 20)"
+            )
+            raise RuntimeError(f'no instrument row {PAPER_ROW}; rows: {rows}') from error
+        if shot:
+            self.shot(shot, target=popover, park=False)
+        row.click()
+        self.page.wait_for_timeout(300)
+        if popover.count():
+            self.dismiss_overlay(popover)
+        return PAPER_ROW
+
+    def edit_title(self, wtype: str):
+        """Opens the title editor with a double-click and returns its input.
+
+        Firefox counts clicks closer together than its double-click interval as
+        one series, so a second dblclick() right after the first one arrives as
+        clicks 3 and 4 and fires no dblclick. The mouse rests first.
+        """
+        self.park()
+        self.page.wait_for_timeout(700)
+        self.part(wtype, 'title').dblclick()
+        inp = self.part(wtype, 'title-input')
+        try:
+            inp.wait_for(timeout=5000)
+        except Exception as error:
+            raise RuntimeError(f'the title editor of {wtype} did not open on double-click') from error
+        return inp
+
+    # ---- records --------------------------------------------------------
+    def step(self, name: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.page.evaluate(SETTLE_JS)
+        data = self.page.evaluate(GEOMETRY_JS)
+        data['widgets'].sort(key=lambda w: (w['type'] or '', w['title'] or '', str(w['x']), str(w['y'])))
+        if extra:
+            data.update(extra)
+        self.steps[name] = data
+        return data
+
+    def check(self, step: str, what: str, expected: Any, actual: Any) -> None:
+        if expected != actual:
+            self.failed.append({'step': step, 'what': what, 'expected': expected, 'actual': actual})
+            print(f'  CHECK {self.name}/{step}: {what}: expected {expected!r}, got {actual!r}', flush=True)
+
+    def expect_rects(self, step: str, expected: dict[str, tuple], state: str | None = 'normal') -> None:
+        widgets = {w['type']: w for w in self.steps[step]['widgets']}
+        for wtype, rect in expected.items():
+            w = widgets.get(wtype)
+            actual = None if w is None else [w['x'], w['y'], w['width'], w['height']]
+            self.check(step, f'{wtype} rect', list(rect), actual)
+            if state and w is not None:
+                self.check(step, f'{wtype} state', state, w['state'])
+
+    def expect_titles(self, step: str, expected: dict[str, str | None]) -> None:
+        widgets = {w['type']: w for w in self.steps[step]['widgets']}
+        for wtype, title in expected.items():
+            w = widgets.get(wtype)
+            self.check(step, f'{wtype} title', title, None if w is None else w['title'])
+
+    def expect_types(self, step: str, expected: list[str]) -> None:
+        self.check(step, 'widget types', sorted(expected), sorted(w['type'] for w in self.steps[step]['widgets']))
+
+    def shot(self, name: str, target=None, clip=None, park: bool = True, need: int = 3,
+             interval_ms: int = 350, timeout_ms: int = 15000) -> None:
+        """Saves a screenshot once need consecutive frames are identical.
+
+        Content marked data-pm-volatile is painted over with MASK_COLOR, so it
+        neither keeps the frames changing nor fails the comparison.
+        """
+        if park:
+            self.park()
+        self.page.wait_for_timeout(250)
+        options = {'animations': 'disabled', 'caret': 'hide', 'scale': 'css',
+                   'mask': [self.page.locator('[data-pm-volatile]')], 'mask_color': MASK_COLOR}
+        started = time.monotonic()
+        prev, last, same, frames = None, None, 0, 0
+        while True:
+            if target is not None:
+                png = target.screenshot(**options)
+            elif clip is not None:
+                png = self.page.screenshot(clip=clip, **options)
+            else:
+                png = self.page.screenshot(**options)
+            frames += 1
+            same = same + 1 if png == last else 1
+            prev, last = last, png
+            elapsed = (time.monotonic() - started) * 1000
+            if same >= need or elapsed > timeout_ms:
+                break
+            self.page.wait_for_timeout(interval_ms)
+        stable = same >= need
+        (self.dir / f'{name}.png').write_bytes(last)
+        self.shots[name] = {'stable': stable, 'frames': frames, 'ms': round(elapsed)}
+        if not stable:
+            box = self.shots[name]['diffBox'] = diff_box(prev, last)
+            print(f'  UNSTABLE {self.name}/{name}: still changing after {frames} frames, in {box}', flush=True)
+
+    def save(self) -> None:
+        geometry = {'scenario': self.name, 'viewport': [VIEWPORT['width'], VIEWPORT['height']], 'steps': self.steps}
+        (self.dir / 'geometry.json').write_text(json.dumps(geometry, indent=1, sort_keys=True) + '\n')
+
+
+# ---------------------------------------------------------------- scenarios
+SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
+
+
+def scenario(fn: Callable[[Scenario], None]) -> Callable[[Scenario], None]:
+    SCENARIOS[fn.__name__.replace('_', '-')] = fn
+    return fn
+
+
+@scenario
+def default(s: Scenario) -> None:
+    """The default dashboard of a new user."""
+    s.shot('dashboard')
+    s.step('initial')
+    s.expect_types('initial', list(DEFAULT_RECTS))
+    s.expect_rects('initial', DEFAULT_RECTS)
+    s.expect_titles('initial', DEFAULT_TITLES)
+
+
+@scenario
+def drag_snap(s: Scenario) -> None:
+    """Header drags: snap to a widget edge, snap to the area edge, clamp to the area."""
+    plan = [
+        # Left edge 3 px from Balance's left, top 3 px from Balance's bottom: both snap.
+        ('chart', 'chart', 3, -17, (20, 430, 650, 330)),
+        # Right edge 5 px from the area's right edge: snaps to it.
+        ('order-form', 'orderForm', 405, 0, (1250, 80, 350, 550)),
+        # Past the top-left corner: clamped to (0, 0).
+        ('balance', 'portfolio', -100, -100, (0, 0, 800, 350)),
+        # Past the bottom: clamped to innerHeight - height, measured from the
+        # workspace top, so the bottom ends below the window (known defect).
+        ('transaction-history', 'transactionHistory', 0, 400, (690, 670, 400, 330)),
+    ]
+    for step, wtype, dx, dy, rect in plan:
+        s.drag(wtype, dx, dy)
+        s.step(step)
+        s.expect_rects(step, {wtype: rect})
+    s.shot('after-drags')
+
+
+@scenario
+def resize(s: Scenario) -> None:
+    """All eight resize handles on the Chart, then the minimum size."""
+    for wtype in ('portfolio', 'orderForm', 'transactionHistory'):
+        s.close(wtype)
+    s.step('start')
+    s.expect_rects('start', {'chart': DEFAULT_RECTS['chart']})
+    plan = [
+        ('se', 50, 30, (20, 450, 700, 360)),
+        ('e', 40, 0, (20, 450, 740, 360)),
+        ('s', 0, 20, (20, 450, 740, 380)),
+        ('n', 0, -50, (20, 400, 740, 430)),
+        # x lands on 5 and snaps to the area's left edge: the whole widget moves.
+        ('w', -15, 0, (0, 400, 755, 430)),
+        ('nw', 40, 40, (40, 440, 715, 390)),
+        ('ne', -30, 10, (40, 450, 685, 380)),
+        ('sw', -20, 25, (20, 450, 705, 405)),
+    ]
+    for direction, dx, dy, rect in plan:
+        s.resize('chart', direction, dx, dy)
+        s.step(direction)
+        s.expect_rects(direction, {'chart': rect})
+    s.shot('eight-directions')
+    s.resize('chart', 'se', -600, -400)
+    s.step('minimum')
+    s.expect_rects('minimum', {'chart': (20, 450, 250, 150)})
+    s.shot('minimum')
+
+
+@scenario
+def collapse(s: Scenario) -> None:
+    """Collapse two widgets, restore them from the bottom zone, maximize and restore one."""
+    s.press('chart', 'collapse')
+    s.step('chart-collapsed')
+    s.expect_rects('chart-collapsed', {'chart': (800, 950, 200, COLLAPSED_H)}, state='collapsed')
+    s.shot('chart-collapsed')
+    s.press('portfolio', 'collapse')
+    s.step('two-collapsed')
+    s.expect_rects('two-collapsed', {'portfolio': (905, 950, 200, COLLAPSED_H)}, state='collapsed')
+    s.shot('zone', target=s.page.locator('[data-pm-collapsed-zone]'))
+    for title in ('Chart', 'Balance'):
+        s.page.locator('[data-pm-collapsed-chip]', has_text=title).click()
+        s.page.wait_for_timeout(200)
+    s.step('restored')
+    s.expect_rects('restored', DEFAULT_RECTS)
+    s.check('restored', 'collapsed zone gone', 0, s.page.locator('[data-pm-collapsed-zone]').count())
+    s.shot('restored')
+    s.press('orderForm', 'maximize')
+    s.step('maximized')
+    s.expect_rects('maximized', {'orderForm': (0, 0, '100vw', '100vh')}, state='maximized')
+    s.shot('maximized')
+    s.press('orderForm', 'maximize')
+    s.step('unmaximized')
+    s.expect_rects('unmaximized', {'orderForm': DEFAULT_RECTS['orderForm']})
+
+
+@scenario
+def rename(s: Scenario) -> None:
+    """Double-click rename: Enter saves, empty resets, Escape cancels, blur saves, a reload keeps it."""
+    header = s.part('chart', 'header')
+
+    inp = s.edit_title('chart')
+    inp.fill('BTC 1h')
+    s.shot('editing', target=header)
+    inp.press('Enter')
+    s.step('enter')
+    s.expect_titles('enter', {'chart': 'BTC 1h'})
+    s.shot('renamed', target=header)
+
+    inp = s.edit_title('chart')
+    inp.fill('')
+    inp.press('Enter')
+    s.step('empty')
+    s.expect_titles('empty', {'chart': 'Chart'})
+
+    inp = s.edit_title('chart')
+    inp.fill('Temp')
+    inp.press('Escape')
+    s.step('escape')
+    s.expect_titles('escape', {'chart': 'Chart'})
+
+    s.edit_title('portfolio').fill('Wallet')
+    x, y = s.empty_point()
+    s.page.mouse.click(x, y)
+    s.page.wait_for_timeout(200)
+    s.step('blur')
+    s.expect_titles('blur', {'portfolio': 'Wallet', 'chart': 'Chart'})
+    s.shot('final')
+
+    # The server wins on load. Without the local copy of the dashboards, what
+    # the reload shows can only come from the server, so the rename and the
+    # reset must have reached it (#205), not only the local store. (Production
+    # builds drop console.log, so the bridge's "hydrated" line is not there.)
+    s.page.evaluate("mw:localStorage.removeItem('dashboard-store')")
+    s.page.reload(wait_until='load')
+    try:
+        s.part('portfolio', 'title').filter(has_text='Wallet').wait_for(timeout=30000)
+    except Exception as error:
+        raise RuntimeError('the reload did not bring the renamed dashboard back from the server') from error
+    s.page.wait_for_timeout(500)
+    s.step('reloaded')
+    s.expect_titles('reloaded', {'portfolio': 'Wallet', 'chart': 'Chart'})
+
+
+@scenario
+def groups(s: Scenario) -> None:
+    """Group colors, then a full instrument for the Red group: titles hide, the order form opens."""
+    menu = s.page.locator('[data-pm-group-menu]')
+    s.press('chart', 'group-selector')
+    menu.wait_for()
+    s.shot('menu', target=menu, park=False)
+    menu.locator('[data-pm-group="Red"]').click()
+    menu.wait_for(state='detached')
+    s.press('orderForm', 'group-selector')
+    menu.wait_for()
+    menu.locator('[data-pm-group="Red"]').click()
+    menu.wait_for(state='detached')
+    s.step('red')
+    widgets = {w['type']: w for w in s.steps['red']['widgets']}
+    for wtype in ('chart', 'orderForm'):
+        s.check('red', f'{wtype} group', 'Group: Red (click to change)', widgets[wtype]['group'])
+    # Balance has no group selector, so it shows no group.
+    s.check('red', 'portfolio group', None, widgets['portfolio']['group'])
+
+    s.select_instrument('chart', shot='instrument-search')
+    s.step('configured')
+    s.expect_titles('configured', {'chart': None, 'orderForm': None, 'portfolio': 'Balance'})
+    s.shot('configured')
+
+    s.press('chart', 'group-selector')
+    menu.wait_for()
+    s.shot('menu-configured', target=menu, park=False)
+    s.dismiss_overlay(menu)
+
+
+@scenario
+def settings(s: Scenario) -> None:
+    """The settings drawer of every default widget that has one."""
+    drawer = s.page.locator('[data-pm-settings-drawer]')
+    with_settings = []
+    for wtype in sorted(DEFAULT_RECTS):
+        if not s.part(wtype, 'settings').count():
+            continue
+        with_settings.append(wtype)
+        s.press(wtype, 'settings')
+        drawer.wait_for()
+        s.shot(wtype, target=drawer)
+        s.page.keyboard.press('Escape')
+        drawer.wait_for(state='hidden')
+    s.step('done', {'withSettings': with_settings})
+
+
+MENU_ITEMS_JS = """(root) => [...root.querySelectorAll('[data-pm-menu-item]')].map((e) => e.dataset.pmMenuItem)"""
+BOX_JS = """(el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 100) / 100); }"""
+
+
+def open_menu(s: Scenario, x: float, y: float):
+    s.page.mouse.click(x, y, button='right')
+    menu = s.page.locator('[data-pm-widget-menu]')
+    menu.wait_for()
+    return menu
+
+
+def close_menu(s: Scenario, menu) -> None:
+    box = menu.bounding_box()
+    x = 8 if box and box['x'] > 40 else VIEWPORT['width'] - 8
+    s.page.mouse.click(x, 70)
+    menu.wait_for(state='detached')
+
+
+def open_diagnostics(s: Scenario):
+    s.page.locator('[data-pm-menu-submenu="diagnostics"]').hover()
+    sub = s.page.locator('[data-pm-submenu="diagnostics"]')
+    sub.wait_for()
+    return sub
+
+
+@scenario
+def context_menu(s: Scenario) -> None:
+    """The add-widget menu, its Diagnostics submenu, and the menu opened near the bottom-right corner."""
+    x, y = s.empty_point(from_right=True, from_bottom=False)
+    menu = open_menu(s, x, y)
+    s.shot('menu', target=menu, park=False)
+    items = menu.evaluate(MENU_ITEMS_JS)
+    sub = open_diagnostics(s)
+    a, b = menu.bounding_box(), sub.bounding_box()
+    left, top = min(a['x'], b['x']), min(a['y'], b['y'])
+    right, bottom = max(a['x'] + a['width'], b['x'] + b['width']), max(a['y'] + a['height'], b['y'] + b['height'])
+    s.shot('diagnostics', clip={'x': left, 'y': top, 'width': right - left, 'height': bottom - top}, park=False)
+    s.step('open', {'at': [x, y], 'menu': menu.evaluate(BOX_JS), 'submenu': sub.evaluate(BOX_JS),
+                    'items': items, 'diagnostics': sub.evaluate(MENU_ITEMS_JS)})
+    close_menu(s, menu)
+
+    cx, cy = VIEWPORT['width'] - 12, VIEWPORT['height'] - 12
+    menu = open_menu(s, cx, cy)
+    s.step('corner', {'at': [cx, cy], 'menu': menu.evaluate(BOX_JS)})
+    s.shot('corner', clip={'x': VIEWPORT['width'] - 640, 'y': VIEWPORT['height'] - 760, 'width': 640, 'height': 760}, park=False)
+    close_menu(s, menu)
+
+
+@scenario
+def widgets(s: Scenario) -> None:
+    """Every widget type of the add menu on demo data; one that asks for an instrument gets the paper one."""
+    for wtype in DEFAULT_RECTS:
+        s.close(wtype)
+    x, y = 60, 120
+    menu = open_menu(s, x, y)
+    items = menu.evaluate(MENU_ITEMS_JS)
+    diagnostics = open_diagnostics(s).evaluate(MENU_ITEMS_JS)
+    close_menu(s, menu)
+    s.step('menu', {'items': items, 'diagnostics': diagnostics})
+    for wtype in items + diagnostics:
+        menu = open_menu(s, x, y)
+        if wtype in diagnostics:
+            sub = open_diagnostics(s)
+            sub.locator(f'[data-pm-menu-item="{wtype}"]').click()
+        else:
+            menu.locator(f'[data-pm-menu-item="{wtype}"]').click()
+        widget = s.widget(wtype)
+        widget.wait_for()
+        s.page.wait_for_timeout(300)
+        if s.part(wtype, 'instrument').count() and 'No Trading Instrument Selected' in widget.inner_text():
+            s.select_instrument(wtype)
+            s.notes.setdefault('instrumentSelected', []).append(wtype)
+        s.shot(wtype.replace('.', '-'), target=widget)
+        s.step(wtype)
+        s.check(wtype, 'widget count', 1, len(s.steps[wtype]['widgets']))
+        s.close(wtype)
+
+
+# ------------------------------------------------------------------- runner
+def launch_options(proxy_port: int) -> dict[str, Any]:
+    major = resolve_verstr().split('.', 1)[0]
+
+    def dims(p: dict[str, Any]):
+        screen = p.get('screen') if isinstance(p.get('screen'), dict) else {
+            k.split('.', 1)[1]: v for k, v in p.items() if k.startswith('screen.')}
+        return screen.get('width'), screen.get('height'), screen.get('devicePixelRatio')
+
+    preset = next(p for p in load_presets(major)['presets']['macos'] if dims(p) == (1920, 1200, 1))
+    prefs = {
+        'network.prefetch-next': False,
+        'network.dns.disablePrefetch': True,
+        'network.predictor.enabled': False,
+        'network.http.speculative-parallel-limit': 0,
+        'network.captive-portal-service.enabled': False,
+        'network.connectivity-service.enabled': False,
+        'network.trr.mode': 5,
+        # Browser services that call home; the proxy would refuse them anyway.
+        'app.update.auto': False,
+        'app.update.enabled': False,
+        'media.gmp-manager.updateEnabled': False,
+        'media.gmp-gmpopenh264.enabled': False,
+        'media.gmp-widevinecdm.enabled': False,
+        'browser.safebrowsing.malware.enabled': False,
+        'browser.safebrowsing.phishing.enabled': False,
+        'browser.safebrowsing.downloads.enabled': False,
+        'browser.safebrowsing.downloads.remote.enabled': False,
+        'browser.safebrowsing.blockedURIs.enabled': False,
+    }
+    return dict(
+        headless=True, os='macos', fingerprint_preset=preset, window=(VIEWPORT['width'], VIEWPORT['height']),
+        locale='en-US', geoip=False, humanize=False, block_webrtc=True, i_know_what_im_doing=True,
+        exclude_addons=[DefaultAddons.UBO], telemetry=False, firefox_user_prefs=prefs, main_world_eval=True,
+        proxy={'server': f'http://127.0.0.1:{proxy_port}', 'bypass': '127.0.0.1,localhost'},
+    )
+
+
+def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str, Any]:
+    started = time.monotonic()
+    record: dict[str, Any] = {'ok': False, 'console': [], 'pageErrors': [], 'blocked': []}
+    page = browser.new_page(viewport=VIEWPORT, timezone_id='UTC')
+    page.set_default_timeout(20000)
+    s = Scenario(page, name, out)
+    try:
+        page.context.add_cookies([{'name': USER_COOKIE, 'value': name, 'url': base}])
+        seed = zlib.crc32(name.encode()) & 0xFFFFFFFF
+        page.add_init_script('mw:' + MAIN_WORLD_JS % {'fixed': fixed_ms, 'seed': seed})
+
+        def route(r) -> None:
+            url = r.request.url
+            if url.startswith(('http://127.0.0.1', 'ws://127.0.0.1', 'data:', 'blob:')):
+                r.continue_()
+            else:
+                record['blocked'].append(url[:300])
+                r.abort()
+
+        page.route('**/*', route)
+        page.on('console', lambda m: record['console'].append(f'{m.type}: {redact(m.text)}'))
+        page.on('pageerror', lambda e: record['pageErrors'].append(redact(str(e))))
+
+        page.goto(base + '/', wait_until='load')
+        page.wait_for_selector('[data-pm-workspace]', timeout=30000)
+        page.wait_for_selector('[data-pm-widget]', timeout=30000)
+        page.evaluate('() => document.fonts.ready.then(() => true)')
+        page.wait_for_timeout(1500)
+        clock = {
+            'now': page.evaluate('mw:Date.now()'),
+            'iso': page.evaluate('mw:new Date().toISOString()'),
+            'timeZone': page.evaluate('mw:Intl.DateTimeFormat().resolvedOptions().timeZone'),
+            'offset': page.evaluate('mw:new Date().getTimezoneOffset()'),
+        }
+        record['clock'] = clock
+        s.check('load', 'frozen clock', fixed_ms, clock['now'])
+        s.check('load', 'time zone offset', 0, clock['offset'])
+        if s.failed:
+            raise CheckFailed('the page clock is not frozen at the demo clock')
+
+        SCENARIOS[name](s)
+        record['ok'] = not s.failed
+    except Exception as error:  # one scenario failing must not stop the others
+        record['error'] = redact(f'{type(error).__name__}: {error}')
+        record['trace'] = redact(traceback.format_exc()[-3000:])
+        try:
+            page.screenshot(path=str(s.dir / '_failure.png'))
+        except Exception:
+            pass
+    finally:
+        s.save()
+        record['checks'] = s.failed
+        record['shots'] = s.shots
+        if s.notes:
+            record['notes'] = s.notes
+        record['ms'] = round((time.monotonic() - started) * 1000)
+        page.context.close()
+    return record
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--base', help='terminal URL, http://127.0.0.1:<port>')
+    parser.add_argument('--proxy', type=int, help='port of the blocking proxy for everything off loopback')
+    parser.add_argument('--out', type=Path, help='output folder')
+    parser.add_argument('--demo-now', help='demo clock, ISO 8601 (PROFITMAKER_DEMO_NOW of the server)')
+    parser.add_argument('--only', help='comma-separated scenario names')
+    parser.add_argument('--list', action='store_true', help='print the scenario names and exit')
+    args = parser.parse_args()
+
+    if args.list:
+        for name, fn in SCENARIOS.items():
+            print(f'{name:14} {(fn.__doc__ or "").strip()}')
+        return 0
+    if not (args.base and args.proxy and args.out and args.demo_now):
+        parser.error('--base, --proxy, --out and --demo-now are required')
+
+    names = list(SCENARIOS)
+    if args.only:
+        names = [n.strip() for n in args.only.split(',') if n.strip()]
+        unknown = [n for n in names if n not in SCENARIOS]
+        if unknown:
+            parser.error(f'unknown scenario(s): {", ".join(unknown)}; known: {", ".join(SCENARIOS)}')
+
+    fixed_ms = int(datetime.fromisoformat(args.demo_now.replace('Z', '+00:00')).timestamp() * 1000)
+    args.out.mkdir(parents=True, exist_ok=True)
+    report: dict[str, Any] = {
+        'demoNow': args.demo_now, 'viewport': VIEWPORT, 'complete': not args.only,
+        'browser': resolve_verstr(), 'scenarios': {},
+    }
+    with Camoucat(**launch_options(args.proxy)) as browser:
+        for name in names:
+            print(f'e2e: {name}', flush=True)
+            record = run_one(browser, args.base, name, args.out, fixed_ms)
+            report['scenarios'][name] = record
+            status = 'ok' if record['ok'] else ('ERROR ' + record.get('error', '') if record.get('error') else 'FAILED CHECKS')
+            unstable = [k for k, v in record['shots'].items() if not v['stable']]
+            print(f'e2e: {name}: {status}; {len(record["shots"])} shot(s), {record["ms"]} ms'
+                  + (f'; unstable: {", ".join(unstable)}' if unstable else '')
+                  + (f'; {len(record["pageErrors"])} page error(s)' if record['pageErrors'] else '')
+                  + (f'; blocked {len(record["blocked"])}' if record['blocked'] else ''), flush=True)
+    (args.out / 'browser.json').write_text(json.dumps(report, indent=1) + '\n')
+    return 0 if all(r['ok'] for r in report['scenarios'].values()) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

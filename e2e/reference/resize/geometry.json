@@ -1,0 +1,299 @@
+{
+ "scenario": "resize",
+ "steps": {
+  "e": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      740,
+      360
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 360,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 740,
+     "x": 20,
+     "y": 450,
+     "z": 7
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "minimum": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      250,
+      150
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 150,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 250,
+     "x": 20,
+     "y": 450,
+     "z": 20
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "n": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      449,
+      740,
+      430
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 430,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 740,
+     "x": 20,
+     "y": 400,
+     "z": 11
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "ne": {
+   "widgets": [
+    {
+     "box": [
+      40,
+      499,
+      685,
+      380
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 380,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 685,
+     "x": 40,
+     "y": 450,
+     "z": 17
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "nw": {
+   "widgets": [
+    {
+     "box": [
+      40,
+      489,
+      715,
+      390
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 390,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 715,
+     "x": 40,
+     "y": 440,
+     "z": 15
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "s": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      740,
+      380
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 380,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 740,
+     "x": 20,
+     "y": 450,
+     "z": 9
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "se": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      700,
+      360
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 360,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 700,
+     "x": 20,
+     "y": 450,
+     "z": 5
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "start": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      650,
+      330
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 650,
+     "x": 20,
+     "y": 450,
+     "z": 3
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "sw": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      499,
+      705,
+      405
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 405,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 705,
+     "x": 20,
+     "y": 450,
+     "z": 19
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "w": {
+   "widgets": [
+    {
+     "box": [
+      0,
+      449,
+      755,
+      430
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 430,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 755,
+     "x": 0,
+     "y": 400,
+     "z": 13
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  }
+ },
+ "viewport": [
+  1600,
+  1000
+ ]
+}
