@@ -118,7 +118,7 @@ All widgets render **live data** — the demo/placeholder ("not ready") widgets 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATABASE_URL` | -- | PostgreSQL connection string (required) |
+| `DATABASE_URL` | -- | Postgres (`postgres://...`, hosted and self-hosted servers) or a SQLite file (`file:<path>`). Unset: `PROFITMAKER_MODE=local` uses SQLite at `$PROFITMAKER_HOME/data/profitmaker.sqlite`; any other mode stops the start. |
 | `PORT` | `3001` | API server port |
 | `API_TOKEN` | `your-secret-token` | Server-to-server auth token |
 

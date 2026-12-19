@@ -1,17 +1,18 @@
 {
   "name": "@profitmaker/server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "scripts": {
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
-    "test": "vitest run",
+    "test": "vitest run && bun test ./src/db/sqlite.bun.test.ts",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "typecheck": "bun check"
+    "typecheck": "bun check",
+    "db:generate:sqlite": "drizzle-kit generate --config drizzle.sqlite.config.ts"
   },
   "dependencies": {
     "@elysiajs/cors": "^1.3.0",

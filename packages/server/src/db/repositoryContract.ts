@@ -1,0 +1,180 @@
+import { defaultWorkspace } from '../services/defaultDashboard';
+import { UniqueViolation, type Repositories } from './repositories';
+
+/**
+ * Behaviour every Repositories implementation must show, run against SQLite
+ * (sqlite.bun.test.ts, bun test) and Postgres (pg.spec.ts, vitest with
+ * TEST_DATABASE_URL). bun:test and vitest share these names.
+ */
+export interface TestApi {
+  describe: (name: string, fn: () => void) => void;
+  it: (name: string, fn: () => Promise<void> | void) => void;
+  expect: (value: unknown) => any;
+  beforeAll: (fn: () => Promise<void> | void) => void;
+}
+
+export function defineRepositoryContract(t: TestApi, open: () => Promise<Repositories>): void {
+  const { describe, it, expect, beforeAll } = t;
+  let repos: Repositories;
+  const stamp = `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+  const email = (name: string) => `${name}-${stamp}@example.com`;
+
+  beforeAll(async () => {
+    repos = await open();
+  });
+
+  describe('repositories', () => {
+    it('ping', async () => {
+      expect(await repos.ping()).toBe(true);
+    });
+
+    it('register creates the user, its session and the default workspace', async () => {
+      const user = await repos.register(
+        { email: email('reg'), passwordHash: 'h', name: 'Reg' },
+        { token: `tok-${stamp}`, expiresAt: new Date(Date.now() + 60_000) },
+        defaultWorkspace,
+      );
+      expect(user).toMatchObject({ email: email('reg'), name: 'Reg' });
+      expect(await repos.sessions.find([`tok-${stamp}`])).toMatchObject({ id: user.id });
+      const [dash] = await repos.dashboards.list(user.id);
+      expect(dash).toMatchObject({ title: 'Main Dashboard', isDefault: true });
+      expect(dash!.createdAt).toBeInstanceOf(Date);
+      expect(dash!.layout).toEqual({ gridSize: { width: 1920, height: 1080 }, snapToGrid: true, gridStep: 10 });
+      const widgets = await repos.widgets.list(dash!.id);
+      expect(widgets).toHaveLength(6);
+      expect(widgets.every((w) => w.isVisible === true && w.isMinimized === false)).toBe(true);
+      const settings = await repos.settings.list(user.id);
+      expect(Object.fromEntries(settings.map((s) => [s.key, s.value]))).toMatchObject({ activeDashboardId: dash!.id, theme: 'dark' });
+      expect(await repos.providers.list(user.id)).toHaveLength(1);
+    });
+
+    it('register is all or nothing and reports a taken email', async () => {
+      await repos.register({ email: email('dup'), passwordHash: 'h', name: null }, { token: `d1-${stamp}`, expiresAt: new Date() }, defaultWorkspace);
+      let error: unknown;
+      try {
+        await repos.register({ email: email('dup'), passwordHash: 'h', name: null }, { token: `d2-${stamp}`, expiresAt: new Date() }, defaultWorkspace);
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(UniqueViolation);
+      expect(await repos.sessions.find([`d2-${stamp}`])).toBeNull();
+
+      let failed = false;
+      try {
+        await repos.register(
+          { email: email('half'), passwordHash: 'h', name: null },
+          { token: `h1-${stamp}`, expiresAt: new Date() },
+          (userId) => {
+            const seed = defaultWorkspace(userId);
+            return { ...seed, settings: () => { throw new Error('seed failed'); } };
+          },
+        );
+      } catch {
+        failed = true;
+      }
+      expect(failed).toBe(true);
+      expect(await repos.users.findByEmail(email('half'))).toBeNull();
+      expect(await repos.sessions.find([`h1-${stamp}`])).toBeNull();
+    });
+
+    it('users: create once, bind SSO once', async () => {
+      const created = await repos.users.createIfAbsent({ email: email('sso'), passwordHash: 'h', name: 'S' });
+      expect(created).toMatchObject({ email: email('sso') });
+      expect(await repos.users.createIfAbsent({ email: email('sso'), passwordHash: 'h', name: 'S' })).toBeNull();
+      expect(await repos.users.bindSso(created!.id, `sub-${stamp}`)).toMatchObject({ id: created!.id });
+      expect(await repos.users.bindSso(created!.id, `other-${stamp}`)).toBeNull();
+      expect(await repos.users.findBySsoUserId(`sub-${stamp}`)).toMatchObject({ id: created!.id });
+      expect(await repos.users.findByEmail(email('sso'))).toMatchObject({ passwordHash: 'h', ssoUserId: `sub-${stamp}` });
+    });
+
+    it('sessions: find by any stored form, delete, sweep expired', async () => {
+      const user = await repos.users.createIfAbsent({ email: email('ses'), passwordHash: 'h', name: null });
+      await repos.sessions.create(user!.id, `live-${stamp}`, new Date(Date.now() + 60_000));
+      await repos.sessions.create(user!.id, `old-${stamp}`, new Date(Date.now() - 60_000));
+      expect(await repos.sessions.find(['nope', `live-${stamp}`])).toMatchObject({ id: user!.id });
+      await repos.sessions.deleteExpired(new Date());
+      expect(await repos.sessions.find([`old-${stamp}`])).toBeNull();
+      await repos.sessions.deleteByTokens([`live-${stamp}`]);
+      expect(await repos.sessions.find([`live-${stamp}`])).toBeNull();
+      expect(await repos.sessions.find([])).toBeNull();
+    });
+
+    it('dashboards, widgets and groups are scoped to their owner', async () => {
+      const a = await repos.users.createIfAbsent({ email: email('a'), passwordHash: 'h', name: null });
+      const b = await repos.users.createIfAbsent({ email: email('b'), passwordHash: 'h', name: null });
+      const dash = await repos.dashboards.create({ userId: a!.id, title: 'A', layout: {}, isDefault: false });
+      expect(await repos.dashboards.owns(a!.id, dash.id)).toBe(true);
+      expect(await repos.dashboards.owns(b!.id, dash.id)).toBe(false);
+      expect(await repos.dashboards.get(b!.id, dash.id)).toBeNull();
+      expect(await repos.dashboards.update(b!.id, dash.id, { title: 'stolen' })).toBeNull();
+      expect(await repos.dashboards.update(a!.id, dash.id, { title: 'A2', description: null })).toMatchObject({ title: 'A2', description: null });
+
+      const w = await repos.widgets.create({
+        dashboardId: dash.id, type: 'chart', defaultTitle: 'Chart', position: { x: 1, y: 2, width: 3, height: 4 }, config: { a: [1] },
+      });
+      expect(w).toMatchObject({ showGroupSelector: true, isVisible: true, isMinimized: false, config: { a: [1] }, userTitle: null });
+      expect(await repos.widgets.owns(a!.id, w.id)).toBe(true);
+      expect(await repos.widgets.owns(b!.id, w.id)).toBe(false);
+      expect(await repos.widgets.update(w.id, { userTitle: 'Mine', isMinimized: true })).toMatchObject({ userTitle: 'Mine', isMinimized: true });
+      expect(await repos.widgets.update(w.id, { userTitle: null, groupId: null })).toMatchObject({ userTitle: null, groupId: null });
+
+      const g = await repos.groups.create({ userId: a!.id, name: 'G', color: 'transparent', tradingPair: 'BTC/USDT' });
+      expect(await repos.groups.update(b!.id, g.id, { name: 'x' })).toBeNull();
+      expect(await repos.groups.update(a!.id, g.id, { tradingPair: null })).toMatchObject({ tradingPair: null });
+      expect(await repos.groups.delete(a!.id, g.id)).toMatchObject({ id: g.id });
+      expect(await repos.groups.list(a!.id)).toEqual([]);
+
+      await repos.widgets.delete(w.id);
+      expect(await repos.widgets.get(w.id)).toBeNull();
+      expect(await repos.dashboards.delete(a!.id, dash.id)).toMatchObject({ id: dash.id });
+    });
+
+    it('batch positions (#95): only owned ids, each its own position, stored as JSON', async () => {
+      const a = await repos.users.createIfAbsent({ email: email('pa'), passwordHash: 'h', name: null });
+      const b = await repos.users.createIfAbsent({ email: email('pb'), passwordHash: 'h', name: null });
+      const da = await repos.dashboards.create({ userId: a!.id, title: 'A', layout: {}, isDefault: false });
+      const db_ = await repos.dashboards.create({ userId: b!.id, title: 'B', layout: {}, isDefault: false });
+      const pos = { x: 0, y: 0, width: 10, height: 10 };
+      const w1 = await repos.widgets.create({ dashboardId: da.id, type: 'chart', defaultTitle: 'C', position: pos, config: {} });
+      const w2 = await repos.widgets.create({ dashboardId: da.id, type: 'trades', defaultTitle: 'T', position: pos, config: {} });
+      const wb = await repos.widgets.create({ dashboardId: db_.id, type: 'chart', defaultTitle: 'C', position: pos, config: {} });
+      const owned = await repos.widgets.ownedIds(a!.id, [w1.id, w2.id, wb.id]);
+      expect(owned.sort()).toEqual([w1.id, w2.id].sort());
+      const rows = await repos.widgets.setPositions({
+        [w1.id]: { x: 5, y: 5, width: 50, height: 50, zIndex: 5 },
+        [w2.id]: { x: 2, y: 2, width: 20, height: 20, zIndex: 2 },
+      });
+      expect(rows.map((r) => r.id).sort()).toEqual([w1.id, w2.id].sort());
+      expect((await repos.widgets.get(w1.id))!.position).toEqual({ x: 5, y: 5, width: 50, height: 50, zIndex: 5 });
+      expect((await repos.widgets.get(w2.id))!.position).toEqual({ x: 2, y: 2, width: 20, height: 20, zIndex: 2 });
+      expect((await repos.widgets.get(wb.id))!.position).toEqual(pos);
+      expect(await repos.widgets.setPositions({})).toEqual([]);
+    });
+
+    it('settings: put reports created, putMany upserts in one go, widget settings', async () => {
+      const u = await repos.users.createIfAbsent({ email: email('set'), passwordHash: 'h', name: null });
+      expect((await repos.settings.put(u!.id, 'theme', 'dark')).created).toBe(true);
+      const again = await repos.settings.put(u!.id, 'theme', 'light');
+      expect(again).toMatchObject({ created: false, row: { key: 'theme', value: 'light' } });
+      await repos.settings.putMany(u!.id, [['theme', 'blue'], ['extra', { a: [1, 2] }]]);
+      const all = Object.fromEntries((await repos.settings.list(u!.id)).map((s) => [s.key, s.value]));
+      expect(all).toEqual({ theme: 'blue', extra: { a: [1, 2] } });
+      await repos.settings.delete(u!.id, 'extra');
+      expect(await repos.settings.get(u!.id, 'extra')).toBeNull();
+
+      const d = await repos.dashboards.create({ userId: u!.id, title: 'D', layout: {}, isDefault: false });
+      const w = await repos.widgets.create({ dashboardId: d.id, type: 'chart', defaultTitle: 'C', position: { x: 0, y: 0, width: 1, height: 1 }, config: {} });
+      expect((await repos.settings.putWidget(w.id, u!.id, { tf: '1m' })).created).toBe(true);
+      expect(await repos.settings.putWidget(w.id, u!.id, { tf: '5m' })).toMatchObject({ created: false, row: { settings: { tf: '5m' } } });
+      expect((await repos.settings.getWidget(w.id, u!.id))!.settings).toEqual({ tf: '5m' });
+    });
+
+    it('providers', async () => {
+      const u = await repos.users.createIfAbsent({ email: email('prv'), passwordHash: 'h', name: null });
+      const p = await repos.providers.create({ id: `p-${stamp}`, userId: u!.id, name: 'P', type: 'ccxt-server', exchanges: ['*'], priority: 1, config: {} });
+      expect(p).toMatchObject({ status: 'connected', exchanges: ['*'] });
+      expect(await repos.providers.update(u!.id, p.id, { priority: 7 })).toMatchObject({ priority: 7 });
+      expect(await repos.providers.delete(u!.id, p.id)).toMatchObject({ id: p.id });
+    });
+  });
+}
