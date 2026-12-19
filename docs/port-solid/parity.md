@@ -142,15 +142,17 @@ Phase 2 moves the persisted stores to IndexedDB once, keeps the old keys for one
 | `rightClickInfoDismissed` | useRightClickInfo | flag | decide |
 | `cookie-consent` | cookie notification | flag | decide |
 
-## Found in the React client: keep or fix
+## Found in the React client: fixed in the port
 
-Each quirk is React behavior today. The port keeps it 1:1 unless the owner decides otherwise.
+Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying them. The React client keeps them until it is removed. Each fix gets a test and a CHANGELOG line in the PR that ports it; when a fix changes an E2E reference screenshot, that PR updates the screenshot and says why.
 
-1. **Module visibility loads after the built-ins.** Built-in widgets register before the first render, and the user's off-lists (`builtinWidgets.disabled`, `modules.disabled`) arrive later from the server. Until they arrive, a widget the user switched off can briefly show in the add menu. A sweep after modules load hides them again.
-2. **The groups menu shows a group's account as its raw id** (a UUID on the demo data) instead of the account name.
-3. **Place Order opens with "Amount must be greater than 0"** before the user types anything.
-4. **The default chart logs errors on load** ("[Chart] Failed to load initial data" and an exchanges-list error) and still shows candles.
-5. **Scalper and DOM Ladder trade only with the group's account and full instrument** (#208, v3.15.0). Without them they stay read-only and say what is missing. Fixed in React, so the port keeps it.
+| # | React client | SolidJS client | Proof | Status |
+|---|---|---|---|---|
+| 1 | Built-in widgets register before the first render, and the user's off-lists (`builtinWidgets.disabled`, `modules.disabled`) arrive later from the server. Until they arrive, a widget the user switched off can briefly show in the add menu; a sweep after modules load hides it again. | The add menu and the Module Store read the off-lists from the local IndexedDB copy at start, so the first render is already right. On a first visit, with no local copy yet, the menu lists widgets only after the server settings arrive. | unit test: an off-list in the local copy hides the widget on the first render | Changed (to do, Phase 2) |
+| 2 | The groups menu shows a group's account as its raw id (a UUID on the demo data). | The menu shows the account name; the id appears only when no known account matches it. | E2E `groups`, reference updated | Changed (to do, Phase 3) |
+| 3 | Place Order opens with "Amount must be greater than 0" before the user types anything. | A field shows its error once the user has edited it; Buy and Sell show every error of the form. | unit test and E2E `widgets/orderForm`, reference updated | Changed (to do, Phase 4, batch B) |
+| 4 | The default chart logs "[Chart] Failed to load initial data" and an exchanges-list error on load, and still shows candles. | The default dashboard opens with no console errors. The cause is found when the chart is ported. | E2E `default` fails on any console error in the SolidJS client | Changed (to do, Phase 4, batch A) |
+| 5 | Scalper and DOM Ladder trade only with the group's account and full instrument (#208, v3.15.0); without them they stay read-only and say what is missing. | Same. | unit tests of the trade gate | React (ported as is) |
 
 ## Third-party modules
 
