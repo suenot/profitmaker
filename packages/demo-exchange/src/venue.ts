@@ -2,9 +2,9 @@ import { realClock, type DemoClock } from './clock';
 import { DemoExchangeError } from './errors';
 import { seedHistory } from './history';
 import { MarketData } from './market-data';
-import { PaperAccount } from './paper';
+import { ID_BASE, PaperAccount } from './paper';
 import { PriceModel } from './prices';
-import { fnv1a } from './rng';
+import { sha256Hex } from './sha256';
 
 export const DEFAULT_SEED = 42;
 export const DEFAULT_MAX_ACCOUNTS = 1000;
@@ -30,6 +30,12 @@ export class DemoVenue {
   private readonly history: boolean;
   private readonly feeds = new Map<string, MarketData>();
   private readonly accounts = new Map<string, PaperAccount>();
+  /** Last id handed out. One sequence serves every account, so a dropped account that comes back gets new ids. */
+  private lastId: number;
+  private readonly nextId = (): string => {
+    this.lastId += 1;
+    return String(this.lastId);
+  };
 
   constructor(options: DemoVenueOptions = {}) {
     const seed = options.seed ?? DEFAULT_SEED;
@@ -45,6 +51,9 @@ export class DemoVenue {
     this.prices = new PriceModel(seed);
     this.maxAccounts = maxAccounts;
     this.history = options.history ?? true;
+    // A frozen clock starts ids at ID_BASE, so runs repeat. A live venue starts at the current µs,
+    // so ids do not repeat after a restart either (paper accounts live in memory only).
+    this.lastId = this.clock.frozen ? ID_BASE : Math.max(ID_BASE, this.clock.nowUs());
   }
 
   nowUs(): number {
@@ -71,14 +80,14 @@ export class DemoVenue {
    */
   account(exchangeId: string, credential: string): PaperAccount {
     const id = exchangeKey(exchangeId);
-    const key = `${id}:${fnv1a(String(credential)).toString(16)}`;
+    const key = `${id}:${sha256Hex(String(credential))}`;
     const known = this.accounts.get(key);
     if (known !== undefined) {
       this.accounts.delete(key);
       this.accounts.set(key, known);
       return known;
     }
-    const account = new PaperAccount(this.marketData(id));
+    const account = new PaperAccount(this.marketData(id), this.nextId);
     if (this.history) seedHistory(account, this.clock.nowUs());
     this.accounts.set(key, account);
     while (this.accounts.size > this.maxAccounts) {

@@ -2,25 +2,17 @@ import { frozenClock, parseClockSetting, realClock, type DemoClock } from '@prof
 import { providerRegistry } from './registry';
 import { ccxtProviderFactory } from './ccxtProvider';
 import { createDemoProviderFactory, DEMO_PROVIDER_ID } from './demoProvider';
+import { isDemoMode } from './demoMode';
 
 export { providerRegistry } from './registry';
 export type { ServerProviderRegistry } from './registry';
 export { ccxtProviderFactory } from './ccxtProvider';
 export { createDemoProviderFactory, DEMO_PROVIDER_ID } from './demoProvider';
+export { isDemoMode } from './demoMode';
 
 type Env = Record<string, string | undefined>;
 
 const MAX_DEMO_SEED = 4_294_967_295;
-
-/**
- * `PROFITMAKER_DEMO=1` (or `true`) runs the server on the invented demo market
- * with paper accounts only (#201): ccxt is not registered, so no request reaches
- * a real exchange.
- */
-export function isDemoMode(env: Env = process.env): boolean {
-  const value = env.PROFITMAKER_DEMO?.trim().toLowerCase();
-  return value === '1' || value === 'true';
-}
 
 export interface DemoSettings {
   clock: DemoClock;

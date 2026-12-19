@@ -38,3 +38,26 @@ test('the hash is FNV-1a', () => {
   expect(fnv1a('')).toBe(0x811c9dc5);
   expect(fnv1a('a')).toBe(0xe40c292c);
 });
+
+test('clock settings refuse dates and times that are not on the calendar', () => {
+  for (const bad of [
+    '2026-02-30T12:00:00Z',
+    '2026-02-29',
+    '2026-04-31',
+    '2100-02-29',
+    '2026-00-10',
+    '2026-12-00',
+    '2026-12-18T24:00:00Z',
+    '2026-12-18T12:60:00Z',
+    '2026-12-18T12:00:60Z',
+    '2026-12-18T12:00:00+24:00',
+    '2026-12-18T12:00:00+03:60',
+    '0099-01-01',
+  ]) {
+    expect(() => parseClockSetting(bad)).toThrow(RangeError);
+  }
+  expect(parseClockSetting('2024-02-29T00:00:00Z')).toBe(Date.UTC(2024, 1, 29) * 1000);
+  expect(parseClockSetting('2000-02-29')).toBe(Date.UTC(2000, 1, 29) * 1000);
+  expect(parseClockSetting('2026-12-18T17:30:00+05:30')).toBe(NOW);
+  expect(parseClockSetting('2026-12-18T09:00:00.000001-03:00')).toBe(NOW + 1);
+});

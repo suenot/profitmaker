@@ -200,9 +200,10 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
   const data = venue.marketData(config.exchangeId);
   const wallet: WalletId = DERIVATIVE_MARKET_TYPES.has((config.marketType ?? '').trim().toLowerCase()) ? 'future' : 'spot';
   const scope: OrderScope = wallet === 'future' ? 'derivatives' : 'spot';
-  // The key only names a paper account and is hashed by the venue, never kept.
-  // Callers without a key share one paper account per exchange.
-  const account = (): PaperAccount => venue.account(config.exchangeId, config.apiKey ?? '');
+  // The key and secret only name a paper account and are hashed by the venue,
+  // never kept. Callers without them share one paper account per exchange.
+  const account = (): PaperAccount =>
+    venue.account(config.exchangeId, JSON.stringify([config.apiKey ?? '', config.secret ?? '']));
   const lifetime = new AbortController();
   const streams = new Map<string, StreamState>();
 

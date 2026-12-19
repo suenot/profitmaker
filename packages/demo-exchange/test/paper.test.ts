@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { US_PER_DAY, US_PER_HOUR, US_PER_MINUTE, frozenClock } from '../src/clock';
+import { US_PER_DAY, US_PER_HOUR, US_PER_MINUTE, US_PER_SECOND, frozenClock } from '../src/clock';
 import { snap } from '../src/market-data';
+import { ID_BASE, nextPosition, type PaperAccount } from '../src/paper';
 import { DemoVenue } from '../src/venue';
 import { NOW, expectError, near } from './helpers';
 
@@ -211,5 +212,147 @@ describe('venue', () => {
     venue.account('binance', 'c');
     expect(venue.account('binance', 'a')).toBe(a);
     expect(venue.account('binance', 'b')).not.toBe(b);
+  });
+});
+
+describe('ids', () => {
+  const buy = (account: PaperAccount): number => {
+    account.deposit('spot', 'USDT', 1_000, NOW);
+    return Number(account.createOrder({ symbol: SPOT, type: 'market', side: 'buy', amount: 0.001 }, NOW).id);
+  };
+
+  test('accounts of one venue never share ids, and a dropped account comes back with new ones', () => {
+    const venue = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false, maxAccounts: 1 });
+    const a = venue.account('binance', 'a');
+    const first = buy(a);
+    expect(first).toBeGreaterThan(ID_BASE);
+    expect(first).toBeLessThan(ID_BASE + 100);
+    const second = buy(venue.account('bybit', 'b'));
+    expect(second).toBeGreaterThan(first);
+    const back = venue.account('binance', 'a');
+    expect(back).not.toBe(a);
+    expect(buy(back)).toBeGreaterThan(second);
+  });
+
+  test('a live venue counts ids from the current time', () => {
+    const before = (Date.now() - 60_000) * 1000;
+    const account = new DemoVenue({ seed: 7, history: false }).account('binance', 'a');
+    expect(Number(account.deposit('spot', 'USDT', 1_000).id)).toBeGreaterThan(before);
+  });
+});
+
+describe('contract collateral', () => {
+  test('nextPosition adds at the average entry, closes and flips', () => {
+    expect(nextPosition(0, 0, 2, 100)).toEqual({ size: 2, entryPrice: 100, realized: 0 });
+    expect(nextPosition(2, 100, 2, 110)).toEqual({ size: 4, entryPrice: 105, realized: 0 });
+    expect(nextPosition(4, 105, -1, 115)).toEqual({ size: 3, entryPrice: 105, realized: 10 });
+    expect(nextPosition(3, 105, -5, 95)).toEqual({ size: -2, entryPrice: 95, realized: -30 });
+    expect(nextPosition(-2, 95, 2, 90)).toEqual({ size: 0, entryPrice: 0, realized: 10 });
+  });
+
+  test('a losing position can always be closed; new exposure needs free collateral', () => {
+    const t0 = NOW - 7 * US_PER_DAY;
+    const probe = make();
+    probe.deposit('future', 'USDT', 100_000, t0);
+    probe.createOrder({ symbol: PERP, type: 'market', side: 'buy', amount: 1 }, t0);
+    const deposit = 100_000 - probe.available('future', 'USDT', t0) + 20;
+    const account = make();
+    account.deposit('future', 'USDT', deposit, t0);
+    const open = account.createOrder({ symbol: PERP, type: 'market', side: 'buy', amount: 1 }, t0);
+    expect(account.available('future', 'USDT', t0)).toBeCloseTo(20, 6);
+    let t1 = t0;
+    while (account.available('future', 'USDT', t1) >= 0) {
+      t1 += US_PER_MINUTE;
+      if (t1 > NOW) throw new Error('the invented market never fell far enough');
+    }
+    expectError(() => account.createOrder({ symbol: PERP, type: 'market', side: 'buy', amount: 0.1 }, t1), 'InsufficientFunds');
+    expectError(() => account.createOrder({ symbol: PERP, type: 'market', side: 'sell', amount: 2 }, t1), 'InsufficientFunds');
+    const part = account.createOrder({ symbol: PERP, type: 'market', side: 'sell', amount: 0.4 }, t1);
+    const rest = account.createOrder({ symbol: PERP, type: 'market', side: 'sell', amount: 0.6 }, t1);
+    expect([part.status, rest.status]).toEqual(['closed', 'closed']);
+    expect(account.positions([PERP], t1)).toHaveLength(0);
+    const realized = account.myTrades({ symbol: PERP }).reduce((sum, fill) => sum + (fill.realizedPnl ?? 0), 0);
+    expect(realized).toBeLessThan(0);
+    near(account.balance('future', t1).USDT!.total, deposit + realized - open.fee.cost - part.fee.cost - rest.fee.cost);
+  });
+
+  test('a resting order that would open past the collateral at fill time is canceled', () => {
+    const t0 = NOW - 7 * US_PER_DAY;
+    const setup = (deposit: number) => {
+      const account = make();
+      account.deposit('future', 'USDT', deposit, t0);
+      const market = account.data.market(PERP, t0);
+      const long = account.createOrder({ symbol: PERP, type: 'market', side: 'buy', amount: 1 }, t0);
+      const price = snap(long.average! * 0.995, market.priceDecimals);
+      const order = account.createOrder({ symbol: PERP, type: 'limit', side: 'buy', amount: 1, price }, t0);
+      expect(order.status).toBe('open');
+      return { account, order };
+    };
+    const rich = setup(100_000);
+    const thin = setup(100_000 - rich.account.available('future', 'USDT', t0) + 20);
+    expect(thin.account.available('future', 'USDT', t0)).toBeCloseTo(20, 6);
+    let t = t0;
+    while (rich.account.order(rich.order.id, PERP, t).status === 'open') {
+      t += US_PER_MINUTE;
+      if (t > NOW) throw new Error('the invented market never reached the order');
+    }
+    expect(rich.account.order(rich.order.id, PERP, t).status).toBe('closed');
+    const canceled = thin.account.order(thin.order.id, PERP, t);
+    expect(canceled.status).toBe('canceled');
+    expect(canceled.filled).toBe(0);
+    expect(thin.account.myTrades({ symbol: PERP })).toHaveLength(1);
+    expect(thin.account.positions([PERP], t)[0]?.contracts).toBe(1);
+  });
+
+  test('changing leverage re-prices the margin locked by resting orders', () => {
+    const t0 = NOW - US_PER_HOUR;
+    const account = make();
+    const market = account.data.market(PERP, t0);
+    const price = snap(account.data.bestPrices(market, t0).bid * 0.9, market.priceDecimals);
+    const fee = price * market.maker;
+    account.deposit('future', 'USDT', 100_000, t0);
+    expect(account.createOrder({ symbol: PERP, type: 'limit', side: 'buy', amount: 1, price }, t0).status).toBe('open');
+    near(account.available('future', 'USDT', t0), 100_000 - price / 10 - fee);
+    account.setLeverage(5, PERP, t0);
+    near(account.available('future', 'USDT', t0), 100_000 - price / 5 - fee);
+    account.setLeverage(20, PERP, t0);
+    near(account.available('future', 'USDT', t0), 100_000 - price / 20 - fee);
+
+    const thin = make();
+    thin.deposit('future', 'USDT', price / 10 + fee + 100, t0);
+    thin.createOrder({ symbol: PERP, type: 'limit', side: 'buy', amount: 1, price }, t0);
+    expectError(() => thin.setLeverage(2, PERP, t0), 'InsufficientFunds');
+    expect(thin.leverageOf(PERP)).toBe(10);
+    expect(thin.available('future', 'USDT', t0)).toBeCloseTo(100, 6);
+  });
+});
+
+describe('resting order timing', () => {
+  test('a resting order fills on the same second however often the account is called', () => {
+    const t0 = NOW - US_PER_DAY;
+    const venue = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false });
+    const once = venue.account('binance', 'once');
+    const often = venue.account('binance', 'often');
+    const data = once.data;
+    const market = data.market(SPOT, t0);
+    let low = Number.POSITIVE_INFINITY;
+    let lowAt = 0;
+    for (let t = t0 + US_PER_SECOND; t <= t0 + 12 * US_PER_HOUR; t += US_PER_SECOND) {
+      const { ask } = data.bestPrices(market, t);
+      if (ask < low) {
+        low = ask;
+        lowAt = t;
+      }
+    }
+    expect(data.bestPrices(market, t0).ask).toBeGreaterThan(low);
+    expect(lowAt % US_PER_MINUTE).not.toBe(0);
+    for (const account of [once, often]) {
+      account.deposit('spot', 'USDT', 1_000_000, t0);
+      account.createOrder({ symbol: SPOT, type: 'limit', side: 'buy', amount: 0.5, price: low }, t0);
+    }
+    for (let t = t0 + US_PER_HOUR; t <= NOW; t += US_PER_HOUR) often.openOrders({}, t);
+    once.openOrders({}, NOW);
+    expect(once.myTrades({ symbol: SPOT })[0]?.tsUs).toBe(lowAt);
+    expect(often.myTrades({ symbol: SPOT })[0]?.tsUs).toBe(lowAt);
   });
 });

@@ -6,4 +6,5 @@ export * from './markets';
 export * from './paper';
 export * from './prices';
 export * from './rng';
+export * from './sha256';
 export * from './venue';

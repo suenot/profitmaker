@@ -1,4 +1,4 @@
-import { US_PER_DAY, US_PER_HOUR, US_PER_MINUTE, US_PER_SECOND } from './clock';
+import { US_PER_DAY, US_PER_MINUTE, US_PER_SECOND } from './clock';
 import { DemoExchangeError, type DemoErrorName } from './errors';
 import { costOf, snap, type MarketData } from './market-data';
 import type { DemoMarket } from './markets';
@@ -20,6 +20,8 @@ export const DEFAULT_LEVERAGE = 10;
 export const MAINTENANCE_MARGIN_RATE = 0.004;
 /** A resting order looks at most this far back for a price that fills it. */
 export const FILL_LOOKBACK_US = 7 * US_PER_DAY;
+/** Resting orders are checked against the book on every whole second, whatever the call cadence. */
+export const CROSS_STEP_US = US_PER_SECOND;
 
 export type OrderScope = 'spot' | 'derivatives';
 export type OrderType = 'market' | 'limit';
@@ -172,10 +174,23 @@ export function tidy(x: number): number {
   return Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(14));
 }
 
-/** How much the absolute size of a signed position grows when a signed order of delta fills. */
-export function exposureGrowth(size: number, delta: number): number {
-  if (size === 0 || Math.sign(size) === Math.sign(delta)) return Math.abs(delta);
-  return Math.max(0, Math.abs(delta) - Math.abs(size));
+/** A signed position after a signed fill. */
+export interface PositionChange {
+  size: number;
+  entryPrice: number;
+  /** PnL the fill realizes on the part of the position it closes. */
+  realized: number;
+}
+
+/** What a fill of a signed delta at price does to a position: adds at the average entry, or closes and flips. */
+export function nextPosition(size: number, entryPrice: number, delta: number, price: number): PositionChange {
+  const next = tidy(size + delta);
+  if (size === 0 || Math.sign(size) === Math.sign(delta)) {
+    return { size: next, entryPrice: (Math.abs(size) * entryPrice + Math.abs(delta) * price) / Math.abs(next), realized: 0 };
+  }
+  const realized = tidy(Math.min(Math.abs(delta), Math.abs(size)) * (price - entryPrice) * Math.sign(size));
+  if (next === 0) return { size: 0, entryPrice: 0, realized };
+  return { size: next, entryPrice: Math.sign(next) === Math.sign(size) ? entryPrice : price, realized };
 }
 
 /** Items sorted by time: from sinceUs on, the first limit of them; without sinceUs, the last limit. */
@@ -237,6 +252,8 @@ interface OrderState {
   order: PaperOrder;
   market: DemoMarket;
   lock?: Lock;
+  /** What a resting contract order locks margin for, to re-price the lock when leverage changes. */
+  margin?: { notional: number; fee: number };
 }
 
 interface PositionState {
@@ -247,7 +264,8 @@ interface PositionState {
   updatedUs: number;
 }
 
-const ID_BASE = 1_000_000;
+/** Ids of orders, trades, ledger entries and transfers count up from here on a frozen clock. */
+export const ID_BASE = 1_000_000;
 const TRANSFER_DECIMALS = 8;
 const CURRENCY_CODE = /^[A-Z0-9]{1,20}$/;
 
@@ -255,9 +273,12 @@ const CURRENCY_CODE = /^[A-Z0-9]{1,20}$/;
  * A paper trading account on invented market data.
  *
  * Orders that cross the book fill at once as taker at the top of the book, in full.
- * Resting limit orders fill as maker at their price once the invented market reaches it;
- * every call first replays the time since the previous call. Time never goes back:
- * a call dated before the previous one runs at the previous one's time.
+ * Resting limit orders fill as maker at their price once the invented market reaches it,
+ * checked on whole seconds; every call first replays the time since the previous call.
+ * Time never goes back: a call dated before the previous one runs at the previous one's time.
+ * A contract fill that opens or grows exposure must leave the free collateral of its settle
+ * currency at zero or more. A fill that only reduces a position always goes through: there
+ * are no liquidations, so a losing position can take the wallet below zero.
  */
 export class PaperAccount {
   private readonly holdings = new Map<WalletId, Map<string, Holding>>();
@@ -270,10 +291,17 @@ export class PaperAccount {
   private readonly transferLog: TransferRecord[] = [];
   private readonly positionBySymbol = new Map<string, PositionState>();
   private readonly leverageBySymbol = new Map<string, number>();
-  private seq = 0;
   private lastUs = Number.NEGATIVE_INFINITY;
+  /** Hands out the next id; a venue shares one sequence across its accounts. */
+  private readonly nextId: () => string;
 
-  constructor(readonly data: MarketData) {}
+  constructor(
+    readonly data: MarketData,
+    nextId?: () => string,
+  ) {
+    let last = ID_BASE;
+    this.nextId = nextId ?? (() => String((last += 1)));
+  }
 
   /** Credits funds from outside the venue. */
   deposit(wallet: WalletId, code: string, amount: number, atUs?: number): LedgerEntry {
@@ -390,10 +418,24 @@ export class PaperAccount {
       this.require('spot', code, need, t);
       if (!crosses) this.lock(state, 'spot', code, need);
     } else {
-      const growth = exposureGrowth(size, direction * amount);
-      const need = tidy((growth * refPrice) / this.leverageOf(market.symbol) + cost * rate);
-      this.require('future', settle, need, t);
-      if (!crosses) this.lock(state, 'future', settle, need);
+      // Collateral counts what the position would become. An order that only reduces it
+      // always goes through; one that opens exposure must leave free collateral.
+      const closing = size !== 0 && Math.sign(size) !== direction ? Math.min(amount, Math.abs(size)) : 0;
+      const opening = tidy(amount - closing);
+      const fee = tidy(cost * rate);
+      if (crosses && opening > 0) {
+        const has = this.free('future', settle, t);
+        const after = tidy(has + this.fillEffect(market, direction * amount, touch, fee, t));
+        if (after + 1e-9 < 0) {
+          fail('InsufficientFunds', `not enough ${settle} in the future wallet: ${has} free, ${after} after this order`);
+        }
+      } else if (!crosses && opening > 0) {
+        const notional = opening * refPrice;
+        const need = tidy(notional / this.leverageOf(market.symbol) + fee);
+        this.require('future', settle, need, t);
+        this.lock(state, 'future', settle, need);
+        state.margin = { notional, fee };
+      }
     }
     this.remember(state);
     if (crosses) this.fill(state, touch, amount, t, 'taker');
@@ -471,10 +513,21 @@ export class PaperAccount {
     }
     const previous = this.leverageOf(market.symbol);
     if (leverage === previous) return { symbol: market.symbol, leverage, previous, unchanged: true };
+    const settle = this.settleOf(market);
+    // Margin at the new leverage: the position's and the locks of the symbol's resting orders.
     const position = this.positionBySymbol.get(market.symbol);
-    if (position !== undefined && leverage < previous) {
-      const extra = Math.abs(position.size) * position.entryPrice * (1 / leverage - 1 / previous);
-      this.require('future', this.settleOf(market), tidy(extra), t);
+    let extra = position === undefined ? 0 : Math.abs(position.size) * position.entryPrice * (1 / leverage - 1 / previous);
+    const relocks: [OrderState, number][] = [];
+    for (const state of this.resting) {
+      if (state.market.symbol !== market.symbol || state.lock === undefined || state.margin === undefined) continue;
+      const amount = tidy(state.margin.notional / leverage + state.margin.fee);
+      extra += amount - state.lock.amount;
+      relocks.push([state, amount]);
+    }
+    if (tidy(extra) > 0) this.require('future', settle, tidy(extra), t);
+    for (const [state, amount] of relocks) {
+      this.release(state);
+      this.lock(state, 'future', settle, amount);
     }
     this.leverageBySymbol.set(market.symbol, leverage);
     return { symbol: market.symbol, leverage, previous, unchanged: false };
@@ -543,32 +596,57 @@ export class PaperAccount {
     }
   }
 
-  /** First time on a grid after startUs when the market reaches the order's price. */
+  /**
+   * First whole second after startUs, up to endUs, when the market reaches the order's
+   * price. The grid is fixed, so a fill lands on the same second however often the
+   * account is called. Whole minutes that cannot fill the order are skipped by their
+   * cached book extremes.
+   */
   private firstCross(order: PaperOrder, market: DemoMarket, startUs: number, endUs: number): number | null {
     const limit = order.price ?? 0;
-    const span = endUs - startUs;
-    const step = span <= US_PER_HOUR ? US_PER_SECOND : span <= US_PER_DAY ? 15 * US_PER_SECOND : US_PER_MINUTE;
-    const crossed = (tUs: number): boolean => {
+    const buy = order.side === 'buy';
+    let tUs = (Math.floor(startUs / CROSS_STEP_US) + 1) * CROSS_STEP_US;
+    while (tUs <= endUs) {
+      if (tUs % US_PER_MINUTE === 0 && tUs + US_PER_MINUTE - CROSS_STEP_US <= endUs) {
+        const top = this.data.minuteTop(market, tUs / US_PER_MINUTE);
+        if (buy ? top.minAsk > limit : top.maxBid < limit) {
+          tUs += US_PER_MINUTE;
+          continue;
+        }
+      }
       const best = this.data.bestPrices(market, tUs);
-      return order.side === 'buy' ? best.ask <= limit : best.bid >= limit;
-    };
-    for (let tUs = (Math.floor(startUs / step) + 1) * step; tUs <= endUs; tUs += step) {
-      if (crossed(tUs)) return tUs;
+      if (buy ? best.ask <= limit : best.bid >= limit) return tUs;
+      tUs += CROSS_STEP_US;
     }
-    return endUs % step !== 0 && crossed(endUs) ? endUs : null;
+    return null;
   }
 
   private fillResting(state: OrderState, tUs: number): void {
     const { order, market } = state;
     if (order.status !== 'open' || order.price === undefined) return;
     let amount = order.remaining;
+    const size = this.positionBySymbol.get(market.symbol)?.size ?? 0;
+    const direction = order.side === 'buy' ? 1 : -1;
     if (order.reduceOnly) {
-      const size = this.positionBySymbol.get(market.symbol)?.size ?? 0;
-      if (size === 0 || Math.sign(size) === (order.side === 'buy' ? 1 : -1)) {
+      if (size === 0 || Math.sign(size) === direction) {
         this.close(state, 'canceled', tUs);
         return;
       }
       amount = Math.min(amount, Math.abs(size));
+    }
+    if (market.contract) {
+      // The position may have changed since the order was placed: a fill that opens
+      // exposure must still leave free collateral, counted without the order's own lock.
+      const closing = size !== 0 && Math.sign(size) !== direction ? Math.min(amount, Math.abs(size)) : 0;
+      if (tidy(amount - closing) > 0) {
+        this.release(state);
+        const fee = tidy(costOf(order.price, amount, market) * market.maker);
+        const free = this.free('future', this.settleOf(market), tUs);
+        if (free + this.fillEffect(market, direction * amount, order.price, fee, tUs) + 1e-9 < 0) {
+          this.close(state, 'canceled', tUs);
+          return;
+        }
+      }
     }
     this.fill(state, order.price, amount, tUs, 'maker');
     if (order.status === 'open') this.close(state, 'canceled', tUs);
@@ -625,20 +703,26 @@ export class PaperAccount {
   /** Applies a signed fill to the position; returns the realized PnL. */
   private applyPosition(market: DemoMarket, delta: number, price: number, tUs: number): number {
     const known = this.positionBySymbol.get(market.symbol);
+    const next = nextPosition(known?.size ?? 0, known?.entryPrice ?? 0, delta, price);
+    if (next.size === 0) this.positionBySymbol.delete(market.symbol);
+    else this.positionBySymbol.set(market.symbol, { market, size: next.size, entryPrice: next.entryPrice, updatedUs: tUs });
+    return next.realized;
+  }
+
+  /**
+   * How a contract fill would change the free collateral of its settle currency: the PnL
+   * it realizes less its fee, plus the change in unrealized loss at the mark price and in
+   * the margin the position holds. Mirrors fill() and free().
+   */
+  private fillEffect(market: DemoMarket, delta: number, price: number, fee: number, tUs: number): number {
+    const known = this.positionBySymbol.get(market.symbol);
     const size = known?.size ?? 0;
     const entry = known?.entryPrice ?? 0;
-    const next = tidy(size + delta);
-    let realized = 0;
-    let nextEntry = entry;
-    if (size === 0 || Math.sign(size) === Math.sign(delta)) {
-      nextEntry = (Math.abs(size) * entry + Math.abs(delta) * price) / Math.abs(next);
-    } else {
-      realized = Math.min(Math.abs(delta), Math.abs(size)) * (price - entry) * Math.sign(size);
-      if (next !== 0 && Math.sign(next) !== Math.sign(size)) nextEntry = price;
-    }
-    if (next === 0) this.positionBySymbol.delete(market.symbol);
-    else this.positionBySymbol.set(market.symbol, { market, size: next, entryPrice: nextEntry, updatedUs: tUs });
-    return tidy(realized);
+    const next = nextPosition(size, entry, delta, price);
+    const mark = this.data.priceAt(market, tUs);
+    const lossChange = Math.min(0, next.size * (mark - next.entryPrice)) - Math.min(0, size * (mark - entry));
+    const marginChange = (Math.abs(next.size) * next.entryPrice - Math.abs(size) * entry) / this.leverageOf(market.symbol);
+    return tidy(next.realized - fee + lossChange - marginChange);
   }
 
   private describePosition(symbol: string, p: PositionState, tUs: number): PaperPosition {
@@ -809,10 +893,5 @@ export class PaperAccount {
     const market = this.data.market(symbol, tUs);
     if (!market.contract) fail('BadRequest', `${market.symbol} is not a contract market`);
     return market;
-  }
-
-  private nextId(): string {
-    this.seq += 1;
-    return String(ID_BASE + this.seq);
   }
 }

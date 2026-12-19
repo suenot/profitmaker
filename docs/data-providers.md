@@ -87,7 +87,8 @@ no keys; the server attaches them.
 `PROFITMAKER_DEMO=1` starts the server on the built-in `demo` provider instead of
 `ccxt` (#201). It serves an invented market and paper accounts from
 `@profitmaker/demo-exchange`, so the terminal, the tests and the public demo run
-without exchange keys, and no request reaches a real exchange. `/health` reports
+without exchange keys, and the built-in providers make no request to a real
+exchange. `/health` reports
 `demo: true`. Settings: [configuration.md](configuration.md#server).
 
 - **Market.** Every exchange id gets an invented venue with 21 listed symbols:
@@ -97,14 +98,23 @@ without exchange keys, and no request reaches a real exchange. `/health` reports
   Prices, books, trades and candles are pure functions of the seed and the time:
   the same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same
   answers on every run and every machine.
-- **Paper accounts.** One account per exchange id and API key. The key only
-  names the account: any non-empty `apiKey` and `secret` work (`demo`/`demo`),
-  and the same key reaches the same account from every request. A new account
-  starts with two weeks of invented history: deposits, trades, a long BTC and a
-  short ETH perpetual. Market orders fill at once at the best price; limit orders
-  that do not cross rest until the invented price reaches them, then fill at
-  their price. Spot and derivatives use separate wallets (`spot`, `funding`,
-  `future`); `/transfer` moves funds between them.
+- **Paper accounts.** One account per exchange id, API key and secret. The key
+  and secret only name the account: any non-empty `apiKey` and `secret` work
+  (`demo`/`demo`), and the same pair reaches the same account from every
+  request. A new account starts with two weeks of invented history: deposits,
+  trades, a long BTC and a short ETH perpetual. Market orders fill at once at the
+  best price; limit orders that do not cross rest until the invented price
+  reaches them, then fill at their price. The price is checked on every whole
+  second, so a resting order fills on the same second however often the account
+  is read; between two reads at most the last 7 days are checked. Spot and
+  derivatives use separate wallets (`spot`, `funding`, `future`); `/transfer`
+  moves funds between them.
+- **Collateral.** A contract order that opens or grows a position must leave the
+  free collateral of the `future` wallet at zero or more: the margin at the
+  symbol's leverage, the fee and unrealized losses all count. A resting order
+  locks its margin and fee, a leverage change re-prices that lock, and a resting
+  order that no longer fits when the price reaches it is canceled instead of
+  filled. An order that only reduces a position always goes through.
 - **Streams.** Socket.IO `subscribe` for ticker, order book (100 levels), trades,
   candles and balance. Each stream answers at once, then every 1 s (ticker,
   candles, balance), 0.5 s (trades) or 0.25 s (order book). A trade stream sends
@@ -113,11 +123,18 @@ without exchange keys, and no request reaches a real exchange. `/health` reports
 
 What the demo does not do:
 
-- No funding payments, liquidations, expiry settlement or partial fills.
+- No funding payments, liquidations, expiry settlement or partial fills. A
+  losing position stays open and can always be closed, so the `future` wallet
+  can go below zero.
+- Paper accounts live in memory, so a restart loses them. Past 1000 accounts
+  the least recently used one is dropped; it comes back with fresh invented
+  history and new order ids.
 - No trigger orders: an order with stop, take-profit or trailing params is
   refused as `NotSupported`.
 - Private streams (`private:subscribe`) are refused; balances still stream
   through `subscribe`.
+- The CORS proxy (`POST /api/proxy/request`) answers 403, so widgets that read
+  outside sites through it (Asset Feed Mentions) show an error.
 - `GET /api/exchange/list` still lists the exchanges ccxt knows. It reads the
   installed ccxt package and makes no request.
 - A request with an `accountId` still fetches the stored keys from the auth

@@ -8,10 +8,15 @@ const T0 = Date.parse('2026-06-01T12:00:00Z') * US_PER_MS;
 
 describe('isDemoMode', () => {
   it.each([
-    ['1', true], ['true', true], [' TRUE ', true], ['True', true],
-    ['0', false], ['false', false], ['yes', false], ['', false], [undefined, false],
+    ['1', true], ['true', true], [' TRUE ', true], ['True', true], ['yes', true], ['On', true],
+    ['0', false], ['false', false], ['no', false], ['OFF', false], ['', false], ['  ', false], [undefined, false],
   ])('PROFITMAKER_DEMO=%j is %s', (value, expected) => {
     expect(isDemoMode({ PROFITMAKER_DEMO: value })).toBe(expected);
+  });
+
+  it.each(['2', 'ture', 'demo', 'enabled'])('PROFITMAKER_DEMO=%j stops the start', (value) => {
+    expect(() => isDemoMode({ PROFITMAKER_DEMO: value })).toThrow(RangeError);
+    expect(() => registerBuiltinProviders({ PROFITMAKER_DEMO: value })).toThrow(/PROFITMAKER_DEMO/);
   });
 });
 

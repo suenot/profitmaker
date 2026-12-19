@@ -55,8 +55,8 @@ export function isStablecoin(code: string): boolean {
 /** Reference USD price of a currency: listed, 1 for a stablecoin, else fixed per code between 0.01 and 1000. */
 export function anchorUsd(code: string): number {
   if (STABLECOINS.has(code)) return 1;
-  const known = ANCHORS_USD[code];
-  if (known !== undefined) return known;
+  // Own keys only: a code such as "constructor" must not read Object.prototype.
+  if (Object.prototype.hasOwnProperty.call(ANCHORS_USD, code)) return ANCHORS_USD[code]!;
   const raw = 10 ** (-2 + 5 * unit(0, fnv1a(code)));
   return Number(raw.toPrecision(3));
 }
@@ -100,13 +100,21 @@ export function expiryCode(expiryUs: number): string {
   return `${two(d.getUTCFullYear() % 100)}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}`;
 }
 
-function expiryFromCode(code: string): number | null {
+/**
+ * Expiry of a YYMMDD contract code, 08:00 UTC. The century is the one that puts
+ * the date within 50 years of nowUs, so codes keep working across 2099-2100.
+ */
+function expiryFromCode(code: string, nowUs: number): number | null {
   const yy = Number(code.slice(0, 2));
   const mm = Number(code.slice(2, 4));
   const dd = Number(code.slice(4, 6));
-  const ms = Date.UTC(2000 + yy, mm - 1, dd, 8);
+  const nowYear = new Date(Math.floor(nowUs / US_PER_MS)).getUTCFullYear();
+  let year = nowYear - (nowYear % 100) + yy;
+  if (year < nowYear - 50) year += 100;
+  else if (year >= nowYear + 50) year -= 100;
+  const ms = Date.UTC(year, mm - 1, dd, 8);
   const d = new Date(ms);
-  if (d.getUTCMonth() !== mm - 1 || d.getUTCDate() !== dd) return null;
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== mm - 1 || d.getUTCDate() !== dd) return null;
   return ms * US_PER_MS;
 }
 
@@ -138,7 +146,7 @@ export function marketFor(symbol: string, nowUs: number): DemoMarket {
   const type: DemoMarketType = settle === undefined ? 'spot' : expiry === undefined ? 'swap' : 'future';
   let expiryUs: number | undefined;
   if (expiry !== undefined) {
-    const parsed = expiryFromCode(expiry);
+    const parsed = expiryFromCode(expiry, nowUs);
     if (parsed === null) throw new DemoExchangeError('BadSymbol', `demo venue does not have market symbol ${symbol}`);
     expiryUs = parsed;
   }

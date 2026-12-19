@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { US_PER_HOUR, US_PER_MINUTE } from '../src/clock';
-import { candleOpenUs, timeframeUs } from '../src/market-data';
-import { listedSymbols } from '../src/markets';
+import { US_PER_HOUR, US_PER_MINUTE, US_PER_SECOND } from '../src/clock';
+import { candleOpenUs, snap, timeframeUs } from '../src/market-data';
+import { anchorUsd, listedSymbols, marketFor, quarterlyExpiriesUs } from '../src/markets';
 import { NOW, expectError, feed } from './helpers';
 
 const SPOT = 'BTC/USDT';
@@ -178,5 +178,49 @@ describe('futures stats', () => {
 
   test('a malformed symbol gives null', () => {
     expect(feed().futuresStats('BTCUSDT')).toBeNull();
+  });
+});
+
+describe('lookups and rounding', () => {
+  test('snap treats only float error as on the step', () => {
+    expect(snap(1000.0000000095, 8, 'floor')).toBe(1000);
+    expect(snap(0.1 * 3, 1, 'ceil')).toBe(0.3);
+    expect(snap(0.1 + 0.2, 8, 'ceil')).toBe(0.3);
+    expect(snap(0.123456789, 8, 'floor')).toBe(0.12345678);
+    expect(snap(0.123456789, 8, 'ceil')).toBe(0.12345679);
+  });
+
+  test('timeframes and anchor prices read their own keys only', () => {
+    expectError(() => timeframeUs('toString'), 'BadRequest');
+    expectError(() => timeframeUs('constructor'), 'BadRequest');
+    for (const code of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      const usd = anchorUsd(code);
+      expect(Number.isFinite(usd) && usd > 0).toBe(true);
+    }
+  });
+
+  test('dated futures keep their expiry across the turn of a century', () => {
+    const now = Date.UTC(2099, 10, 15, 12) * 1000;
+    const expiries = quarterlyExpiriesUs(now);
+    expect(new Date(expiries[1]! / 1000).getUTCFullYear()).toBe(2100);
+    const dated = listedSymbols(now).filter((symbol) => /-\d{6}$/.test(symbol));
+    expect(dated.length).toBeGreaterThan(0);
+    for (const symbol of dated) expect(expiries).toContain(marketFor(symbol, now).expiryUs!);
+  });
+
+  test('a minute top is the lowest ask and highest bid of its 60 seconds, cached', () => {
+    const data = feed();
+    const market = data.market(PERP);
+    const minute = Math.floor(NOW / US_PER_MINUTE) - 30;
+    let minAsk = Number.POSITIVE_INFINITY;
+    let maxBid = Number.NEGATIVE_INFINITY;
+    for (let s = 0; s < 60; s++) {
+      const best = data.bestPrices(market, minute * US_PER_MINUTE + s * US_PER_SECOND);
+      minAsk = Math.min(minAsk, best.ask);
+      maxBid = Math.max(maxBid, best.bid);
+    }
+    const top = data.minuteTop(market, minute);
+    expect(top).toEqual({ minAsk, maxBid });
+    expect(data.minuteTop(market, minute)).toBe(top);
   });
 });

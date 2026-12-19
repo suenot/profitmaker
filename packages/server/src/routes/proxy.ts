@@ -4,6 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import type { RequestOptions } from 'node:http';
+import { isDemoMode } from '../providers/demoMode';
 
 const DEFAULT_PROXY_TIMEOUT_MS = 30_000;
 const MIN_PROXY_TIMEOUT_MS = 1_000;
@@ -442,6 +443,11 @@ export function performProxyRequest(
 
 export const proxyRoutes = new Elysia({ prefix: '/api/proxy' })
   .post('/request', async ({ body, set }) => {
+    // The demo answers from invented data only and makes no outside request (#201).
+    if (isDemoMode()) {
+      set.status = 403;
+      return { error: 'The CORS proxy is off in demo mode: the demo makes no outside requests.' };
+    }
     const validation = await validateProxyRequest(body);
     if (!validation.ok) {
       set.status = validation.status;

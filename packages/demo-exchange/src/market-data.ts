@@ -15,7 +15,9 @@ export function snap(value: number, decimals: number, mode: Rounding = 'round'):
   const scale = 10 ** decimals;
   const scaled = value * scale;
   const nearest = Math.round(scaled);
-  const onStep = Math.abs(scaled - nearest) <= Math.abs(scaled) * 1e-12 + 1e-9;
+  // A value already on the step lands a few ulps off it after the multiply (0.1 * 3 * 10
+  // is 3.0000000000000004); only that float error counts as on the step, not a real fraction.
+  const onStep = Math.abs(scaled - nearest) <= Math.abs(scaled) * 8 * Number.EPSILON;
   const n = mode === 'round' || onStep ? nearest : mode === 'floor' ? Math.floor(scaled) : Math.ceil(scaled);
   return n / scale + 0;
 }
@@ -61,7 +63,8 @@ const SLOTS_PER_TRADE = 64;
 
 /** Length of a timeframe in µs. Throws BadRequest for one the venue lacks. */
 export function timeframeUs(timeframe: string): number {
-  const us = TIMEFRAMES_US[timeframe];
+  // Own keys only: "constructor" or "toString" must not read Object.prototype.
+  const us = Object.prototype.hasOwnProperty.call(TIMEFRAMES_US, timeframe) ? TIMEFRAMES_US[timeframe] : undefined;
   if (us === undefined) {
     throw new DemoExchangeError('BadRequest', `demo venue has no ${timeframe} candles; it has ${TIMEFRAMES.join(', ')}`);
   }
@@ -183,6 +186,15 @@ interface Top extends BestPrices {
   levelStep: number;
 }
 
+/** Book extremes of one minute, see MarketData.minuteTop. */
+export interface MinuteTop {
+  minAsk: number;
+  maxBid: number;
+}
+
+/** Minutes of book extremes kept per exchange (about 35 days of one market). */
+const MAX_CACHED_MINUTES = 50_000;
+
 /**
  * Invented market data of one exchange. Every value is a pure function of the
  * seed, the exchange, the symbol and the time, so two servers with the same
@@ -192,6 +204,7 @@ export class MarketData {
   readonly seed: number;
   private readonly exKey: number;
   private readonly symbolKeys = new Map<string, number>();
+  private readonly minuteTops = new Map<string, MinuteTop>();
 
   constructor(
     readonly exchangeId: string,
@@ -219,6 +232,32 @@ export class MarketData {
   /** Mid price on the tick grid at tUs. */
   priceAt(market: DemoMarket, tUs: number): number {
     return Math.max(market.tick, snap(this.prices.mid(market, this.exchangeId, tUs), market.priceDecimals));
+  }
+
+  /**
+   * Lowest ask and highest bid on the 60 whole seconds of one UTC minute
+   * (minute = tUs / 60 s). Resting orders skip the minutes that cannot fill them;
+   * the answer is cached, as every account of the exchange asks for the same minutes.
+   */
+  minuteTop(market: DemoMarket, minute: number): MinuteTop {
+    const key = `${market.symbol}|${minute}`;
+    const known = this.minuteTops.get(key);
+    if (known !== undefined) return known;
+    let minAsk = Number.POSITIVE_INFINITY;
+    let maxBid = Number.NEGATIVE_INFINITY;
+    const startUs = minute * US_PER_MINUTE;
+    for (let s = 0; s < 60; s++) {
+      const best = this.bestPrices(market, startUs + s * US_PER_SECOND);
+      if (best.ask < minAsk) minAsk = best.ask;
+      if (best.bid > maxBid) maxBid = best.bid;
+    }
+    const top: MinuteTop = { minAsk, maxBid };
+    if (this.minuteTops.size >= MAX_CACHED_MINUTES) {
+      const oldest = this.minuteTops.keys().next().value;
+      if (oldest !== undefined) this.minuteTops.delete(oldest);
+    }
+    this.minuteTops.set(key, top);
+    return top;
   }
 
   /** Best bid and ask at tUs: the top of the book of its 250 ms bucket. */

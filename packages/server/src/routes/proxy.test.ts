@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import {
   isBlockedProxyHostname,
+  proxyRoutes,
   resolveProxyTarget,
   sanitizeProxyHeaders,
   validateProxyRequest,
@@ -106,5 +107,26 @@ describe('proxy request validation', () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.request.timeout).toBe(60_000);
+  });
+});
+
+describe('proxy in demo mode', () => {
+  const saved = process.env.PROFITMAKER_DEMO;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.PROFITMAKER_DEMO;
+    else process.env.PROFITMAKER_DEMO = saved;
+  });
+
+  test('refuses every request, because the demo makes no outside requests', async () => {
+    process.env.PROFITMAKER_DEMO = '1';
+    const response = await proxyRoutes.handle(
+      new Request('http://localhost/api/proxy/request', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: 'https://example.com/' }),
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { error: string }).error).toContain('demo mode');
   });
 });

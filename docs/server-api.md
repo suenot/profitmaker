@@ -41,7 +41,7 @@ curl http://localhost:3001/health
 | `PORT` | `3001` | HTTP API port |
 | `API_TOKEN` | `your-secret-token` | Server-to-server auth token |
 | `MODULES_ADMIN_TOKEN` | _(unset)_ | Operator shared secret for the module lifecycle routes (sent as the `X-Modules-Admin-Token` header). Optional when SSO admins exist — a caller with an `admin`/`superuser` role for `MODULES_ADMIN_SERVICE` is authorized without it. With neither path available, module management fails closed (`503`). See [docs/modules.md](modules.md). |
-| `PROFITMAKER_DEMO` | _(unset)_ | `1` runs the server on invented data and paper accounts. With `PROFITMAKER_DEMO_NOW` and `PROFITMAKER_DEMO_SEED` in [configuration.md](configuration.md#server). |
+| `PROFITMAKER_DEMO` | _(unset)_ | `1` (or `true`, `yes`, `on`) runs the server on invented data and paper accounts. Values other than these and `0`/`false`/`no`/`off` stop the start. With `PROFITMAKER_DEMO_NOW` and `PROFITMAKER_DEMO_SEED` in [configuration.md](configuration.md#server). |
 | `MODULES_ADMIN_SERVICE` | `profitmaker` | SSO service whose `admin`/`superuser` role authorizes the module lifecycle routes. Roles are granted in the auth-service admin UI. |
 
 ## Authentication
@@ -511,7 +511,7 @@ preferred body shape carries **no secrets**:
 | `POST /api/exchange/leverageMarkets` | `{ accountId, want?, exchange, market?, marketType?, providerId? }` | Derivative pairs + the leverage cap the exchange publishes |
 | `POST /api/exchange/fetchLeverages` | `{ accountId, want?, exchange, market?, symbols?, refresh?, providerId? }` | Leverage currently set on the account (max 50 symbols per call; served from a 5-minute per-account cache unless `refresh`) |
 | `POST /api/exchange/setLeverages` | `{ accountId, exchange, market?, symbols, leverage \| 'max', dryRun?, providerId? }` | Bulk-set leverage (forces `want: 'trade'`; max 20 symbols per call) |
-| `POST /api/proxy/request` | `{ url, method?, headers?, body?, timeout? }` | CORS proxy |
+| `POST /api/proxy/request` | `{ url, method?, headers?, body?, timeout? }` | CORS proxy. Answers 403 in demo mode |
 
 ### WebSocket (Socket.IO)
 
