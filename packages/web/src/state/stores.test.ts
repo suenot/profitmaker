@@ -73,6 +73,16 @@ describe('workspace', () => {
     dispose();
   });
 
+  it('raises a widget on its latest frame, in the same tick as a move', () => {
+    const { workspace } = setup();
+    workspace.setAll([dashboard('a', [widget('w1', 'a'), { ...widget('w2', 'a', 400), position: { x: 400, y: 0, width: 300, height: 200, z_index: 4 } }])]);
+    workspace.setFrames([{ widget_id: 'w1', position: { x: 20, y: 20, width: 300, height: 200, z_index: 1 } }]);
+    expect(workspace.raise('w1')).toEqual({ x: 20, y: 20, width: 300, height: 200, z_index: 5 });
+    expect(workspace.raise('w1')).toBeNull();
+    flush();
+    expect(workspace.widget('w1')?.position.z_index).toBe(5);
+  });
+
   it('upserts, patches, renames and removes widgets and dashboards', () => {
     const { workspace } = setup();
     workspace.setAll([dashboard('local-d', [widget('local-w', 'local-d')])]);

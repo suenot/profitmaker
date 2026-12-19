@@ -6,4 +6,6 @@ interface ImportMetaEnv {
   readonly VITE_SERVER_URL?: string;
   /** Server API token for development; a token typed in the page wins. */
   readonly VITE_API_TOKEN?: string;
+  /** Ecosystem sign-in service; default https://auth.marketmaker.cc. */
+  readonly VITE_AUTH_URL?: string;
 }

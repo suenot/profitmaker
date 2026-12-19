@@ -129,9 +129,9 @@ The SolidJS client keeps its state in IndexedDB documents (`packages/web/README.
 | `encryption-salt`, `encryption-hash` | accountStore | legacy, removed with `user-store` | not read |
 | `appearance` | themes | legacy, removed on load | not read |
 | `profitmaker.sync.imported` | syncBridge | flag: the local workspace was imported into an empty server once | IndexedDB meta `sync.imported` (3.20.0) |
-| `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | stays in localStorage (3.21.0 reads it) |
-| `profitmaker.sso.token` | sessionManager | legacy single token, migrated on load | read once by the session port (3.21.0) |
-| `profitmaker.sso.loginIntent` | ssoClient | sessionStorage flag: a login was started in this tab | stays in sessionStorage |
+| `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | stays in localStorage, same shape; the SolidJS client reads and writes it (3.21.0) |
+| `profitmaker.sso.token` | sessionManager | legacy single token, migrated on load | read once when no sessions are saved (3.21.0), as in the React client |
+| `profitmaker.sso.loginIntent` | ssoClient | sessionStorage flag: a login was started in this tab | stays in sessionStorage; the SolidJS client uses it the same way (3.21.0) |
 | `profitmaker.apiToken` | api, syncBridge, ccxtServerProvider | server API token; a credential | stays in localStorage; the SolidJS client reads it (3.20.0) |
 | `pm.modules-admin-token` | adminToken | a credential | stays in localStorage |
 | `profitmaker.assetfeed.apiKey` | AssetFeed Mentions | a credential | stays in localStorage |

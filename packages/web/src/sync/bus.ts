@@ -1,0 +1,515 @@
+import type {
+  CommandInput,
+  CommandName,
+  CommandOutput,
+  Dashboard,
+  DashboardWithWidgets,
+  Group,
+  StateChangedEvent,
+  Widget,
+  WidgetPosition,
+} from '@profitmaker/types/contract';
+import { randomId } from '../lib/ids';
+import { nowUs } from '../lib/time';
+import type { Backend } from '../persist/backend';
+import { runCommand } from '../server/commands';
+import { ApiError, type ServerTarget } from '../server/http';
+import type { Stream } from '../server/stream';
+import { SYNC_IMPORTED_FLAG } from '../state/legacy';
+import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../state/sanitize';
+import type { Stores } from '../state/stores';
+
+/**
+ * The command bus: the page as a live mirror of the user's state on the
+ * server (the React client's SyncBridge, on API v2).
+ *
+ * - The server is the source of truth. When the stream signs in, the page
+ *   loads dashboards, groups and settings (server wins). An empty server gets
+ *   the local workspace once (`sync.imported`).
+ * - Every change the page makes is applied to the stores at once and sent as
+ *   a catalog command, over the stream when it is signed in, else over HTTP.
+ *   Commands to one item go one after another; an item created here gets the
+ *   server's id when the create is answered.
+ * - `state:changed` events from other pages, MCP and the CLI are applied as
+ *   they come; the page skips its own echo (origin) and stale events (rev).
+ * - `ui:command` (an agent driving the page) is carried out and answered.
+ */
+
+export interface BusDeps {
+  stream: Stream;
+  stores: Stores;
+  backend: Backend;
+  target: ServerTarget;
+  /** Ids this page writes with: the stream's connection id and the HTTP client id. */
+  ownOrigins: () => readonly string[];
+  notify?: (title: string, message?: string) => void;
+  /** Debounce of frame writes (drag end, resize end, raise), ms. */
+  framesDelayMs?: number;
+}
+
+const LOCAL = 'local-';
+const isLocal = (id: string) => id.startsWith(LOCAL);
+const MAX_FRAMES_PER_WRITE = 200;
+
+export type Bus = ReturnType<typeof createBus>;
+
+export function createBus(deps: BusDeps) {
+  const { stream, stores, backend, target } = deps;
+  const { workspace, groups, userSettings } = stores;
+  const framesDelayMs = deps.framesDelayMs ?? 400;
+
+  let lastRev = 0;
+  let hydrating: Promise<void> | null = null;
+  let buffered: StateChangedEvent[] = [];
+  const chains = new Map<string, Promise<unknown>>();
+  /** Optimistic id -> the server's id, once its create is answered. */
+  const created = new Map<string, Promise<string>>();
+  const pendingFrames = new Map<string, WidgetPosition>();
+  let framesTimer: ReturnType<typeof setTimeout> | null = null;
+  const offs: Array<() => void> = [];
+
+  const owner = () => stream.userId();
+
+  /** Over the signed-in stream, else over HTTP. */
+  function exec<N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandOutput<N>> {
+    if (stream.ready()) return stream.command(name, input);
+    return runCommand(target, name, input);
+  }
+
+  /** Writes are sent only for a signed-in page; otherwise the change stays local, as before. */
+  const online = () => stream.ready();
+
+  const resolveId = async (id: string): Promise<string> => (isLocal(id) ? ((await created.get(id)) ?? id) : id);
+
+  /** Runs fn after the earlier commands of the same item. */
+  function inOrder<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = chains.get(key) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    const settled = next.catch(() => undefined);
+    chains.set(key, settled);
+    void settled.then(() => {
+      if (chains.get(key) === settled) chains.delete(key);
+    });
+    return next;
+  }
+
+  function failed(what: string, err: unknown) {
+    const code = err instanceof ApiError ? err.code : 'INTERNAL';
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[bus] ${what} failed`, err);
+    if (code === 'NETWORK') return; // offline: the change stays here
+    deps.notify?.(`Could not save: ${what}`, message);
+    // The server has the truth: load it again.
+    void hydrate().catch(() => undefined);
+  }
+
+  function write<T>(key: string, what: string, fn: () => Promise<T>): Promise<T | undefined> {
+    if (!online()) return Promise.resolve(undefined);
+    return inOrder(key, fn).catch((err: unknown) => {
+      failed(what, err);
+      return undefined;
+    });
+  }
+
+  // ---- hydrate ------------------------------------------------------------
+
+  async function importLocal(): Promise<void> {
+    const groupIds = new Map<string, string>();
+    for (const g of groups.state.groups) {
+      const out = await exec('groups.create', {
+        name: g.name,
+        ...(g.color ? { color: g.color as never } : {}),
+        ...(g.trading_pair ? { trading_pair: g.trading_pair } : {}),
+        ...(g.exchange ? { exchange: g.exchange } : {}),
+        ...(g.market ? { market: g.market } : {}),
+        ...(g.account ? { account: g.account } : {}),
+        ...(g.description ? { description: g.description } : {}),
+      });
+      groupIds.set(g.id, out.id);
+    }
+    for (const d of workspace.state.dashboards) {
+      const dash = await exec('dashboards.create', { title: d.title, ...(d.description ? { description: d.description } : {}), is_default: d.is_default });
+      for (const w of d.widgets) {
+        await exec('widgets.add', {
+          dashboard_id: dash.id,
+          type: w.type,
+          position: { ...w.position },
+          default_title: w.default_title,
+          ...(w.user_title ? { user_title: w.user_title } : {}),
+          ...(w.group_id ? { group_id: groupIds.get(w.group_id) ?? w.group_id } : {}),
+          config: { ...w.config },
+          show_group_selector: w.show_group_selector,
+          is_visible: w.is_visible,
+        });
+      }
+    }
+    console.info('[bus] imported the local workspace into an empty server');
+  }
+
+  async function load(): Promise<void> {
+    const user = owner();
+    const [dashList, groupList, settings] = await Promise.all([exec('dashboards.list', {}), exec('groups.list', {}), exec('settings.list', {})]);
+    if (user) userSettings.setAll(user, settings.settings);
+    const serverHasData = dashList.dashboards.length > 0 || groupList.groups.length > 0;
+    const localHasData = workspace.state.dashboards.length > 0 || groups.state.groups.length > 0;
+    if (!serverHasData && localHasData && !(await backend.getMeta(SYNC_IMPORTED_FLAG))) {
+      await importLocal();
+      await backend.setMeta(SYNC_IMPORTED_FLAG, true);
+      return load();
+    }
+    if (!serverHasData) return;
+    const full = await Promise.all(dashList.dashboards.map((d) => exec('dashboards.get', { dashboard_id: d.id })));
+    workspace.setAll(full as DashboardWithWidgets[]);
+    groups.setAll(groupList.groups);
+  }
+
+  /** Loads the user's state from the server; events that arrive meanwhile are applied after it. */
+  function hydrate(): Promise<void> {
+    if (hydrating) return hydrating;
+    buffered = [];
+    hydrating = load()
+      .then(() => {
+        const replay = buffered;
+        buffered = [];
+        hydrating = null;
+        for (const e of replay) applyEvent(e);
+      })
+      .catch((err: unknown) => {
+        hydrating = null;
+        buffered = [];
+        console.warn('[bus] could not load the state from the server; staying on the saved copy', err);
+        throw err;
+      });
+    return hydrating;
+  }
+
+  // ---- remote events ------------------------------------------------------
+
+  function applyEvent(e: StateChangedEvent): void {
+    switch (e.domain) {
+      case 'dashboard': {
+        if (e.action === 'deleted') return workspace.removeDashboard(e.id);
+        const d = sanitizeDashboard({ ...(isRow(e.data) ? e.data : {}), widgets: [] });
+        if (d) {
+          const { widgets: _w, ...dashboard } = d;
+          workspace.upsertDashboard(dashboard as Dashboard);
+        }
+        return;
+      }
+      case 'widget': {
+        if (e.action === 'deleted') return workspace.removeWidget(e.id);
+        const dashboardId = isRow(e.data) && typeof e.data.dashboard_id === 'string' ? e.data.dashboard_id : '';
+        const w = sanitizeWidget(e.data, dashboardId);
+        if (w) workspace.upsertWidget(w);
+        return;
+      }
+      case 'group': {
+        if (e.action === 'deleted') return groups.remove(e.id);
+        const g = sanitizeGroup(e.data);
+        if (g) groups.upsert(g);
+        return;
+      }
+      case 'settings': {
+        const user = owner();
+        if (!user || !isRow(e.data) || typeof e.data.key !== 'string') return; // widget settings: Phase 4
+        userSettings.set(user, e.data.key, e.action === 'deleted' ? null : e.data.value);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  function onStateChanged(e: StateChangedEvent): void {
+    if (e.origin && deps.ownOrigins().includes(e.origin)) return;
+    if (e.rev <= lastRev) return;
+    lastRev = e.rev;
+    if (hydrating) buffered.push(e);
+    else applyEvent(e);
+  }
+
+  // ---- ui:command ---------------------------------------------------------
+
+  function uiState() {
+    const active = workspace.active();
+    return {
+      activeDashboardId: workspace.state.active_dashboard_id ?? undefined,
+      widgets: (active?.widgets ?? []).map((w) => ({ id: w.id, type: w.type })),
+    };
+  }
+
+  function handleUiCommand(type: string, payload: unknown): { ok: boolean; error?: string; data?: unknown } {
+    const p = isRow(payload) ? payload : {};
+    try {
+      switch (type) {
+        case 'set_active_dashboard': {
+          const id = String(p.dashboardId ?? '');
+          if (!workspace.dashboard(id)) return { ok: false, error: `dashboard ${id} is not open in this page` };
+          workspace.setActive(id);
+          return { ok: true };
+        }
+        case 'bring_widget_to_front': {
+          const id = String(p.widgetId ?? '');
+          if (!workspace.widget(id)) return { ok: false, error: `widget ${id} is not in this page` };
+          api.widgets.bringToFront(id);
+          return { ok: true };
+        }
+        case 'set_widget_settings': {
+          const id = String(p.widgetId ?? '');
+          const w = workspace.widget(id);
+          if (!w) return { ok: false, error: `widget ${id} is not in this page` };
+          const settings = isRow(p.settings) ? p.settings : {};
+          api.widgets.update(id, { config: { ...w.config, ...settings } });
+          return { ok: true };
+        }
+        case 'get_ui_state':
+          return { ok: true, data: uiState() };
+        default:
+          return { ok: false, error: `Unknown command '${type}'` };
+      }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  // ---- frames -------------------------------------------------------------
+
+  function flushFrames(): void {
+    framesTimer = null;
+    if (!online() || pendingFrames.size === 0) {
+      pendingFrames.clear();
+      return;
+    }
+    const batch = [...pendingFrames.entries()];
+    pendingFrames.clear();
+    void write('frames', 'widget frames', async () => {
+      const frames = await Promise.all(batch.map(async ([id, position]) => ({ widget_id: await resolveId(id), position })));
+      const ready = frames.filter((f) => !isLocal(f.widget_id));
+      for (let i = 0; i < ready.length; i += MAX_FRAMES_PER_WRITE) {
+        await exec('widgets.setFrames', { frames: ready.slice(i, i + MAX_FRAMES_PER_WRITE) });
+      }
+    });
+  }
+
+  function queueFrames(frames: ReadonlyArray<{ widget_id: string; position: WidgetPosition }>) {
+    if (!online()) return;
+    for (const f of frames) pendingFrames.set(f.widget_id, { ...f.position });
+    if (framesTimer) clearTimeout(framesTimer);
+    framesTimer = setTimeout(flushFrames, framesDelayMs);
+  }
+
+  // ---- actions --------------------------------------------------------------
+
+  type WidgetPatch = Pick<
+    CommandInput<'widgets.update'>,
+    'user_title' | 'config' | 'group_id' | 'show_group_selector' | 'is_visible' | 'is_minimized' | 'position' | 'pre_collapse_position'
+  >;
+  type GroupPatch = Omit<CommandInput<'groups.update'>, 'group_id'>;
+
+  const api = {
+    dashboards: {
+      setActive: (id: string) => workspace.setActive(id),
+      create(title: string, opts: { description?: string; is_default?: boolean } = {}): string {
+        const localId = randomId(LOCAL);
+        const t = nowUs();
+        workspace.upsertDashboard({ id: localId, title, description: opts.description ?? null, is_default: opts.is_default ?? false, layout: {}, created_ts_us: t, updated_ts_us: t });
+        workspace.setActive(localId);
+        if (online()) {
+          const done = inOrder(localId, () => exec('dashboards.create', { title, ...opts }))
+            .then((d) => {
+              workspace.renameDashboard(localId, d.id);
+              workspace.upsertDashboard(d);
+              return d.id;
+            })
+            .catch((err: unknown) => {
+              failed('a new dashboard', err);
+              return localId;
+            });
+          created.set(localId, done);
+        }
+        return localId;
+      },
+      update(id: string, patch: { title?: string; description?: string; is_default?: boolean; layout?: Record<string, unknown> }) {
+        workspace.doc.update((d) => {
+          const dash = d.dashboards.find((x) => x.id === id);
+          if (!dash) return;
+          if (patch.title !== undefined) dash.title = patch.title;
+          if (patch.description !== undefined) dash.description = patch.description;
+          if (patch.is_default !== undefined) dash.is_default = patch.is_default;
+          if (patch.layout !== undefined) dash.layout = patch.layout;
+        });
+        return write(id, 'the dashboard', async () => workspace.upsertDashboard(await exec('dashboards.update', { dashboard_id: await resolveId(id), ...patch })));
+      },
+      /** Deletes with every widget; the caller asked the user first. */
+      remove(id: string) {
+        workspace.removeDashboard(id);
+        return write(id, 'the dashboard removal', async () => exec('dashboards.delete', { dashboard_id: await resolveId(id), confirm: true }));
+      },
+    },
+    widgets: {
+      add(dashboardId: string, input: { type: string; position: WidgetPosition; default_title?: string; user_title?: string; group_id?: string; config?: Record<string, unknown>; show_group_selector?: boolean }): string {
+        const localId = randomId(LOCAL);
+        const t = nowUs();
+        workspace.upsertWidget({
+          id: localId,
+          dashboard_id: dashboardId,
+          type: input.type,
+          default_title: input.default_title ?? input.type,
+          user_title: input.user_title ?? null,
+          position: { ...input.position },
+          pre_collapse_position: null,
+          config: input.config ?? {},
+          group_id: input.group_id ?? null,
+          show_group_selector: input.show_group_selector ?? true,
+          is_visible: true,
+          is_minimized: false,
+          created_ts_us: t,
+          updated_ts_us: t,
+        });
+        if (online()) {
+          const done = inOrder(localId, async () =>
+            exec('widgets.add', {
+              ...input,
+              dashboard_id: await resolveId(dashboardId),
+              ...(input.group_id ? { group_id: await resolveId(input.group_id) } : {}),
+            }),
+          )
+            .then((w) => {
+              workspace.renameWidget(localId, w.id);
+              workspace.upsertWidget(w);
+              return w.id;
+            })
+            .catch((err: unknown) => {
+              failed('a new widget', err);
+              return localId;
+            });
+          created.set(localId, done);
+        }
+        return localId;
+      },
+      update(id: string, patch: WidgetPatch) {
+        workspace.patchWidget(id, (w) => {
+          for (const [k, v] of Object.entries(patch)) if (v !== undefined) (w as unknown as Record<string, unknown>)[k] = v;
+        });
+        return write(id, 'the widget', async () => {
+          const group = patch.group_id ? await resolveId(patch.group_id) : patch.group_id;
+          workspace.upsertWidget(await exec('widgets.update', { widget_id: await resolveId(id), ...patch, ...(group === undefined ? {} : { group_id: group }) }));
+        });
+      },
+      /** New frames now; the server gets them in one batch after a pause (drag and resize end, raise). */
+      setFrames(frames: ReadonlyArray<{ widget_id: string; position: WidgetPosition }>) {
+        workspace.setFrames(frames);
+        queueFrames(frames);
+      },
+      /** Above every other widget of its dashboard: the highest z-index + 1. */
+      bringToFront(id: string) {
+        const position = workspace.raise(id);
+        if (position) queueFrames([{ widget_id: id, position }]);
+      },
+      remove(id: string) {
+        workspace.removeWidget(id);
+        pendingFrames.delete(id);
+        return write(id, 'the widget removal', async () => exec('widgets.remove', { widget_id: await resolveId(id) }));
+      },
+    },
+    groups: {
+      select: (id: string) => groups.select(id),
+      create(input: Omit<CommandInput<'groups.create'>, never>): string {
+        const localId = randomId(LOCAL);
+        const t = nowUs();
+        groups.upsert({
+          id: localId,
+          name: input.name,
+          color: input.color ?? 'transparent',
+          trading_pair: input.trading_pair ?? null,
+          account: input.account ?? null,
+          exchange: input.exchange ?? null,
+          market: input.market ?? null,
+          description: input.description ?? null,
+          created_ts_us: t,
+          updated_ts_us: t,
+        });
+        if (online()) {
+          const done = inOrder(localId, () => exec('groups.create', input))
+            .then((g) => {
+              groups.rename(localId, g.id);
+              groups.upsert(g);
+              workspace.doc.update((d) => {
+                for (const dash of d.dashboards) for (const w of dash.widgets) if (w.group_id === localId) w.group_id = g.id;
+              });
+              return g.id;
+            })
+            .catch((err: unknown) => {
+              failed('a new group', err);
+              return localId;
+            });
+          created.set(localId, done);
+        }
+        return localId;
+      },
+      update(id: string, patch: GroupPatch) {
+        groups.doc.update((d) => {
+          const g = d.groups.find((x) => x.id === id);
+          if (!g) return;
+          for (const [k, v] of Object.entries(patch)) if (v !== undefined) (g as unknown as Record<string, unknown>)[k] = v;
+        });
+        return write(id, 'the group', async () => groups.upsert(await exec('groups.update', { group_id: await resolveId(id), ...patch })));
+      },
+      remove(id: string) {
+        groups.remove(id);
+        workspace.doc.update((d) => {
+          for (const dash of d.dashboards) for (const w of dash.widgets) if (w.group_id === id) w.group_id = null;
+        });
+        return write(id, 'the group removal', async () => exec('groups.delete', { group_id: await resolveId(id) }));
+      },
+    },
+    settings: {
+      /** One user setting; null removes it. */
+      set(key: string, value: unknown) {
+        const user = owner();
+        if (user) userSettings.set(user, key, value);
+        return write(`setting:${key}`, `the setting ${key}`, async (): Promise<void> => {
+          if (value === null || value === undefined) await exec('settings.delete', { key });
+          else await exec('settings.set', { key, value });
+        });
+      },
+    },
+  };
+
+  return {
+    ...api,
+    hydrate,
+    /** The answer to ui.getState, for tests and the agent column. */
+    uiState,
+    start() {
+      offs.push(
+        stream.on('hello', () => {
+          lastRev = 0; // the server's counter may have restarted
+        }),
+        stream.on('authenticated', () => {
+          void hydrate().catch(() => undefined);
+        }),
+        stream.on('state:changed', (m) => onStateChanged(m.event)),
+        stream.on('ui:command', (m) => {
+          const r = handleUiCommand(m.type, m.payload);
+          stream.send({ op: 'ui:result', command_id: m.command_id, ok: r.ok, ...(r.error ? { error: r.error } : {}), ...(r.data === undefined ? {} : { data: r.data }) });
+        }),
+      );
+    },
+    stop() {
+      for (const off of offs.splice(0)) off();
+      if (framesTimer) clearTimeout(framesTimer);
+      framesTimer = null;
+    },
+    /** Waits for every write in flight (tests, sign-out). */
+    async settle(): Promise<void> {
+      if (framesTimer) {
+        clearTimeout(framesTimer);
+        flushFrames();
+      }
+      while (chains.size) await Promise.all(chains.values());
+    },
+  };
+}
+
+export type { Group, Widget };

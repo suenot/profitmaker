@@ -139,6 +139,24 @@ export function createWorkspace(host: DocHost) {
         }
       });
     },
+    /**
+     * Puts a widget above the others of its dashboard (highest z-index + 1),
+     * deciding on the latest frames; returns its new frame, or null when it
+     * already was on top or does not exist.
+     */
+    raise(widgetId: string): WidgetPosition | null {
+      let raised: WidgetPosition | null = null;
+      doc.update((d) => {
+        const dash = d.dashboards.find((x) => x.widgets.some((w) => w.id === widgetId));
+        const w = dash?.widgets.find((x) => x.id === widgetId);
+        if (!dash || !w) return;
+        const top = Math.max(0, ...dash.widgets.filter((x) => x.id !== widgetId).map((x) => x.position.z_index ?? 1));
+        if ((w.position.z_index ?? 1) > top) return;
+        w.position.z_index = top + 1;
+        raised = { ...w.position };
+      });
+      return raised;
+    },
     /** An optimistic id became the server's id. */
     renameDashboard(from: string, to: string) {
       if (from === to) return;
