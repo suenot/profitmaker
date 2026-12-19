@@ -1,0 +1,158 @@
+# Parity list for the SolidJS 2 port
+
+Issue #209, part of the port tracked in #196. Reference: the React client (`packages/client`) at v3.15.0.
+
+Every row is something the Solid client (`packages/web`) must do the same way, or a deliberate difference with its own CHANGELOG line. A phase that ports a row changes its status in the same PR.
+
+Status values:
+
+- **React**: only the React client has it so far.
+- **Solid**: ported; the proof is the E2E scenario or the test named in the row.
+- **Changed**: ported with a deliberate difference (plan decision 5, or an owner decision); the CHANGELOG says what changed.
+- **Dropped**: not ported, by owner decision.
+
+## Windows
+
+The window rules live in `@profitmaker/wm-core` (table tests) and in the E2E scenarios `default`, `drag-snap`, `resize`, `collapse`, `rename`, `groups`, `settings` and `context-menu` (`e2e/reference/`).
+
+| Behavior | Where it is proved | Status |
+|---|---|---|
+| Drag by the header; snap at 8 px to edges and widgets, the last match wins | wm-core tests, `drag-snap` | React |
+| Resize from 8 directions, minimum 250×150 | wm-core tests, `resize` | React |
+| Collapse to 200×40 in the bottom strip, restore, maximize (z-index 10001) | wm-core tests, `collapse` | React |
+| Rename on double click: Enter or blur saves, empty resets, Esc cancels | `rename` | React |
+| Group colors and the group selector in the header | `groups` | React |
+| Settings drawer per widget | `settings` | React |
+| Context menu on right click | `context-menu` | React |
+| Bring to front = max z-index + 1 | wm-core tests | React |
+| Bounds come from the work area, not the browser window | plan decision 5 | Changed (to do) |
+| Collapsed widgets do not take part in snapping | plan decision 5 | Changed (to do) |
+
+## Widgets
+
+Group selector: the header shows the group picker. Settings: the widget has its own settings in the drawer. Header actions: extra buttons in the widget header. Shot: the reference screenshot in `e2e/reference/`.
+
+| Type | Title | Category | Default size | Group selector | Settings | Header actions | Shot | Notes | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| `chart` | Chart | public | 650×330 | yes | yes | no | widgets/chart.png |  | React |
+| `orderbook` | Order Book | public | 500×650 | yes | yes | yes | widgets/orderbook.png |  | React |
+| `trades` | Trades | public | 600×550 | yes | yes | no | widgets/trades.png |  | React |
+| `footprint` | Footprint | public | 820×560 | yes | no | no | widgets/footprint.png |  | React |
+| `heatmap` | Heatmap | public | 760×520 | yes | no | no | widgets/heatmap.png |  | React |
+| `assetfeedMentions` | AssetFeed Mentions | public | 420×300 | yes | no | no | widgets/assetfeedMentions.png |  | React |
+| `futuresStats` | Futures Stats | public | 440×400 | yes | no | no | widgets/futuresStats.png |  | React |
+| `userBalances` | User Balances | private | 700×600 | no | yes | yes | widgets/userBalances.png |  | React |
+| `userTradingData` | User Trading Data | private | 800×650 | no | yes | yes | widgets/userTradingData.png |  | React |
+| `dom` | DOM Ladder | private | 560×700 | yes | yes | no | widgets/dom.png |  | React |
+| `scalper` | Scalper | private | 1200×760 | yes | yes | no | widgets/scalper.png |  | React |
+| `leverages` | Leverages | private | 780×620 | no | no | no | widgets/leverages.png |  | React |
+| `transfer` | Transfer | private | 380×420 | no | no | no | widgets/transfer.png |  | React |
+| `deals` | Deals | private | 900×600 | no | no | no | widgets/deals.png |  | React |
+| `orderForm` | Place Order | private | 350×550 | yes | yes | no | widgets/orderForm.png |  | React |
+| `dataProviderSettings` | Data Provider Settings | diagnostics | 500×450 | no | no | no | widgets/dataProviderSettings.png |  | React |
+| `dataProviderSetup` | Data Provider Setup | diagnostics | 500×400 | no | no | no | widgets/dataProviderSetup.png |  | React |
+| `portfolio` | Balance | system | 800×350 | no | yes | no | default (on the default dashboard) |  | React |
+| `transactionHistory` | Transaction History | system | 400×330 | no | no | no | default (on the default dashboard) |  | React |
+| `custom` | Custom | system | 800×350 | no | no | no | — | alias of portfolio, hidden from Module Store | React |
+| `system.moduleStore` | Module Store | system | 700×550 | no | no | no | widgets/system-moduleStore.png | locked: cannot be switched off | React |
+| `system.docs` | API & Agents | system | 760×600 | no | no | no | widgets/system-docs.png |  | React |
+| `exchanges` | Exchanges Diagnostic | diagnostics | 600×500 | no | no | no | — | dev builds only | React |
+| `markets` | Markets Diagnostic | diagnostics | 500×450 | no | no | no | — | dev builds only | React |
+| `pairs` | Pairs Diagnostic | diagnostics | 650×550 | no | no | no | — | dev builds only | React |
+| `dataProviderDebug` | Data Provider Debug | diagnostics | 700×500 | no | no | no | — | dev builds only | React |
+| `orderBook` | Order Book | system | 500×650 | yes | yes | yes | — | legacy camelCase alias of `orderbook`, registered after the built-ins, not in the add menu | React |
+
+## Widget settings
+
+| Widget | Settings | Status |
+|---|---|---|
+| Chart | Exchange, market, symbol, timeframe; data connection and its status; indicators: SMA 20, EMA 50, Bollinger 20/2, RSI 14, MACD 12/26/9 (`chart-indicators-store`) | React |
+| Order Book | Data connection; depth; minimum price decimals; volume decimals; cumulative volume; style: rows, row height | React |
+| Trades | Aggregate trades; show table header; show statistics; highlight large trades and the threshold (quote value); sound on large trades; merge same price; trades limit; data connection; filters: side, min and max price, min and max volume; sort by; auto-scroll to new trades; style: rows, row height | React |
+| User Balances | Group by account; display type (table or pie); show total; hide small amounts and the threshold in USD | React |
+| User Trading Data | Account (data source); show zero positions; show closed orders; trades limit; active tab | React |
+| Place Order | Default order type; time in force; confirm before submit; post only; reduce only | React |
+| DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | React |
+| Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). Ctrl or Cmd with a digit toggles a pane | React |
+| Balance (portfolio) | Placeholder only | React |
+| Data Provider Settings | Fetching method; REST intervals for trades, candles and the order book; active subscriptions | React |
+
+## Terminal settings
+
+| Setting | Where | Stored in | Status |
+|---|---|---|---|
+| Theme and mode | Appearance | `appearance.v2` (reads the legacy `themeId` and `theme`) | React |
+| Film grain texture, reset to defaults | Appearance | `appearance.v2` | React |
+| Time zone | status bar | `tz` | React |
+| Time unit (µs or ms) | REST request log | `profitmaker.timeUnit` | React |
+| Built-in widgets switched off | Module Store | `builtinWidgets.disabled`, the user's server settings | React |
+| Modules switched off | Module Store | `modules.disabled`, the user's server settings | React |
+| Admin token for installing modules | Module Store | `pm.modules-admin-token` | React |
+| AssetFeed API key and period in days | AssetFeed Mentions | `profitmaker.assetfeed.apiKey`, `profitmaker.assetfeed.days` | React |
+| Right-click hint, dismissed | first right click | `rightClickInfoDismissed` | React |
+| Cookie consent | banner | `cookie-consent` | React |
+
+## Hotkeys
+
+Shared by DOM Ladder and Scalper, edited in their settings, stored in `profitmaker-hotkeys` (version 1, only the bindings are persisted).
+
+| Action | Default | Status |
+|---|---|---|
+| Buy at market | T | React |
+| Sell at market | Y | React |
+| Flatten the position | D | React |
+| Cancel all orders | Space | React |
+| Cancel all and flatten | Escape | React |
+| Follow mode | R | React |
+| Snap to price | Shift | React |
+
+Ctrl or Cmd with a digit is reserved for Scalper panes and cannot be bound. A lone Ctrl, Alt or Meta is not a combo.
+
+## Storage keys
+
+Phase 2 moves the persisted stores to IndexedDB once, keeps the old keys for one release, then deletes them. The plan names six stores for the move; the rest need a decision, marked below.
+
+| Key | Owner in the React client | Content | Phase 2 |
+|---|---|---|---|
+| `dashboard-store` | dashboardStore | dashboards with their widgets, the active dashboard; checked by zod on load, bad entries dropped one by one | move to IndexedDB |
+| `dashboard-store.backup` | dashboardSalvage | the raw saved workspace from before a salvage | decide |
+| `group-store` | groupStore | groups: color, account, exchange, market, pair (version 3, with migrations) | move to IndexedDB |
+| `deals-store` | dealsStore | deals | move to IndexedDB |
+| `data-provider-store` | dataProviderStore | providers, the active provider, fetch settings (version 2); a provider entry can hold a server URL and token | move to IndexedDB; decide where the token goes (Phase 1 leaves the client one server) |
+| `profitmaker-hotkeys` | hotkeysStore | hotkey bindings | move to IndexedDB |
+| `notification-store` | notificationStore | notifications and the unread count | move to IndexedDB |
+| `chart-indicators-store` | chartIndicatorsStore | indicators per chart widget | decide |
+| `user-trading-data-widget-store` | userTradingDataWidgetStore | settings per widget | decide |
+| `userBalances` | userBalancesWidgetStore | settings per widget | decide |
+| `orderForm` | orderFormWidgetStore | settings per widget | decide |
+| `user-store` | accountStore | legacy, read once for migration | decide |
+| `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | keep out of IndexedDB caches |
+| `profitmaker.sso.token` | sessionManager | legacy single token, migrated on load | drop after migration |
+| `profitmaker.sso.loginIntent` | ssoClient | sessionStorage flag: a login was started in this tab | keep in sessionStorage |
+| `profitmaker.apiToken` | api, syncBridge, ccxtServerProvider | server API token; a credential | keep out of IndexedDB caches |
+| `pm.modules-admin-token` | adminToken | a credential | keep out of IndexedDB caches |
+| `profitmaker.assetfeed.apiKey` | AssetFeed Mentions | a credential | keep out of IndexedDB caches |
+| `profitmaker.assetfeed.days` | AssetFeed Mentions | period | decide |
+| `appearance.v2`, `themeId`, `theme` | themes | appearance; the last two are legacy | decide |
+| `tz` | TradingTerminal | time zone | decide |
+| `profitmaker.timeUnit` | timeUnit | µs or ms | decide |
+| `modules.disabled`, `builtinWidgets.disabled` | userModules, builtinModules | off-lists, mirrored from server settings | decide |
+| `rightClickInfoDismissed` | useRightClickInfo | flag | decide |
+| `cookie-consent` | cookie notification | flag | decide |
+
+## Found in the React client: keep or fix
+
+Each quirk is React behavior today. The port keeps it 1:1 unless the owner decides otherwise.
+
+1. **Module visibility loads after the built-ins.** Built-in widgets register before the first render, and the user's off-lists (`builtinWidgets.disabled`, `modules.disabled`) arrive later from the server. Until they arrive, a widget the user switched off can briefly show in the add menu. A sweep after modules load hides them again.
+2. **The groups menu shows a group's account as its raw id** (a UUID on the demo data) instead of the account name.
+3. **Place Order opens with "Amount must be greater than 0"** before the user types anything.
+4. **The default chart logs errors on load** ("[Chart] Failed to load initial data" and an exchanges-list error) and still shows candles.
+5. **Scalper and DOM Ladder trade only with the group's account and full instrument** (#208, v3.15.0). Without them they stay read-only and say what is missing. Fixed in React, so the port keeps it.
+
+## Third-party modules
+
+The SDK change in Phase 5 breaks modules built on the React SDK. As of 2026-12-19:
+
+- npm: no third-party packages; only our own `profitmaker-module-listing`.
+- GitHub: `profitmaker-module-alphai-news` by an external author (#207). It uses `useWidgetGroup`, the authenticated terminal fetch and a server route. #207 asks for a group subscription in the v2 mount API; its three steps are the acceptance test of the v2 module example.
