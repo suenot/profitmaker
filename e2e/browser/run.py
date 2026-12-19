@@ -24,6 +24,7 @@ import argparse
 import io
 import json
 import re
+import signal
 import sys
 import time
 import traceback
@@ -376,6 +377,9 @@ class Scenario:
         if not stable:
             box = self.shots[name]['diffBox'] = diff_box(prev, last)
             print(f'  UNSTABLE {self.name}/{name}: still changing after {frames} frames, in {box}', flush=True)
+            # A changing frame is no reference: fail the scenario, so neither a
+            # run nor --update accepts it.
+            self.check(f'shot {name}', 'identical frames in a row', need, same)
 
     def save(self) -> None:
         geometry = {'scenario': self.name, 'viewport': [VIEWPORT['width'], VIEWPORT['height']], 'steps': self.steps}
@@ -751,6 +755,9 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
 
 
 def main() -> int:
+    # SIGTERM from the runner ends the run like Ctrl+C: the with block below
+    # closes the browser instead of leaving it running.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--base', help='terminal URL, http://127.0.0.1:<port>')
     parser.add_argument('--proxy', type=int, help='port of the blocking proxy for everything off loopback')

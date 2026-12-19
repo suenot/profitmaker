@@ -50,6 +50,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     env: {
       ...baseEnv(),
       PORT: String(port),
+      // Both ports on loopback only: the auth stub signs in anyone who asks.
+      LISTEN_HOST: '127.0.0.1',
       DATABASE_URL: opts.databaseUrl,
       PROFITMAKER_DEMO: '1',
       PROFITMAKER_DEMO_NOW: DEMO_NOW,

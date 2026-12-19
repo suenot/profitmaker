@@ -53,14 +53,27 @@ export async function startPostgres(root: string, env: Record<string, string>): 
       '',
     ].join('\n'),
   );
-  await run([join(bin, 'pg_ctl'), '-D', data, '-l', join(root, 'postgres.log'), '-w', '-t', '60', 'start'], opts('pg_ctl start'));
+  const pgCtl = join(bin, 'pg_ctl');
+  /** pg_ctl status exits 0 while a server runs on this data dir. */
+  const running = async () => {
+    const child = Bun.spawn([pgCtl, '-D', data, 'status'], { env, stdout: 'ignore', stderr: 'ignore' });
+    return (await child.exited) === 0;
+  };
+  // pg_ctl -w gives up after its timeout but leaves the server starting or
+  // stopping in the background. So stop() checks the outcome: a fast shutdown,
+  // then an immediate one, then an error that says how to stop it by hand.
   const stop = async () => {
-    await run([join(bin, 'pg_ctl'), '-D', data, '-m', 'fast', '-w', 'stop'], opts('pg_ctl stop')).catch(() => {});
+    await run([pgCtl, '-D', data, '-m', 'fast', '-w', 'stop'], opts('pg_ctl stop')).catch(() => {});
+    if (!(await running())) return;
+    await run([pgCtl, '-D', data, '-m', 'immediate', '-w', 'stop'], opts('pg_ctl stop -m immediate')).catch(() => {});
+    if (await running()) throw new Error(`PostgreSQL still runs on ${data}; stop it with: ${pgCtl} -D ${data} -m immediate stop`);
   };
   try {
+    await run([pgCtl, '-D', data, '-l', join(root, 'postgres.log'), '-w', '-t', '60', 'start'], opts('pg_ctl start'));
     await run([join(bin, 'createdb'), '-h', '127.0.0.1', '-p', String(port), '-U', 'pm', 'profitmaker'], opts('createdb'));
   } catch (error) {
-    await stop();
+    // A start that timed out can still be coming up: stop whatever runs.
+    await stop().catch((stopError) => console.error(`e2e: ${stopError instanceof Error ? stopError.message : stopError}`));
     throw error;
   }
   return { url: `postgres://pm@127.0.0.1:${port}/profitmaker`, stop };

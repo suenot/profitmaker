@@ -21,7 +21,7 @@ import { E2E_ACCOUNTS, startAuthStub } from './lib/authStub';
 import { startBlockingProxy } from './lib/blockingProxy';
 import { buildClient } from './lib/build';
 import { startPostgres } from './lib/postgres';
-import { baseEnv, run } from './lib/proc';
+import { baseEnv, run, stopChild } from './lib/proc';
 import { DEMO_NOW, startServer } from './lib/server';
 
 const E2E_DIR = import.meta.dir;
@@ -53,6 +53,8 @@ function parseArgs(argv: string[]): Args {
   if (!Number.isFinite(args.serveSeconds) || args.serveSeconds <= 0) throw new Error('--for takes seconds > 0');
   return args;
 }
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** A random value for a throwaway secret of this run; never printed. */
 function randomToken(): string {
@@ -114,15 +116,27 @@ async function main() {
 
   const root = mkdtempSync(join(tmpdir(), 'pm-e2e-'));
   const cleanup: Array<() => unknown> = [];
-  let cleaned = false;
-  const shutdown = async () => {
-    if (cleaned) return;
-    cleaned = true;
-    for (const step of cleanup.reverse()) await Promise.resolve().then(step).catch(() => {});
-    if (!args.keep) rmSync(root, { recursive: true, force: true });
-  };
+  // One shutdown for the signal handler and the finally block: the second
+  // caller waits for the first instead of exiting halfway through it.
+  let shutdownDone: Promise<void> | null = null;
+  const shutdown = () =>
+    (shutdownDone ??= (async () => {
+      let clean = true;
+      for (const step of cleanup.reverse()) {
+        await Promise.resolve()
+          .then(step)
+          .catch((error) => {
+            clean = false;
+            console.error(`e2e: cleanup: ${errorText(error)}`);
+          });
+      }
+      // A failed step can leave a process that still uses the temp dir: keep it then.
+      if (args.keep || !clean) console.log(`e2e: temp dir kept: ${root}`);
+      else rmSync(root, { recursive: true, force: true });
+    })());
+  const exitCodes = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-    process.on(signal, () => void shutdown().then(() => process.exit(130)));
+    process.on(signal, () => void shutdown().then(() => process.exit(exitCodes[signal])));
   }
 
   try {
@@ -133,7 +147,9 @@ async function main() {
     cleanup.push(() => auth.stop());
 
     const started = Date.now();
-    const [pg, staticDir] = await Promise.all([
+    // Wait for both even when one fails: a Postgres that is still starting has
+    // to reach the cleanup list before the stack is torn down.
+    const [pgResult, buildResult] = await Promise.allSettled([
       startPostgres(root, baseEnv()).then(async (pg) => {
         cleanup.push(() => pg.stop());
         await migrate(pg.url);
@@ -141,6 +157,13 @@ async function main() {
       }),
       buildClient({ repo: REPO, root, authUrl: auth.url }),
     ]);
+    if (buildResult.status === 'rejected' || pgResult.status === 'rejected') {
+      const errors = [buildResult, pgResult].flatMap((r) => (r.status === 'rejected' ? [r.reason] : []));
+      for (const extra of errors.slice(1)) console.error(`e2e: also failed: ${errorText(extra)}`);
+      throw errors[0];
+    }
+    const pg = pgResult.value;
+    const staticDir = buildResult.value;
     const server = await startServer({
       repo: REPO,
       root,
@@ -176,15 +199,20 @@ async function main() {
       ],
       { env: pythonEnv(proxy.port), stdout: 'inherit', stderr: 'inherit' },
     );
+    // On a signal, the children stop before the server they talk to.
+    cleanup.push(() => stopChild(browser));
     const browserCode = await browser.exited;
 
-    const compareArgs = args.update ? ['--update'] : [];
-    const compareCode = browserCode === 0
-      ? await Bun.spawn(
-          [python!, '-I', join(E2E_DIR, 'browser/compare.py'), '--reference', REFERENCE_DIR, '--actual', outDir, ...compareArgs],
-          { env: pythonEnv(proxy.port), stdout: 'inherit', stderr: 'inherit' },
-        ).exited
-      : null;
+    let compareCode: number | null = null;
+    if (browserCode === 0) {
+      const compareArgs = args.update ? ['--update'] : [];
+      const compare = Bun.spawn(
+        [python!, '-I', join(E2E_DIR, 'browser/compare.py'), '--reference', REFERENCE_DIR, '--actual', outDir, ...compareArgs],
+        { env: pythonEnv(proxy.port), stdout: 'inherit', stderr: 'inherit' },
+      );
+      cleanup.push(() => stopChild(compare));
+      compareCode = await compare.exited;
+    }
 
     const report = {
       demoNow: DEMO_NOW,
@@ -205,6 +233,6 @@ async function main() {
 }
 
 await main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });

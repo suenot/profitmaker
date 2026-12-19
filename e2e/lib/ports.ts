@@ -17,7 +17,7 @@ export function freePortPair(): number {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const port = freePort();
     if (port >= 65535) continue;
-    let first: ReturnType<typeof Bun.listen> | null = null;
+    let first: { stop(closeActiveConnections?: boolean): void } | null = null;
     try {
       first = Bun.listen({ hostname: '127.0.0.1', port, socket: noop });
       const second = Bun.listen({ hostname: '127.0.0.1', port: port + 1, socket: noop });

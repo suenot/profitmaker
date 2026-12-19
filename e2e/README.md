@@ -78,7 +78,7 @@ away.
 - `Date` is frozen at the demo clock, and `Math.random` is a generator seeded by the scenario name.
 - Each scenario has its own user, so no scenario sees another one's dashboards.
 - The cookie banner is accepted before the page loads.
-- A screenshot is taken once three frames in a row, 350 ms apart, are identical: after the fonts load, with animations off and the mouse resting on an empty spot.
+- A screenshot is taken once three frames in a row, 350 ms apart, are identical: after the fonts load, with animations off and the mouse resting on an empty spot. A screenshot that still changes after 15 s fails its scenario.
 - Content that changes by itself carries `data-pm-volatile` in the client and is painted magenta in every screenshot: `live` for live feeds (the heatmap canvas and its footer), `env` for values of the run (the server address in the Docs widget).
 
 ## Selectors
