@@ -31,19 +31,40 @@ export function TabNavigation(props: {
   const dashboards = () => props.workspace.state.dashboards;
   const activeId = () => props.workspace.state.active_dashboard_id;
 
-  // The hash follows the tab, and a typed hash picks the tab.
-  onSettled(() => {
-    const fromHash = () => {
-      const m = /^#dashboard\/(.+)$/.exec(window.location.hash);
-      if (m?.[1] && m[1] !== activeId() && props.workspace.dashboard(m[1])) props.bus.dashboards.setActive(m[1]);
-    };
-    fromHash();
-    window.addEventListener('hashchange', fromHash);
-    return () => window.removeEventListener('hashchange', fromHash);
-  });
-  createEffect(activeId, (id) => {
+  // The hash follows the tab, and a typed hash picks the tab. A link to a
+  // dashboard that is not loaded yet waits for the first load from the
+  // server; a tab click or a link to an unknown dashboard drops it.
+  const hashId = () => /^#dashboard\/(.+)$/.exec(window.location.hash)?.[1] ?? null;
+  const writeHash = (id: string | null | undefined) => {
     if (id && window.location.hash !== `#dashboard/${id}`) history.replaceState(null, '', `#dashboard/${id}`);
+  };
+  let link: string | null = hashId();
+  let ready = false;
+  const follow = () => {
+    if (link && props.workspace.dashboard(link)) {
+      if (link !== activeId()) props.bus.dashboards.setActive(link);
+      link = null;
+      return;
+    }
+    if (link && props.bus.synced()) link = null;
+    if (!link) writeHash(activeId());
+  };
+  onSettled(() => {
+    ready = true;
+    follow();
+    const onHash = () => {
+      link = hashId();
+      follow();
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   });
+  createEffect(
+    () => [activeId(), dashboards().length, props.bus.synced()] as const,
+    () => {
+      if (ready) follow();
+    },
+  );
 
   const save = () => {
     const id = editing();
@@ -74,6 +95,7 @@ export function TabNavigation(props: {
                   data-dashboard-tab={d.id}
                   class={`flex h-full cursor-pointer items-center whitespace-nowrap px-4 ${activeId() === d.id ? 'text-terminal-text' : 'text-terminal-muted hover:bg-terminal-accent/10'}`}
                   onClick={() => {
+                    link = null;
                     if (editing() !== d.id) props.bus.dashboards.setActive(d.id);
                   }}
                 >

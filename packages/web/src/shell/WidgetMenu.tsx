@@ -153,7 +153,10 @@ export function WidgetMenu(props: {
         role="menu"
         class="absolute z-[10002] overflow-hidden rounded-lg border border-terminal-border bg-terminal-widget/95 text-terminal-text shadow-lg backdrop-blur-md"
         style={{ left: `${pos().x}px`, top: `${pos().y}px`, width: `${MENU_WIDTH}px` }}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
       >
         <div class="border-b border-terminal-border/50 px-3 py-2">
           <h3 class="text-sm font-medium">Add Widget</h3>

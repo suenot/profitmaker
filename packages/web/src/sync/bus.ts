@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js';
 import type {
   CommandInput,
   CommandName,
@@ -62,6 +63,8 @@ export function createBus(deps: BusDeps) {
 
   let lastRev = 0;
   let hydrating: Promise<void> | null = null;
+  /** True once the first load from the server ended, with the server's state or (on failure) the saved copy. */
+  const [synced, setSynced] = createSignal(false);
   let buffered: StateChangedEvent[] = [];
   const chains = new Map<string, Promise<unknown>>();
   /** Optimistic id -> the server's id, once its create is answered. */
@@ -175,11 +178,13 @@ export function createBus(deps: BusDeps) {
         buffered = [];
         hydrating = null;
         for (const e of replay) applyEvent(e);
+        setSynced(true);
       })
       .catch((err: unknown) => {
         hydrating = null;
         buffered = [];
         console.warn('[bus] could not load the state from the server; staying on the saved copy', err);
+        setSynced(true);
         throw err;
       });
     return hydrating;
@@ -481,6 +486,7 @@ export function createBus(deps: BusDeps) {
   return {
     ...api,
     hydrate,
+    synced,
     /** The answer to ui.getState, for tests and the agent column. */
     uiState,
     start() {

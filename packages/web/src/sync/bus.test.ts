@@ -50,11 +50,13 @@ function seedWorkspace(server: FakeServer) {
 
 describe('command bus', () => {
   it('loads the server state when the stream signs in (server wins)', async () => {
-    const { stores, start } = await setup(seedWorkspace);
+    const { stores, start, bus } = await setup(seedWorkspace);
     stores.workspace.setAll([{ id: 'old', title: 'Local', description: null, is_default: false, layout: {}, created_ts_us: T, updated_ts_us: T, widgets: [] }]);
+    expect(bus.synced()).toBe(false);
     await start();
     await tick(10);
     flush();
+    expect(bus.synced()).toBe(true);
     expect(stores.workspace.state.dashboards.map((d) => d.id)).toEqual(['d1']);
     expect(stores.workspace.state.active_dashboard_id).toBe('d1');
     expect(stores.workspace.widget('w1')?.type).toBe('chart');
