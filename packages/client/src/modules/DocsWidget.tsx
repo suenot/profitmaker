@@ -1,3 +1,4 @@
+import { COMMAND_NAMES, COMMANDS, toolNameOf, withToolNames } from '@profitmaker/types/contract';
 import React, { useState } from 'react';
 import { Check, Copy, Terminal, Bot, Code2, Boxes, BookOpen, ExternalLink } from 'lucide-react';
 
@@ -87,75 +88,20 @@ function ExternalDoc({ href, children }: { href: string; children: React.ReactNo
 }
 
 // ---------------------------------------------------------------------------
-// MCP tool reference (mirrors docs/mcp.md — 31 tools across domains)
+// MCP tool reference, built from the command catalog (the same list as docs/mcp.md)
 // ---------------------------------------------------------------------------
 
-const TOOL_DOMAINS: { domain: string; tools: [string, string][] }[] = [
-  {
-    domain: 'dashboards',
-    tools: [
-      ['dashboards_list', 'List all dashboards (id, title, isDefault).'],
-      ['dashboards_get', 'Get one dashboard with all its widgets.'],
-      ['dashboards_create', 'Create a dashboard (a tab). Appears live.'],
-      ['dashboards_update', 'Update title/description/layout/isDefault.'],
-      ['dashboards_delete', 'Delete a dashboard and its widgets (no undo; needs confirm: true).'],
-      ['dashboards_set_active', 'Switch the active tab in the live UI (needs a browser).'],
-    ],
-  },
-  {
-    domain: 'widgets',
-    tools: [
-      ['widgets_list_types', 'List addable widget types (built-in + module).'],
-      ['widgets_list', 'List the widgets on a dashboard.'],
-      ['widgets_add', 'Add a widget at a pixel position; bind to a group.'],
-      ['widgets_update', 'Update title/config/group/visibility.'],
-      ['widgets_move', 'Move a widget to {x,y}.'],
-      ['widgets_resize', 'Resize a widget.'],
-      ['widgets_remove', 'Remove a widget.'],
-    ],
-  },
-  {
-    domain: 'groups',
-    tools: [
-      ['groups_list', 'List instrument groups.'],
-      ['groups_create', 'Create a group (exchange/market/tradingPair).'],
-      ['groups_set_group_context', 'Retarget a group — every bound widget follows live; an Order Form clears typed amount and prices.'],
-      ['groups_assign_widget', 'Bind a widget to a group.'],
-    ],
-  },
-  {
-    domain: 'marketdata',
-    tools: [
-      ['marketdata_list_exchanges', 'List servable exchange ids.'],
-      ['marketdata_get_capabilities', "An exchange's capabilities."],
-      ['marketdata_get_candles', 'Recent OHLCV candles.'],
-      ['marketdata_get_orderbook', 'Current order book.'],
-      ['marketdata_get_recent_trades', 'Recent public trades.'],
-      ['marketdata_get_ticker', 'Latest ticker.'],
-    ],
-  },
-  {
-    domain: 'providers',
-    tools: [['providers_list_available', 'Server-side providers (built-in "ccxt", + module ones).']],
-  },
-  {
-    domain: 'modules',
-    tools: [
-      ['modules_search', 'Search npm for Profitmaker modules.'],
-      ['modules_install', 'Install a module from npm (no restart).'],
-      ['modules_enable', 'Enable an installed module.'],
-      ['modules_disable', 'Disable an installed module.'],
-    ],
-  },
-  {
-    domain: 'ui (needs a connected browser)',
-    tools: [
-      ['ui_get_ui_state', 'Active dashboard id + open widgets.'],
-      ['ui_bring_widget_to_front', "Raise a widget's z-order."],
-      ['ui_set_widget_settings', 'Apply per-widget settings live (e.g. timeframe).'],
-    ],
-  },
-];
+const TOOL_DOMAINS: { domain: string; tools: [string, string][] }[] = (() => {
+  const byDomain = new Map<string, [string, string][]>();
+  for (const name of COMMAND_NAMES) {
+    const spec = COMMANDS[name];
+    const domain = spec.target === 'ui' ? 'live page (needs a connected browser)' : name.split('.')[0]!;
+    const list = byDomain.get(domain) ?? [];
+    list.push([toolNameOf(name), withToolNames(spec.description)]);
+    byDomain.set(domain, list);
+  }
+  return [...byDomain].map(([domain, tools]) => ({ domain, tools }));
+})();
 
 // ---------------------------------------------------------------------------
 // Tabs
@@ -233,19 +179,19 @@ function McpTab({ base }: { base: string }) {
 }`;
   const scenario = `# "create a scalping dashboard for BTC/USDT on bybit"
 1. widgets_list_types                      -> confirm chart, orderbook, trades
-2. dashboards_create { title: "Scalping BTC" }   -> dashboardId
-3. groups_create   { name: "Scalp", tradingPair: "BTC/USDT",
-                     exchange: "bybit", market: "spot" }  -> groupId
-4. widgets_add x3  (chart / orderbook / trades) with dashboardId + groupId
-5. dashboards_set_active { dashboardId }    -> the user's tab switches
-6. marketdata_get_ticker { exchange:"bybit", symbol:"BTC/USDT" }
-# later: groups_set_group_context retargets all 3 widgets at once`;
+2. dashboards_create { title: "Scalping BTC" }   -> id
+3. groups_create   { name: "Scalp", trading_pair: "BTC/USDT",
+                     exchange: "bybit", market: "spot" }  -> id
+4. widgets_add x3  (chart / orderbook / trades) with dashboard_id + group_id
+5. dashboards_set_active { dashboard_id }   -> the user's tab switches
+6. market_ticker { exchange:"bybit", symbol:"BTC/USDT" }
+# later: groups_set_context retargets all 3 widgets at once`;
   return (
     <div>
       <P>
         Drive a running terminal from an AI agent over the{' '}
         <ExternalDoc href="https://modelcontextprotocol.io">Model Context Protocol</ExternalDoc>. The server exposes
-        one tool per registry command. Add it to your agent's <InlineCode>.mcp.json</InlineCode>:
+        one tool per command of the catalog. Add it to your agent's <InlineCode>.mcp.json</InlineCode>:
       </P>
       <Code>{mcpJson}</Code>
       <P>
@@ -253,9 +199,9 @@ function McpTab({ base }: { base: string }) {
         <InlineCode>{'{ "command": "profitmaker", "args": ["mcp"] }'}</InlineCode>.
       </P>
       <P>
-        <span className="text-terminal-text font-medium">Errors surface verbatim</span> (flagged{' '}
-        <InlineCode>isError</InlineCode>): a <InlineCode>503 No UI client connected</InlineCode> for a{' '}
-        <InlineCode>ui_*</InlineCode> tool when no browser is open, a <InlineCode>400</InlineCode> zod message, etc.
+        <span className="text-terminal-text font-medium">Errors carry the server code</span> (flagged{' '}
+        <InlineCode>isError</InlineCode>): <InlineCode>NO_UI_CLIENT</InlineCode> for a{' '}
+        <InlineCode>ui_*</InlineCode> tool when no browser is open, <InlineCode>BAD_REQUEST</InlineCode> for bad input, etc.
         <InlineCode>ui_*</InlineCode> tools and <InlineCode>dashboards_set_active</InlineCode> need a browser tab on
         the same server/user.
       </P>
@@ -263,7 +209,7 @@ function McpTab({ base }: { base: string }) {
       <H>Worked scenario</H>
       <Code>{scenario}</Code>
 
-      <H>Tool reference — 31 tools</H>
+      <H>Tool reference — {COMMAND_NAMES.length} tools</H>
       {TOOL_DOMAINS.map(({ domain, tools }) => (
         <div key={domain} className="mb-3">
           <div className="flex items-center gap-2 mb-1">
@@ -301,18 +247,18 @@ profitmaker widgets add --dashboard-id "$DASH" --type chart \\
   --position '{"x":20,"y":80,"width":700,"height":420}' --group-id "$GROUP"
 
 # Live data
-profitmaker marketdata get-ticker --exchange bybit --symbol BTC/USDT
+profitmaker market ticker --exchange bybit --symbol BTC/USDT
 
 # Drive the open UI (needs a browser connected to the same server)
 profitmaker dashboards set-active --dashboard-id "$DASH"
 
 # Retarget every widget on the group at once
-profitmaker groups set-group-context --group-id "$GROUP" --trading-pair ETH/USDT`;
+profitmaker groups set-context --group-id "$GROUP" --trading-pair ETH/USDT`;
   return (
     <div>
       <P>
-        <InlineCode>profitmaker</InlineCode> is the same command registry as MCP, behind a shell command — humans and
-        scripts use the CLI, agents use MCP, both share one implementation. Run in-repo with{' '}
+        <InlineCode>profitmaker</InlineCode> is the same command catalog as MCP, behind a shell command; the server runs
+        every command, so humans, scripts and agents share one implementation. Run in-repo with{' '}
         <InlineCode>bun packages/cli/src/bin.ts …</InlineCode> or install <InlineCode>@profitmaker/cli</InlineCode>.
       </P>
       <H>Setup</H>
@@ -321,14 +267,14 @@ profitmaker groups set-group-context --group-id "$GROUP" --trading-pair ETH/USDT
       <Code>{usage}</Code>
       <P>
         Flags come from each command's schema: <InlineCode>--kebab-case</InlineCode> for{' '}
-        <InlineCode>camelCase</InlineCode> fields, booleans are presence flags, and JSON-looking values are parsed.
+        <InlineCode>snake_case</InlineCode> fields, booleans are presence flags, and JSON-looking values are parsed.
         Results print as JSON to stdout; errors go to stderr with a non-zero exit.
       </P>
       <H>Examples</H>
       <Code>{examples}</Code>
       <P>
-        CLI verb = MCP tool name with <InlineCode>_</InlineCode> → space (e.g.{' '}
-        <InlineCode>dashboards_set_active</InlineCode> → <InlineCode>dashboards set-active</InlineCode>).
+        CLI form = the command name with the dot as a space and kebab-case (e.g.{' '}
+        <InlineCode>dashboards.setActive</InlineCode> → <InlineCode>dashboards set-active</InlineCode>).
       </P>
     </div>
   );

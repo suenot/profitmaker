@@ -49,11 +49,11 @@ you watch the widgets appear. Then:
 
 > Switch the left group to SOL/USDT and set its chart to 5-minute candles.
 
-That is `groups_set_group_context` and `ui_set_widget_settings`.
+That is `groups_set_context` and `ui_set_widget_settings`.
 
 ## 4. Let it read the market
 
-Tools such as `marketdata_get_ticker` and the order book and candle reads let
+Tools such as `market_ticker` and the order book and candle reads let
 the agent answer questions from live data: "which of these five pairs has the
 widest spread on bybit right now?"
 

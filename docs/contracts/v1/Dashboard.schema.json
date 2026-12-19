@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Dashboard.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "is_default": {
+      "type": "boolean"
+    },
+    "layout": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "created_ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "updated_ts_us": {
+      "$ref": "TsUs.schema.json"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "description",
+    "is_default",
+    "layout",
+    "created_ts_us",
+    "updated_ts_us"
+  ],
+  "description": "A tab of the terminal."
+}

@@ -9,10 +9,48 @@
 import { z } from 'zod';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { CONTRACT_MAJOR, CONTRACT_VERSION } from '../src/contract';
+import { COMMAND_NAMES, COMMANDS, CONTRACT_MAJOR, CONTRACT_VERSION, describeCommands, toolNameOf, withToolNames, type CommandSpec } from '../src/contract';
 
 const outDir = resolve(import.meta.dir, `../../../docs/contracts/v${CONTRACT_MAJOR}`);
 const check = process.argv.includes('--check');
+const mcpDoc = resolve(import.meta.dir, '../../../docs/mcp.md');
+const TABLE_START = '<!-- tools:start (bun run contracts:build writes this table from the command catalog) -->';
+const TABLE_END = '<!-- tools:end -->';
+
+/** The MCP tool and CLI reference table, from the command catalog. */
+export function renderToolTable(): string {
+  const rows = COMMAND_NAMES.map((name) => {
+    const c: CommandSpec = COMMANDS[name];
+    const shape = c.input.shape as Record<string, z.ZodType>;
+    const fields = Object.entries(shape)
+      .map(([key, s]) => (s.safeParse(undefined).success ? `${key}?` : `\`${key}\``))
+      .join(', ');
+    const [domain, verb] = name.split('.') as [string, string];
+    const cli = `${domain} ${verb.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+    const flags = [c.access, c.target === 'ui' ? 'page' : null, c.destructive ? 'destructive' : null, c.operator ? 'operator' : null]
+      .filter(Boolean)
+      .join(', ');
+    return `| \`${toolNameOf(name)}\` | \`${cli}\` | ${flags} | ${fields || '—'} | ${withToolNames(c.description).replace(/\|/g, '\\|')} |`;
+  });
+  return [
+    TABLE_START,
+    '',
+    '| Tool | CLI | Kind | Input | What it does |',
+    '|---|---|---|---|---|',
+    ...rows,
+    '',
+    `_${COMMAND_NAMES.length} tools._`,
+    '',
+    TABLE_END,
+  ].join('\n');
+}
+
+function withToolTable(doc: string): string {
+  const start = doc.indexOf(TABLE_START);
+  const end = doc.indexOf(TABLE_END);
+  if (start < 0 || end < start) throw new Error('docs/mcp.md has no tools:start/tools:end markers');
+  return doc.slice(0, start) + renderToolTable() + doc.slice(end + TABLE_END.length);
+}
 
 /** Every schema of the contract with an id, as JSON Schema files. */
 export function renderContract(): Map<string, string> {
@@ -25,9 +63,11 @@ export function renderContract(): Map<string, string> {
   const files = new Map<string, string>();
   const ids = Object.keys(schemas).sort();
   for (const id of ids) files.set(`${id}.schema.json`, `${JSON.stringify(schemas[id], null, 2)}\n`);
+  // The command catalog with inline JSON Schemas: what MCP and the CLI build from.
+  files.set('commands.json', `${JSON.stringify({ contract_version: CONTRACT_VERSION, commands: describeCommands() }, null, 2)}\n`);
   files.set(
     'index.json',
-    `${JSON.stringify({ contract_version: CONTRACT_VERSION, schemas: ids.map((id) => `${id}.schema.json`) }, null, 2)}\n`,
+    `${JSON.stringify({ contract_version: CONTRACT_VERSION, schemas: ids.map((id) => `${id}.schema.json`), commands: 'commands.json' }, null, 2)}\n`,
   );
   return files;
 }
@@ -44,6 +84,8 @@ if (import.meta.main) {
       else if (readFileSync(path, 'utf8') !== text) problems.push(`differs: ${name}`);
     }
     for (const name of present) if (!files.has(name)) problems.push(`not in the schemas: ${name}`);
+    const doc = readFileSync(mcpDoc, 'utf8');
+    if (withToolTable(doc) !== doc) problems.push('docs/mcp.md: the tool table differs from the command catalog');
     if (problems.length > 0) {
       console.error(`docs/contracts/v${CONTRACT_MAJOR} is out of date. Run bun run contracts:build.\n  ${problems.join('\n  ')}`);
       process.exit(1);
@@ -53,6 +95,7 @@ if (import.meta.main) {
     mkdirSync(outDir, { recursive: true });
     for (const name of present) if (!files.has(name)) rmSync(join(outDir, name));
     for (const [name, text] of files) writeFileSync(join(outDir, name), text);
+    writeFileSync(mcpDoc, withToolTable(readFileSync(mcpDoc, 'utf8')));
     console.log(`docs/contracts/v${CONTRACT_MAJOR}: wrote ${files.size} files (contract ${CONTRACT_VERSION}).`);
   }
 }

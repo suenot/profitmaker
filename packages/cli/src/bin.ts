@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { Command } from 'commander';
+import pkg from '../package.json';
 import { runStdio } from '@profitmaker/mcp';
 import { registerRegistryCommands } from './registryCli';
 import { scaffoldModule } from './scaffold';
@@ -9,7 +10,7 @@ const program = new Command();
 program
   .name('profitmaker')
   .description('Drive a Profitmaker terminal from the shell. Uses PROFITMAKER_URL (default http://localhost:3001) and PROFITMAKER_TOKEN.')
-  .version('1.0.0');
+  .version(pkg.version);
 
 // One subcommand per registry command: `profitmaker <domain> <verb> --flags`.
 registerRegistryCommands(program);

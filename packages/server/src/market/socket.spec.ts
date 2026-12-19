@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ServerWebSocket } from 'bun';
 import { createStreamSocket, userTopic, type StreamSocketData } from './socket';
 import type { StreamHub } from './hub';
+import { CONTRACT_VERSION } from '@profitmaker/types/contract';
 
 function fakeWs() {
   const ws = {
@@ -40,6 +41,10 @@ function setup(identity: { userId: string; billingUserId: string | null } | null
     allowedOrigins: ['https://terminal.example'],
     authenticate: async (token) => (token === 'good' ? identity : null),
     onUiResult: (r) => results.push(r),
+    runCommand: async (token, connectionId, name, input) =>
+      name === 'widgets.move'
+        ? { ok: true, result: { token, connectionId, input } }
+        : { ok: false, error: { code: 'NOT_FOUND', message: `unknown command '${name}'`, retryable: false } },
   });
   return { socket, calls, results };
 }
@@ -56,7 +61,7 @@ describe('/api/v2/stream socket', () => {
     await msg(socket, ws, { op: 'launch' });
     await msg(socket, ws, { op: 'ping', id: 'p' });
     expect(ws.sent.map((m) => m.op)).toEqual(['hello', 'error', 'error', 'pong']);
-    expect(ws.sent[0]).toMatchObject({ server_version: '9.9.9', contract_version: '1.0.0' });
+    expect(ws.sent[0]).toMatchObject({ server_version: '9.9.9', contract_version: CONTRACT_VERSION, connection_id: 'w1' });
     expect(ws.sent[1]).toMatchObject({ fatal: false, error: { code: 'BAD_REQUEST' } });
     expect(ws.closedWith).toBeNull();
   });
@@ -89,6 +94,19 @@ describe('/api/v2/stream socket', () => {
     socket.websocket.close!(ws as unknown as ServerWebSocket<StreamSocketData>, 1000, '');
     expect(results).toEqual([{ id: 'c2', ok: false, error: 'no', data: undefined }]);
     expect(calls).toEqual(['drop:w1']);
+  });
+
+  it('runs commands for a signed-in socket only, with its connection id as origin', async () => {
+    const { socket } = setup();
+    const ws = fakeWs();
+    await msg(socket, ws, { op: 'command', id: 'c0', name: 'widgets.move', input: {} });
+    await msg(socket, ws, { op: 'auth', token: 'good' });
+    await msg(socket, ws, { op: 'command', id: 'c1', name: 'widgets.move', input: { widget_id: 'w', x: 1, y: 2 } });
+    await msg(socket, ws, { op: 'command', id: 'c2', name: 'nope' });
+    const results = ws.sent.filter((m) => m.op === 'command:result');
+    expect(results[0]).toMatchObject({ id: 'c0', ok: false, error: { code: 'UNAUTHORIZED' } });
+    expect(results[1]).toEqual({ op: 'command:result', id: 'c1', ok: true, result: { token: 'good', connectionId: 'w1', input: { widget_id: 'w', x: 1, y: 2 } } });
+    expect(results[2]).toMatchObject({ id: 'c2', ok: false, error: { code: 'NOT_FOUND' } });
   });
 
   it('refuses a foreign browser origin before the upgrade', () => {

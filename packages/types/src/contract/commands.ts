@@ -1,0 +1,547 @@
+import { z } from 'zod';
+import { BUILTIN_WIDGET_TYPES } from '../dashboard';
+import { GroupColors } from '../groups';
+import { balancesSchema, myTradesSchema, ordersSchema, positionsSchema } from './account';
+import { exchangeIdSchema, marketSchema, symbolSchema, timeframeSchema } from './common';
+import {
+  candlesSchema,
+  exchangesSchema,
+  futuresStatsSchema,
+  marketInfoSchema,
+  orderBookSchema,
+  symbolsSchema,
+  tickerSchema,
+  tradesSchema,
+} from './market';
+import { providersSchema } from './providers';
+import { runtimeInfoSchema } from './runtime';
+import { dashboardSchema, dashboardWithWidgetsSchema, groupSchema, widgetPositionSchema, widgetSchema } from './state';
+
+/**
+ * The command catalog: every action a page, an agent (MCP), a script (CLI) or
+ * another service can take, described once. The server runs them at
+ * `POST /api/v2/commands/:name` (and the stream's `command` message); MCP
+ * tools and CLI subcommands are built from this list. A command is never
+ * implemented twice.
+ */
+
+/** read: looks only; write: changes the terminal state; trade: moves orders or money. */
+export const commandAccessSchema = z.enum(['read', 'write', 'trade']).meta({ id: 'CommandAccess' });
+export type CommandAccess = z.infer<typeof commandAccessSchema>;
+
+export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O extends z.ZodObject = z.ZodObject> {
+  name: string;
+  title: string;
+  /** Read by agents to decide when to call it: a clear, self-contained instruction. */
+  description: string;
+  input: I;
+  output: O;
+  access: CommandAccess;
+  /** server: the server does it; ui: the open terminal page does it (needs one connected). */
+  target: 'server' | 'ui';
+  /** Changes something nobody can undo: ask the user first. */
+  destructive?: boolean;
+  /** Needs the operator credential (module lifecycle). */
+  operator?: boolean;
+}
+
+const spec = <I extends z.ZodObject, O extends z.ZodObject>(s: CommandSpec<I, O>): CommandSpec<I, O> => s;
+
+const empty = z.object({});
+const id = (what: string) => z.string().min(1).describe(`${what} id`);
+const instrument = z.object({
+  exchange: exchangeIdSchema,
+  market: marketSchema.default('spot'),
+  symbol: symbolSchema,
+  provider: z.string().min(1).optional().describe('Pin one provider (see providers.list); omitted: the server picks and fails over.'),
+});
+const account = z.object({
+  account_id: id('Central account'),
+  exchange: exchangeIdSchema,
+  market: marketSchema.optional(),
+  provider: z.string().min(1).optional(),
+});
+const limit = z.number().int().positive().max(1000).optional();
+const sinceUs = z.number().int().nonnegative().optional().describe('Start time, µs since the epoch.');
+const jsonObject = z.record(z.string(), z.unknown());
+
+/** Answer of a command the open terminal page carried out. */
+export const uiResultSchema = z
+  .object({
+    ok: z.literal(true),
+    command_id: z.string(),
+    data: z.unknown().optional().describe('What the page answered, e.g. the UI state.'),
+  })
+  .meta({ id: 'UiResult' });
+export type UiResult = z.infer<typeof uiResultSchema>;
+
+const deleted = z.object({ deleted: z.string().describe('Id of the removed item.') });
+
+export const COMMANDS = {
+  // --- dashboards -----------------------------------------------------------
+  'dashboards.list': spec({
+    name: 'dashboards.list',
+    title: 'List dashboards',
+    description: 'List every dashboard (terminal tab) of the current user. Use it first to learn dashboard ids.',
+    input: empty,
+    output: z.object({ dashboards: z.array(dashboardSchema) }),
+    access: 'read',
+    target: 'server',
+  }),
+  'dashboards.get': spec({
+    name: 'dashboards.get',
+    title: 'Get a dashboard',
+    description: 'Get one dashboard with all of its widgets: types, frames, groups, visibility.',
+    input: z.object({ dashboard_id: id('Dashboard') }),
+    output: dashboardWithWidgetsSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'dashboards.create': spec({
+    name: 'dashboards.create',
+    title: 'Create a dashboard',
+    description: 'Create a dashboard (a terminal tab). It appears at once in every open page. Returns it with its new id.',
+    input: z.object({ title: z.string().min(1), description: z.string().optional(), is_default: z.boolean().optional() }),
+    output: dashboardSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'dashboards.update': spec({
+    name: 'dashboards.update',
+    title: 'Update a dashboard',
+    description: 'Change the title, description, layout or default flag of a dashboard. Only the fields given change.',
+    input: z.object({
+      dashboard_id: id('Dashboard'),
+      title: z.string().min(1).optional(),
+      description: z.string().optional(),
+      is_default: z.boolean().optional(),
+      layout: jsonObject.optional(),
+    }),
+    output: dashboardSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'dashboards.delete': spec({
+    name: 'dashboards.delete',
+    title: 'Delete a dashboard',
+    description: 'Delete a dashboard and all of its widgets, with no undo. Ask the user first and pass confirm: true only after they agree.',
+    input: z.object({
+      dashboard_id: id('Dashboard'),
+      confirm: z.literal(true).describe('Must be true: set it only after the user agreed to the deletion.'),
+    }),
+    output: deleted,
+    access: 'write',
+    target: 'server',
+    destructive: true,
+  }),
+  'dashboards.setActive': spec({
+    name: 'dashboards.setActive',
+    title: 'Switch the active dashboard',
+    description: 'Switch the open terminal page to a dashboard tab. Needs a connected page.',
+    input: z.object({ dashboard_id: id('Dashboard') }),
+    output: uiResultSchema,
+    access: 'write',
+    target: 'ui',
+  }),
+
+  // --- widgets --------------------------------------------------------------
+  'widgets.listTypes': spec({
+    name: 'widgets.listTypes',
+    title: 'List widget types',
+    description: "List every widget type that can be added: the built-in ones (chart, orderbook, trades, orderForm, ...) and those of installed modules ('<moduleId>.<widget>'). Call before widgets.add.",
+    input: empty,
+    output: z.object({
+      builtin: z.array(z.enum(BUILTIN_WIDGET_TYPES)),
+      modules: z.array(z.object({ type: z.string(), module_id: z.string(), title: z.string().optional() })),
+    }),
+    access: 'read',
+    target: 'server',
+  }),
+  'widgets.list': spec({
+    name: 'widgets.list',
+    title: 'List widgets',
+    description: 'List the widgets of one dashboard.',
+    input: z.object({ dashboard_id: id('Dashboard') }),
+    output: z.object({ widgets: z.array(widgetSchema) }),
+    access: 'read',
+    target: 'server',
+  }),
+  'widgets.add': spec({
+    name: 'widgets.add',
+    title: 'Add a widget',
+    description: "Add a widget to a dashboard. type comes from widgets.listTypes; position is a frame in pixels. Bind it to a group (group_id) to make it follow that group's instrument. It appears at once.",
+    input: z.object({
+      dashboard_id: id('Dashboard'),
+      type: z.string().min(1).describe('Widget type from widgets.listTypes'),
+      position: widgetPositionSchema,
+      default_title: z.string().optional(),
+      user_title: z.string().optional(),
+      group_id: z.string().optional(),
+      config: jsonObject.optional(),
+      show_group_selector: z.boolean().optional(),
+      is_visible: z.boolean().optional(),
+    }),
+    output: widgetSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'widgets.update': spec({
+    name: 'widgets.update',
+    title: 'Update a widget',
+    description: 'Change the title, config, group, visibility or collapsed state of a widget. Only the fields given change.',
+    input: z.object({
+      widget_id: id('Widget'),
+      user_title: z.string().nullable().optional().describe('null resets to the default title.'),
+      config: jsonObject.optional(),
+      group_id: z.string().nullable().optional().describe('null unbinds the widget from its group.'),
+      show_group_selector: z.boolean().optional(),
+      is_visible: z.boolean().optional(),
+      is_minimized: z.boolean().optional(),
+    }),
+    output: widgetSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'widgets.move': spec({
+    name: 'widgets.move',
+    title: 'Move a widget',
+    description: 'Move a widget to x, y in pixels, keeping its size. It moves at once in every open page.',
+    input: z.object({ widget_id: id('Widget'), x: z.number(), y: z.number() }),
+    output: widgetSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'widgets.resize': spec({
+    name: 'widgets.resize',
+    title: 'Resize a widget',
+    description: 'Resize a widget to width, height in pixels, keeping its position.',
+    input: z.object({ widget_id: id('Widget'), width: z.number().positive(), height: z.number().positive() }),
+    output: widgetSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'widgets.remove': spec({
+    name: 'widgets.remove',
+    title: 'Remove a widget',
+    description: 'Remove a widget from its dashboard. It disappears at once.',
+    input: z.object({ widget_id: id('Widget') }),
+    output: deleted,
+    access: 'write',
+    target: 'server',
+  }),
+
+  // --- groups ---------------------------------------------------------------
+  'groups.list': spec({
+    name: 'groups.list',
+    title: 'List groups',
+    description: 'List instrument groups. A group holds an exchange, market and trading pair; every widget bound to it shows that instrument.',
+    input: empty,
+    output: z.object({ groups: z.array(groupSchema) }),
+    access: 'read',
+    target: 'server',
+  }),
+  'groups.create': spec({
+    name: 'groups.create',
+    title: 'Create a group',
+    description: 'Create an instrument group. Bind widgets to it (widgets.add group_id, or groups.assignWidget) so they all show one instrument.',
+    input: z.object({
+      name: z.string().min(1),
+      color: z.enum(GroupColors).optional().describe('transparent: no color label'),
+      trading_pair: z.string().optional().describe('e.g. BTC/USDT'),
+      exchange: z.string().optional(),
+      market: z.string().optional(),
+      account: z.string().optional().describe('Central account id'),
+      description: z.string().optional(),
+    }),
+    output: groupSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'groups.setContext': spec({
+    name: 'groups.setContext',
+    title: 'Retarget a group',
+    description: "Change a group's exchange, market, trading pair or account. Every widget bound to it switches at once; an order form bound to it clears the amount and prices the user typed. Ask the user before retargeting a group they trade from.",
+    input: z.object({
+      group_id: id('Group'),
+      trading_pair: z.string().nullable().optional(),
+      exchange: z.string().nullable().optional(),
+      market: z.string().nullable().optional(),
+      account: z.string().nullable().optional(),
+    }),
+    output: groupSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'groups.delete': spec({
+    name: 'groups.delete',
+    title: 'Delete a group',
+    description: 'Delete an instrument group. Widgets bound to it keep their place and lose the binding.',
+    input: z.object({ group_id: id('Group') }),
+    output: deleted,
+    access: 'write',
+    target: 'server',
+  }),
+  'groups.assignWidget': spec({
+    name: 'groups.assignWidget',
+    title: 'Bind a widget to a group',
+    description: "Bind a widget to a group so it follows the group's instrument. An order form bound this way clears the amount and prices typed in it.",
+    input: z.object({ widget_id: id('Widget'), group_id: id('Group') }),
+    output: widgetSchema,
+    access: 'write',
+    target: 'server',
+  }),
+
+  // --- market data ----------------------------------------------------------
+  'market.exchanges': spec({
+    name: 'market.exchanges',
+    title: 'List exchanges',
+    description: 'List every exchange id the server can serve market data for.',
+    input: empty,
+    output: exchangesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.symbols': spec({
+    name: 'market.symbols',
+    title: 'List symbols',
+    description: 'List the active symbols of one exchange market.',
+    input: instrument.omit({ symbol: true }),
+    output: symbolsSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.info': spec({
+    name: 'market.info',
+    title: 'Trading rules',
+    description: 'Get the trading rules of a symbol: price step, amount step, minimum amount and cost.',
+    input: instrument,
+    output: marketInfoSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.ticker': spec({
+    name: 'market.ticker',
+    title: 'Ticker',
+    description: 'Get best bid, best ask, last price and 24-hour statistics of a symbol.',
+    input: instrument,
+    output: tickerSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.orderbook': spec({
+    name: 'market.orderbook',
+    title: 'Order book',
+    description: 'Get the order book of a symbol: bids and asks as [price, amount], best first.',
+    input: instrument.extend({ limit: limit.describe('Levels per side') }),
+    output: orderBookSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.trades': spec({
+    name: 'market.trades',
+    title: 'Recent trades',
+    description: 'Get recent public trades of a symbol, oldest first.',
+    input: instrument.extend({ since_us: sinceUs, limit }),
+    output: tradesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.candles': spec({
+    name: 'market.candles',
+    title: 'Candles',
+    description: 'Get OHLCV candles of a symbol, oldest first; the last one may still be open.',
+    input: instrument.extend({ timeframe: timeframeSchema.default('1m'), since_us: sinceUs, limit }),
+    output: candlesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.futuresStats': spec({
+    name: 'market.futuresStats',
+    title: 'Futures stats',
+    description: 'Get mark and index price, funding and open interest of the derivatives market behind a pair (a spot pair resolves to its perpetual).',
+    input: instrument,
+    output: futuresStatsSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
+  // --- account (read) -------------------------------------------------------
+  'account.balances': spec({
+    name: 'account.balances',
+    title: 'Balances',
+    description: 'Get the balances of a central exchange account. Needs an SSO sign-in.',
+    input: account.extend({ wallet: z.string().min(1).optional() }),
+    output: balancesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'account.orders': spec({
+    name: 'account.orders',
+    title: 'Orders',
+    description: 'Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in.',
+    input: account.extend({ symbol: symbolSchema.optional(), status: z.enum(['open', 'all']).default('open'), since_us: sinceUs, limit }),
+    output: ordersSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'account.positions': spec({
+    name: 'account.positions',
+    title: 'Positions',
+    description: 'Get the open derivatives positions of a central exchange account. Needs an SSO sign-in.',
+    input: account.extend({ symbols: z.array(symbolSchema).optional() }),
+    output: positionsSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'account.myTrades': spec({
+    name: 'account.myTrades',
+    title: 'Own trades',
+    description: 'Get the fills of a central exchange account, oldest first. Needs an SSO sign-in.',
+    input: account.extend({ symbol: symbolSchema.optional(), since_us: sinceUs, limit }),
+    output: myTradesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
+  // --- providers, modules, runtime -----------------------------------------
+  'providers.list': spec({
+    name: 'providers.list',
+    title: 'List providers',
+    description: 'List the data providers of the server with their capabilities and health. Pass an id as provider to market commands to pin it.',
+    input: empty,
+    output: providersSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'modules.search': spec({
+    name: 'modules.search',
+    title: 'Search modules',
+    description: 'Search npm for installable Profitmaker modules (packages with the profitmaker-module keyword).',
+    input: z.object({ query: z.string().min(1) }),
+    output: z.object({
+      results: z.array(z.object({ name: z.string(), version: z.string(), description: z.string().optional(), keywords: z.array(z.string()).optional() })),
+    }),
+    access: 'read',
+    target: 'server',
+  }),
+  'modules.install': spec({
+    name: 'modules.install',
+    title: 'Install a module',
+    description: 'Install a Profitmaker module from npm; no restart. It runs third-party code on the server, so ask the user first. Operator only.',
+    input: z.object({ name: z.string().min(1), version: z.string().optional() }),
+    output: z.object({ ok: z.literal(true), result: z.unknown() }),
+    access: 'write',
+    target: 'server',
+    operator: true,
+    destructive: true,
+  }),
+  'modules.enable': spec({
+    name: 'modules.enable',
+    title: 'Enable a module',
+    description: 'Enable an installed module: its widgets and backend start, no restart. Operator only.',
+    input: z.object({ id: id('Module') }),
+    output: z.object({ ok: z.literal(true), result: z.unknown() }),
+    access: 'write',
+    target: 'server',
+    operator: true,
+  }),
+  'modules.disable': spec({
+    name: 'modules.disable',
+    title: 'Disable a module',
+    description: 'Disable an installed module: its widgets and backend stop, no restart. Operator only.',
+    input: z.object({ id: id('Module') }),
+    output: z.object({ ok: z.literal(true), result: z.unknown() }),
+    access: 'write',
+    target: 'server',
+    operator: true,
+  }),
+  'runtime.info': spec({
+    name: 'runtime.info',
+    title: 'Runtime',
+    description: 'Get where the server runs (local, cloud or selfhost), its version, the contract version and its features.',
+    input: empty,
+    output: runtimeInfoSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
+  // --- live UI --------------------------------------------------------------
+  'ui.getState': spec({
+    name: 'ui.getState',
+    title: 'What the page shows',
+    description: 'Ask the open terminal page what it shows: the active dashboard and its widgets. Use it to see what the user looks at before acting. Needs a connected page.',
+    input: empty,
+    output: uiResultSchema,
+    access: 'read',
+    target: 'ui',
+  }),
+  'ui.bringWidgetToFront': spec({
+    name: 'ui.bringWidgetToFront',
+    title: 'Bring a widget to the front',
+    description: 'Raise a widget above the others in the open page. Needs a connected page.',
+    input: z.object({ dashboard_id: id('Dashboard'), widget_id: id('Widget') }),
+    output: uiResultSchema,
+    access: 'write',
+    target: 'ui',
+  }),
+  'ui.setWidgetSettings': spec({
+    name: 'ui.setWidgetSettings',
+    title: 'Apply widget settings',
+    description: "Apply settings to a widget in the open page, e.g. { timeframe: '5m' } for a chart. Takes effect at once with no undo: ask the user before changing a widget they work in. Needs a connected page.",
+    input: z.object({ widget_id: id('Widget'), widget_type: z.string().min(1).describe('e.g. chart, orderbook, trades'), settings: jsonObject }),
+    output: uiResultSchema,
+    access: 'write',
+    target: 'ui',
+  }),
+} satisfies Record<string, CommandSpec>;
+
+export type CommandName = keyof typeof COMMANDS;
+export type CommandInput<N extends CommandName> = z.input<(typeof COMMANDS)[N]['input']>;
+export type CommandArgs<N extends CommandName> = z.output<(typeof COMMANDS)[N]['input']>;
+export type CommandOutput<N extends CommandName> = z.output<(typeof COMMANDS)[N]['output']>;
+
+export const COMMAND_NAMES = Object.keys(COMMANDS) as CommandName[];
+
+export function isCommandName(name: string): name is CommandName {
+  return Object.prototype.hasOwnProperty.call(COMMANDS, name);
+}
+
+/** `widgets.listTypes` -> `widgets_list_types`: the MCP tool name of a command. */
+export function toolNameOf(name: string): string {
+  return name.replace(/\./g, '_').replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+}
+
+/** A description with the command names it mentions written as MCP tool names. */
+export function withToolNames(text: string): string {
+  let out = text;
+  for (const name of [...COMMAND_NAMES].sort((a, b) => b.length - a.length)) out = out.split(name).join(toolNameOf(name));
+  return out;
+}
+
+/** The catalog without schemas objects: names, access and JSON Schemas (GET /api/v2/commands, docs). */
+export function describeCommands(): Array<{
+  name: string;
+  title: string;
+  description: string;
+  access: CommandAccess;
+  target: 'server' | 'ui';
+  destructive: boolean;
+  operator: boolean;
+  input: unknown;
+  output: unknown;
+}> {
+  return COMMAND_NAMES.map((name) => {
+    const c: CommandSpec = COMMANDS[name];
+    return {
+      name,
+      title: c.title,
+      description: c.description,
+      access: c.access,
+      target: c.target,
+      destructive: c.destructive === true,
+      operator: c.operator === true,
+      input: z.toJSONSchema(c.input, { io: 'input', target: 'draft-2020-12', unrepresentable: 'any' }),
+      output: z.toJSONSchema(c.output, { io: 'output', target: 'draft-2020-12', unrepresentable: 'any' }),
+    };
+  });
+}

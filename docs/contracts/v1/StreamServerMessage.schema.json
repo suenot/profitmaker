@@ -14,12 +14,17 @@
         },
         "contract_version": {
           "type": "string"
+        },
+        "connection_id": {
+          "type": "string",
+          "description": "Origin of the state:changed events this socket causes with commands."
         }
       },
       "required": [
         "op",
         "server_version",
-        "contract_version"
+        "contract_version",
+        "connection_id"
       ]
     },
     {
@@ -305,6 +310,37 @@
       "required": [
         "op"
       ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "command:result"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Chosen by the client, echoed in the answer."
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "description": "The command output, when ok."
+        },
+        "error": {
+          "description": "Why it failed, when not ok.",
+          "$ref": "ErrorBody.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "ok"
+      ],
+      "description": "Answer to a command message."
     },
     {
       "type": "object",

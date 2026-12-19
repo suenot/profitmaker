@@ -1,78 +1,95 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { z, type ZodRawShape } from 'zod';
+import { McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { COMMAND_NAMES, COMMANDS, toolNameOf, withToolNames, type CommandName, type CommandSpec } from '@profitmaker/types/contract';
+import pkg from '../package.json';
 import { ApiClient, ApiError } from './client';
-import { commands } from './commands';
-import type { Command } from './command';
 
-/**
- * The input schema of every command is a ZodObject; expose its raw shape so the
- * MCP SDK can publish the JSON Schema and validate tool arguments.
- *
- * The registry uses zod 3 (shared with @profitmaker/types) while the MCP SDK
- * bundles zod 4, so its `inputSchema` type doesn't structurally accept a zod-3
- * shape. The shapes are compatible at runtime (the SDK reads each field's schema
- * to emit JSON Schema), and we re-validate with the command's own schema in the
- * handler — so we bridge the version gap with a cast here, deliberately.
- */
-function rawShape(cmd: Command): ZodRawShape {
-  const schema = cmd.input as unknown;
-  if (schema instanceof z.ZodObject) return schema.shape as ZodRawShape;
-  // Non-object schemas aren't used in the registry, but stay safe.
-  return {};
+/** One MCP tool per catalog command. */
+export interface ToolDefinition {
+  tool: string;
+  command: CommandName;
+  spec: CommandSpec;
+  annotations: ToolAnnotations;
+  description: string;
+}
+
+const ACCESS_NOTE: Record<CommandSpec['access'], string> = {
+  read: 'Reads only.',
+  write: 'Changes the terminal.',
+  trade: 'Places or changes orders.',
+};
+
+/** The tools, built from the command catalog of @profitmaker/types. */
+export function toolDefinitions(): ToolDefinition[] {
+  return COMMAND_NAMES.map((command) => {
+    const spec: CommandSpec = COMMANDS[command];
+    const notes = [ACCESS_NOTE[spec.access]];
+    if (spec.target === 'ui') notes.push('Needs an open terminal page.');
+    if (spec.operator) notes.push('Operator only: PROFITMAKER_MODULES_ADMIN_TOKEN or an admin token.');
+    return {
+      tool: toolNameOf(command),
+      command,
+      spec,
+      description: `${withToolNames(spec.description)} ${notes.join(' ')}`,
+      annotations: {
+        title: spec.title,
+        readOnlyHint: spec.access === 'read',
+        destructiveHint: spec.destructive === true,
+        idempotentHint: spec.access === 'read',
+        openWorldHint: command.startsWith('market.') || command.startsWith('account.') || command.startsWith('modules.'),
+      },
+    };
+  });
+}
+
+type ToolResult = {
+  content: Array<{ type: 'text'; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+};
+
+/** Run one tool: the server does the work; errors come back as tool errors with the server's code. */
+export async function callTool(api: ApiClient, def: ToolDefinition, args: unknown): Promise<ToolResult> {
+  try {
+    const result = await api.command<Record<string, unknown>>(def.command, args ?? {}, { operator: def.spec.operator === true });
+    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result };
+  } catch (err) {
+    const text = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+    return { isError: true, content: [{ type: 'text', text }] };
+  }
 }
 
 /**
- * Build the Profitmaker MCP server: every registry command becomes one MCP tool,
- * 1:1. Tool errors (the server's 503 "no UI client connected", a 400 zod
- * message, a network failure) are returned as MCP error content with the message
- * verbatim, so the agent sees exactly what went wrong.
+ * The Profitmaker MCP server (MCP SDK v2, spec 2026-07-28). Every catalog
+ * command is one tool with its input and output schema; the tool calls
+ * `POST /api/v2/commands/:name` on the terminal server.
  */
 export function createMcpServer(api: ApiClient = new ApiClient()): McpServer {
-  const server = new McpServer({
-    name: 'profitmaker',
-    version: '1.0.0',
-  });
-
-  for (const cmd of commands) {
+  const server = new McpServer(
+    { name: 'profitmaker', version: pkg.version },
+    {
+      instructions:
+        'Drive a Profitmaker trading terminal: dashboards, widgets, instrument groups, market data and the open page. Read before you change: dashboards_list, widgets_list, ui_get_state. Ask the user before destructive tools.',
+    },
+  );
+  for (const def of toolDefinitions()) {
     server.registerTool(
-      cmd.name,
-      // Cast bridges the zod-3 (registry) vs zod-4 (SDK) type gap — see rawShape.
-      { description: cmd.description, inputSchema: rawShape(cmd) as any },
-      async (args: unknown) => {
-        try {
-          const input = cmd.input.parse(args ?? {});
-          const result = await cmd.run({ api }, input);
-          return {
-            content: [{ type: 'text' as const, text: JSON.stringify(result ?? { success: true }, null, 2) }],
-          };
-        } catch (err) {
-          return {
-            isError: true,
-            content: [{ type: 'text' as const, text: formatError(err) }],
-          };
-        }
+      def.tool,
+      {
+        title: def.spec.title,
+        description: def.description,
+        inputSchema: def.spec.input,
+        outputSchema: def.spec.output,
+        annotations: def.annotations,
       },
+      (args: unknown) => callTool(api, def, args) as never,
     );
   }
-
   return server;
 }
 
-function formatError(err: unknown): string {
-  if (err instanceof ApiError) {
-    // Pass the server's status + message through unchanged.
-    return err.message;
-  }
-  if (err instanceof z.ZodError) {
-    return `Invalid arguments: ${err.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ')}`;
-  }
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** Connect the MCP server to stdio. Returns when the transport closes. */
+/** Serve MCP over stdio. Returns when the transport closes. */
 export async function runStdio(api?: ApiClient): Promise<void> {
   const server = createMcpServer(api);
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  await server.connect(new StdioServerTransport());
 }

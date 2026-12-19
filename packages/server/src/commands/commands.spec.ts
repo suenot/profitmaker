@@ -1,0 +1,126 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
+import { COMMAND_NAMES, COMMANDS, tickerSchema } from '@profitmaker/types/contract';
+
+vi.mock('../middleware/requireUser', () => ({
+  getUserFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer good' ? { id: 'u1', email: 'u@x', name: null } : null),
+  getSsoContextFromRequest: async () => null,
+}));
+
+const { runCommand } = await import('./routes');
+const { handlers } = await import('./handlers');
+const { setInternalHandler } = await import('./internal');
+const { setUiCommandsV2, resolveUiCommand } = await import('../services/uiCommands');
+const { providerRegistry } = await import('../providers/registry');
+const { createDemoProviderFactory } = await import('../providers/demoProvider');
+
+type Seen = { method: string; path: string; body: unknown; headers: Record<string, string> };
+let seen: Seen[] = [];
+let routes: Record<string, (body: unknown) => { status: number; body: unknown }> = {};
+
+const ISO = '2026-12-19T10:00:00.123Z';
+const dashRow = { id: 'd1', userId: 'u1', title: 'Main', description: null, layout: {}, isDefault: true, createdAt: ISO, updatedAt: ISO };
+const widgetRow = {
+  id: 'w1', dashboardId: 'd1', type: 'chart', defaultTitle: 'Chart', userTitle: null,
+  position: { x: 10, y: 20, width: 300, height: 200, zIndex: 3 }, preCollapsePosition: null, config: {},
+  groupId: null, showGroupSelector: true, isVisible: true, isMinimized: false, createdAt: ISO, updatedAt: ISO,
+};
+
+beforeAll(() => {
+  setInternalHandler(async (req) => {
+    const url = new URL(req.url);
+    const body = req.method === 'GET' || req.method === 'DELETE' ? undefined : await req.json();
+    seen.push({ method: req.method, path: url.pathname + url.search, body, headers: Object.fromEntries(req.headers) });
+    const route = routes[`${req.method} ${url.pathname}`];
+    const answer = route ? route(body) : { status: 404, body: { error: 'Not found' } };
+    return new Response(JSON.stringify(answer.body), { status: answer.status });
+  });
+  providerRegistry.register(createDemoProviderFactory({ clock: frozenClock(Date.parse('2026-06-01T12:00:00Z') * US_PER_MS) }));
+});
+
+afterEach(() => {
+  seen = [];
+  routes = {};
+});
+
+const req = (headers: Record<string, string> = {}) => new Request('http://x/api/v2/commands/x', { headers: { authorization: 'Bearer good', ...headers } });
+
+describe('runCommand', () => {
+  it('refuses an unknown command, a stranger and bad input', async () => {
+    await expect(runCommand('widgets.explode', {}, req())).rejects.toMatchObject({ body: { code: 'NOT_FOUND' } });
+    await expect(runCommand('dashboards.list', {}, new Request('http://x'))).rejects.toMatchObject({ body: { code: 'UNAUTHORIZED' } });
+    await expect(runCommand('widgets.move', { widget_id: 'w1', x: 'left' }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(runCommand('dashboards.delete', { dashboard_id: 'd1', confirm: false }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    expect(seen).toEqual([]);
+  });
+
+  it('dashboards.create: snake_case in, camelCase to the v1 route, contract out', async () => {
+    routes['POST /api/dashboards'] = (body) => ({ status: 200, body: { success: true, data: { ...dashRow, ...(body as object) } } });
+    const out = await runCommand('dashboards.create', { title: 'Main', is_default: true }, req({ 'x-client-id': 'page-1' }));
+    expect(seen[0]).toMatchObject({ method: 'POST', path: '/api/dashboards', body: { title: 'Main', isDefault: true } });
+    expect(seen[0]!.headers['x-client-id']).toBe('page-1');
+    expect(seen[0]!.headers.authorization).toBe('Bearer good');
+    expect(out.value).toEqual({
+      id: 'd1', title: 'Main', description: null, is_default: true, layout: {},
+      created_ts_us: Date.parse(ISO) * 1000, updated_ts_us: Date.parse(ISO) * 1000,
+    });
+  });
+
+  it('widgets.move keeps the size and the z-order', async () => {
+    routes['GET /api/dashboards'] = () => ({ status: 200, body: { data: [dashRow] } });
+    routes['GET /api/dashboards/d1'] = () => ({ status: 200, body: { data: { ...dashRow, widgets: [widgetRow] } } });
+    routes['PUT /api/widgets/w1'] = (body) => ({ status: 200, body: { data: { ...widgetRow, ...(body as object) } } });
+    const out = await runCommand('widgets.move', { widget_id: 'w1', x: 50, y: 60 }, req());
+    expect(seen.at(-1)).toMatchObject({ method: 'PUT', body: { position: { x: 50, y: 60, width: 300, height: 200, zIndex: 3 } } });
+    expect((out.value as { position: unknown }).position).toEqual({ x: 50, y: 60, width: 300, height: 200, z_index: 3 });
+  });
+
+  it('a v1 refusal keeps its status and message', async () => {
+    routes['PUT /api/widgets/w9'] = () => ({ status: 403, body: { error: 'Not your widget' } });
+    await expect(runCommand('widgets.update', { widget_id: 'w9', is_visible: false }, req())).rejects.toMatchObject({
+      body: { code: 'FORBIDDEN', message: 'Not your widget' },
+    });
+    expect(seen[0]!.body).toEqual({ isVisible: false });
+  });
+
+  it('widgets.update can clear the title and the group with null', async () => {
+    routes['PUT /api/widgets/w1'] = (body) => ({ status: 200, body: { data: { ...widgetRow, ...(body as object) } } });
+    await runCommand('widgets.update', { widget_id: 'w1', user_title: null, group_id: null }, req());
+    expect(seen[0]!.body).toEqual({ userTitle: null, groupId: null });
+  });
+
+  it('the operator header goes only to operator commands', async () => {
+    routes['POST /api/modules/m/enable'] = () => ({ status: 200, body: { module: { id: 'm' } } });
+    routes['GET /api/modules/search'] = () => ({ status: 200, body: { results: [{ name: 'profitmaker-module-x', version: '1.0.0', keywords: ['profitmaker-module'] }] } });
+    const op = req({ 'x-modules-admin-token': 'op-secret' });
+    const enabled = await runCommand('modules.enable', { id: 'm' }, op);
+    const found = await runCommand('modules.search', { query: 'x y' }, op);
+    expect(seen[0]!.headers['x-modules-admin-token']).toBe('op-secret');
+    expect(seen[1]!.headers['x-modules-admin-token']).toBeUndefined();
+    expect(seen[1]!.path).toBe('/api/modules/search?q=x%20y');
+    expect(enabled.value).toEqual({ ok: true, result: { module: { id: 'm' } } });
+    expect(found.value).toEqual({ results: [{ name: 'profitmaker-module-x', version: '1.0.0', keywords: ['profitmaker-module'] }] });
+  });
+
+  it('market commands answer contract v1 from the registry', async () => {
+    const out = await runCommand('market.ticker', { exchange: 'binance', symbol: 'BTC/USDT' }, req());
+    expect(out.provider).toBe('demo');
+    expect(tickerSchema.safeParse(out.value).success).toBe(true);
+  });
+
+  it('ui commands reach a connected page, and say so when none is', async () => {
+    setUiCommandsV2({ count: () => 0, send: () => undefined });
+    await expect(runCommand('ui.getState', {}, req())).rejects.toMatchObject({ body: { code: 'NO_UI_CLIENT' } });
+    setUiCommandsV2({
+      count: () => 1,
+      send: (_user, command) => queueMicrotask(() => resolveUiCommand({ id: command.id, ok: true, data: { activeDashboardId: 'd1' } })),
+    });
+    const out = await runCommand('ui.getState', {}, req());
+    expect(out.value).toMatchObject({ ok: true, data: { activeDashboardId: 'd1' } });
+  });
+
+  it('every catalog command has a handler', () => {
+    expect(Object.keys(handlers).sort()).toEqual([...COMMAND_NAMES].sort());
+    expect(Object.keys(COMMANDS)).toHaveLength(COMMAND_NAMES.length);
+  });
+});

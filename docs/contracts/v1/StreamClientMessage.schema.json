@@ -100,6 +100,39 @@
       "properties": {
         "op": {
           "type": "string",
+          "const": "command"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Chosen by the client, echoed in the answer."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A command of the catalog, e.g. widgets.move."
+        },
+        "input": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "name"
+      ],
+      "description": "Run a command over the stream; needs a signed-in socket. Same as POST /api/v2/commands/:name."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
           "const": "ui:result"
         },
         "command_id": {

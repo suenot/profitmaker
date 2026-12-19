@@ -1,7 +1,7 @@
 {
   "name": "@profitmaker/mcp",
-  "version": "1.0.0",
-  "description": "MCP server + shared command registry for driving a Profitmaker terminal (REST + ui:command) from AI agents",
+  "version": "2.0.0",
+  "description": "MCP server for a Profitmaker terminal: one tool per command of the catalog in @profitmaker/types, run by the server at /api/v2/commands",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -9,8 +9,7 @@
     "profitmaker-mcp": "src/bin.ts"
   },
   "exports": {
-    ".": "./src/index.ts",
-    "./commands": "./src/commands/index.ts"
+    ".": "./src/index.ts"
   },
   "files": [
     "src"
@@ -28,9 +27,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@profitmaker/types": "workspace:*",
-    "socket.io-client": "^4.8.1",
     "zod": "^4.6.7"
   }
 }

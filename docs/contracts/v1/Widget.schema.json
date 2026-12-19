@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Widget.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "dashboard_id": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "description": "Built-in type or '<moduleId>.<widget>'."
+    },
+    "default_title": {
+      "type": "string"
+    },
+    "user_title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "position": {
+      "$ref": "WidgetPosition.schema.json"
+    },
+    "pre_collapse_position": {
+      "anyOf": [
+        {
+          "$ref": "WidgetPosition.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Frame before the widget was collapsed."
+    },
+    "config": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "group_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "show_group_selector": {
+      "type": "boolean"
+    },
+    "is_visible": {
+      "type": "boolean"
+    },
+    "is_minimized": {
+      "type": "boolean"
+    },
+    "created_ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "updated_ts_us": {
+      "$ref": "TsUs.schema.json"
+    }
+  },
+  "required": [
+    "id",
+    "dashboard_id",
+    "type",
+    "default_title",
+    "user_title",
+    "position",
+    "pre_collapse_position",
+    "config",
+    "group_id",
+    "show_group_selector",
+    "is_visible",
+    "is_minimized",
+    "created_ts_us",
+    "updated_ts_us"
+  ]
+}
