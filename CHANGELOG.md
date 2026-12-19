@@ -6,6 +6,11 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.20.1] - 2026-12-19
+
+### Fixed
+- The server image did not build: its Dockerfile lists every workspace `package.json` before `bun install --frozen-lockfile`, and `packages/web` was missing from the list. CI now builds the image's install stage on every pull request, so a new package cannot break the deploy again.
+
 ## [3.20.0] - 2026-12-19
 
 ### Added

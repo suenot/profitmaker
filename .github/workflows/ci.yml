@@ -18,6 +18,11 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      # The server image lists every workspace package.json before its own
+      # frozen install; a new package missing there fails the deploy (3.20.1).
+      - name: Docker image installs
+        run: docker build --target base -t profitmaker-ci-base .
+
       - name: Server tests
         run: bun run test
         working-directory: packages/server
