@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/wm-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Window rules of the Profitmaker dashboard: snapping, bounds, resize, z-order, collapse. No framework, no DOM access.",
   "private": true,
   "type": "module",

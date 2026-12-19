@@ -2,6 +2,21 @@ import { MIN_HEIGHT, MIN_WIDTH } from './constants';
 import { snapPosition } from './snap';
 import type { Area, Point, Rect, ResizeDirection, Size } from './types';
 
+/** The size of an element, as the DOM reports it; wm-core reads nothing else. */
+export interface ClientSize {
+  clientWidth: number;
+  clientHeight: number;
+}
+
+/**
+ * The area widgets are kept in: the work area element they are positioned
+ * in (the dashboard's `<main>`), from its top-left corner. Its client size
+ * leaves out borders and scrollbars, as absolute positioning does.
+ */
+export function workArea(el: ClientSize): Area {
+  return { width: el.clientWidth, height: el.clientHeight, top: 0 };
+}
+
 /**
  * Keeps the top-left corner inside the area: x in [0, width - w], y in
  * [top, height - h]. The lower bound wins, so a widget larger than the area

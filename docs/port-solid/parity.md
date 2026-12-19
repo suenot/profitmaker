@@ -25,8 +25,8 @@ The window rules live in `@profitmaker/wm-core` (table tests) and in the E2E sce
 | Settings drawer per widget | `settings` | React |
 | Context menu on right click | `context-menu` | React |
 | Bring to front = max z-index + 1 | wm-core tests | React |
-| Bounds come from the work area, not the browser window | plan decision 5 | Changed (to do) |
-| Collapsed widgets do not take part in snapping | plan decision 5 | Changed (to do) |
+| Bounds come from the work area, not the browser window | wm-core tests (`workArea`), `drag-snap` | Changed (3.24.0, both clients, #229) |
+| Collapsed widgets do not take part in snapping | wm-core tests (`snapTargets`), legacy oracle | Changed (3.24.0, both clients, #229) |
 
 ## Widgets
 

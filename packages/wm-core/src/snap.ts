@@ -2,12 +2,12 @@ import { SNAP_DISTANCE } from './constants';
 import type { Area, Point, Rect, WindowLike } from './types';
 
 /**
- * Rects a widget snaps to: every other widget of the dashboard. Collapsed
- * widgets are included with their stored collapsed slot (known defect,
- * fixed separately).
+ * Rects a widget snaps to: every other widget of the dashboard that is not
+ * collapsed. A collapsed widget is parked in its slot at the bottom of the
+ * window, so its stored rect is not on screen and attracts nothing.
  */
 export function snapTargets(widgets: readonly WindowLike[], selfId: string): Rect[] {
-  return widgets.filter((w) => w.id !== selfId).map((w) => w.position);
+  return widgets.filter((w) => w.id !== selfId && !w.isMinimized).map((w) => w.position);
 }
 
 /**

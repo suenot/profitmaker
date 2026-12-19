@@ -7,6 +7,8 @@ Window rules of the Profitmaker dashboard: snapping, bounds, drag, resize, z-ord
 | Rule | Behavior |
 |---|---|
 | Snap distance | An edge closer than 8 px (strictly less) to an area edge or to another widget's edge jumps to it. |
+| Area | The work area the widgets are positioned in (the dashboard's `<main>`), from its top-left corner: `workArea(el)` reads its client size. Drag and resize clamp and snap to it. |
+| Snap targets | Every other widget of the dashboard that is not collapsed. |
 | Snap order | Area edges first, then every other widget in dashboard order. Per widget: left to left, left to right, right to left, right to right, then top to top, top to bottom, bottom to top, bottom to bottom. Every check tests the unsnapped position and the last match wins. Only the position moves. |
 | Drag | Pointer minus the grab offset, clamped to the area, then snapped. |
 | Resize | Eight handles. The size stops at 250 x 150; a north or west edge stops where the opposite edge keeps that minimum. Then the position (not the size) is clamped and snapped. |
@@ -15,12 +17,15 @@ Window rules of the Profitmaker dashboard: snapping, bounds, drag, resize, z-ord
 | Collapse | A 200 x 40 bar 10 px above the bottom of the viewport at `x = max(10, (W - n*210)/2 + n*210)`, where `n` is the number of widgets collapsed already. The position before collapsing, z-index included, is saved and comes back on expand. |
 | Frame | Maximized: fixed over the whole viewport, z-index 10001. Collapsed: header-high, z-index 10000. Otherwise absolute at its rect and own z-index. |
 
+## Fixed on purpose
+
+- 0.2.0 (#229): the bounds are the work area, not the browser window. Before, a widget dragged down stopped below the window by the height of the tab bar. Collapsed widgets no longer take part in snapping at their slot at the bottom of the window.
+
 ## Known quirks, kept as is
 
 These match the client as of v3.13.1. Each change will be a separate, documented release.
 
-- The bounds are the browser window, while widgets are positioned inside `<main>` under the header, so the bottom of a widget can go off screen. Planned fix: bounds from the work area.
-- Collapsed widgets still take part in snapping at their stored slot. Planned fix: skip them.
+- The collapsed slot is measured from the browser window, so a collapsed widget is parked below the work area, under the collapsed zone, which is what the user sees.
 - Consecutive collapsed slots are 105 px apart, so the 200 px bars overlap.
 - A resize edge that snaps moves the whole widget instead of changing its size.
 - The snap runs after the clamp, so it can push a widget past the area edge by less than 8 px.
@@ -30,7 +35,8 @@ These match the client as of v3.13.1. Each change will be a separate, documented
 | Function | Purpose |
 |---|---|
 | `snapPosition(x, y, width, height, targets, area)` | Snapped top-left corner. |
-| `snapTargets(widgets, selfId)` | Rects a widget snaps to. |
+| `snapTargets(widgets, selfId)` | Rects a widget snaps to: the other widgets that are not collapsed. |
+| `workArea(el)` | The `Area` of a work area element (its `clientWidth` and `clientHeight`). |
 | `clampPosition(x, y, size, area)` | Top-left corner kept inside the area. |
 | `grabOffset(pointer, position)` | Where the pointer grabbed the widget. |
 | `dragTo(pointer, offset, size, targets, area)` | Position during a drag. |

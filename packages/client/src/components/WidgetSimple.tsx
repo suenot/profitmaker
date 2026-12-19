@@ -7,7 +7,7 @@ import InstrumentHeaderControl from './ui/InstrumentHeaderControl';
 import { useGroupStore } from '@/store/groupStore';
 import { useSettingsDrawerStore } from '@/store/settingsDrawerStore';
 import { useWidgetRegistry } from '@/modules/registry';
-import { dragTo, frameStyle, grabOffset, resizeTo, snapTargets, type Area, type ResizeDirection } from '@profitmaker/wm-core';
+import { dragTo, frameStyle, grabOffset, resizeTo, snapTargets, workArea, type Area, type ResizeDirection } from '@profitmaker/wm-core';
 
 interface WidgetSimpleProps {
   id: string;
@@ -26,11 +26,11 @@ interface WidgetSimpleProps {
   onRemove: () => void;
 }
 
-const HEADER_HEIGHT = 0; // Header + tabs navigation height in pixels
-
-// Area widgets are kept in: the browser window. Known defect: widgets are
-// positioned inside <main>, which starts lower, so the bottom edge is off.
-const viewportArea = (): Area => ({ width: window.innerWidth, height: window.innerHeight, top: HEADER_HEIGHT });
+// Area widgets are kept in: the work area they are positioned in (<main>,
+// the widget's parent), not the browser window (#229). Without a parent (not
+// mounted yet) the window stands in.
+const areaOf = (el: HTMLElement | null): Area =>
+  el?.parentElement ? workArea(el.parentElement) : { width: window.innerWidth, height: window.innerHeight, top: 0 };
 
 const WidgetSimple: React.FC<WidgetSimpleProps> = ({
   id,
@@ -196,7 +196,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
   const handleDrag = useCallback((e: MouseEvent) => {
     if (isDragging) {
       // Position relative to the initial click, kept inside screen boundaries, then snapped
-      const snapped = dragTo({ x: e.clientX, y: e.clientY }, dragOffset, currentSize, snapRects, viewportArea());
+      const snapped = dragTo({ x: e.clientX, y: e.clientY }, dragOffset, currentSize, snapRects, areaOf(widgetRef.current));
       
       // Update local state immediately for smooth visual feedback
       setCurrentPosition({ x: snapped.x, y: snapped.y });
@@ -223,7 +223,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
         { x: e.clientX, y: e.clientY },
         resizeDirection,
         snapRects,
-        viewportArea(),
+        areaOf(widgetRef.current),
       );
       
       // Update local state immediately for smooth visual feedback
