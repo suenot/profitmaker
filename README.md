@@ -183,6 +183,7 @@ profitmaker/
 │   │       └── middleware/    # requireUser (session validation)
 │   ├── types/              # @profitmaker/types -- shared types (incl. provider contracts)
 │   ├── wm-core/            # @profitmaker/wm-core -- window rules (snapping, resize, z-order)
+│   ├── web/                # @profitmaker/web -- the SolidJS 2 client being ported (replaces client/)
 │   └── sdk/                # @profitmaker/module-sdk -- module SDK
 ├── package.json            # Bun workspace root
 └── vite.config.ts          # Frontend build config

@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { memoryBackend } from '../persist/backend';
+import { initState } from './index';
+import { API_TOKEN_KEY, LEGACY_FLAG, LEGACY_KEYS, SYNC_IMPORTED_FLAG } from './legacy';
+
+const ISO = '2026-12-01T10:00:00.000Z';
+const US = Date.parse(ISO) * 1000;
+
+function reactStorage(): Storage {
+  const s = new Map<string, string>();
+  const storage = {
+    get length() {
+      return s.size;
+    },
+    key: (i: number) => [...s.keys()][i] ?? null,
+    getItem: (k: string) => s.get(k) ?? null,
+    setItem: (k: string, v: string) => void s.set(k, String(v)),
+    removeItem: (k: string) => void s.delete(k),
+    clear: () => s.clear(),
+  } as Storage;
+  const put = (k: string, state: unknown, version = 0) => storage.setItem(k, JSON.stringify({ state, version }));
+  put(LEGACY_KEYS.dashboards, {
+    activeDashboardId: 'd2',
+    dashboards: [
+      {
+        id: 'd1', title: 'Main', isDefault: true, layout: { gridSize: { width: 1920, height: 1080 }, snapToGrid: true, gridStep: 10 },
+        createdAt: ISO, updatedAt: ISO,
+        widgets: [
+          { id: 'w1', type: 'chart', title: 'Chart', defaultTitle: 'Chart', userTitle: 'BTC', position: { x: 10, y: 20, width: 650, height: 330, zIndex: 3 }, config: { timeframe: '1m' }, groupId: 'g1', showGroupSelector: true, isVisible: true, isMinimized: false },
+          { id: 'w2', type: 'trades', title: 'Trades', defaultTitle: 'Trades', position: { x: 0, y: 0, width: 200, height: 40, zIndex: 1 }, preCollapsePosition: { x: 5, y: 6, width: 600, height: 550, zIndex: 2 }, config: {}, isVisible: true, isMinimized: true },
+          { id: 'broken', type: 'orderbook', position: { x: 'left' } },
+        ],
+      },
+      { id: 'd2', title: 'Scalping', createdAt: ISO, updatedAt: ISO, widgets: [], layout: {} },
+      { title: 'no id' },
+    ],
+  });
+  put(LEGACY_KEYS.groups, {
+    selectedGroupId: 'g1',
+    groups: [
+      { id: 'g0', name: 'Transparent', color: 'transparent', exchange: 'binance', market: 'spot', tradingPair: 'BTC/USDT', createdAt: ISO, updatedAt: ISO },
+      { id: 'g1', name: 'Red', color: '#F44336', account: 'acc-123', createdAt: ISO, updatedAt: ISO },
+    ],
+  }, 3);
+  put(LEGACY_KEYS.deals, { deals: [{ id: 'deal1', name: 'D', trades: [], stocks: 1 }, { name: 'no id' }] });
+  put(LEGACY_KEYS.providers, {
+    activeProviderId: 'primary-server',
+    providers: { 'primary-server': { id: 'primary-server', type: 'ccxt-server', config: { serverUrl: 'https://api.example.com/', token: 'tok-secret-123' } } },
+    dataFetchSettings: { method: 'rest', restIntervals: { trades: 2000, candles: 5000, orderbook: 500, balance: 30000, ticker: 600000 } },
+  }, 2);
+  put(LEGACY_KEYS.hotkeys, { bindings: { buyMarket: 'B', sellMarket: 'S' } }, 1);
+  put(LEGACY_KEYS.notifications, {
+    unreadCount: 1,
+    notifications: [{ id: 'n1', type: 'error', title: 'Order failed', message: 'x', timestamp: Date.parse(ISO), read: false, persistent: true }],
+  });
+  storage.setItem(LEGACY_KEYS.tz, 'utc+3');
+  storage.setItem(LEGACY_KEYS.timeUnit, 'ms');
+  storage.setItem(LEGACY_KEYS.appearance, JSON.stringify({ mode: 'dark', darkTheme: 'binance' }));
+  storage.setItem(LEGACY_KEYS.rightClickInfo, 'true');
+  storage.setItem(LEGACY_KEYS.syncImported, '1');
+  return storage;
+}
+
+describe('moving the React client state', () => {
+  it('moves the six stores and the viewer choices once, in contract shape, keeping the old keys', async () => {
+    const backend = memoryBackend();
+    const storage = reactStorage();
+    const before = JSON.stringify(Object.fromEntries(Array.from({ length: storage.length }, (_, i) => [storage.key(i), storage.getItem(storage.key(i)!)])));
+    const { stores, legacy, host } = await initState({ backend, storage });
+
+    expect(legacy?.moved).toEqual(expect.arrayContaining(Object.values(LEGACY_KEYS).filter((k) => k !== LEGACY_KEYS.cookieConsent)));
+    expect(legacy?.dropped).toBe(2); // the broken widget and the dashboard without an id
+
+    const ws = stores.workspace.state;
+    expect(ws.active_dashboard_id).toBe('d2');
+    expect(ws.dashboards.map((d) => d.id)).toEqual(['d1', 'd2']);
+    expect(ws.dashboards[0]).toMatchObject({ title: 'Main', is_default: true, created_ts_us: US });
+    expect(ws.dashboards[0]!.widgets).toEqual([
+      expect.objectContaining({ id: 'w1', dashboard_id: 'd1', user_title: 'BTC', group_id: 'g1', position: { x: 10, y: 20, width: 650, height: 330, z_index: 3 }, config: { timeframe: '1m' } }),
+      expect.objectContaining({ id: 'w2', is_minimized: true, user_title: null, pre_collapse_position: { x: 5, y: 6, width: 600, height: 550, z_index: 2 } }),
+    ]);
+
+    expect(stores.groups.state.selected_group_id).toBe('g1');
+    expect(stores.groups.state.groups.map((g) => [g.id, g.account, g.trading_pair])).toEqual([['g0', null, 'BTC/USDT'], ['g1', 'acc-123', null]]);
+    expect(stores.deals.state.deals.map((d) => d.id)).toEqual(['deal1']);
+    expect(stores.connection.state).toEqual({
+      server_url: 'https://api.example.com',
+      fetch: { method: 'rest', rest_intervals_ms: { trades: 2000, candles: 5000, orderbook: 500, balance: 30000, ticker: 600000 } },
+    });
+    expect(stores.hotkeys.state.bindings).toMatchObject({ buyMarket: 'B', sellMarket: 'S', cancelAll: 'Space' });
+    expect(stores.notifications.state.items).toEqual([{ id: 'n1', type: 'error', title: 'Order failed', message: 'x', ts_us: US, read: false, persistent: true }]);
+    expect(stores.prefs.state).toMatchObject({ tz: 'utc+3', time_unit: 'ms', appearance: { mode: 'dark', darkTheme: 'binance' }, right_click_info_dismissed: true });
+    expect(await backend.getMeta(SYNC_IMPORTED_FLAG)).toBe(true);
+
+    // The token goes to its localStorage key, never into IndexedDB.
+    expect(storage.getItem(API_TOKEN_KEY)).toBe('tok-secret-123');
+    const saved = await backend.getDocs(['workspace', 'groups', 'deals', 'connection', 'hotkeys', 'notifications', 'prefs', 'user-settings']);
+    expect(saved.size).toBeGreaterThanOrEqual(7);
+    expect(JSON.stringify([...saved.values()])).not.toContain('tok-secret-123');
+
+    // The old keys stay for a rollback.
+    for (const key of Object.values(LEGACY_KEYS)) {
+      if (key === LEGACY_KEYS.cookieConsent) continue;
+      expect(before).toContain(key);
+      expect(storage.getItem(key)).not.toBeNull();
+    }
+    expect(await backend.getMeta(LEGACY_FLAG)).toMatchObject({ moved: legacy?.moved });
+    host.dispose();
+  });
+
+  it('runs once: a second start keeps what the page changed since', async () => {
+    const backend = memoryBackend();
+    const storage = reactStorage();
+    const first = await initState({ backend, storage });
+    first.stores.workspace.setActive('d1');
+    await first.host.flush();
+    first.host.dispose();
+    const second = await initState({ backend, storage });
+    expect(second.legacy).toBeNull();
+    expect(second.stores.workspace.state.active_dashboard_id).toBe('d1');
+    second.host.dispose();
+  });
+
+  it('drops accounts of groups saved before version 3 and keeps an existing token', async () => {
+    const storage = reactStorage();
+    storage.setItem(LEGACY_KEYS.groups, JSON.stringify({ state: { groups: [{ id: 'g1', name: 'Old', color: 'transparent', account: 'someone@example.com' }] }, version: 2 }));
+    storage.setItem(API_TOKEN_KEY, 'already-there');
+    const { stores, legacy, host } = await initState({ backend: memoryBackend(), storage });
+    expect(stores.groups.state.groups[0]?.account).toBeNull();
+    expect(storage.getItem(API_TOKEN_KEY)).toBe('already-there');
+    expect(legacy?.token_moved).toBe(false);
+    host.dispose();
+  });
+
+  it('starts empty when there is nothing to move', async () => {
+    const { stores, legacy, host } = await initState({ backend: memoryBackend(), storage: reactStorageEmpty() });
+    expect(legacy).toEqual({ moved: [], dropped: 0, token_moved: false });
+    expect(stores.workspace.state.dashboards).toEqual([]);
+    host.dispose();
+  });
+});
+
+function reactStorageEmpty(): Storage {
+  const s = reactStorage();
+  s.clear();
+  return s;
+}

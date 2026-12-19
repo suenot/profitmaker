@@ -110,37 +110,38 @@ Ctrl or Cmd with a digit is reserved for Scalper panes and cannot be bound. A lo
 
 ## Storage keys
 
-Phase 2 moves the persisted stores to IndexedDB once, keeps the old keys for one release, then deletes them. The plan names six stores for the move; the rest need a decision, marked below.
+The SolidJS client keeps its state in IndexedDB documents (`packages/web/README.md`). On its first start it moves the React client's keys once and leaves them in localStorage for one release, so a rollback to the React client finds them; the release after that deletes them. Credentials never go to IndexedDB.
 
-| Key | Owner in the React client | Content | Phase 2 |
+| Key | Owner in the React client | Content | SolidJS client |
 |---|---|---|---|
-| `dashboard-store` | dashboardStore | dashboards with their widgets, the active dashboard; checked by zod on load, bad entries dropped one by one | move to IndexedDB |
-| `dashboard-store.backup` | dashboardSalvage | the raw saved workspace from before a salvage | decide |
-| `group-store` | groupStore | groups: color, account, exchange, market, pair (version 3, with migrations) | move to IndexedDB |
-| `deals-store` | dealsStore | deals | move to IndexedDB |
-| `data-provider-store` | dataProviderStore | providers, the active provider, fetch settings (version 2); a provider entry can hold a server URL and token | move to IndexedDB without the provider token, which must stay out of IndexedDB; where the token goes is still open (Phase 1 leaves the client one server) |
-| `profitmaker-hotkeys` | hotkeysStore | hotkey bindings | move to IndexedDB |
-| `notification-store` | notificationStore | notifications and the unread count | move to IndexedDB |
-| `chart-indicators-store` | chartIndicatorsStore | indicators per chart widget | decide |
-| `user-trading-data-widget-store` | userTradingDataWidgetStore | settings per widget | decide |
-| `user-balances-widget-store` | userBalancesWidgetStore | settings per widget | decide |
-| `order-form-widget-store` | orderFormWidgetStore | settings per widget | decide |
-| `user-store` | accountStore | legacy accounts, read once for migration, then removed | decide |
-| `encryption-salt`, `encryption-hash` | accountStore | legacy, removed with `user-store` | drop |
-| `appearance` | themes | legacy, removed on load | drop |
-| `profitmaker.sync.imported` | syncBridge | flag: the local workspace was imported into an empty server once, so it is not imported again | keep the meaning; decide the place |
-| `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | keep out of IndexedDB caches |
-| `profitmaker.sso.token` | sessionManager | legacy single token, migrated on load | drop after migration |
-| `profitmaker.sso.loginIntent` | ssoClient | sessionStorage flag: a login was started in this tab | keep in sessionStorage |
-| `profitmaker.apiToken` | api, syncBridge, ccxtServerProvider | server API token; a credential | keep out of IndexedDB caches |
-| `pm.modules-admin-token` | adminToken | a credential | keep out of IndexedDB caches |
-| `profitmaker.assetfeed.apiKey` | AssetFeed Mentions | a credential | keep out of IndexedDB caches |
-| `profitmaker.assetfeed.days` | AssetFeed Mentions | period | decide |
-| `appearance.v2`, `themeId`, `theme` | themes | appearance; the last two are legacy | decide |
-| `tz` | TradingTerminal | time zone | decide |
-| `profitmaker.timeUnit` | timeUnit | µs or ms | decide |
-| `rightClickInfoDismissed` | useRightClickInfo | flag | decide |
-| `cookie-consent` | cookie notification | flag | decide |
+| `dashboard-store` | dashboardStore | dashboards with their widgets, the active dashboard | IndexedDB `workspace`, contract shape (3.20.0); broken dashboards or widgets are dropped one by one and counted |
+| `dashboard-store.backup` | dashboardSalvage | the raw saved workspace from before a salvage | not moved: `dashboard-store` itself stays one release as the raw copy |
+| `group-store` | groupStore | groups: color, account, exchange, market, pair (version 3) | IndexedDB `groups` (3.20.0); accounts of a store saved before version 3 are dropped (a placeholder) |
+| `deals-store` | dealsStore | deals | IndexedDB `deals` (3.20.0), same shape until the deals widget moves its times to µs (Phase 4) |
+| `data-provider-store` | dataProviderStore | providers, the active provider, fetch settings; a provider can hold a server URL and token | IndexedDB `connection`: server URL and fetch settings (3.20.0). The token moves to `profitmaker.apiToken` in localStorage when that key is empty |
+| `profitmaker-hotkeys` | hotkeysStore | hotkey bindings | IndexedDB `hotkeys` (3.20.0), with the same rule for actions added later |
+| `notification-store` | notificationStore | notifications and the unread count | IndexedDB `notifications` (3.20.0), times in µs; the unread count is counted, not stored |
+| `chart-indicators-store` | chartIndicatorsStore | indicators per chart widget | moves with the chart (Phase 4) |
+| `user-trading-data-widget-store` | userTradingDataWidgetStore | settings per widget | moves with the widget (Phase 4) |
+| `user-balances-widget-store` | userBalancesWidgetStore | settings per widget | moves with the widget (Phase 4) |
+| `order-form-widget-store` | orderFormWidgetStore | settings per widget | moves with the widget (Phase 4) |
+| `user-store` | accountStore | legacy accounts, read once for migration, then removed | not read |
+| `encryption-salt`, `encryption-hash` | accountStore | legacy, removed with `user-store` | not read |
+| `appearance` | themes | legacy, removed on load | not read |
+| `profitmaker.sync.imported` | syncBridge | flag: the local workspace was imported into an empty server once | IndexedDB meta `sync.imported` (3.20.0) |
+| `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | stays in localStorage (3.21.0 reads it) |
+| `profitmaker.sso.token` | sessionManager | legacy single token, migrated on load | read once by the session port (3.21.0) |
+| `profitmaker.sso.loginIntent` | ssoClient | sessionStorage flag: a login was started in this tab | stays in sessionStorage |
+| `profitmaker.apiToken` | api, syncBridge, ccxtServerProvider | server API token; a credential | stays in localStorage; the SolidJS client reads it (3.20.0) |
+| `pm.modules-admin-token` | adminToken | a credential | stays in localStorage |
+| `profitmaker.assetfeed.apiKey` | AssetFeed Mentions | a credential | stays in localStorage |
+| `profitmaker.assetfeed.days` | AssetFeed Mentions | period | moves with the widget (Phase 4) |
+| `appearance.v2` | themes | appearance | IndexedDB `prefs.appearance` (3.20.0); the shell reads it (3.23.0) |
+| `themeId`, `theme` | themes | legacy appearance, folded into `appearance.v2` by the React client | not read |
+| `tz` | TradingTerminal | time zone | IndexedDB `prefs.tz` (3.20.0) |
+| `profitmaker.timeUnit` | timeUnit | µs or ms | IndexedDB `prefs.time_unit` (3.20.0) |
+| `rightClickInfoDismissed` | useRightClickInfo | flag | IndexedDB `prefs.right_click_info_dismissed` (3.20.0) |
+| `cookie-consent` | cookie notification | flag | IndexedDB `prefs.cookie_consent` (3.20.0) |
 
 ## Found in the React client: fixed in the port
 
@@ -148,7 +149,7 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 
 | # | React client | SolidJS client | Proof | Status |
 |---|---|---|---|---|
-| 1 | Built-in widgets register before the first render, and the user's off-lists (`builtinWidgets.disabled`, `modules.disabled`) arrive later from the server. Until they arrive, a widget the user switched off can briefly show in the add menu; a sweep after modules load hides it again. | The add menu and the Module Store read the off-lists from the local IndexedDB copy at start, so the first render is already right. On a first visit, with no local copy yet, the menu lists widgets only after the server settings arrive. | unit test: an off-list in the local copy hides the widget on the first render | Changed (to do, Phase 2) |
+| 1 | Built-in widgets register before the first render, and the user's off-lists (`builtinWidgets.disabled`, `modules.disabled`) arrive later from the server. Until they arrive, a widget the user switched off can briefly show in the add menu; a sweep after modules load hides it again. | The add menu and the Module Store read the off-lists from the local IndexedDB copy at start, so the first render is already right. On a first visit, with no local copy yet, the menu lists widgets only after the server settings arrive. | unit test: an off-list in the local copy hides the widget on the first render | Changed (to do, Phase 2): the local copy is read at start since 3.20.0 (`user-settings`, test "user settings (parity fix 1)"); the add menu uses it in 3.23.0 |
 | 2 | The groups menu shows a group's account as its raw id (a UUID on the demo data). | The menu shows the account name; the id appears only when no known account matches it. | E2E `groups`, reference updated | Changed (to do, Phase 3) |
 | 3 | Place Order opens with "Amount must be greater than 0" before the user types anything. | A field shows its error once the user has edited it; Buy and Sell show every error of the form. | unit test and E2E `widgets/orderForm`, reference updated | Changed (to do, Phase 4, batch B) |
 | 4 | The default chart logs "[Chart] Failed to load initial data" and an exchanges-list error on load, and still shows candles. | The default dashboard opens with no console errors. The cause is found when the chart is ported. | E2E `default` fails on any console error in the SolidJS client | Changed (to do, Phase 4, batch A) |
