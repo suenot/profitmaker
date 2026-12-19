@@ -1,7 +1,7 @@
 {
   "name": "profitmaker",
   "private": true,
-  "version": "3.15.1",
+  "version": "3.16.0",
   "engines": {
     "node": "24.x"
   },
@@ -19,14 +19,18 @@
     "e2e": "bun e2e/run.ts",
     "e2e:update": "bun e2e/run.ts --update",
     "typecheck": "bun --filter '*' typecheck",
-    "lint": "bun --filter '@profitmaker/client' lint"
+    "lint": "bun --filter '@profitmaker/client' lint && oxlint --deny-warnings",
+    "contracts:build": "bun --filter '@profitmaker/types' contracts:build",
+    "contracts:check": "bun --filter '@profitmaker/types' contracts:check"
   },
   "devDependencies": {
+    "oxlint": "1.98.0",
     "typescript": "^5.5.3"
   },
   "overrides": {
     "esbuild": "^0.28.2",
     "svelte": "^5.61.1",
     "ws": "^8.23.3"
-  }
+  },
+  "packageManager": "bun@1.4.5"
 }

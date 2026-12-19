@@ -12,7 +12,7 @@ function str(v: unknown): string | null {
  */
 export function httpsUrl(v: unknown): string | null {
   const url = str(v);
-  return url !== null && /^https:\/\//.test(url) ? url : null;
+  return url !== null && url.startsWith('https://') ? url : null;
 }
 
 /** Parse an SSE `listing` payload (camelCase or REST snake_case) into ModuleListing. */

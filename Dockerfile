@@ -1,4 +1,4 @@
-FROM oven/bun:1.3 AS base
+FROM oven/bun:1.4.5 AS base
 WORKDIR /app
 
 # Install dependencies
@@ -25,7 +25,7 @@ COPY . .
 RUN bun run build
 
 # --- Production stage ---
-FROM oven/bun:1.3-slim
+FROM oven/bun:1.4.5-slim
 WORKDIR /app
 
 # oven/bun ships a non-root `bun` user (uid 1000) — own the tree so the server

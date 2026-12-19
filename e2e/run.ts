@@ -249,6 +249,7 @@ async function main(stop: AbortSignal) {
     }
     // A run that passed fails when its teardown did not finish. When the run
     // already failed, its first error stays the one reported.
+    // oxlint-disable-next-line no-unsafe-finally -- a passed run must fail when its teardown did not finish
     if (!clean && !failed) throw new Error('the teardown did not finish; see the "e2e: cleanup" lines above');
   }
 }

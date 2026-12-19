@@ -86,7 +86,7 @@ async function mapWithConcurrency<T, R>(
   limit: number,
   fn: (item: T) => Promise<R | undefined>,
 ): Promise<R[]> {
-  const slots: (R | undefined)[] = new Array(items.length);
+  const slots = Array.from<R | undefined>({ length: items.length });
   let cursor = 0;
   const worker = async () => {
     while (cursor < items.length) {

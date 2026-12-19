@@ -16,7 +16,7 @@
     "build": "bun run build:frontend && bun run build:backend",
     "build:frontend": "vite build",
     "build:backend": "bun build src/backend/index.ts --target=bun --outdir dist/backend",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "profitmaker": {
     "manifestVersion": 1,

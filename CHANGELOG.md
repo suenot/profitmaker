@@ -6,7 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-19
+
+### Added
+- Data contract v1 in `@profitmaker/types/contract` (#212), the first step of Phase 1 of the SolidJS port. zod schemas describe market data (ticker, order book with numbered deltas, trades, candles, futures stats, symbols and trading rules), account data (balances, orders, positions, own trades), errors with fixed codes, provider capabilities and health, the `/api/runtime` answer and the messages of the coming `/api/v2/stream` WebSocket. Every time is an integer `ts_us` in microseconds with `ts_precision` saying whether the source measured whole milliseconds; a branded type keeps milliseconds out of microsecond fields at compile time.
+- `docs/contracts/v1`: the JSON Schema copy of the contract, one file per schema, so services in Rust or Python can generate their types. `bun run contracts:build` rewrites it; CI fails when it differs from the schemas.
+
 ### Changed
+- Bun 1.4.5 in CI and in the Docker image (was 1.3). Every package except the React client type-checks with `bun check` (TypeScript 7) instead of `tsc`, and oxlint checks them with no warnings allowed; the React client keeps tsc 5 and eslint until it is removed. Contributors need Bun 1.4.5 or later.
+- ccxt follows ^4.5.98 instead of the exact pin 4.5.97; drizzle-orm 0.45.4.
 - `docs/port-solid/parity.md` records the owner's decision on the React quirks: the SolidJS client fixes four of them instead of copying them. A widget switched off no longer flashes in the add menu at start, the groups menu shows account names instead of raw ids, Place Order no longer opens with an amount error, and the default dashboard opens with no console errors. The React client keeps its behavior until it is removed.
 
 ## [3.15.1] - 2026-12-19

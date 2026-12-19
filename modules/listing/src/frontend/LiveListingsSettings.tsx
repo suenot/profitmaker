@@ -23,7 +23,7 @@ export function LiveListingsSettings({ widgetId }: WidgetSettingsProps) {
     }
     return undefined;
   }) as Record<string, unknown> | undefined;
-  const cfg = { ...defaultLiveConfig(), ...(stored ?? {}) };
+  const cfg = { ...defaultLiveConfig(), ...stored };
   const [exchanges, setExchanges] = React.useState<string[]>([]);
 
   React.useEffect(() => {

@@ -5,7 +5,6 @@ import type {
   OrderBook,
   Ticker,
   ExchangeBalances,
-  DataType,
   Timeframe,
   MarketType,
 } from './dataProviders';
