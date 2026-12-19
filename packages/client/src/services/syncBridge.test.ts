@@ -140,4 +140,36 @@ describe('syncBridge cleared fields (#205)', () => {
     // The retry would have called fetch before that warning returned.
     expect(puts).toEqual([{ userTitle: null }]);
   });
+
+  it('sends a later edit of the same group only after the earlier patch and its resend', async () => {
+    vi.resetModules();
+    const { start, sync } = await import('./syncBridge');
+    start();
+    const s = h.socket as FakeSocket;
+    s.open();
+    s.fire('authenticated');
+    const puts: Array<Record<string, unknown>> = [];
+    let answerFirst!: () => void;
+    const firstAnswered = new Promise<void>((resolve) => { answerFirst = resolve; });
+    vi.mocked(fetch).mockImplementation(async (_url, init) => {
+      if (init?.method !== 'PUT') return new Response('{}', { status: 503 });
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      puts.push(body);
+      if (puts.length === 1) await firstAnswered; // a slow 3.14 server
+      return new Response('{}', { status: Object.values(body).includes(null) ? 422 : 200 });
+    });
+
+    sync.groupUpdated('g1', { account: undefined, exchange: 'okx', market: 'spot', tradingPair: 'ETH/USDT' });
+    sync.groupUpdated('g1', { account: 'acc-2', exchange: 'bybit', market: 'futures', tradingPair: 'BTC/USDT:USDT' });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(puts).toHaveLength(1); // the later edit waits for the first answer
+
+    answerFirst();
+    await vi.waitFor(() => expect(puts).toHaveLength(3));
+    expect(puts).toEqual([
+      { account: null, exchange: 'okx', market: 'spot', tradingPair: 'ETH/USDT' },
+      { exchange: 'okx', market: 'spot', tradingPair: 'ETH/USDT' },
+      { account: 'acc-2', exchange: 'bybit', market: 'futures', tradingPair: 'BTC/USDT:USDT' },
+    ]);
+  });
 });
