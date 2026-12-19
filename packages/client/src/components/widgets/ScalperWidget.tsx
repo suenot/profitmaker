@@ -3,6 +3,7 @@ import { useActionLock } from '../../hooks/useActionLock';
 import { useDataProviderPick, useOrderBookSlice } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import { useNotificationStore } from '../../store/notificationStore';
+import { TRADE_BLOCK_NOTICE, tradeBlock } from './tradeGate';
 import { executeOrder, cancelOrder } from '../../services/orderExecutionService';
 import { cancelAndFlatten } from '../../services/emergencyFlattenService';
 import {
@@ -98,7 +99,10 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   const symbol = group?.tradingPair || 'BTC/USDT';
   const market = (group?.market as MarketType) || 'spot';
   const accountId = group?.account || '';
-  const canTrade = !!accountId;
+  // The fallbacks above only choose the market data to show: an order needs the
+  // group's own account and instrument (#208).
+  const blocked = tradeBlock(group);
+  const canTrade = !blocked;
 
   // Everything the settings drawer can change lives in the store, so both edit
   // the same state and a pane turned off stays off across re-mounts.
@@ -282,8 +286,8 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   const place = useCallback(
     async (side: 'buy' | 'sell', type: 'limit' | 'market', price?: number) => {
       const amount = Number(quantity);
-      if (!canTrade) {
-        showError('No account selected', 'Pick an account in the group selector to trade');
+      if (blocked) {
+        showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
         return;
       }
       if (!(amount > 0)) {
@@ -313,7 +317,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         actionLock.release();
       }
     },
-    [quantity, canTrade, exchange, accountId, market, symbol, actionLock, showError, showSuccess, refreshPrivate],
+    [quantity, blocked, exchange, accountId, market, symbol, actionLock, showError, showSuccess, refreshPrivate],
   );
 
   const cancelAll = useCallback(async () => {
@@ -715,6 +719,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
               onQuantityChange={value => updateWidget(widgetId, { quantity: value })}
               busy={busy}
               canTrade={canTrade}
+              blockedBy={blocked}
               onBuy={() => void place('buy', 'market')}
               onSell={() => void place('sell', 'market')}
             />

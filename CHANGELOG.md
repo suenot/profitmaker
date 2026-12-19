@@ -16,6 +16,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Fixed
 
+- Scalper and DOM Ladder trade only when their group names the account and the whole instrument (#208). Without an exchange, market or pair they show market data for Binance spot BTC/USDT, and their order buttons, hotkeys, cancel-all and flatten used to act on that default with the group's account. They now stay read-only and say what is missing: an account or an instrument.
 - The access-token banner no longer stays after a fresh sign-in (#204). When the terminal opened before the single sign-on session arrived, the server's first answer was 401 and "The server needs an access token" stayed on screen until a reload; the banner now hides as soon as the session exists.
 - Clearing a value now reaches the server (#205). Resetting a widget's title, clearing its group, and clearing a group's account, exchange, market, pair or description used to change only the open page: the request left the field out, so the server kept the old value and brought it back on the next load or on another device. The client now sends a cleared field as `null`, and the server accepts `null` for these fields; fields that must have a value, such as a group's name and color, still refuse it.
 

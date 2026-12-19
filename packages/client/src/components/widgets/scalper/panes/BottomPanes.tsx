@@ -1,4 +1,5 @@
 import React from 'react';
+import type { TradeBlock } from '../../tradeGate';
 import { formatVolume } from '../scalperModel';
 import type { PnlSummary } from '../scalperPnl';
 import * as t from '../scalperTheme';
@@ -86,6 +87,8 @@ export interface OrderPaneProps {
   onQuantityChange: (value: string) => void;
   busy: boolean;
   canTrade: boolean;
+  /** What the group lacks while canTrade is false. */
+  blockedBy?: TradeBlock | null;
   onBuy: () => void;
   onSell: () => void;
 }
@@ -95,6 +98,7 @@ export const OrderPane: React.FC<OrderPaneProps> = ({
   onQuantityChange,
   busy,
   canTrade,
+  blockedBy,
   onBuy,
   onSell,
 }) => {
@@ -132,7 +136,11 @@ export const OrderPane: React.FC<OrderPaneProps> = ({
       </button>
     </div>
     {!canTrade && (
-      <div style={{ color: t.TEXT_DIM, fontSize: 10 }}>Pick an account on this widget's group to trade</div>
+      <div style={{ color: t.TEXT_DIM, fontSize: 10 }}>
+        {blockedBy === 'instrument'
+          ? "Pick an exchange, market and pair on this widget's group to trade"
+          : "Pick an account on this widget's group to trade"}
+      </div>
     )}
   </Section>
   );
