@@ -185,7 +185,7 @@ describe('demo paper trading', () => {
     expect(await btcTotal({ exchangeId: 'bybit', apiKey: 'alice' })).toBe(before);
   });
 
-  it('tells paper accounts apart by the key and the secret together', async () => {
+  it('tells paper accounts apart by the key, the secret and the passphrase together', async () => {
     const factory = frozenFactory();
     const btcTotal = async (config: ProviderRequestConfig) => ((await factory.create(config).fetchBalance()) as any).BTC?.total ?? 0;
     const carol: ProviderRequestConfig = { exchangeId: 'binance', apiKey: 'carol', secret: 'one' };
@@ -193,6 +193,7 @@ describe('demo paper trading', () => {
     await trading(factory.create(carol)).createOrder('BTC/USDT', 'market', 'buy', 0.01);
     expect(await btcTotal(carol)).toBeCloseTo(before + 0.01, 8);
     expect(await btcTotal({ ...carol, secret: 'two' })).toBe(before);
+    expect(await btcTotal({ ...carol, password: 'phrase' })).toBe(before);
     expect(await btcTotal({ exchangeId: 'binance', apiKey: 'carol' })).toBe(before);
   });
 

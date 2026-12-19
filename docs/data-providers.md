@@ -98,10 +98,10 @@ exchange. `/health` reports
   Prices, books, trades and candles are pure functions of the seed and the time:
   the same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same
   answers on every run and every machine.
-- **Paper accounts.** One account per exchange id, API key and secret. The key
-  and secret only name the account: any non-empty `apiKey` and `secret` work
-  (`demo`/`demo`), and the same pair reaches the same account from every
-  request. A new account starts with two weeks of invented history: deposits,
+- **Paper accounts.** One account per exchange id, API key, secret and
+  passphrase (`password`, when given). They only name the account: any
+  non-empty `apiKey` and `secret` work (`demo`/`demo`), and the same values
+  reach the same account from every request. A new account starts with two weeks of invented history: deposits,
   trades, a long BTC and a short ETH perpetual. Market orders fill at once at the
   best price; limit orders that do not cross rest until the invented price
   reaches them, then fill at their price. The price is checked on every whole
@@ -123,12 +123,19 @@ exchange. `/health` reports
 
 What the demo does not do:
 
+- It never reaches a real exchange. A live server switched to demo mode can no
+  longer see, cancel or close the orders and positions it placed live: cancel or
+  close them before the switch, or manage them on the exchange.
 - No funding payments, liquidations, expiry settlement or partial fills. A
   losing position stays open and can always be closed, so the `future` wallet
   can go below zero.
 - Paper accounts live in memory, so a restart loses them. Past 1000 accounts
   the least recently used one is dropped; it comes back with fresh invented
   history and new order ids.
+- A paper account keeps its last 500 closed orders, trades, ledger entries and
+  transfers; an older order answers `OrderNotFound`. It holds at most 200 open
+  orders (one more is refused as `InvalidOrder`) and uses at most 200 symbols
+  (an order or a leverage change on one more is refused as `BadRequest`).
 - No trigger orders: an order with stop, take-profit or trailing params is
   refused as `NotSupported`.
 - Private streams (`private:subscribe`) are refused; balances still stream

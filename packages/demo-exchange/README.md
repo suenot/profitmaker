@@ -7,7 +7,7 @@ An invented exchange: market data that is the same on every run, and a paper acc
 - **The same data on every run.** Prices, order books, trades and candles are pure functions of the seed, the exchange id, the symbol and the time. Two servers with the same seed show the same market, and closed candles never change.
 - **Any symbol.** Spot (`BTC/USDT`, `ETH/BTC`), perpetuals (`BTC/USDT:USDT`) and quarterly futures (`BTC/USDT:USDT-YYMMDD`) work for any base and quote. `listedSymbols()` names a default set of 21 markets. An unknown coin gets a price picked by its name hash, between $0.01 and $1,000.
 - **Time in microseconds.** Every timestamp is an integer in µs (`tsUs`). A frozen clock pins "now" for tests and screenshots.
-- **A paper account per credential.** Deposits, transfers between the spot, funding and futures wallets, market and limit orders (GTC, IOC, FOK, post-only, reduce-only), maker and taker fees, positions with leverage, and a ledger. A resting limit order fills as maker when the invented market reaches its price. Errors carry ccxt class names (`InsufficientFunds`, `InvalidOrder`, `OrderNotFound`, ...).
+- **A paper account per credential.** Deposits, transfers between the spot, funding and futures wallets, market and limit orders (GTC, IOC, FOK, post-only, reduce-only), maker and taker fees, positions with leverage, and a ledger. A resting limit order fills as maker when the invented market reaches its price. Errors carry ccxt class names (`InsufficientFunds`, `InvalidOrder`, `OrderNotFound`, ...). An account stays bounded in memory: it keeps its last 500 closed orders, trades, ledger entries and transfers, and allows at most 200 open orders and 200 symbols.
 
 ## Usage
 

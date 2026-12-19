@@ -60,6 +60,20 @@ docker compose logs -f profitmaker
 Open `http://localhost:3001`. The yellow banner asks for the access token:
 click **Enter token** and paste your `API_TOKEN`.
 
+## Demo mode
+
+To try the terminal without exchange keys, add `PROFITMAKER_DEMO: "1"` under
+the `profitmaker` service's `environment:` and run `docker compose up -d`.
+The server then answers from an invented market and paper accounts (see
+[Demo provider](data-providers.md#demo-provider)). A value that sits only in the
+`.env` file does not reach the container. Check that demo mode is on:
+
+```bash
+curl -s http://localhost:3001/health
+```
+
+The answer must contain `"demo":true`.
+
 ## On a server with a domain
 
 Put a reverse proxy (Caddy, nginx, Traefik) in front and route both ports

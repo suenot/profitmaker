@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { US_PER_DAY, US_PER_HOUR, US_PER_MINUTE, US_PER_SECOND, frozenClock } from '../src/clock';
 import { snap } from '../src/market-data';
 import { expiryCode, quarterlyExpiriesUs } from '../src/markets';
-import { ID_BASE, nextPosition, type PaperAccount } from '../src/paper';
+import { ID_BASE, MAX_HISTORY, MAX_OPEN_ORDERS, MAX_SYMBOLS, nextPosition, type PaperAccount } from '../src/paper';
 import { DemoVenue } from '../src/venue';
 import { NOW, expectError, near } from './helpers';
 
@@ -402,5 +402,54 @@ describe('resting order timing', () => {
       expect(expired.status).toBe('canceled');
       expect(expired.lastUpdateTsUs).toBe(expiry);
     }
+  });
+});
+
+describe('bounded state', () => {
+  test('an account keeps its newest closed orders, trades, ledger entries and transfers', () => {
+    const account = make();
+    account.deposit('spot', 'USDT', 10_000_000);
+    const market = account.data.market(SPOT);
+    const low = snap(account.data.bestPrices(market, NOW).bid * 0.5, market.priceDecimals, 'floor');
+    const open = account.createOrder({ symbol: SPOT, type: 'limit', side: 'buy', amount: 0.01, price: low });
+    const first = account.createOrder({ symbol: SPOT, type: 'market', side: 'buy', amount: 0.01 });
+    for (let i = 1; i < MAX_HISTORY + 20; i++) {
+      account.createOrder({ symbol: SPOT, type: 'market', side: i % 2 === 0 ? 'buy' : 'sell', amount: 0.01 });
+    }
+    for (let i = 0; i < MAX_HISTORY + 3; i++) account.transfer({ code: 'USDT', amount: 1, from: 'spot', to: 'funding' });
+    const orders = account.orders();
+    // The open order is the oldest one and stays; the oldest closed ones are gone.
+    expect(orders).toHaveLength(MAX_HISTORY + 1);
+    expect(orders[0]!.id).toBe(open.id);
+    expect(account.order(open.id).status).toBe('open');
+    expectError(() => account.order(first.id), 'OrderNotFound');
+    expect(account.myTrades()).toHaveLength(MAX_HISTORY);
+    expect(account.myTrades().at(-1)!.orderId).toBe(orders.at(-1)!.id);
+    expect(account.ledger()).toHaveLength(MAX_HISTORY);
+    expect(account.transfers()).toHaveLength(MAX_HISTORY);
+  });
+
+  test('an account holds at most MAX_OPEN_ORDERS resting orders', () => {
+    const account = make();
+    account.deposit('spot', 'USDT', 100_000_000);
+    const market = account.data.market(SPOT);
+    const low = snap(account.data.bestPrices(market, NOW).bid * 0.5, market.priceDecimals, 'floor');
+    const place = () => account.createOrder({ symbol: SPOT, type: 'limit', side: 'buy', amount: 0.01, price: low });
+    const placed = Array.from({ length: MAX_OPEN_ORDERS }, place);
+    expectError(place, 'InvalidOrder');
+    // Orders that fill or cancel at once never rest, so the cap does not stop them.
+    expect(account.createOrder({ symbol: SPOT, type: 'market', side: 'buy', amount: 0.01 }).status).toBe('closed');
+    expect(account.createOrder({ symbol: SPOT, type: 'limit', side: 'buy', amount: 0.01, price: low, timeInForce: 'IOC' }).status).toBe('canceled');
+    account.cancelOrder(placed[0]!.id);
+    expect(place().status).toBe('open');
+  });
+
+  test('an account uses at most MAX_SYMBOLS symbols', () => {
+    const account = make();
+    const symbol = (i: number) => `Q${String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26))}/USDT:USDT`;
+    for (let i = 0; i < MAX_SYMBOLS; i++) account.setLeverage(2, symbol(i));
+    expectError(() => account.setLeverage(2, symbol(MAX_SYMBOLS)), 'BadRequest');
+    expectError(() => account.createOrder({ symbol: PERP, type: 'market', side: 'buy', amount: 0.01 }), 'BadRequest');
+    expect(account.setLeverage(3, symbol(0)).leverage).toBe(3);
   });
 });

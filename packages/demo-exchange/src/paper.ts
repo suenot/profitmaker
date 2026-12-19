@@ -194,6 +194,11 @@ export function nextPosition(size: number, entryPrice: number, delta: number, pr
 }
 
 /** Items sorted by time: from sinceUs on, the first limit of them; without sinceUs, the last limit. */
+/** Keeps the newest MAX_HISTORY items of a list. */
+function dropOldest(list: unknown[]): void {
+  if (list.length > MAX_HISTORY) list.splice(0, list.length - MAX_HISTORY);
+}
+
 export function windowed<T extends { tsUs: number }>(items: readonly T[], sinceUs?: number, limit?: number): T[] {
   const max = limit === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(limit));
   if (sinceUs !== undefined) {
@@ -266,6 +271,12 @@ interface PositionState {
 
 /** Ids of orders, trades, ledger entries and transfers count up from here on a frozen clock. */
 export const ID_BASE = 1_000_000;
+/** Closed orders, trades, ledger entries and transfers one account keeps; older ones are dropped. */
+export const MAX_HISTORY = 500;
+/** Resting orders one account may hold. */
+export const MAX_OPEN_ORDERS = 200;
+/** Symbols one account may place orders on or set leverage for. */
+export const MAX_SYMBOLS = 200;
 const TRANSFER_DECIMALS = 8;
 const CURRENCY_CODE = /^[A-Z0-9]{1,20}$/;
 
@@ -279,6 +290,9 @@ const CURRENCY_CODE = /^[A-Z0-9]{1,20}$/;
  * A contract fill that opens or grows exposure must leave the free collateral of its settle
  * currency at zero or more. A fill that only reduces a position always goes through: there
  * are no liquidations, so a losing position can take the wallet below zero.
+ * An account keeps its last MAX_HISTORY closed orders, trades, ledger entries and transfers,
+ * holds at most MAX_OPEN_ORDERS resting orders and uses at most MAX_SYMBOLS symbols, so a busy
+ * account stays bounded in memory.
  */
 export class PaperAccount {
   private readonly holdings = new Map<WalletId, Map<string, Holding>>();
@@ -291,6 +305,8 @@ export class PaperAccount {
   private readonly transferLog: TransferRecord[] = [];
   private readonly positionBySymbol = new Map<string, PositionState>();
   private readonly leverageBySymbol = new Map<string, number>();
+  /** Symbols the account placed orders on or set leverage for; capped at MAX_SYMBOLS. */
+  private readonly symbols = new Set<string>();
   private lastUs = Number.NEGATIVE_INFINITY;
   /** Hands out the next id; a venue shares one sequence across its accounts. */
   private readonly nextId: () => string;
@@ -350,6 +366,7 @@ export class PaperAccount {
     const t = this.at(atUs);
     const market = this.data.market(request.symbol, t);
     if (!market.active) fail('BadRequest', `market ${market.symbol} has expired`);
+    this.checkSymbol(market.symbol);
     const { type, side } = request;
     if (!isOrderType(type)) fail('NotSupported', `the demo venue does not support ${String(type)} orders`);
     if (!isSide(side)) fail('BadRequest', 'order side must be buy or sell');
@@ -386,6 +403,9 @@ export class PaperAccount {
     const cost = costOf(refPrice, amount, market);
     if (!reduceOnly && cost < market.minCost) {
       fail('InvalidOrder', `order value ${cost} is below the minimum ${market.minCost}`);
+    }
+    if (!crosses && timeInForce !== 'IOC' && timeInForce !== 'FOK' && this.resting.size >= MAX_OPEN_ORDERS) {
+      fail('InvalidOrder', `an account can hold at most ${MAX_OPEN_ORDERS} open orders`);
     }
     const order: PaperOrder = {
       id: this.nextId(),
@@ -507,6 +527,7 @@ export class PaperAccount {
   setLeverage(leverage: number, symbol: string, atUs?: number): SetLeverageOutcome {
     const t = this.at(atUs);
     const market = this.contractMarket(symbol, t);
+    this.checkSymbol(market.symbol);
     const max = market.maxLeverage ?? DEFAULT_LEVERAGE;
     if (!Number.isInteger(leverage) || leverage < 1 || leverage > max) {
       fail('BadRequest', `leverage must be a whole number from 1 to ${max}`);
@@ -530,6 +551,7 @@ export class PaperAccount {
       this.lock(state, 'future', settle, amount);
     }
     this.leverageBySymbol.set(market.symbol, leverage);
+    this.symbols.add(market.symbol);
     return { symbol: market.symbol, leverage, previous, unchanged: false };
   }
 
@@ -551,6 +573,7 @@ export class PaperAccount {
     this.post(to, 'transfer', code, amount, id, t, from);
     const record: TransferRecord = { id, code, amount, from, to, status: 'ok', tsUs: t };
     this.transferLog.push(record);
+    dropOldest(this.transferLog);
     return { ...record };
   }
 
@@ -708,6 +731,8 @@ export class PaperAccount {
     };
     if (realizedPnl !== undefined) trade.realizedPnl = realizedPnl;
     this.fills.push(trade);
+    dropOldest(this.fills);
+    this.pruneOrders();
   }
 
   /** Applies a signed fill to the position; returns the realized PnL. */
@@ -792,6 +817,7 @@ export class PaperAccount {
     };
     if (referenceWallet !== undefined) entry.referenceWallet = referenceWallet;
     this.entries.push(entry);
+    dropOldest(this.entries);
     return { ...entry };
   }
 
@@ -800,6 +826,24 @@ export class PaperAccount {
     this.orderById.set(state.order.id, state);
     this.contractBySymbol.set(state.market.symbol, state.market.contract);
     if (state.order.status === 'open') this.resting.add(state);
+    this.symbols.add(state.market.symbol);
+    this.pruneOrders();
+  }
+
+  /** Drops the oldest closed orders past MAX_HISTORY; open orders always stay. */
+  private pruneOrders(): void {
+    for (let excess = this.orderStates.length - this.resting.size - MAX_HISTORY; excess > 0; excess--) {
+      const i = this.orderStates.findIndex((s) => s.order.status !== 'open');
+      if (i < 0) return;
+      this.orderById.delete(this.orderStates.splice(i, 1)[0]!.order.id);
+    }
+  }
+
+  /** Refuses a new symbol once the account uses MAX_SYMBOLS, so its per-symbol state stays bounded. */
+  private checkSymbol(symbol: string): void {
+    if (this.symbols.size >= MAX_SYMBOLS && !this.symbols.has(symbol)) {
+      fail('BadRequest', `an account can trade at most ${MAX_SYMBOLS} symbols`);
+    }
   }
 
   private close(state: OrderState, status: 'closed' | 'canceled', tUs: number): void {
@@ -807,6 +851,7 @@ export class PaperAccount {
     this.resting.delete(state);
     state.order.status = status;
     state.order.lastUpdateTsUs = tUs;
+    this.pruneOrders();
   }
 
   private lock(state: OrderState, wallet: WalletId, code: string, amount: number): void {

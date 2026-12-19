@@ -13,7 +13,9 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 - Demo mode for the server (#201). `PROFITMAKER_DEMO=1` replaces the ccxt provider with the built-in `demo` provider: an invented market (tickers, order books, trades, candles, futures statistics) and paper accounts with orders, positions, leverage and transfers. The built-in providers make no request to a real exchange and need no exchange keys; demo mode also turns off the CORS proxy and private exchange streams. A module provider picked with an explicit `providerId` still reaches its own source. The same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same answers on every run and machine, so tests, screenshots and the public demo can rely on them. What the demo does not simulate is listed in `docs/data-providers.md`.
 - The invented venue is its own package, `@profitmaker/demo-exchange`: no dependencies, integer microsecond time, tested in CI.
 - `PROFITMAKER_DEMO` takes `1`/`true`/`yes`/`on` for demo mode; unset, empty or `0`/`false`/`no`/`off` runs live. Any other value stops the start, so a typo cannot leave a server running live by mistake.
-- `/health` says whether demo mode is on (`demo`), and the startup log names the release.
+- `/health` says whether demo mode is on (`demo`), and the startup log names the release. `docker-compose.prod.yml` passes `PROFITMAKER_DEMO`, `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` into the container; a value only in Compose's `.env` would not reach it.
+- A paper account is named by the API key, secret and passphrase together, so exchange accounts that differ only by passphrase get separate paper accounts.
+- Paper accounts stay bounded in memory on a long-running demo server: each keeps its last 500 closed orders, trades, ledger entries and transfers, holds at most 200 open orders and uses at most 200 symbols.
 
 ### Fixed
 

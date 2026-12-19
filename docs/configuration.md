@@ -21,6 +21,8 @@ same variables with comments.
 | `PROFITMAKER_DEMO_NOW` | empty (real clock) | Freezes the demo clock at an ISO 8601 time with a zone (`2026-06-01T12:00:00Z`) or an integer count of microseconds, so every answer repeats. For tests and screenshots. |
 | `PROFITMAKER_DEMO_SEED` | `42` | Picks another invented market: an integer from 0 to 4294967295. A bad value in any `PROFITMAKER_DEMO_*` setting stops the start. |
 
+In Docker, pass these settings through the service's `environment:` list: a value that sits only in Compose's `.env` file does not reach the container. `docker-compose.prod.yml` passes all three. Before you route traffic to a demo server, check that `/health` reports `demo: true`.
+
 ## Single sign-on (MarketMaker accounts)
 
 Only needed if your server accepts MarketMaker logins. A plain self-host can
