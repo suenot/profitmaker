@@ -6,6 +6,9 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- `docs/port-solid/parity.md` records the owner's decision on the React quirks: the SolidJS client fixes four of them instead of copying them. A widget switched off no longer flashes in the add menu at start, the groups menu shows account names instead of raw ids, Place Order no longer opens with an amount error, and the default dashboard opens with no console errors. The React client keeps its behavior until it is removed.
+
 ## [3.15.1] - 2026-12-19
 
 ### Added
