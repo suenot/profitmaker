@@ -321,7 +321,11 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   );
 
   const cancelAll = useCallback(async () => {
-    if (!canTrade || !openOrders.length) return;
+    if (!openOrders.length) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
@@ -336,11 +340,15 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, blocked, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
 
   const closePosition = useCallback(async () => {
     const size = Number(position?.contracts ?? 0);
-    if (!canTrade || !size) return;
+    if (!size) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
@@ -363,10 +371,14 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, position, blocked, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
 
   const emergencyCancelAndFlatten = useCallback(async () => {
-    if (!canTrade || emergencyInFlightRef.current) return;
+    if (emergencyInFlightRef.current) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     emergencyInFlightRef.current = true;
     setBusy(true);
     try {
@@ -398,7 +410,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       setBusy(false);
     }
   }, [
-    canTrade,
+    blocked,
     exchange,
     accountId,
     market,
@@ -655,7 +667,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         <button
           onClick={() => void cancelAll()}
           disabled={busy || !openOrders.length}
-          title={withHotkey('Cancel all working orders', hotkeys.cancelAll)}
+          title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : withHotkey('Cancel all working orders', hotkeys.cancelAll)}
           className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
           style={{ color: t.TEXT_BRIGHT }}
         >
@@ -665,12 +677,18 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
           <button
             onClick={() => void closePosition()}
             disabled={busy}
-            title={withHotkey('Flatten the position', hotkeys.closePosition)}
+            title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : withHotkey('Flatten the position', hotkeys.closePosition)}
             className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
             style={{ color: t.SPREAD_YELLOW }}
           >
             Close {Number(position.contracts).toFixed(4)}
           </button>
+        )}
+        {/* In the header, so it shows with the order pane hidden too (#208) */}
+        {blocked && (
+          <span className="truncate" style={{ color: t.SPREAD_YELLOW }} title={TRADE_BLOCK_NOTICE[blocked].hint}>
+            {blocked === 'account' ? 'no account' : 'no instrument'} — read-only
+          </span>
         )}
       </div>
 

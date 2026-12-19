@@ -336,7 +336,11 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
   );
 
   const cancelAll = useCallback(async () => {
-    if (!canTrade || !openOrders.length) return;
+    if (!openOrders.length) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
@@ -351,12 +355,16 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, blocked, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
 
   /** Flatten the position with a reduce-only market order in the opposite side. */
   const closePosition = useCallback(async () => {
     const size = Number(position?.contracts ?? 0);
-    if (!canTrade || !size) return;
+    if (!size) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     const side = Number(position?.side === 'short' ? -1 : 1) > 0 ? 'sell' : 'buy';
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
@@ -380,10 +388,14 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, position, blocked, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
 
   const emergencyCancelAndFlatten = useCallback(async () => {
-    if (!canTrade || emergencyInFlightRef.current) return;
+    if (emergencyInFlightRef.current) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     emergencyInFlightRef.current = true;
     setBusy(true);
     try {
@@ -415,7 +427,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       setBusy(false);
     }
   }, [
-    canTrade,
+    blocked,
     exchange,
     accountId,
     market,
@@ -534,6 +546,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         <button
           onClick={() => void cancelAll()}
           disabled={busy || !openOrders.length}
+          title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : undefined}
           className="px-2 py-0.5 rounded border border-terminal-border text-terminal-muted hover:bg-terminal-accent/30 disabled:opacity-40"
         >
           Cancel all

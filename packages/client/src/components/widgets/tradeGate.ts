@@ -11,8 +11,8 @@ export type TradeBlock = 'account' | 'instrument';
 
 /** The notice a trading widget shows for each block. */
 export const TRADE_BLOCK_NOTICE: Record<TradeBlock, { title: string; hint: string }> = {
-  account: { title: 'No account selected', hint: 'Pick an account in the group selector to trade' },
-  instrument: { title: 'No instrument selected', hint: 'Pick an exchange, market and pair in the group selector to trade' },
+  account: { title: 'No account selected', hint: 'Pick an account in the group selector to trade, cancel or close' },
+  instrument: { title: 'No instrument selected', hint: 'Pick an exchange, market and pair in the group selector to trade, cancel or close' },
 };
 
 /**
