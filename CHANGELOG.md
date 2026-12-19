@@ -6,6 +6,8 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-19
+
 ### Added
 
 - Browser tests for the terminal (`e2e/`, #203). Nine scenarios drive the web client in headless Camoufox on demo data: dragging with snapping, resizing from all eight handles, collapse and maximize, renaming, group colors and instruments, the settings drawers, the add-widget menu and every widget type. A run checks widget geometry and titles step by step and compares 40 screenshots with the reference in `e2e/reference/`; the SolidJS client has to pass the same scenarios before it replaces the React one. The suite runs locally (`bun run e2e`, `bun run e2e:update`, `bun run e2e -- serve`): everything stays on 127.0.0.1, the server runs in demo mode with a frozen clock, and a proxy blocks the internet. `e2e/README.md` explains the setup and how to update the reference.
