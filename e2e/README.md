@@ -23,6 +23,10 @@ Flags: `--only a,b` runs the named scenarios, `--keep` keeps the temp dir.
 `E2E_PYTHON` points the runner at another Python that has the packages of
 `e2e/requirements.txt`.
 
+Ctrl+C or SIGTERM stops a run: the steps in flight stop, then the stack is torn
+down as after a normal run. If a part of it does not stop, the run keeps the
+temp dir and prints its path.
+
 Needs: Bun, Python 3.12 for `setup`, PostgreSQL 16 or later (`initdb` and
 `pg_ctl` on PATH, in a Homebrew dir, or in `E2E_PG_BIN`).
 

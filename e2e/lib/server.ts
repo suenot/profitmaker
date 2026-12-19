@@ -22,6 +22,8 @@ export interface ServerOptions {
   apiToken: string;
   staticDir: string;
   proxyPort: number;
+  /** The run's stop signal: the server does not start after it, and a starting one is stopped. */
+  signal?: AbortSignal;
 }
 
 export interface RunningServer {
@@ -72,6 +74,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
     label: 'server',
     log,
+    signal: opts.signal,
   });
   const stop = () => stopChild(child);
   let exited = false;
@@ -79,22 +82,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     exited = true;
   });
   const deadline = Date.now() + 60_000;
-  for (;;) {
-    if (exited) throw new Error(`the server exited before it was healthy; log tail:\n${tail(log)}`);
-    const health = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) })
-      .then((res) => (res.ok ? (res.json() as Promise<{ demo?: unknown }>) : null))
-      .catch(() => null);
-    if (health) {
-      if (health.demo !== true) {
-        await stop();
-        throw new Error('the server answers /health but is not in demo mode');
+  try {
+    for (;;) {
+      opts.signal?.throwIfAborted();
+      if (exited) throw new Error(`the server exited before it was healthy; log tail:\n${tail(log)}`);
+      const health = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) })
+        .then((res) => (res.ok ? (res.json() as Promise<{ demo?: unknown }>) : null))
+        .catch(() => null);
+      if (health) {
+        if (health.demo !== true) throw new Error('the server answers /health but is not in demo mode');
+        return { url, log, stop };
       }
-      return { url, log, stop };
+      if (Date.now() > deadline) throw new Error(`the server was not healthy after 60 s; log tail:\n${tail(log)}`);
+      await Bun.sleep(250);
     }
-    if (Date.now() > deadline) {
-      await stop();
-      throw new Error(`the server was not healthy after 60 s; log tail:\n${tail(log)}`);
-    }
-    await Bun.sleep(250);
+  } catch (error) {
+    // Not healthy, or the run is stopping: the child must not outlive this call.
+    await stop();
+    throw error;
   }
 }

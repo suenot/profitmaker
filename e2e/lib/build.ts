@@ -10,7 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { BUN, baseEnv, run } from './proc';
 
-export async function buildClient(opts: { repo: string; root: string; authUrl: string }): Promise<string> {
+export async function buildClient(opts: { repo: string; root: string; authUrl: string; signal?: AbortSignal }): Promise<string> {
   const clientDir = join(opts.repo, 'packages/client');
   const outDir = join(opts.root, 'client-dist');
   const envDir = join(opts.root, 'empty-env-dir');
@@ -19,6 +19,7 @@ export async function buildClient(opts: { repo: string; root: string; authUrl: s
     cwd: clientDir,
     env: { ...baseEnv(), VITE_AUTH_URL: opts.authUrl },
     label: 'client build',
+    signal: opts.signal,
   });
   return outDir;
 }

@@ -28,16 +28,24 @@ export function findPgBin(): string {
   throw new Error('initdb not found: install PostgreSQL 16+ (brew install postgresql@17) or set E2E_PG_BIN');
 }
 
-export interface Postgres {
-  url: string;
-  stop(): Promise<void>;
+export interface PostgresOptions {
+  env: Record<string, string>;
+  /** The run's stop signal: initdb and createdb stop on it, and no step starts after it. */
+  signal?: AbortSignal;
+  /**
+   * Receives stop() before the server starts, so the caller's teardown also
+   * covers a server that came up although its start failed. stop() throws
+   * while PostgreSQL still runs on the data dir, which then has to stay.
+   */
+  onStop(stop: () => Promise<void>): void;
 }
 
-export async function startPostgres(root: string, env: Record<string, string>): Promise<Postgres> {
+export async function startPostgres(root: string, opts: PostgresOptions): Promise<{ url: string }> {
   const bin = findPgBin();
   const data = join(root, 'pgdata');
-  const opts = (label: string): RunOptions => ({ env, label });
-  await run([join(bin, 'initdb'), '-D', data, '-U', 'pm', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-sync'], opts('initdb'));
+  const { env, signal } = opts;
+  const step = (label: string): RunOptions => ({ env, label, signal });
+  await run([join(bin, 'initdb'), '-D', data, '-U', 'pm', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-sync'], step('initdb'));
   const port = freePort();
   appendFileSync(
     join(data, 'postgresql.conf'),
@@ -62,19 +70,18 @@ export async function startPostgres(root: string, env: Record<string, string>): 
   // pg_ctl -w gives up after its timeout but leaves the server starting or
   // stopping in the background. So stop() checks the outcome: a fast shutdown,
   // then an immediate one, then an error that says how to stop it by hand.
+  // The teardown runs it after a signal, so its commands ignore the signal.
   const stop = async () => {
-    await run([pgCtl, '-D', data, '-m', 'fast', '-w', 'stop'], opts('pg_ctl stop')).catch(() => {});
+    await run([pgCtl, '-D', data, '-m', 'fast', '-w', 'stop'], { env, label: 'pg_ctl stop' }).catch(() => {});
     if (!(await running())) return;
-    await run([pgCtl, '-D', data, '-m', 'immediate', '-w', 'stop'], opts('pg_ctl stop -m immediate')).catch(() => {});
+    await run([pgCtl, '-D', data, '-m', 'immediate', '-w', 'stop'], { env, label: 'pg_ctl stop -m immediate' }).catch(() => {});
     if (await running()) throw new Error(`PostgreSQL still runs on ${data}; stop it with: ${pgCtl} -D ${data} -m immediate stop`);
   };
-  try {
-    await run([pgCtl, '-D', data, '-l', join(root, 'postgres.log'), '-w', '-t', '60', 'start'], opts('pg_ctl start'));
-    await run([join(bin, 'createdb'), '-h', '127.0.0.1', '-p', String(port), '-U', 'pm', 'profitmaker'], opts('createdb'));
-  } catch (error) {
-    // A start that timed out can still be coming up: stop whatever runs.
-    await stop().catch((stopError) => console.error(`e2e: ${stopError instanceof Error ? stopError.message : stopError}`));
-    throw error;
-  }
-  return { url: `postgres://pm@127.0.0.1:${port}/profitmaker`, stop };
+  opts.onStop(stop);
+  // The signal does not cut pg_ctl start short: the server it forks would
+  // outlive it. The start runs to its end, and the teardown stops the server.
+  signal?.throwIfAborted();
+  await run([pgCtl, '-D', data, '-l', join(root, 'postgres.log'), '-w', '-t', '60', 'start'], { env, label: 'pg_ctl start' });
+  await run([join(bin, 'createdb'), '-h', '127.0.0.1', '-p', String(port), '-U', 'pm', 'profitmaker'], step('createdb'));
+  return { url: `postgres://pm@127.0.0.1:${port}/profitmaker` };
 }
