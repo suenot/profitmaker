@@ -33,3 +33,8 @@ dist-ssr
 
 # graphify knowledge-graph output (local tool artifact)
 graphify-out/
+
+# E2E: run output and the Python env of `bun run e2e -- setup`
+e2e/out/
+e2e/.venv/
+__pycache__/

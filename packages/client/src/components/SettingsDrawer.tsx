@@ -22,6 +22,7 @@ const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 }) => (
   <Sheet open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
     <SheetContent
+      data-pm-settings-drawer=""
       side="right"
       aria-describedby={undefined}
       overlayClassName="bg-black/20 backdrop-blur-sm"

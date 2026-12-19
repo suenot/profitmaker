@@ -6,6 +6,20 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-19
+
+### Added
+
+- Browser tests for the terminal (`e2e/`, #203). Nine scenarios drive the web client in headless Camoufox on demo data: dragging with snapping, resizing from all eight handles, collapse and maximize, renaming, group colors and instruments, the settings drawers, the add-widget menu and every widget type. A run checks widget geometry and titles step by step and compares 40 screenshots with the reference in `e2e/reference/`; the SolidJS client has to pass the same scenarios before it replaces the React one. The suite runs locally (`bun run e2e`, `bun run e2e:update`, `bun run e2e -- serve`): everything stays on 127.0.0.1, the server runs in demo mode with a frozen clock, and a proxy blocks the internet. `e2e/README.md` explains the setup and how to update the reference.
+- Widget frames, their parts, the menus, the instrument picker and the settings drawer carry stable `data-pm-*` attributes, which the scenarios use instead of text or CSS classes. Content that changes by itself (live feeds, the server address) carries `data-pm-volatile` and is masked in screenshots.
+- The server can listen on one address: set `LISTEN_HOST`, for example to `127.0.0.1`, to keep the API and Socket.IO off the network. Unset, it listens on every interface as before. The browser tests use it, because their sign-in stub lets anyone in.
+
+### Fixed
+
+- Scalper and DOM Ladder trade only when their group names the account and the whole instrument (#208). Without an exchange, market or pair they show market data for Binance spot BTC/USDT, and their order buttons, hotkeys, cancel-all and flatten used to act on that default with the group's account. They now stay read-only and say what is missing: an account or an instrument. Cancel-all, close and emergency flatten on such a widget say why they did nothing instead of ignoring the click or hotkey, and Scalper shows the reason in its header, so it stays visible with the order pane hidden.
+- The access-token banner no longer stays after a fresh sign-in (#204). When the terminal opened before the single sign-on session arrived, the server's first answer was 401 and "The server needs an access token" stayed on screen until a reload; the banner now hides as soon as the session exists.
+- Clearing a value now reaches the server (#205). Resetting a widget's title, clearing its group, and clearing a group's account, exchange, market, pair or description used to change only the open page: the request left the field out, so the server kept the old value and brought it back on the next load or on another device. The client now sends a cleared field as `null`, and the server accepts `null` for these fields; fields that must have a value, such as a group's name and color, still refuse it. A page that talks to an older server, during a deploy or after a rollback, sends the change again without the cleared fields when that server refuses `null`, so the rest of the change is still saved. Changes to one widget or group go to the server one after another, so such a resend cannot overwrite a later change.
+
 ## [3.14.0] - 2026-12-19
 
 ### Added

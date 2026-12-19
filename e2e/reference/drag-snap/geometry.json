@@ -1,0 +1,353 @@
+{
+ "scenario": "drag-snap",
+ "steps": {
+  "balance": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      479,
+      650,
+      330
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 650,
+     "x": 20,
+     "y": 430,
+     "z": 6
+    },
+    {
+     "box": [
+      1250,
+      129,
+      350,
+      550
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Place Order",
+     "type": "orderForm",
+     "width": 350,
+     "x": 1250,
+     "y": 80,
+     "z": 8
+    },
+    {
+     "box": [
+      0,
+      49,
+      800,
+      350
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 350,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Balance",
+     "type": "portfolio",
+     "width": 800,
+     "x": 0,
+     "y": 0,
+     "z": 10
+    },
+    {
+     "box": [
+      690,
+      499,
+      400,
+      330
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Transaction History",
+     "type": "transactionHistory",
+     "width": 400,
+     "x": 690,
+     "y": 450,
+     "z": 4
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "chart": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      479,
+      650,
+      330
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 650,
+     "x": 20,
+     "y": 430,
+     "z": 6
+    },
+    {
+     "box": [
+      840,
+      129,
+      350,
+      550
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Place Order",
+     "type": "orderForm",
+     "width": 350,
+     "x": 840,
+     "y": 80,
+     "z": 2
+    },
+    {
+     "box": [
+      20,
+      129,
+      800,
+      350
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 350,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Balance",
+     "type": "portfolio",
+     "width": 800,
+     "x": 20,
+     "y": 80,
+     "z": 1
+    },
+    {
+     "box": [
+      690,
+      499,
+      400,
+      330
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Transaction History",
+     "type": "transactionHistory",
+     "width": 400,
+     "x": 690,
+     "y": 450,
+     "z": 4
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "order-form": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      479,
+      650,
+      330
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 650,
+     "x": 20,
+     "y": 430,
+     "z": 6
+    },
+    {
+     "box": [
+      1250,
+      129,
+      350,
+      550
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Place Order",
+     "type": "orderForm",
+     "width": 350,
+     "x": 1250,
+     "y": 80,
+     "z": 8
+    },
+    {
+     "box": [
+      20,
+      129,
+      800,
+      350
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 350,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Balance",
+     "type": "portfolio",
+     "width": 800,
+     "x": 20,
+     "y": 80,
+     "z": 1
+    },
+    {
+     "box": [
+      690,
+      499,
+      400,
+      330
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Transaction History",
+     "type": "transactionHistory",
+     "width": 400,
+     "x": 690,
+     "y": 450,
+     "z": 4
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "transaction-history": {
+   "widgets": [
+    {
+     "box": [
+      20,
+      479,
+      650,
+      330
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Chart",
+     "type": "chart",
+     "width": 650,
+     "x": 20,
+     "y": 430,
+     "z": 6
+    },
+    {
+     "box": [
+      1250,
+      129,
+      350,
+      550
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 550,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Place Order",
+     "type": "orderForm",
+     "width": 350,
+     "x": 1250,
+     "y": 80,
+     "z": 8
+    },
+    {
+     "box": [
+      0,
+      49,
+      800,
+      350
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 350,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Balance",
+     "type": "portfolio",
+     "width": 800,
+     "x": 0,
+     "y": 0,
+     "z": 10
+    },
+    {
+     "box": [
+      690,
+      719,
+      400,
+      330
+     ],
+     "group": null,
+     "groupColor": null,
+     "height": 330,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Transaction History",
+     "type": "transactionHistory",
+     "width": 400,
+     "x": 690,
+     "y": 670,
+     "z": 12
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  }
+ },
+ "viewport": [
+  1600,
+  1000
+ ]
+}

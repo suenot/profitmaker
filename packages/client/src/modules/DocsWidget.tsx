@@ -186,7 +186,9 @@ function OverviewTab({ base, hasToken }: { base: string; hasToken: boolean }) {
 
       <H>This terminal's server</H>
       <P>Snippets on the other tabs use this base (the server this terminal is connected to):</P>
-      <Code>{base}</Code>
+      <div data-pm-volatile="env">
+        <Code>{base}</Code>
+      </div>
       <P>
         Auth: every <InlineCode>/api/*</InlineCode> call needs a{' '}
         <InlineCode>Authorization: Bearer &lt;token&gt;</InlineCode> — the server <InlineCode>API_TOKEN</InlineCode> (resolves to the

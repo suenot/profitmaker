@@ -4,6 +4,7 @@ import { Crosshair, Loader2, Lock, Unlock, MoveVertical } from 'lucide-react';
 import { useDataProviderPick, useOrderBookSlice, useTradesSlice } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import { useNotificationStore } from '../../store/notificationStore';
+import { TRADE_BLOCK_NOTICE, tradeBlock } from './tradeGate';
 import { executeOrder, cancelOrder } from '../../services/orderExecutionService';
 import { cancelAndFlatten } from '../../services/emergencyFlattenService';
 import {
@@ -287,15 +288,18 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
   }, [priceStep]);
 
   const amountDecimals = priceStep >= 100 ? 3 : 4;
-  const canTrade = !!accountId;
+  // The exchange, pair and market fallbacks above only choose the market data to
+  // show: an order needs the group's own account and instrument (#208).
+  const blocked = tradeBlock(group);
+  const canTrade = !blocked;
 
   // --- trading actions -----------------------------------------------------
 
   const place = useCallback(
     async (side: 'buy' | 'sell', type: 'market' | 'limit', price?: number) => {
       const amount = Number(quantity);
-      if (!canTrade) {
-        showError('No account selected', 'Pick an account in the group selector to trade from the ladder');
+      if (blocked) {
+        showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
         return;
       }
       if (!(amount > 0)) {
@@ -328,11 +332,15 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         actionLock.release();
       }
     },
-    [quantity, canTrade, exchange, accountId, market, symbol, actionLock, priceDecimals, showError, showSuccess, refreshPrivate],
+    [quantity, blocked, exchange, accountId, market, symbol, actionLock, priceDecimals, showError, showSuccess, refreshPrivate],
   );
 
   const cancelAll = useCallback(async () => {
-    if (!canTrade || !openOrders.length) return;
+    if (!openOrders.length) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
@@ -347,12 +355,16 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, blocked, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
 
   /** Flatten the position with a reduce-only market order in the opposite side. */
   const closePosition = useCallback(async () => {
     const size = Number(position?.contracts ?? 0);
-    if (!canTrade || !size) return;
+    if (!size) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     const side = Number(position?.side === 'short' ? -1 : 1) > 0 ? 'sell' : 'buy';
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
@@ -376,10 +388,14 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, position, blocked, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
 
   const emergencyCancelAndFlatten = useCallback(async () => {
-    if (!canTrade || emergencyInFlightRef.current) return;
+    if (emergencyInFlightRef.current) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     emergencyInFlightRef.current = true;
     setBusy(true);
     try {
@@ -411,7 +427,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
       setBusy(false);
     }
   }, [
-    canTrade,
+    blocked,
     exchange,
     accountId,
     market,
@@ -530,6 +546,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         <button
           onClick={() => void cancelAll()}
           disabled={busy || !openOrders.length}
+          title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : undefined}
           className="px-2 py-0.5 rounded border border-terminal-border text-terminal-muted hover:bg-terminal-accent/30 disabled:opacity-40"
         >
           Cancel all
@@ -547,7 +564,9 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
         )}
         <span>{openOrders.length} working</span>
         <span>step {priceStep ? priceStep.toFixed(priceDecimals) : '—'}</span>
-        {!canTrade && <span className="text-amber-400">no account — read-only</span>}
+        {blocked && (
+          <span className="text-amber-400">{blocked === 'account' ? 'no account' : 'no instrument'} — read-only</span>
+        )}
         <span className="ml-auto">{hotkeyHint(hotkeys)}</span>
       </div>
 
@@ -588,7 +607,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
                 <button
                   onClick={() => void place('buy', 'limit', row.price)}
                   disabled={busy || !canTrade}
-                  title={canTrade ? `Limit buy at ${row.price.toFixed(priceDecimals)}` : 'No account selected'}
+                  title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : `Limit buy at ${row.price.toFixed(priceDecimals)}`}
                   className="flex-1 h-full relative text-right pr-1 disabled:cursor-not-allowed group"
                 >
                   <span
@@ -610,7 +629,7 @@ const DomLadderWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> 
                 <button
                   onClick={() => void place('sell', 'limit', row.price)}
                   disabled={busy || !canTrade}
-                  title={canTrade ? `Limit sell at ${row.price.toFixed(priceDecimals)}` : 'No account selected'}
+                  title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : `Limit sell at ${row.price.toFixed(priceDecimals)}`}
                   className="flex-1 h-full relative text-left pl-1 disabled:cursor-not-allowed group"
                 >
                   <span

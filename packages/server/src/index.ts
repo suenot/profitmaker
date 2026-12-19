@@ -3,6 +3,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { existsSync } from 'fs';
 import { join, extname } from 'path';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 
 import { healthRoutes } from './routes/health';
 import { authRoutes } from './routes/auth';
@@ -51,6 +52,10 @@ import {
 } from './services/privateWsSubscriptions';
 
 const PORT = Number(process.env.PORT) || 3001;
+// The address the API and Socket.IO listen on. Unset: every interface, as
+// before (Docker publishes the ports). 127.0.0.1 keeps the server off the
+// network, for a reverse proxy on the same host or the browser tests.
+const LISTEN_HOST = process.env.LISTEN_HOST || undefined;
 const STATIC_DIR = process.env.STATIC_DIR || join(import.meta.dir, '../../client/dist');
 
 // Browser origins allowed to reach the REST API and the Socket.IO server (which
@@ -161,6 +166,7 @@ function serveIndex(): Response {
 // Use Bun.serve to wrap Elysia with static file fallback
 Bun.serve({
   port: PORT,
+  hostname: LISTEN_HOST,
   async fetch(req) {
     const pathname = new URL(req.url).pathname;
 
@@ -181,10 +187,16 @@ Bun.serve({
   },
 });
 
-// Socket.IO attaches to the same Bun server via its underlying http handling
-const io = new SocketIOServer(PORT + 1, {
+// Socket.IO runs its own HTTP server on PORT + 1, on the same address as the
+// API. Any other request gets 404, as with new SocketIOServer(port).
+const ioHttp = createServer((_req, res) => {
+  res.writeHead(404);
+  res.end();
+});
+const io = new SocketIOServer(ioHttp, {
   cors: { origin: BROWSER_ORIGINS, methods: ['GET', 'POST'] },
 });
+ioHttp.listen(PORT + 1, LISTEN_HOST);
 
 if (!ORIGINS_FROM_ENV) {
   console.warn(

@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Compares an E2E run with the reference screenshots and geometry.
+
+    compare.py --reference e2e/reference --actual e2e/out/react [--update]
+
+For each scenario of the run (the folders that <actual>/browser.json lists):
+
+- every screenshot must exist in both folders with the same size, and differ
+  in at most --max-ratio of its pixels; a pixel differs when one of its
+  channels differs by more than --channel;
+- geometry.json must match, numbers within --geometry-tolerance.
+
+A differing screenshot gets a diff image in <actual>/_diff/<scenario>/: the
+actual shot dimmed to grey, differing pixels in red. The summary goes to
+<actual>/compare.json. Exit 0 when everything matches, 1 when anything differs.
+
+--update copies the run into the reference instead (only the scenarios that
+ran; a full run also removes reference scenarios that no longer exist), and
+prints what changed against the old reference.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image
+
+
+def load_rgba(path: Path) -> np.ndarray:
+    with Image.open(path) as image:
+        return np.asarray(image.convert('RGBA'), dtype=np.int16)
+
+
+def compare_png(ref: Path, act: Path, channel: int, max_ratio: float, diff_path: Path) -> dict[str, Any]:
+    a, b = load_rgba(ref), load_rgba(act)
+    if a.shape != b.shape:
+        return {'ok': False, 'reason': f'size {a.shape[1]}x{a.shape[0]} in reference, {b.shape[1]}x{b.shape[0]} now'}
+    differs = np.abs(a - b).max(axis=2) > channel
+    count = int(differs.sum())
+    ratio = count / differs.size
+    result: dict[str, Any] = {'ok': ratio <= max_ratio, 'pixels': count, 'ratio': round(ratio, 6)}
+    if count:
+        ys, xs = np.nonzero(differs)
+        result['bbox'] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+    if not result['ok']:
+        grey = (b[..., :3].mean(axis=2) * 0.35).astype(np.uint8)
+        out = np.stack([grey, grey, grey], axis=2)
+        out[differs] = (255, 0, 0)
+        diff_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(out, 'RGB').save(diff_path)
+        result['diff'] = str(diff_path)
+    return result
+
+
+def diff_values(ref: Any, act: Any, tolerance: float, path: str, out: list[str]) -> None:
+    if isinstance(ref, bool) or isinstance(act, bool):
+        if ref is not act:
+            out.append(f'{path}: {ref!r} -> {act!r}')
+    elif isinstance(ref, (int, float)) and isinstance(act, (int, float)):
+        if abs(ref - act) > tolerance:
+            out.append(f'{path}: {ref!r} -> {act!r}')
+    elif isinstance(ref, dict) and isinstance(act, dict):
+        for key in sorted(set(ref) | set(act)):
+            if key not in act:
+                out.append(f'{path}.{key}: missing now')
+            elif key not in ref:
+                out.append(f'{path}.{key}: new')
+            else:
+                diff_values(ref[key], act[key], tolerance, f'{path}.{key}', out)
+    elif isinstance(ref, list) and isinstance(act, list):
+        if len(ref) != len(act):
+            out.append(f'{path}: {len(ref)} item(s) -> {len(act)}')
+        for i, (r, a) in enumerate(zip(ref, act)):
+            diff_values(r, a, tolerance, f'{path}[{i}]', out)
+    elif ref != act:
+        out.append(f'{path}: {ref!r} -> {act!r}')
+
+
+def shots(folder: Path) -> set[str]:
+    return {p.name for p in folder.glob('*.png') if not p.name.startswith('_')} if folder.is_dir() else set()
+
+
+def compare_scenario(name: str, ref_dir: Path, act_dir: Path, diff_dir: Path, opts: argparse.Namespace) -> dict[str, Any]:
+    result: dict[str, Any] = {'ok': True, 'shots': {}, 'geometry': []}
+    if not ref_dir.is_dir():
+        return {'ok': False, 'reason': 'no reference for this scenario (run with --update)'}
+    ref_shots, act_shots = shots(ref_dir), shots(act_dir)
+    for shot in sorted(ref_shots | act_shots):
+        if shot not in act_shots:
+            entry = {'ok': False, 'reason': 'missing in this run'}
+        elif shot not in ref_shots:
+            entry = {'ok': False, 'reason': 'not in the reference'}
+        else:
+            entry = compare_png(ref_dir / shot, act_dir / shot, opts.channel, opts.max_ratio, diff_dir / shot)
+        result['shots'][shot] = entry
+        result['ok'] &= entry['ok']
+    ref_geo, act_geo = ref_dir / 'geometry.json', act_dir / 'geometry.json'
+    if ref_geo.exists() and act_geo.exists():
+        out: list[str] = []
+        diff_values(json.loads(ref_geo.read_text()), json.loads(act_geo.read_text()), opts.geometry_tolerance, 'geometry', out)
+        result['geometry'] = out
+        result['ok'] &= not out
+    elif ref_geo.exists() != act_geo.exists():
+        result['geometry'] = ['geometry.json missing on one side']
+        result['ok'] = False
+    return result
+
+
+def update(reference: Path, actual: Path, names: list[str], complete: bool) -> None:
+    reference.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        target = reference / name
+        if target.exists():
+            shutil.rmtree(target)
+        target.mkdir(parents=True)
+        for item in (actual / name).iterdir():
+            if item.name.startswith('_'):
+                continue
+            if item.suffix == '.png' or item.name == 'geometry.json':
+                shutil.copy2(item, target / item.name)
+    if complete:
+        for stale in sorted(p for p in reference.iterdir() if p.is_dir() and p.name not in names):
+            shutil.rmtree(stale)
+            print(f'compare: removed stale reference {stale.name}')
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--reference', type=Path, required=True)
+    parser.add_argument('--actual', type=Path, required=True)
+    parser.add_argument('--update', action='store_true', help='copy the run into the reference')
+    parser.add_argument('--channel', type=int, default=16, help='channel difference that makes a pixel differ (0-255)')
+    parser.add_argument('--max-ratio', type=float, default=0.001, help='share of differing pixels a shot may have')
+    parser.add_argument('--geometry-tolerance', type=float, default=0.0, help='allowed difference of geometry numbers')
+    opts = parser.parse_args()
+
+    browser = json.loads((opts.actual / 'browser.json').read_text())
+    names = list(browser['scenarios'])
+    complete = bool(browser.get('complete'))
+    report: dict[str, Any] = {'reference': str(opts.reference), 'scenarios': {}}
+    for name in names:
+        report['scenarios'][name] = compare_scenario(
+            name, opts.reference / name, opts.actual / name, opts.actual / '_diff' / name, opts)
+    if complete and opts.reference.is_dir():
+        for extra in sorted(p.name for p in opts.reference.iterdir() if p.is_dir() and p.name not in names):
+            report['scenarios'][extra] = {'ok': False, 'reason': 'in the reference but not in this run'}
+    (opts.actual / 'compare.json').write_text(json.dumps(report, indent=1) + '\n')
+
+    failed = 0
+    for name, result in report['scenarios'].items():
+        if result['ok']:
+            print(f'compare: {name}: ok')
+            continue
+        failed += 1
+        print(f'compare: {name}: ' + (result.get('reason') or 'differs'))
+        for shot, entry in result.get('shots', {}).items():
+            if not entry['ok']:
+                detail = entry.get('reason') or f"{entry['pixels']} px ({entry['ratio']:.4%}) in {entry.get('bbox')}"
+                print(f'  {shot}: {detail}')
+        for line in result.get('geometry', [])[:20]:
+            print(f'  {line}')
+
+    if opts.update:
+        update(opts.reference, opts.actual, names, complete)
+        print(f'compare: reference updated for {len(names)} scenario(s)' + (f'; {failed} of them changed' if failed else ''))
+        return 0
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

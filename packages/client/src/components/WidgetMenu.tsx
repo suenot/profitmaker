@@ -291,6 +291,7 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
   const renderWidgetButton = (widget: MenuWidgetItem) => (
     <button
       key={widget.type}
+      data-pm-menu-item={widget.type}
       className={`group flex items-center w-full space-x-3 px-3 py-2 rounded-md transition-all duration-200 text-left text-sm ${
         widget.disabled 
           ? 'text-terminal-muted/50 cursor-not-allowed opacity-50' 
@@ -314,6 +315,7 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
     <>
       <div
         ref={menuRef}
+        data-pm-widget-menu=""
         className="widget-menu absolute rounded-lg shadow-lg overflow-hidden z-[10002] border border-terminal-border bg-terminal-widget/95 backdrop-blur-md text-terminal-text"
         style={{ left: adjustedPosition.x, top: adjustedPosition.y, width: '300px' }}
       >
@@ -358,6 +360,7 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
           <div>
             <button
               ref={diagnosticsButtonRef}
+              data-pm-menu-submenu="diagnostics"
               className="group flex items-center justify-between w-full px-3 py-2 rounded-md text-terminal-text hover:text-terminal-text hover:bg-terminal-accent/60 active:bg-terminal-accent/80 hover:shadow-sm transition-all duration-200 text-left text-sm"
               onMouseEnter={handleDiagnosticsMouseEnter}
               onMouseLeave={handleDiagnosticsMouseLeave}
@@ -381,6 +384,7 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
           <div className="mt-2 pt-2 border-t border-terminal-border/50 space-y-1">
             <button
               className="group flex items-center w-full space-x-3 px-3 py-2 rounded-md transition-all duration-200 text-left text-sm text-terminal-text hover:text-terminal-text hover:bg-terminal-accent/60 active:bg-terminal-accent/80 hover:shadow-sm"
+              data-pm-menu-item="system.moduleStore"
               onClick={handleOpenModuleStore}
             >
               <span className="text-terminal-muted group-hover:text-terminal-text transition-colors duration-200">
@@ -393,6 +397,7 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
             {getDefinition(DOCS_TYPE) && (
               <button
                 className="group flex items-center w-full space-x-3 px-3 py-2 rounded-md transition-all duration-200 text-left text-sm text-terminal-text hover:text-terminal-text hover:bg-terminal-accent/60 active:bg-terminal-accent/80 hover:shadow-sm"
+                data-pm-menu-item={DOCS_TYPE}
                 onClick={handleOpenDocs}
               >
                 <span className="text-terminal-muted group-hover:text-terminal-text transition-colors duration-200">
@@ -413,6 +418,7 @@ const WidgetMenu: React.FC<WidgetMenuProps> = ({ position, onClose }) => {
       {showDiagnostics && (
         <div
           ref={diagnosticsMenuRef}
+          data-pm-submenu="diagnostics"
           className="widget-menu absolute rounded-lg shadow-lg overflow-hidden z-[10003] border border-terminal-border bg-terminal-widget/95 backdrop-blur-md text-terminal-text"
           style={{ 
             left: submenuPosition.x,

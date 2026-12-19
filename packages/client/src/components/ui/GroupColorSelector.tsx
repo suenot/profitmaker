@@ -79,6 +79,7 @@ const GroupColorSelector: React.FC<GroupColorSelectorProps> = ({
       <div className={`relative ${className}`}>
         {/* Color selector button */}
         <button
+          data-pm-part="group-selector"
           onClick={handleButtonClick}
           className={`w-3 h-3 rounded-full transition-colors flex items-center justify-center relative ${
             isTransparent 
@@ -113,6 +114,7 @@ const GroupColorSelector: React.FC<GroupColorSelectorProps> = ({
           
                     {/* Group list popover */}
           <div 
+            data-pm-group-menu=""
             className="fixed w-[500px] bg-terminal-widget border border-terminal-border rounded-md shadow-lg z-[9999]"
             style={{
               left: buttonPosition.x,
@@ -128,6 +130,7 @@ const GroupColorSelector: React.FC<GroupColorSelectorProps> = ({
                     className={`group w-full flex items-start px-3 py-3 text-sm rounded hover:bg-terminal-accent/20 cursor-pointer relative ${
                       selectedGroupId === group.id ? 'bg-terminal-accent/30' : ''
                     }`}
+                    data-pm-group={group.name}
                     onClick={() => handleGroupSelect(group.id)}
                   >
                     <div

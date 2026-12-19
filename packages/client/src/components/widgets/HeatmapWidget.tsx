@@ -250,7 +250,7 @@ const HeatmapWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
 
       {error && <div className="mb-2 text-xs text-red-400 truncate" title={error}>{error}</div>}
 
-      <div className="flex-grow min-h-0 rounded overflow-hidden">
+      <div className="flex-grow min-h-0 rounded overflow-hidden" data-pm-volatile="live">
         {slices.length < 2 ? (
           <div className="h-full flex flex-col items-center justify-center text-terminal-muted gap-2">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -268,7 +268,7 @@ const HeatmapWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         )}
       </div>
 
-      <div className="flex items-center gap-2 mt-1 text-[10px] text-terminal-muted">
+      <div className="flex items-center gap-2 mt-1 text-[10px] text-terminal-muted" data-pm-volatile="live">
         <Layers size={11} />
         <span>{slices.length} slices · {spanSeconds}s of depth history · top {DEPTH_PER_SIDE} levels per side</span>
       </div>

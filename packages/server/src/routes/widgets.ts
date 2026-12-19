@@ -56,10 +56,10 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
       dashboardId: t.String(),
       type: t.String(),
       defaultTitle: t.Optional(t.String()),
-      userTitle: t.Optional(t.String()),
+      userTitle: t.Optional(t.Nullable(t.String())),
       position: t.Any(),
       config: t.Optional(t.Any()),
-      groupId: t.Optional(t.String()),
+      groupId: t.Optional(t.Nullable(t.String())),
       showGroupSelector: t.Optional(t.Boolean()),
       isVisible: t.Optional(t.Boolean()),
     }),
@@ -83,11 +83,11 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
     return { success: true, data: widget };
   }, {
     body: t.Object({
-      userTitle: t.Optional(t.String()),
+      userTitle: t.Optional(t.Nullable(t.String())),
       position: t.Optional(t.Any()),
       preCollapsePosition: t.Optional(t.Any()),
       config: t.Optional(t.Any()),
-      groupId: t.Optional(t.String()),
+      groupId: t.Optional(t.Nullable(t.String())),
       showGroupSelector: t.Optional(t.Boolean()),
       isVisible: t.Optional(t.Boolean()),
       isMinimized: t.Optional(t.Boolean()),

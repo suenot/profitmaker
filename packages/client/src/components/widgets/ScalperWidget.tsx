@@ -3,6 +3,7 @@ import { useActionLock } from '../../hooks/useActionLock';
 import { useDataProviderPick, useOrderBookSlice } from '../../store/dataProviderSelectors';
 import { useGroupStore } from '../../store/groupStore';
 import { useNotificationStore } from '../../store/notificationStore';
+import { TRADE_BLOCK_NOTICE, tradeBlock } from './tradeGate';
 import { executeOrder, cancelOrder } from '../../services/orderExecutionService';
 import { cancelAndFlatten } from '../../services/emergencyFlattenService';
 import {
@@ -98,7 +99,10 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   const symbol = group?.tradingPair || 'BTC/USDT';
   const market = (group?.market as MarketType) || 'spot';
   const accountId = group?.account || '';
-  const canTrade = !!accountId;
+  // The fallbacks above only choose the market data to show: an order needs the
+  // group's own account and instrument (#208).
+  const blocked = tradeBlock(group);
+  const canTrade = !blocked;
 
   // Everything the settings drawer can change lives in the store, so both edit
   // the same state and a pane turned off stays off across re-mounts.
@@ -282,8 +286,8 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
   const place = useCallback(
     async (side: 'buy' | 'sell', type: 'limit' | 'market', price?: number) => {
       const amount = Number(quantity);
-      if (!canTrade) {
-        showError('No account selected', 'Pick an account in the group selector to trade');
+      if (blocked) {
+        showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
         return;
       }
       if (!(amount > 0)) {
@@ -313,11 +317,15 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         actionLock.release();
       }
     },
-    [quantity, canTrade, exchange, accountId, market, symbol, actionLock, showError, showSuccess, refreshPrivate],
+    [quantity, blocked, exchange, accountId, market, symbol, actionLock, showError, showSuccess, refreshPrivate],
   );
 
   const cancelAll = useCallback(async () => {
-    if (!canTrade || !openOrders.length) return;
+    if (!openOrders.length) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
@@ -332,11 +340,15 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, canTrade, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, blocked, openOrders, symbol, exchange, accountId, market, showError, showSuccess, refreshPrivate]);
 
   const closePosition = useCallback(async () => {
     const size = Number(position?.contracts ?? 0);
-    if (!canTrade || !size) return;
+    if (!size) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     if (!actionLock.tryAcquire()) return;
     setBusy(true);
     try {
@@ -359,10 +371,14 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       setBusy(false);
       actionLock.release();
     }
-  }, [actionLock, position, canTrade, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
+  }, [actionLock, position, blocked, exchange, accountId, market, symbol, showError, showSuccess, refreshPrivate]);
 
   const emergencyCancelAndFlatten = useCallback(async () => {
-    if (!canTrade || emergencyInFlightRef.current) return;
+    if (emergencyInFlightRef.current) return;
+    if (blocked) {
+      showError(TRADE_BLOCK_NOTICE[blocked].title, TRADE_BLOCK_NOTICE[blocked].hint);
+      return;
+    }
     emergencyInFlightRef.current = true;
     setBusy(true);
     try {
@@ -394,7 +410,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
       setBusy(false);
     }
   }, [
-    canTrade,
+    blocked,
     exchange,
     accountId,
     market,
@@ -651,7 +667,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
         <button
           onClick={() => void cancelAll()}
           disabled={busy || !openOrders.length}
-          title={withHotkey('Cancel all working orders', hotkeys.cancelAll)}
+          title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : withHotkey('Cancel all working orders', hotkeys.cancelAll)}
           className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
           style={{ color: t.TEXT_BRIGHT }}
         >
@@ -661,12 +677,18 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
           <button
             onClick={() => void closePosition()}
             disabled={busy}
-            title={withHotkey('Flatten the position', hotkeys.closePosition)}
+            title={blocked ? TRADE_BLOCK_NOTICE[blocked].title : withHotkey('Flatten the position', hotkeys.closePosition)}
             className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
             style={{ color: t.SPREAD_YELLOW }}
           >
             Close {Number(position.contracts).toFixed(4)}
           </button>
+        )}
+        {/* In the header, so it shows with the order pane hidden too (#208) */}
+        {blocked && (
+          <span className="truncate" style={{ color: t.SPREAD_YELLOW }} title={TRADE_BLOCK_NOTICE[blocked].hint}>
+            {blocked === 'account' ? 'no account' : 'no instrument'} — read-only
+          </span>
         )}
       </div>
 
@@ -715,6 +737,7 @@ const ScalperWidget: React.FC<{ widgetId: string; selectedGroupId?: string }> = 
               onQuantityChange={value => updateWidget(widgetId, { quantity: value })}
               busy={busy}
               canTrade={canTrade}
+              blockedBy={blocked}
               onBuy={() => void place('buy', 'market')}
               onSell={() => void place('sell', 'market')}
             />

@@ -336,6 +336,9 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
   return (
     <div
       ref={widgetRef}
+      data-pm-widget={id}
+      data-pm-widget-type={widgetType}
+      data-pm-state={isMaximized ? 'maximized' : isCollapsed ? 'collapsed' : 'normal'}
       className={cn(
         "widget-container animate-fade-in border border-terminal-border",
         isActive && "ring-1 ring-blue-500",
@@ -355,6 +358,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
           isTransparentGroup && "is-transparent",
           !isMaximized && !isCollapsed && "cursor-move"
         )}
+        data-pm-part="header"
         onMouseDown={(!isMaximized && !isCollapsed) ? handleDragStart : undefined}
       >
         <div className="flex items-center flex-1 min-w-0 space-x-2">
@@ -376,6 +380,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
               {isEditingTitle ? (
                 <input
                   ref={titleInputRef}
+                  data-pm-part="title-input"
                   type="text"
                   value={editTitleValue}
                   onChange={handleTitleChange}
@@ -387,6 +392,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
               ) : (
                 <h3 
                   className="widget-title text-xs font-medium truncate cursor-pointer"
+                  data-pm-part="title"
                   onDoubleClick={handleTitleDoubleClick}
                   title="Double click to edit"
                 >
@@ -401,6 +407,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
           {!isCollapsed && hasSettings && (
             <button 
               className="p-1 rounded-sm hover:bg-terminal-widget/50 transition-colors"
+              data-pm-part="settings"
               onClick={handleSettingsClick}
               title="Widget Settings"
             >
@@ -409,6 +416,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
           )}
           <button 
             className="p-1 rounded-sm hover:bg-terminal-widget/50 transition-colors"
+            data-pm-part="collapse"
             onClick={handleCollapseToggle}
             title={isCollapsed ? "Expand widget" : "Collapse widget"}
           >
@@ -417,6 +425,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
           {!isCollapsed && (
             <button 
               className="p-1 rounded-sm hover:bg-terminal-widget/50 transition-colors"
+              data-pm-part="maximize"
               onClick={handleMaximizeToggle}
             >
               {isMaximized ? (
@@ -428,6 +437,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
           )}
           <button 
             className="widget-icon p-1 rounded-sm hover:bg-terminal-widget/50 hover:!text-terminal-negative transition-colors"
+            data-pm-part="close"
             onClick={onRemove}
           >
             <X size={14} />
@@ -439,7 +449,7 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
         <div className={cn(
           "widget-body overflow-auto bg-terminal-bg",
           widgetType !== 'chart' && widgetType !== 'trades' && 'is-padded'
-        )}>
+        )} data-pm-part="body">
           {children}
         </div>
       )}
@@ -450,36 +460,44 @@ const WidgetSimple: React.FC<WidgetSimpleProps> = ({
           {/* Corner handles */}
           <div 
             className="absolute top-0 left-0 w-3 h-3 cursor-nw-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/30"
+            data-pm-resize="nw"
             onMouseDown={(e) => handleResizeStart(e, 'nw')}
           />
           <div 
             className="absolute top-0 right-0 w-3 h-3 cursor-ne-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/30"
+            data-pm-resize="ne"
             onMouseDown={(e) => handleResizeStart(e, 'ne')}
           />
           <div 
             className="absolute bottom-0 left-0 w-3 h-3 cursor-sw-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/30"
+            data-pm-resize="sw"
             onMouseDown={(e) => handleResizeStart(e, 'sw')}
           />
           <div 
             className="absolute bottom-0 right-0 w-3 h-3 cursor-se-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/30"
+            data-pm-resize="se"
             onMouseDown={(e) => handleResizeStart(e, 'se')}
           />
           
           {/* Edge handles */}
           <div 
             className="absolute top-0 left-3 right-3 h-1 cursor-n-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/20"
+            data-pm-resize="n"
             onMouseDown={(e) => handleResizeStart(e, 'n')}
           />
           <div 
             className="absolute bottom-0 left-3 right-3 h-1 cursor-s-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/20"
+            data-pm-resize="s"
             onMouseDown={(e) => handleResizeStart(e, 's')}
           />
           <div 
             className="absolute top-3 bottom-3 left-0 w-1 cursor-w-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/20"
+            data-pm-resize="w"
             onMouseDown={(e) => handleResizeStart(e, 'w')}
           />
           <div 
             className="absolute top-3 bottom-3 right-0 w-1 cursor-e-resize opacity-0 hover:opacity-50 transition-opacity bg-terminal-muted/20"
+            data-pm-resize="e"
             onMouseDown={(e) => handleResizeStart(e, 'e')}
           />
         </>

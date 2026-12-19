@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useDataProviderStore } from '../store/dataProviderStore';
 import ConnectionScreen from './ConnectionScreen';
 import { resolveServerToken } from '../modules/api';
-import { getSsoToken } from '../services/ssoClient';
+import { getSsoToken, useSsoStore } from '../services/ssoClient';
 import { learnServerModes, readServerMode } from '../services/serverMode';
 
 type GateStatus = 'checking' | 'connected' | 'unreachable';
@@ -49,6 +49,10 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [healthUnreadable, setHealthUnreadable] = useState(false);
   // Bumped when the connection screen reports success: the gate checks again.
   const [attempt, setAttempt] = useState(0);
+  // The auth check passes every SSO user, but on a fresh sign-in the session
+  // can land after that check ran (see "SSO race recovery" in main.tsx). Read
+  // the session here too, so the banner hides as soon as it lands (#204).
+  const ssoToken = useSsoStore().token;
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const checkHealth = useCallback(async (): Promise<boolean> => {
@@ -207,7 +211,7 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           Backend disconnected — retrying every 30s. Live data may be stale.
         </div>
       )}
-      {unauthorized && !runtimeDisconnected && (
+      {unauthorized && !ssoToken && !runtimeDisconnected && (
         <div
           role="alert"
           className="fixed top-0 inset-x-0 z-[1000] bg-amber-600/95 text-white text-sm text-center py-1.5 px-4"

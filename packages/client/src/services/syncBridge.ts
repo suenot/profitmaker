@@ -97,11 +97,20 @@ function authHeaders(token: string | undefined): Record<string, string> {
   return h;
 }
 
+/** A non-2xx answer from the server. */
+class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
   const base = resolveBase();
   const token = resolveToken();
   const res = await fetch(`${base}${path}`, { ...init, headers: { ...authHeaders(token), ...(init?.headers || {}) } });
-  if (!res.ok) throw new Error(`${init?.method || 'GET'} ${path} → ${res.status}`);
+  if (!res.ok) throw new ApiError(`${init?.method || 'GET'} ${path} → ${res.status}`, res.status);
   return res.json() as Promise<T>;
 }
 
@@ -443,6 +452,23 @@ function getUiState(): { activeDashboardId: string | undefined; widgets: Array<{
 // ---- write-through (called from store actions) -------------------------------
 
 /**
+ * Nullable server columns. `JSON.stringify` drops `undefined`, so a field the
+ * store cleared has to travel as `null` or the server keeps the old value
+ * (#205). Only keys present in the patch change: a missing key still means
+ * "leave it as is", and required columns never get a null.
+ */
+const NULLABLE_WIDGET_FIELDS = ['userTitle', 'groupId', 'preCollapsePosition'] as const;
+const NULLABLE_GROUP_FIELDS = ['tradingPair', 'account', 'exchange', 'market', 'description'] as const;
+
+function clearedToNull(body: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
+  const out = { ...body };
+  for (const key of fields) {
+    if (key in out && out[key] === undefined) out[key] = null;
+  }
+  return out;
+}
+
+/**
  * Fire-and-forget REST write for a client-originated change. No-ops while
  * applying a remote change (avoids echo) and when offline (localStorage only).
  */
@@ -450,6 +476,47 @@ function write(path: string, method: string, body?: unknown): void {
   if (applyingRemote || !online) return;
   api(path, { method, body: body !== undefined ? JSON.stringify(body) : undefined }).catch((err) => {
     console.warn(`[syncBridge] write-through failed: ${method} ${path}`, err);
+  });
+}
+
+/** The last patch in flight per entity path; see writePatch(). */
+const patchQueue = new Map<string, Promise<void>>();
+
+/**
+ * write() for an update patch: its cleared nullable fields travel as null
+ * (#205). A server older than 3.15.0 answers 422 to a null and drops the whole
+ * patch, so the patch then goes again without the cleared fields: the rest of
+ * the change is saved, as it was before, and only the clears wait for a newer
+ * server.
+ *
+ * Patches to one entity go one after another, the resend included: a later
+ * edit waits until the earlier patch and its resend are answered, so the
+ * resend cannot overwrite it.
+ */
+function writePatch(path: string, body: Record<string, unknown>, fields: readonly string[]): void {
+  if (applyingRemote || !online) return;
+  const cleared = fields.filter((key) => key in body && body[key] === undefined);
+  const send = (patch: Record<string, unknown>) => api(path, { method: 'PUT', body: JSON.stringify(patch) });
+  const run = (): Promise<void> =>
+    send(clearedToNull(body, fields))
+      .then(
+        () => undefined,
+        (err: unknown) => {
+          if (!cleared.length || !(err instanceof ApiError) || err.status !== 422) throw err;
+          console.warn(`[syncBridge] the server refused cleared fields (${cleared.join(', ')}) on PUT ${path}`);
+          const rest = Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined));
+          if (Object.keys(rest).length) return send(rest).then(() => undefined);
+        },
+      )
+      .catch((err: unknown) => {
+        console.warn(`[syncBridge] write-through failed: PUT ${path}`, err);
+      });
+  // The first patch goes at once; a later one waits for the one in flight.
+  const prev = patchQueue.get(path);
+  const next = prev ? prev.then(run) : run();
+  patchQueue.set(path, next);
+  void next.then(() => {
+    if (patchQueue.get(path) === next) patchQueue.delete(path);
   });
 }
 
@@ -483,7 +550,7 @@ export const sync = {
       .catch((err) => console.warn('[syncBridge] widget create failed', err));
   },
   widgetUpdated(widgetId: string, body: Record<string, unknown>): void {
-    write(`/api/widgets/${widgetId}`, 'PUT', body);
+    writePatch(`/api/widgets/${widgetId}`, body, NULLABLE_WIDGET_FIELDS);
   },
   widgetRemoved(widgetId: string): void {
     write(`/api/widgets/${widgetId}`, 'DELETE');
@@ -535,7 +602,7 @@ export const sync = {
       .catch((err) => console.warn('[syncBridge] group create failed', err));
   },
   groupUpdated(groupId: string, body: Record<string, unknown>): void {
-    write(`/api/groups/${groupId}`, 'PUT', body);
+    writePatch(`/api/groups/${groupId}`, body, NULLABLE_GROUP_FIELDS);
   },
   groupRemoved(groupId: string): void {
     write(`/api/groups/${groupId}`, 'DELETE');

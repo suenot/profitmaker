@@ -1,0 +1,116 @@
+# E2E: browser scenarios and reference screenshots
+
+Browser tests of the web client on demo data. Each scenario drives the
+terminal in Camoufox (headless Firefox), checks widget geometry and titles
+step by step and takes screenshots. A run is compared with `e2e/reference/`,
+which holds the screenshots and geometry of the React client. The SolidJS
+client (#196) has to pass the same scenarios and match the same reference
+before it replaces the React one.
+
+The suite runs locally, not in CI: it needs PostgreSQL binaries and a browser
+download.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `bun run e2e -- setup` | Creates `e2e/.venv` with Camoucat (`e2e/requirements.txt`) and downloads its browser. Needs the internet once. |
+| `bun run e2e` | Runs every scenario and compares the run with `e2e/reference/`. |
+| `bun run e2e:update` | Runs every scenario and writes the run as the new reference. |
+| `bun run e2e -- serve` | Starts the stack and keeps it up for 30 minutes (`--for <seconds>`), to write scenarios against. |
+
+Flags: `--only a,b` runs the named scenarios, `--keep` keeps the temp dir.
+`E2E_PYTHON` points the runner at another Python that has the packages of
+`e2e/requirements.txt`.
+
+Ctrl+C or SIGTERM stops a run: the steps in flight stop, then the stack is torn
+down as after a normal run. If a part of it does not stop, the run keeps the
+temp dir, prints its path and fails, even when every scenario passed.
+
+Needs: Bun, Python 3.12 for `setup`, PostgreSQL 16 or later (`initdb` and
+`pg_ctl` on PATH, in a Homebrew dir, or in `E2E_PG_BIN`).
+
+## What a run starts
+
+Everything listens on 127.0.0.1 and lives in a temp dir that the run removes:
+
+- a throwaway Postgres cluster;
+- an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account;
+- the server in demo mode (`PROFITMAKER_DEMO=1`, clock frozen at `2026-12-18T12:00:00Z`), started with `--no-env-file`;
+- the client, built like production (`vite build`) with an empty env dir, so no `.env` file of the repo is read;
+- a blocking proxy for the browser and the server: a request meant for the internet gets 403 and is logged;
+- Camoufox headless at 1600×1000, `en-US`, UTC.
+
+The demo provider answers every market and account request, so no exchange is
+called and no exchange key is needed; orders are paper orders.
+
+## Scenarios
+
+| Scenario | Covers |
+|---|---|
+| `default` | The default dashboard of a new user. |
+| `drag-snap` | Header drags: snap to a widget edge, snap to the area edge, clamp to the area. |
+| `resize` | All eight resize handles on the Chart, then the minimum size. |
+| `collapse` | Collapse two widgets, restore them from the bottom zone, maximize and restore one. |
+| `rename` | Double-click rename: Enter saves, an empty title resets, Escape cancels, blur saves. A reload without the local copy of the dashboards then shows what the server kept. |
+| `groups` | Group colors, then a full instrument for the Red group: titles hide, the order form opens. |
+| `settings` | The settings drawer of every default widget that has one. |
+| `context-menu` | The add-widget menu, its Diagnostics submenu, and the menu opened near the bottom-right corner. |
+| `widgets` | Every widget type of the add menu on demo data. A widget that asks for an instrument gets the paper one. |
+
+## Results
+
+In `e2e/out/react/` (ignored by git):
+
+- `browser.json`: per scenario, the steps with widget geometry and titles, failed checks, screenshots, console warnings and errors, page errors and blocked requests;
+- `<scenario>/*.png` and `<scenario>/geometry.json`;
+- `compare.json`, and `_diff/<scenario>/<shot>.png` for each differing shot: the shot dimmed to grey, differing pixels in red;
+- `run.json`: the summary of the run.
+
+A screenshot matches when at most 0.1% of its pixels differ; a pixel differs
+when one of its channels differs by more than 16. Geometry must match exactly.
+
+## Updating the reference
+
+When a change to the UI is intended, run `bun run e2e`, look at the diff
+images, then run `bun run e2e:update` and commit `e2e/reference/` with the
+change. Do not update the reference to make a difference you cannot explain go
+away.
+
+## Determinism
+
+- `Date` is frozen at the demo clock, and `Math.random` is a generator seeded by the scenario name.
+- Each scenario has its own user, so no scenario sees another one's dashboards.
+- The cookie banner is accepted before the page loads.
+- A screenshot is taken once three frames in a row, 350 ms apart, are identical: after the fonts load, with animations off and the mouse resting on an empty spot. A screenshot that still changes after 15 s fails its scenario.
+- Content that changes by itself carries `data-pm-volatile` in the client and is painted magenta in every screenshot: `live` for live feeds (the heatmap canvas and its footer), `env` for values of the run (the server address in the Docs widget).
+
+## Selectors
+
+Scenarios find the terminal by `data-pm-*` attributes, never by text or CSS
+classes. A client that runs these scenarios keeps them:
+
+| Attribute | Element |
+|---|---|
+| `data-pm-workspace` | The area the widgets live in. |
+| `data-pm-widget="<id>"`, `data-pm-widget-type="<type>"`, `data-pm-state="normal\|collapsed\|maximized"` | A widget frame. |
+| `data-pm-part="header\|title\|title-input\|settings\|collapse\|maximize\|close\|body\|group-selector\|instrument"` | The parts of a widget. |
+| `data-pm-resize="n\|s\|e\|w\|ne\|nw\|se\|sw"` | The resize handles. |
+| `data-pm-collapsed-zone`, `data-pm-collapsed-chip` | The bottom zone of collapsed widgets and its chips. |
+| `data-pm-widget-menu`, `data-pm-menu-item="<type>"`, `data-pm-menu-submenu="<name>"`, `data-pm-submenu="<name>"` | The add-widget menu and its submenus. |
+| `data-pm-group-menu`, `data-pm-group="<name>"` | The group menu. |
+| `data-pm-instrument-menu`, `data-pm-instrument-search`, `data-pm-instrument-row` | The instrument picker. |
+| `data-pm-settings-drawer` | The settings drawer. |
+| `data-pm-volatile="live\|env"` | Masked in screenshots (see Determinism). |
+
+## Expected noise
+
+- Requests the proxy refuses on every run: `api.ipify.org` and `ifconfig.me` (the server looks up its public IP), `registry.npmjs.org` (the module store searches npm) and a bare `OPTIONS *`. A new host in that list is worth a look.
+- The console warning `[module-loader] could not fetch installed modules`: the client asks for its installed modules before sign-in completes, and the server answers 401.
+- Production builds drop `console.log`, `console.info` and `console.debug`, so only warnings and errors reach `browser.json`.
+
+## Safety
+
+No real exchange, account or key takes part in a run. The server reads no env
+file, the demo provider serves all data, the proxy blocks the internet, and the
+auth stub hands out throwaway tokens that the run removes from what it logs.
