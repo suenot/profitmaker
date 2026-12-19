@@ -97,11 +97,20 @@ function authHeaders(token: string | undefined): Record<string, string> {
   return h;
 }
 
+/** A non-2xx answer from the server. */
+class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
   const base = resolveBase();
   const token = resolveToken();
   const res = await fetch(`${base}${path}`, { ...init, headers: { ...authHeaders(token), ...(init?.headers || {}) } });
-  if (!res.ok) throw new Error(`${init?.method || 'GET'} ${path} → ${res.status}`);
+  if (!res.ok) throw new ApiError(`${init?.method || 'GET'} ${path} → ${res.status}`, res.status);
   return res.json() as Promise<T>;
 }
 
@@ -443,10 +452,6 @@ function getUiState(): { activeDashboardId: string | undefined; widgets: Array<{
 // ---- write-through (called from store actions) -------------------------------
 
 /**
- * Fire-and-forget REST write for a client-originated change. No-ops while
- * applying a remote change (avoids echo) and when offline (localStorage only).
- */
-/**
  * Nullable server columns. `JSON.stringify` drops `undefined`, so a field the
  * store cleared has to travel as `null` or the server keeps the old value
  * (#205). Only keys present in the patch change: a missing key still means
@@ -463,11 +468,38 @@ function clearedToNull(body: Record<string, unknown>, fields: readonly string[])
   return out;
 }
 
+/**
+ * Fire-and-forget REST write for a client-originated change. No-ops while
+ * applying a remote change (avoids echo) and when offline (localStorage only).
+ */
 function write(path: string, method: string, body?: unknown): void {
   if (applyingRemote || !online) return;
   api(path, { method, body: body !== undefined ? JSON.stringify(body) : undefined }).catch((err) => {
     console.warn(`[syncBridge] write-through failed: ${method} ${path}`, err);
   });
+}
+
+/**
+ * write() for an update patch: its cleared nullable fields travel as null
+ * (#205). A server older than 3.15.0 answers 422 to a null and drops the whole
+ * patch, so the patch then goes again without the cleared fields: the rest of
+ * the change is saved, as it was before, and only the clears wait for a newer
+ * server.
+ */
+function writePatch(path: string, body: Record<string, unknown>, fields: readonly string[]): void {
+  if (applyingRemote || !online) return;
+  const cleared = fields.filter((key) => key in body && body[key] === undefined);
+  const send = (patch: Record<string, unknown>) => api(path, { method: 'PUT', body: JSON.stringify(patch) });
+  send(clearedToNull(body, fields))
+    .catch((err: unknown) => {
+      if (!cleared.length || !(err instanceof ApiError) || err.status !== 422) throw err;
+      console.warn(`[syncBridge] the server refused cleared fields (${cleared.join(', ')}) on PUT ${path}`);
+      const rest = Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined));
+      if (Object.keys(rest).length) return send(rest);
+    })
+    .catch((err: unknown) => {
+      console.warn(`[syncBridge] write-through failed: PUT ${path}`, err);
+    });
 }
 
 // Debounced position writes for drag/resize (batched per widget).
@@ -500,7 +532,7 @@ export const sync = {
       .catch((err) => console.warn('[syncBridge] widget create failed', err));
   },
   widgetUpdated(widgetId: string, body: Record<string, unknown>): void {
-    write(`/api/widgets/${widgetId}`, 'PUT', clearedToNull(body, NULLABLE_WIDGET_FIELDS));
+    writePatch(`/api/widgets/${widgetId}`, body, NULLABLE_WIDGET_FIELDS);
   },
   widgetRemoved(widgetId: string): void {
     write(`/api/widgets/${widgetId}`, 'DELETE');
@@ -552,7 +584,7 @@ export const sync = {
       .catch((err) => console.warn('[syncBridge] group create failed', err));
   },
   groupUpdated(groupId: string, body: Record<string, unknown>): void {
-    write(`/api/groups/${groupId}`, 'PUT', clearedToNull(body, NULLABLE_GROUP_FIELDS));
+    writePatch(`/api/groups/${groupId}`, body, NULLABLE_GROUP_FIELDS);
   },
   groupRemoved(groupId: string): void {
     write(`/api/groups/${groupId}`, 'DELETE');

@@ -92,4 +92,52 @@ describe('syncBridge cleared fields (#205)', () => {
     expect(bodyFor('/api/groups/g1')).toEqual({ tradingPair: null, account: null, exchange: 'binance' });
     expect(bodyFor('/api/widgets/w1')).toEqual({ userTitle: null, groupId: null });
   });
+
+  it('resends the rest of a patch when an older server refuses null', async () => {
+    vi.resetModules();
+    const { start, sync } = await import('./syncBridge');
+    start();
+    const s = h.socket as FakeSocket;
+    s.open();
+    s.fire('authenticated');
+    const puts: Array<Record<string, unknown>> = [];
+    vi.mocked(fetch).mockImplementation(async (_url, init) => {
+      if (init?.method !== 'PUT') return new Response('{}', { status: 503 });
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      puts.push(body);
+      // A 3.14 server: its validator refuses a null
+      return new Response('{}', { status: Object.values(body).includes(null) ? 422 : 200 });
+    });
+
+    sync.groupUpdated('g1', { account: undefined, exchange: 'okx', market: 'spot', tradingPair: 'ETH/USDT' });
+
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts).toEqual([
+      { account: null, exchange: 'okx', market: 'spot', tradingPair: 'ETH/USDT' },
+      { exchange: 'okx', market: 'spot', tradingPair: 'ETH/USDT' },
+    ]);
+  });
+
+  it('does not resend an empty patch when an older server refuses null', async () => {
+    vi.resetModules();
+    const { start, sync } = await import('./syncBridge');
+    start();
+    const s = h.socket as FakeSocket;
+    s.open();
+    s.fire('authenticated');
+    const puts: Array<Record<string, unknown>> = [];
+    vi.mocked(fetch).mockImplementation(async (_url, init) => {
+      if (init?.method !== 'PUT') return new Response('{}', { status: 503 });
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      puts.push(body);
+      return new Response('{}', { status: Object.values(body).includes(null) ? 422 : 200 });
+    });
+    const warn = vi.mocked(console.warn);
+
+    sync.widgetUpdated('w1', { userTitle: undefined });
+
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('refused cleared fields (userTitle)')));
+    // The retry would have called fetch before that warning returned.
+    expect(puts).toEqual([{ userTitle: null }]);
+  });
 });
