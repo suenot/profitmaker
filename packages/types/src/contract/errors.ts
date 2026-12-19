@@ -21,6 +21,7 @@ export const ERROR_CODES = [
   'EXCHANGE_IP_NOT_ALLOWED',
   'INSUFFICIENT_FUNDS',
   'INVALID_ORDER',
+  'NO_UI_CLIENT',
   'INTERNAL',
 ] as const;
 export const errorCodeSchema = z.enum(ERROR_CODES).meta({ id: 'ErrorCode' });
@@ -44,6 +45,7 @@ export const HTTP_STATUS_BY_ERROR: Readonly<Record<ErrorCode, number>> = Object.
   EXCHANGE_IP_NOT_ALLOWED: 403,
   INSUFFICIENT_FUNDS: 400,
   INVALID_ORDER: 400,
+  NO_UI_CLIENT: 503,
   INTERNAL: 500,
 });
 

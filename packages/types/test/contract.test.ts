@@ -161,6 +161,8 @@ describe('JSON Schema copy', () => {
     const trades = JSON.parse(files.get('Trades.schema.json')!);
     expect(trades.properties.trades.items.$ref).toBe('Trade.schema.json');
     const index = JSON.parse(files.get('index.json')!);
-    expect(index.schemas.length).toBe(files.size - 1);
+    expect(index.schemas.length).toBe(files.size - 2);
+    const catalog = JSON.parse(files.get('commands.json')!);
+    expect(catalog.commands.find((c: { name: string }) => c.name === 'widgets.move').input.required).toEqual(['widget_id', 'x', 'y']);
   });
 });

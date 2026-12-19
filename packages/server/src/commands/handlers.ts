@@ -1,0 +1,218 @@
+import { BUILTIN_WIDGET_TYPES } from '@profitmaker/types';
+import type { CommandArgs, CommandName, CommandOutput, UiResult, Widget } from '@profitmaker/types/contract';
+import { ContractError, marketRegistry } from '../market';
+import { accountQueries, marketQueries } from '../market/queries';
+import { runtimeInfo } from '../routes/runtime';
+import { dispatchUiCommand } from '../services/uiCommands';
+import { internalJson, type CallerHeaders } from './internal';
+import { fromPosition, toDashboard, toGroup, toWidget } from './mappers';
+
+export interface CommandContext {
+  /** The request that carried the command (headers for SSO account reads). */
+  request: Request;
+  caller: CallerHeaders;
+  userId: string;
+}
+
+type Handler<N extends CommandName> = (
+  ctx: CommandContext,
+  input: CommandArgs<N>,
+) => Promise<{ value: CommandOutput<N>; provider?: string }>;
+
+/** One handler per catalog command; a missing one is a type error. */
+export type CommandHandlers = { [N in CommandName]: Handler<N> };
+
+const enc = encodeURIComponent;
+type Row = Record<string, unknown>;
+
+/** Only the fields that were given: the v1 routes treat a present key as a change. */
+function given<T extends Record<string, unknown>>(fields: T): Partial<T> {
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+async function ui(ctx: CommandContext, type: string, payload: unknown): Promise<{ value: UiResult }> {
+  const r = await dispatchUiCommand({ userId: ctx.userId, type, payload });
+  if (!r.ok) {
+    if (r.error?.includes('No UI client')) throw ContractError.of('NO_UI_CLIENT', 'No terminal page is connected. Open the terminal and try again.');
+    if (r.error?.includes('timed out')) throw ContractError.of('TIMEOUT', 'The terminal page did not answer in time.');
+    throw ContractError.of('BAD_REQUEST', r.error ?? 'The terminal page refused the command.');
+  }
+  return { value: { ok: true, command_id: r.id, ...(r.data === undefined ? {} : { data: r.data }) } };
+}
+
+/** The widget with this id, found through the caller's dashboards (the v1 API has no GET /api/widgets/:id). */
+async function findWidget(ctx: CommandContext, widgetId: string): Promise<Widget> {
+  const list = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', '/api/dashboards');
+  for (const d of list.data ?? []) {
+    const full = await internalJson<{ data?: { widgets?: Row[] } }>(ctx.caller, 'GET', `/api/dashboards/${enc(String(d.id))}`);
+    const row = (full.data?.widgets ?? []).find((w) => w.id === widgetId);
+    if (row) return toWidget(row);
+  }
+  throw ContractError.of('NOT_FOUND', `widget ${widgetId} is on none of your dashboards`);
+}
+
+async function putWidget(ctx: CommandContext, widgetId: string, patch: Record<string, unknown>): Promise<{ value: Widget }> {
+  const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/widgets/${enc(widgetId)}`, patch);
+  return { value: toWidget(r.data) };
+}
+
+async function moduleLifecycle(ctx: CommandContext, path: string, body: unknown) {
+  const result = await internalJson(ctx.caller, 'POST', path, body, { operator: true });
+  return { value: { ok: true as const, result } };
+}
+
+export const handlers: CommandHandlers = {
+  'dashboards.list': async (ctx) => {
+    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', '/api/dashboards');
+    return { value: { dashboards: (r.data ?? []).map(toDashboard) } };
+  },
+  'dashboards.get': async (ctx, i) => {
+    const r = await internalJson<{ data: Row & { widgets?: Row[] } }>(ctx.caller, 'GET', `/api/dashboards/${enc(i.dashboard_id)}`);
+    return { value: { ...toDashboard(r.data), widgets: (r.data.widgets ?? []).map(toWidget) } };
+  },
+  'dashboards.create': async (ctx, i) => {
+    const body = given({ title: i.title, description: i.description, isDefault: i.is_default });
+    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/dashboards', body);
+    return { value: toDashboard(r.data) };
+  },
+  'dashboards.update': async (ctx, i) => {
+    const body = given({ title: i.title, description: i.description, isDefault: i.is_default, layout: i.layout });
+    const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/dashboards/${enc(i.dashboard_id)}`, body);
+    return { value: toDashboard(r.data) };
+  },
+  'dashboards.delete': async (ctx, i) => {
+    if (i.confirm !== true) throw ContractError.of('BAD_REQUEST', 'dashboards.delete needs confirm: true after the user agreed');
+    await internalJson(ctx.caller, 'DELETE', `/api/dashboards/${enc(i.dashboard_id)}`);
+    return { value: { deleted: i.dashboard_id } };
+  },
+  'dashboards.setActive': (ctx, i) => ui(ctx, 'set_active_dashboard', { dashboardId: i.dashboard_id }),
+
+  'widgets.listTypes': async (ctx) => {
+    const modules: Array<{ type: string; module_id: string; title?: string }> = [];
+    try {
+      const r = await internalJson<{ modules?: Row[]; data?: Row[] }>(ctx.caller, 'GET', '/api/modules');
+      for (const m of (r.modules ?? r.data ?? []) as any[]) {
+        const widgets = m?.manifest?.frontend?.widgets ?? m?.frontend?.widgets ?? [];
+        const moduleId = String(m?.id ?? m?.manifest?.id ?? '');
+        for (const w of widgets) {
+          if (typeof w?.type === 'string' && moduleId) modules.push({ type: w.type, module_id: moduleId, ...(typeof w.title === 'string' ? { title: w.title } : {}) });
+        }
+      }
+    } catch {
+      // The module list is optional; built-in types are always there.
+    }
+    return { value: { builtin: [...BUILTIN_WIDGET_TYPES], modules } };
+  },
+  'widgets.list': async (ctx, i) => {
+    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', `/api/widgets/dashboard/${enc(i.dashboard_id)}`);
+    return { value: { widgets: (r.data ?? []).map(toWidget) } };
+  },
+  'widgets.add': async (ctx, i) => {
+    const body = given({
+      dashboardId: i.dashboard_id,
+      type: i.type,
+      position: fromPosition(i.position),
+      defaultTitle: i.default_title,
+      userTitle: i.user_title,
+      groupId: i.group_id,
+      config: i.config,
+      showGroupSelector: i.show_group_selector,
+      isVisible: i.is_visible,
+    });
+    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/widgets', body);
+    return { value: toWidget(r.data) };
+  },
+  'widgets.update': (ctx, i) =>
+    putWidget(
+      ctx,
+      i.widget_id,
+      given({
+        userTitle: i.user_title,
+        config: i.config,
+        groupId: i.group_id,
+        showGroupSelector: i.show_group_selector,
+        isVisible: i.is_visible,
+        isMinimized: i.is_minimized,
+      }),
+    ),
+  'widgets.move': async (ctx, i) => {
+    const current = await findWidget(ctx, i.widget_id);
+    return putWidget(ctx, i.widget_id, { position: fromPosition({ ...current.position, x: i.x, y: i.y }) });
+  },
+  'widgets.resize': async (ctx, i) => {
+    const current = await findWidget(ctx, i.widget_id);
+    return putWidget(ctx, i.widget_id, { position: fromPosition({ ...current.position, width: i.width, height: i.height }) });
+  },
+  'widgets.remove': async (ctx, i) => {
+    await internalJson(ctx.caller, 'DELETE', `/api/widgets/${enc(i.widget_id)}`);
+    return { value: { deleted: i.widget_id } };
+  },
+
+  'groups.list': async (ctx) => {
+    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', '/api/groups');
+    return { value: { groups: (r.data ?? []).map(toGroup) } };
+  },
+  'groups.create': async (ctx, i) => {
+    const body = given({
+      name: i.name,
+      color: i.color,
+      tradingPair: i.trading_pair,
+      exchange: i.exchange,
+      market: i.market,
+      account: i.account,
+      description: i.description,
+    });
+    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/groups', body);
+    return { value: toGroup(r.data) };
+  },
+  'groups.setContext': async (ctx, i) => {
+    const body = given({ tradingPair: i.trading_pair, exchange: i.exchange, market: i.market, account: i.account });
+    const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/groups/${enc(i.group_id)}`, body);
+    return { value: toGroup(r.data) };
+  },
+  'groups.assignWidget': (ctx, i) => putWidget(ctx, i.widget_id, { groupId: i.group_id }),
+  'groups.delete': async (ctx, i) => {
+    await internalJson(ctx.caller, 'DELETE', `/api/groups/${enc(i.group_id)}`);
+    return { value: { deleted: i.group_id } };
+  },
+
+  'market.exchanges': () => marketQueries.exchanges(),
+  'market.symbols': (_ctx, i) => marketQueries.symbols(i),
+  'market.info': (_ctx, i) => marketQueries.info(i),
+  'market.ticker': (_ctx, i) => marketQueries.ticker(i),
+  'market.orderbook': (_ctx, i) => marketQueries.orderbook(i),
+  'market.trades': (_ctx, i) => marketQueries.trades(i),
+  'market.candles': (_ctx, i) => marketQueries.candles(i),
+  'market.futuresStats': (_ctx, i) => marketQueries.futuresStats(i),
+
+  'account.balances': (ctx, i) => accountQueries.balances(ctx.request, i),
+  'account.orders': (ctx, i) => accountQueries.orders(ctx.request, i),
+  'account.positions': (ctx, i) => accountQueries.positions(ctx.request, i),
+  'account.myTrades': (ctx, i) => accountQueries.myTrades(ctx.request, i),
+
+  'providers.list': async () => ({ value: { providers: marketRegistry.info() } }),
+  'modules.search': async (ctx, i) => {
+    const r = await internalJson<{ results?: unknown[] }>(ctx.caller, 'GET', `/api/modules/search?q=${enc(i.query)}`);
+    const results = (r.results ?? []).flatMap((x) => {
+      const m = x as Row;
+      if (typeof m.name !== 'string' || typeof m.version !== 'string') return [];
+      return [
+        {
+          name: m.name,
+          version: m.version,
+          ...(typeof m.description === 'string' ? { description: m.description } : {}),
+          ...(Array.isArray(m.keywords) ? { keywords: m.keywords.filter((k): k is string => typeof k === 'string') } : {}),
+        },
+      ];
+    });
+    return { value: { results } };
+  },
+  'modules.install': (ctx, i) => moduleLifecycle(ctx, '/api/modules/install', given({ name: i.name, version: i.version })),
+  'modules.enable': (ctx, i) => moduleLifecycle(ctx, `/api/modules/${enc(i.id)}/enable`, {}),
+  'modules.disable': (ctx, i) => moduleLifecycle(ctx, `/api/modules/${enc(i.id)}/disable`, {}),
+  'runtime.info': async () => ({ value: runtimeInfo() }),
+
+  'ui.getState': (ctx) => ui(ctx, 'get_ui_state', {}),
+  'ui.bringWidgetToFront': (ctx, i) => ui(ctx, 'bring_widget_to_front', { dashboardId: i.dashboard_id, widgetId: i.widget_id }),
+  'ui.setWidgetSettings': (ctx, i) => ui(ctx, 'set_widget_settings', { widgetId: i.widget_id, widgetType: i.widget_type, settings: i.settings }),
+};

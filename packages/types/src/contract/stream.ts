@@ -57,6 +57,14 @@ export const clientMessageSchema = z
     z.object({ op: z.literal('ping'), id: requestIdSchema.optional() }),
     z
       .object({
+        op: z.literal('command'),
+        id: requestIdSchema,
+        name: z.string().min(1).describe('A command of the catalog, e.g. widgets.move.'),
+        input: z.record(z.string(), z.unknown()).optional(),
+      })
+      .describe('Run a command over the stream; needs a signed-in socket. Same as POST /api/v2/commands/:name.'),
+    z
+      .object({
         op: z.literal('ui:result'),
         command_id: z.string().min(1),
         ok: z.boolean(),
@@ -84,7 +92,12 @@ export type StateChangedEvent = z.infer<typeof stateChangedEventSchema>;
 
 export const serverMessageSchema = z
   .discriminatedUnion('op', [
-    z.object({ op: z.literal('hello'), server_version: z.string(), contract_version: z.string() }),
+    z.object({
+      op: z.literal('hello'),
+      server_version: z.string(),
+      contract_version: z.string(),
+      connection_id: z.string().describe('Origin of the state:changed events this socket causes with commands.'),
+    }),
     z.object({ op: z.literal('authenticated'), user_id: z.string() }),
     z.object({
       op: z.literal('subscribed'),
@@ -125,6 +138,15 @@ export const serverMessageSchema = z
       })
       .describe('A refused message or a stream that stopped for good.'),
     z.object({ op: z.literal('pong'), id: requestIdSchema.optional() }),
+    z
+      .object({
+        op: z.literal('command:result'),
+        id: requestIdSchema,
+        ok: z.boolean(),
+        result: z.unknown().optional().describe('The command output, when ok.'),
+        error: errorBodySchema.optional().describe('Why it failed, when not ok.'),
+      })
+      .describe('Answer to a command message.'),
     z.object({ op: z.literal('state:changed'), event: stateChangedEventSchema }),
     z.object({
       op: z.literal('ui:command'),

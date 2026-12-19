@@ -43,6 +43,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   EXCHANGE_IP_NOT_ALLOWED: "The exchange rejected the API key IP address. Check the key's IP whitelist.",
   INSUFFICIENT_FUNDS: 'Not enough funds.',
   INVALID_ORDER: 'The exchange rejected the order.',
+  NO_UI_CLIENT: 'No terminal page is connected. Open the terminal and try again.',
   INTERNAL: 'Internal server error.',
 };
 

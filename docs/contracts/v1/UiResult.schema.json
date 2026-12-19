@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "UiResult.schema.json",
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "const": true
+    },
+    "command_id": {
+      "type": "string"
+    },
+    "data": {
+      "description": "What the page answered, e.g. the UI state."
+    }
+  },
+  "required": [
+    "ok",
+    "command_id"
+  ]
+}

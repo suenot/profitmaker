@@ -3,6 +3,7 @@ import {
   clientMessageSchema,
   CONTRACT_VERSION,
   errorBody,
+  type ErrorBody,
   type StreamServerMessage,
 } from '@profitmaker/types/contract';
 import type { HubClient, StreamHub } from './hub';
@@ -11,8 +12,13 @@ export interface StreamSocketData {
   id: string;
   userId: string | null;
   billingUserId: string | null;
+  /** The token the socket signed in with; kept in memory for its commands, never sent. */
+  token?: string;
   client?: HubClient;
 }
+
+/** What a command run over the socket answered. */
+export type StreamCommandResult = { ok: true; result: unknown } | { ok: false; error: ErrorBody };
 
 export interface StreamIdentity {
   userId: string;
@@ -28,6 +34,8 @@ export interface StreamSocketOptions {
   authenticate: (token: string) => Promise<StreamIdentity | null>;
   /** A terminal page answered a ui:command. */
   onUiResult: (result: { id: string; ok: boolean; error?: string; data?: unknown }) => void;
+  /** Run a catalog command as the signed-in caller (index.ts: POST /api/v2/commands/:name in-process). */
+  runCommand: (token: string, connectionId: string, name: string, input: unknown) => Promise<StreamCommandResult>;
 }
 
 /** Topic of a user's own events (state:changed, ui:command). Provider ids cannot start with '@'. */
@@ -67,7 +75,7 @@ export function createStreamSocket(options: StreamSocketOptions) {
     maxPayloadLength: MAX_MESSAGE_BYTES,
     idleTimeout: 120,
     open(ws) {
-      send(ws, { op: 'hello', server_version: options.serverVersion, contract_version: CONTRACT_VERSION });
+      send(ws, { op: 'hello', server_version: options.serverVersion, contract_version: CONTRACT_VERSION, connection_id: ws.data.id });
     },
     async message(ws, raw) {
       let json: unknown;
@@ -104,6 +112,7 @@ export function createStreamSocket(options: StreamSocketOptions) {
           }
           ws.data.userId = identity.userId;
           ws.data.billingUserId = identity.billingUserId;
+          ws.data.token = msg.token;
           ws.subscribe(userTopic(identity.userId));
           send(ws, { op: 'authenticated', user_id: identity.userId });
           return;
@@ -120,6 +129,15 @@ export function createStreamSocket(options: StreamSocketOptions) {
         case 'ping':
           send(ws, { op: 'pong', ...(msg.id ? { id: msg.id } : {}) });
           return;
+        case 'command': {
+          if (!ws.data.token) {
+            send(ws, { op: 'command:result', id: msg.id, ok: false, error: errorBody('UNAUTHORIZED', 'sign in with an auth message first') });
+            return;
+          }
+          const answer = await options.runCommand(ws.data.token, ws.data.id, msg.name, msg.input ?? {});
+          send(ws, answer.ok ? { op: 'command:result', id: msg.id, ok: true, result: answer.result } : { op: 'command:result', id: msg.id, ok: false, error: answer.error });
+          return;
+        }
         case 'ui:result':
           if (!ws.data.userId) return;
           options.onUiResult({ id: msg.command_id, ok: msg.ok, error: msg.error, data: msg.data });

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Group.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "color": {
+      "type": "string"
+    },
+    "trading_pair": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "account": {
+      "description": "Central account id the group trades from.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "exchange": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "market": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "created_ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "updated_ts_us": {
+      "$ref": "TsUs.schema.json"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "color",
+    "trading_pair",
+    "account",
+    "exchange",
+    "market",
+    "description",
+    "created_ts_us",
+    "updated_ts_us"
+  ],
+  "description": "Instrument context shared by the widgets bound to it."
+}

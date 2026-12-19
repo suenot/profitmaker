@@ -8,7 +8,10 @@ import { createServer } from 'node:http';
 import { healthRoutes } from './routes/health';
 import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
 import { v2Routes } from './routes/v2';
+import { commandRoutes } from './commands/routes';
+import { setInternalHandler } from './commands/internal';
 import { ContractError, StreamHub, loadRemoteProviders, marketRegistry, setRemoteProviders } from './market';
+import { apiErrorSchema } from '@profitmaker/types/contract';
 import { createStreamSocket, STREAM_PATH, userTopic, type StreamIdentity, type StreamSocketData } from './market/socket';
 import { authRoutes } from './routes/auth';
 import { dashboardRoutes } from './routes/dashboards';
@@ -149,10 +152,32 @@ const app = new Elysia()
   .use(providerRoutes)
   .use(exchangeRoutes)
   .use(v2Routes)
+  .use(commandRoutes)
   .use(proxyRoutes)
   .use(uiRoutes)
   .use(moduleRoutes)
   .use(moduleAssetRoutes);
+
+// Commands run the v1 state routes in-process (commands/internal.ts).
+setInternalHandler((req) => app.handle(req));
+
+/** Run a catalog command for a stream socket: the same route as POST /api/v2/commands/:name. */
+async function runStreamCommand(token: string, connectionId: string, name: string, input: unknown) {
+  const res = await app.handle(
+    new Request(`http://internal/api/v2/commands/${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-client-id': connectionId },
+      body: JSON.stringify(input ?? {}),
+    }),
+  );
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  if (res.ok) return { ok: true as const, result: body };
+  const parsed = apiErrorSchema.safeParse(body);
+  return {
+    ok: false as const,
+    error: parsed.success ? parsed.data.error : { code: 'INTERNAL' as const, message: 'Internal server error.', retryable: false },
+  };
+}
 
 // Helper: serve static file
 function serveStatic(pathname: string): Response | null {
@@ -219,6 +244,7 @@ const streamSocket = createStreamSocket({
   allowedOrigins: BROWSER_ORIGINS,
   authenticate: resolveSocketIdentity,
   onUiResult: resolveUiCommand,
+  runCommand: runStreamCommand,
 });
 
 // Use Bun.serve to wrap Elysia with static file fallback

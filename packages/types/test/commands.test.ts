@@ -1,0 +1,55 @@
+import { describe, expect, test } from 'bun:test';
+import { z } from 'zod';
+import { COMMAND_NAMES, COMMANDS, describeCommands, isCommandName, toolNameOf, type CommandOutput } from '../src/contract';
+
+describe('command catalog', () => {
+  test('every key is the name of its command, unique as an MCP tool name too', () => {
+    for (const name of COMMAND_NAMES) expect(COMMANDS[name].name).toBe(name);
+    const tools = COMMAND_NAMES.map(toolNameOf);
+    expect(new Set(tools).size).toBe(tools.length);
+    for (const t of tools) expect(t).toMatch(/^[a-z][a-z0-9_]{0,63}$/);
+  });
+
+  test('inputs and outputs are objects (MCP structured content needs objects)', () => {
+    for (const name of COMMAND_NAMES) {
+      expect(COMMANDS[name].input).toBeInstanceOf(z.ZodObject);
+      expect(COMMANDS[name].output).toBeInstanceOf(z.ZodObject);
+    }
+  });
+
+  test('tool names', () => {
+    expect(toolNameOf('widgets.listTypes')).toBe('widgets_list_types');
+    expect(toolNameOf('dashboards.setActive')).toBe('dashboards_set_active');
+    expect(toolNameOf('market.ticker')).toBe('market_ticker');
+  });
+
+  test('defaults and refusals of inputs', () => {
+    expect(COMMANDS['market.ticker'].input.parse({ exchange: 'binance', symbol: 'BTC/USDT' })).toEqual({
+      exchange: 'binance',
+      market: 'spot',
+      symbol: 'BTC/USDT',
+    });
+    expect(COMMANDS['dashboards.delete'].input.safeParse({ dashboard_id: 'd', confirm: false }).success).toBe(false);
+    expect(COMMANDS['widgets.resize'].input.safeParse({ widget_id: 'w', width: 0, height: 10 }).success).toBe(false);
+  });
+
+  test('destructive and operator flags, access levels', () => {
+    const flagged = COMMAND_NAMES.filter((n) => COMMANDS[n].destructive === true);
+    expect(flagged).toEqual(['dashboards.delete', 'modules.install']);
+    expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual([]);
+    expect(isCommandName('widgets.move')).toBe(true);
+    expect(isCommandName('toString')).toBe(false);
+  });
+
+  test('describeCommands gives JSON Schemas', () => {
+    const d = describeCommands();
+    expect(d).toHaveLength(COMMAND_NAMES.length);
+    const ticker = d.find((c) => c.name === 'market.ticker')!;
+    expect(ticker.input).toMatchObject({ type: 'object', required: ['exchange', 'symbol'] });
+  });
+
+  test('output types follow the schemas', () => {
+    const out: CommandOutput<'dashboards.list'> = { dashboards: [] };
+    expect(out.dashboards).toEqual([]);
+  });
+});

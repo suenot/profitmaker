@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.0.0",
+  "contract_version": "1.1.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountScope.schema.json",
@@ -9,6 +9,9 @@
     "BookLevel.schema.json",
     "Candle.schema.json",
     "Candles.schema.json",
+    "CommandAccess.schema.json",
+    "Dashboard.schema.json",
+    "DashboardWithWidgets.schema.json",
     "DataSupport.schema.json",
     "DataType.schema.json",
     "ErrorBody.schema.json",
@@ -17,6 +20,7 @@
     "Fee.schema.json",
     "FuturesStats.schema.json",
     "FuturesStatsSection.schema.json",
+    "Group.schema.json",
     "Instrument.schema.json",
     "Market.schema.json",
     "MarketDataType.schema.json",
@@ -50,6 +54,10 @@
     "Trades.schema.json",
     "Transport.schema.json",
     "TsPrecision.schema.json",
-    "TsUs.schema.json"
-  ]
+    "TsUs.schema.json",
+    "UiResult.schema.json",
+    "Widget.schema.json",
+    "WidgetPosition.schema.json"
+  ],
+  "commands": "commands.json"
 }

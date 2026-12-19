@@ -1,0 +1,5022 @@
+{
+  "contract_version": "1.1.0",
+  "commands": [
+    {
+      "name": "dashboards.list",
+      "title": "List dashboards",
+      "description": "List every dashboard (terminal tab) of the current user. Use it first to learn dashboard ids.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Dashboard"
+            }
+          }
+        },
+        "required": [
+          "dashboards"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Dashboard": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_default": {
+                "type": "boolean"
+              },
+              "layout": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "is_default",
+              "layout",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "A tab of the terminal."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "dashboards.get",
+      "title": "Get a dashboard",
+      "description": "Get one dashboard with all of its widgets: types, frames, groups, visibility.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboard_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard id"
+          }
+        },
+        "required": [
+          "dashboard_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/DashboardWithWidgets",
+        "$defs": {
+          "DashboardWithWidgets": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_default": {
+                "type": "boolean"
+              },
+              "layout": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "widgets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Widget"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "is_default",
+              "layout",
+              "created_ts_us",
+              "updated_ts_us",
+              "widgets"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          }
+        }
+      }
+    },
+    {
+      "name": "dashboards.create",
+      "title": "Create a dashboard",
+      "description": "Create a dashboard (a terminal tab). It appears at once in every open page. Returns it with its new id.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "is_default": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Dashboard",
+        "$defs": {
+          "Dashboard": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_default": {
+                "type": "boolean"
+              },
+              "layout": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "is_default",
+              "layout",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "A tab of the terminal."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "dashboards.update",
+      "title": "Update a dashboard",
+      "description": "Change the title, description, layout or default flag of a dashboard. Only the fields given change.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboard_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard id"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "layout": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "dashboard_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Dashboard",
+        "$defs": {
+          "Dashboard": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_default": {
+                "type": "boolean"
+              },
+              "layout": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "is_default",
+              "layout",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "A tab of the terminal."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "dashboards.delete",
+      "title": "Delete a dashboard",
+      "description": "Delete a dashboard and all of its widgets, with no undo. Ask the user first and pass confirm: true only after they agree.",
+      "access": "write",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboard_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard id"
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "description": "Must be true: set it only after the user agreed to the deletion."
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "confirm"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "string",
+            "description": "Id of the removed item."
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "dashboards.setActive",
+      "title": "Switch the active dashboard",
+      "description": "Switch the open terminal page to a dashboard tab. Needs a connected page.",
+      "access": "write",
+      "target": "ui",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboard_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard id"
+          }
+        },
+        "required": [
+          "dashboard_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/UiResult",
+        "$defs": {
+          "UiResult": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "command_id": {
+                "type": "string"
+              },
+              "data": {
+                "description": "What the page answered, e.g. the UI state."
+              }
+            },
+            "required": [
+              "ok",
+              "command_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "widgets.listTypes",
+      "title": "List widget types",
+      "description": "List every widget type that can be added: the built-in ones (chart, orderbook, trades, orderForm, ...) and those of installed modules ('<moduleId>.<widget>'). Call before widgets.add.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "builtin": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "chart",
+                "portfolio",
+                "orderForm",
+                "transactionHistory",
+                "custom",
+                "orderbook",
+                "trades",
+                "deals",
+                "tradesV2",
+                "dataProviderSettings",
+                "dataProviderDemo",
+                "dataProviderSetup",
+                "dataProviderDebug",
+                "notificationTest",
+                "debugUserData",
+                "debugCCXTCache",
+                "debugBingX",
+                "exchanges",
+                "markets",
+                "pairs",
+                "userBalances",
+                "userTradingData",
+                "leverages",
+                "heatmap",
+                "footprint",
+                "dom",
+                "scalper"
+              ]
+            }
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "module_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "module_id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "builtin",
+          "modules"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "widgets.list",
+      "title": "List widgets",
+      "description": "List the widgets of one dashboard.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboard_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard id"
+          }
+        },
+        "required": [
+          "dashboard_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Widget"
+            }
+          }
+        },
+        "required": [
+          "widgets"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "widgets.add",
+      "title": "Add a widget",
+      "description": "Add a widget to a dashboard. type comes from widgets.listTypes; position is a frame in pixels. Bind it to a group (group_id) to make it follow that group's instrument. It appears at once.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboard_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard id"
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget type from widgets.listTypes"
+          },
+          "position": {
+            "$ref": "#/$defs/WidgetPosition"
+          },
+          "default_title": {
+            "type": "string"
+          },
+          "user_title": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "config": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "show_group_selector": {
+            "type": "boolean"
+          },
+          "is_visible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "type",
+          "position"
+        ],
+        "$defs": {
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "description": "Frame of a widget in pixels of the work area."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Widget",
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "widgets.update",
+      "title": "Update a widget",
+      "description": "Change the title, config, group, visibility or collapsed state of a widget. Only the fields given change.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          },
+          "user_title": {
+            "description": "null resets to the default title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "group_id": {
+            "description": "null unbinds the widget from its group.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "show_group_selector": {
+            "type": "boolean"
+          },
+          "is_visible": {
+            "type": "boolean"
+          },
+          "is_minimized": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "widget_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Widget",
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "widgets.move",
+      "title": "Move a widget",
+      "description": "Move a widget to x, y in pixels, keeping its size. It moves at once in every open page.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "widget_id",
+          "x",
+          "y"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Widget",
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "widgets.resize",
+      "title": "Resize a widget",
+      "description": "Resize a widget to width, height in pixels, keeping its position.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "widget_id",
+          "width",
+          "height"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Widget",
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "widgets.remove",
+      "title": "Remove a widget",
+      "description": "Remove a widget from its dashboard. It disappears at once.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          }
+        },
+        "required": [
+          "widget_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "string",
+            "description": "Id of the removed item."
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "groups.list",
+      "title": "List groups",
+      "description": "List instrument groups. A group holds an exchange, market and trading pair; every widget bound to it shows that instrument.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Group"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Group": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "trading_pair": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "account": {
+                "description": "Central account id the group trades from.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exchange": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "market": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "color",
+              "trading_pair",
+              "account",
+              "exchange",
+              "market",
+              "description",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "Instrument context shared by the widgets bound to it."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "groups.create",
+      "title": "Create a group",
+      "description": "Create an instrument group. Bind widgets to it (widgets.add group_id, or groups.assignWidget) so they all show one instrument.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "color": {
+            "description": "transparent: no color label",
+            "type": "string",
+            "enum": [
+              "transparent",
+              "#00BCD4",
+              "#F44336",
+              "#9C27B0",
+              "#2196F3",
+              "#4CAF50",
+              "#FF9800",
+              "#E91E63"
+            ]
+          },
+          "trading_pair": {
+            "description": "e.g. BTC/USDT",
+            "type": "string"
+          },
+          "exchange": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "account": {
+            "description": "Central account id",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Group",
+        "$defs": {
+          "Group": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "trading_pair": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "account": {
+                "description": "Central account id the group trades from.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exchange": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "market": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "color",
+              "trading_pair",
+              "account",
+              "exchange",
+              "market",
+              "description",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "Instrument context shared by the widgets bound to it."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "groups.setContext",
+      "title": "Retarget a group",
+      "description": "Change a group's exchange, market, trading pair or account. Every widget bound to it switches at once; an order form bound to it clears the amount and prices the user typed. Ask the user before retargeting a group they trade from.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Group id"
+          },
+          "trading_pair": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exchange": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "market": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "group_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Group",
+        "$defs": {
+          "Group": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "trading_pair": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "account": {
+                "description": "Central account id the group trades from.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exchange": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "market": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "color",
+              "trading_pair",
+              "account",
+              "exchange",
+              "market",
+              "description",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "Instrument context shared by the widgets bound to it."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "groups.delete",
+      "title": "Delete a group",
+      "description": "Delete an instrument group. Widgets bound to it keep their place and lose the binding.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Group id"
+          }
+        },
+        "required": [
+          "group_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "string",
+            "description": "Id of the removed item."
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "groups.assignWidget",
+      "title": "Bind a widget to a group",
+      "description": "Bind a widget to a group so it follows the group's instrument. An order form bound this way clears the amount and prices typed in it.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          },
+          "group_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Group id"
+          }
+        },
+        "required": [
+          "widget_id",
+          "group_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Widget",
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.exchanges",
+      "title": "List exchanges",
+      "description": "List every exchange id the server can serve market data for.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Exchanges",
+        "$defs": {
+          "Exchanges": {
+            "type": "object",
+            "properties": {
+              "exchanges": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+                },
+                "description": "Exchange ids, sorted."
+              }
+            },
+            "required": [
+              "exchanges"
+            ],
+            "additionalProperties": false,
+            "description": "Exchanges the server can serve data for."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.symbols",
+      "title": "List symbols",
+      "description": "List the active symbols of one exchange market.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Symbols",
+        "$defs": {
+          "Symbols": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbols": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+                },
+                "description": "Active symbols, sorted."
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbols"
+            ],
+            "additionalProperties": false,
+            "description": "Symbols of one exchange market."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.info",
+      "title": "Trading rules",
+      "description": "Get the trading rules of a symbol: price step, amount step, minimum amount and cost.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/MarketInfo",
+        "$defs": {
+          "MarketInfo": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "base": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "settle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "active": {
+                "type": "boolean"
+              },
+              "contract": {
+                "type": "boolean",
+                "description": "True for swaps and futures."
+              },
+              "linear": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "contract_size": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "expiry_ts_us": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "price_step": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Smallest price change (tick size)."
+              },
+              "amount_step": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Smallest amount change (lot size)."
+              },
+              "min_amount": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max_amount": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "min_cost": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "min_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "base",
+              "quote",
+              "active",
+              "contract",
+              "price_step",
+              "amount_step"
+            ],
+            "additionalProperties": false,
+            "description": "Trading rules of one instrument: steps and limits."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.ticker",
+      "title": "Ticker",
+      "description": "Get best bid, best ask, last price and 24-hour statistics of a symbol.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Ticker",
+        "$defs": {
+          "Ticker": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "bid": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "description": "Price in the quote currency."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Best bid, null when the book side is empty or unknown."
+              },
+              "ask": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "description": "Price in the quote currency."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Best ask, null when the book side is empty or unknown."
+              },
+              "last": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "description": "Price in the quote currency."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Price of the last trade."
+              },
+              "bid_size": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "ask_size": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "open_24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "high_24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "low_24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "volume_24h_base": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "volume_24h_quote": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "change_24h_pct": {
+                "description": "Change over 24 hours in percent (1.5 = +1.5%).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "ts_us",
+              "ts_precision",
+              "bid",
+              "ask",
+              "last"
+            ],
+            "additionalProperties": false,
+            "description": "Best prices and 24-hour statistics of one instrument."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.orderbook",
+      "title": "Order book",
+      "description": "Get the order book of a symbol: bids and asks as [price, amount], best first.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "description": "Levels per side",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/OrderBook",
+        "$defs": {
+          "OrderBook": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "bids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/BookLevel"
+                },
+                "description": "Bids, best (highest price) first."
+              },
+              "asks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/BookLevel"
+                },
+                "description": "Asks, best (lowest price) first."
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "ts_us",
+              "ts_precision",
+              "bids",
+              "asks"
+            ],
+            "additionalProperties": false,
+            "description": "Full order book of one instrument down to the depth that was asked for."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          },
+          "BookLevel": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "Amount in the base currency, or contracts for a derivative."
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[price, amount]. In an order book delta, amount 0 removes the level."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.trades",
+      "title": "Recent trades",
+      "description": "Get recent public trades of a symbol, oldest first.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          },
+          "since_us": {
+            "description": "Start time, µs since the epoch.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Trades",
+        "$defs": {
+          "Trades": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "trades": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Trade"
+                },
+                "description": "Trades, oldest first."
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "ts_precision",
+              "trades"
+            ],
+            "additionalProperties": false,
+            "description": "Public trades of one instrument."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          },
+          "Trade": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Trade id from the exchange, or one the server built when the exchange gave none."
+              },
+              "ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "price": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Amount in the base currency, or contracts for a derivative."
+              },
+              "side": {
+                "description": "Side of the taker.",
+                "$ref": "#/$defs/Side"
+              }
+            },
+            "required": [
+              "id",
+              "ts_us",
+              "price",
+              "amount",
+              "side"
+            ],
+            "additionalProperties": false,
+            "description": "One public trade."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "market.candles",
+      "title": "Candles",
+      "description": "Get OHLCV candles of a symbol, oldest first; the last one may still be open.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          },
+          "timeframe": {
+            "default": "1m",
+            "$ref": "#/$defs/Timeframe"
+          },
+          "since_us": {
+            "description": "Start time, µs since the epoch.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Timeframe": {
+            "type": "string",
+            "enum": [
+              "1m",
+              "3m",
+              "5m",
+              "15m",
+              "30m",
+              "1h",
+              "2h",
+              "4h",
+              "6h",
+              "12h",
+              "1d",
+              "1w",
+              "1M"
+            ],
+            "description": "Candle length: m minutes, h hours, d day, w week, M month."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Candles",
+        "$defs": {
+          "Candles": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "timeframe": {
+                "$ref": "#/$defs/Timeframe"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "candles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Candle"
+                },
+                "description": "Candles, oldest first. The last one may still be open."
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "timeframe",
+              "ts_precision",
+              "candles"
+            ],
+            "additionalProperties": false,
+            "description": "OHLCV candles of one instrument."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Timeframe": {
+            "type": "string",
+            "enum": [
+              "1m",
+              "3m",
+              "5m",
+              "15m",
+              "30m",
+              "1h",
+              "2h",
+              "4h",
+              "6h",
+              "12h",
+              "1d",
+              "1w",
+              "1M"
+            ],
+            "description": "Candle length: m minutes, h hours, d day, w week, M month."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          },
+          "Candle": {
+            "type": "object",
+            "properties": {
+              "ts_us": {
+                "description": "Open time of the candle.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "open": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "high": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "low": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "close": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "volume": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Volume in the base currency."
+              }
+            },
+            "required": [
+              "ts_us",
+              "open",
+              "high",
+              "low",
+              "close",
+              "volume"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.futuresStats",
+      "title": "Futures stats",
+      "description": "Get mark and index price, funding and open interest of the derivatives market behind a pair (a spot pair resolves to its perpetual).",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/FuturesStats",
+        "$defs": {
+          "FuturesStats": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "The contract the numbers belong to, e.g. BTC/USDT:USDT."
+              },
+              "requested_symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "The pair that was asked for; a spot pair resolves to its perpetual."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "swap",
+                  "future"
+                ]
+              },
+              "base": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "settle": {
+                "type": "string"
+              },
+              "linear": {
+                "type": "boolean"
+              },
+              "contract_size": {
+                "type": "number"
+              },
+              "expiry_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "last_price": {
+                "type": "number"
+              },
+              "mark_price": {
+                "type": "number"
+              },
+              "index_price": {
+                "type": "number"
+              },
+              "change_24h_pct": {
+                "type": "number"
+              },
+              "volume_24h_quote": {
+                "type": "number"
+              },
+              "funding_rate": {
+                "description": "Rate of the coming settlement, a fraction (0.0001 = 0.01%).",
+                "type": "number"
+              },
+              "predicted_funding_rate": {
+                "type": "number"
+              },
+              "funding_interval_hours": {
+                "type": "number"
+              },
+              "next_funding_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "open_interest": {
+                "description": "Open contracts.",
+                "type": "number"
+              },
+              "open_interest_value": {
+                "description": "Open interest in the quote currency.",
+                "type": "number"
+              },
+              "ts_us": {
+                "description": "When the server read the exchange.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "unsupported": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FuturesStatsSection"
+                },
+                "description": "Sections the exchange does not offer."
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FuturesStatsSection"
+                },
+                "description": "Sections the exchange offers but failed to return this time."
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "requested_symbol",
+              "kind",
+              "ts_us",
+              "ts_precision",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false,
+            "description": "Prices, funding and open interest of one derivatives market."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          },
+          "FuturesStatsSection": {
+            "type": "string",
+            "enum": [
+              "ticker",
+              "funding_rate",
+              "open_interest"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "account.balances",
+      "title": "Balances",
+      "description": "Get the balances of a central exchange account. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wallet": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Balances",
+        "$defs": {
+          "Balances": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "wallet": {
+                "description": "Wallet the balances belong to (spot, funding, futures...), null for the default.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "balances": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Balance"
+                },
+                "description": "Non-zero balances, sorted by currency."
+              }
+            },
+            "required": [
+              "account_id",
+              "exchange",
+              "wallet",
+              "ts_us",
+              "ts_precision",
+              "balances"
+            ],
+            "additionalProperties": false,
+            "description": "Balances of one account wallet."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          },
+          "Balance": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "minLength": 1
+              },
+              "free": {
+                "description": "Available to trade or withdraw.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "used": {
+                "description": "Locked in orders or positions.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "free",
+              "used",
+              "total"
+            ],
+            "additionalProperties": false,
+            "description": "Balance of one currency. null: the exchange did not report the value."
+          }
+        }
+      }
+    },
+    {
+      "name": "account.orders",
+      "title": "Orders",
+      "description": "Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "status": {
+            "default": "open",
+            "type": "string",
+            "enum": [
+              "open",
+              "all"
+            ]
+          },
+          "since_us": {
+            "description": "Start time, µs since the epoch.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Orders",
+        "$defs": {
+          "Orders": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "orders": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Order"
+                },
+                "description": "Orders, oldest first."
+              }
+            },
+            "required": [
+              "account_id",
+              "orders"
+            ],
+            "additionalProperties": false
+          },
+          "Order": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "client_order_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "description": "Order type as the exchange names it: limit, market, stop_limit..."
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "status": {
+                "$ref": "#/$defs/OrderStatus"
+              },
+              "price": {
+                "description": "Limit price, null for a market order.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "trigger_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "average": {
+                "description": "Average fill price.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "filled": {
+                "type": "number",
+                "minimum": 0
+              },
+              "remaining": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cost": {
+                "description": "Filled amount times average price, in the quote currency.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reduce_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "post_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "time_in_force": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ts_us": {
+                "description": "When the order was placed.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "updated_ts_us": {
+                "description": "Last trade or status change.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "id",
+              "client_order_id",
+              "type",
+              "side",
+              "status",
+              "price",
+              "average",
+              "amount",
+              "filled",
+              "remaining",
+              "cost",
+              "fee",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "OrderStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "canceled",
+              "expired",
+              "rejected"
+            ],
+            "description": "open: resting or partly filled; closed: fully filled."
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "account.positions",
+      "title": "Positions",
+      "description": "Get the open derivatives positions of a central exchange account. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbols": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+            }
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Positions",
+        "$defs": {
+          "Positions": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "positions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Position"
+                }
+              }
+            },
+            "required": [
+              "account_id",
+              "positions"
+            ],
+            "additionalProperties": false
+          },
+          "Position": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "long",
+                  "short"
+                ]
+              },
+              "contracts": {
+                "type": "number",
+                "minimum": 0
+              },
+              "contract_size": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "entry_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "mark_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "liquidation_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "notional": {
+                "description": "Position value in the settle currency.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unrealized_pnl": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "realized_pnl": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "leverage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "margin_mode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "cross",
+                      "isolated"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "collateral": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "side",
+              "contracts",
+              "contract_size",
+              "entry_price",
+              "mark_price",
+              "liquidation_price",
+              "notional",
+              "unrealized_pnl",
+              "leverage",
+              "margin_mode",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false,
+            "description": "Open derivatives position."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "account.myTrades",
+      "title": "Own trades",
+      "description": "Get the fills of a central exchange account, oldest first. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "since_us": {
+            "description": "Start time, µs since the epoch.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/MyTrades",
+        "$defs": {
+          "MyTrades": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "trades": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MyTrade"
+                },
+                "description": "Fills, oldest first."
+              }
+            },
+            "required": [
+              "account_id",
+              "trades"
+            ],
+            "additionalProperties": false
+          },
+          "MyTrade": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "order_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "price": {
+                "type": "number"
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cost": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "taker_or_maker": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "taker",
+                      "maker"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "id",
+              "order_id",
+              "side",
+              "price",
+              "amount",
+              "cost",
+              "fee",
+              "taker_or_maker",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false,
+            "description": "One fill of an own order."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "providers.list",
+      "title": "List providers",
+      "description": "List the data providers of the server with their capabilities and health. Pass an id as provider to market commands to pin it.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Providers",
+        "$defs": {
+          "Providers": {
+            "type": "object",
+            "properties": {
+              "providers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ProviderInfo"
+                },
+                "description": "Providers, by priority."
+              }
+            },
+            "required": [
+              "providers"
+            ],
+            "additionalProperties": false
+          },
+          "ProviderInfo": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/ProviderKind"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Lower wins when several providers serve a request."
+              },
+              "module_id": {
+                "type": "string"
+              },
+              "capabilities": {
+                "$ref": "#/$defs/ProviderCapabilities"
+              },
+              "health": {
+                "$ref": "#/$defs/ProviderHealth"
+              }
+            },
+            "required": [
+              "id",
+              "display_name",
+              "kind",
+              "priority",
+              "capabilities",
+              "health"
+            ],
+            "additionalProperties": false
+          },
+          "ProviderKind": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "module",
+              "remote"
+            ]
+          },
+          "ProviderCapabilities": {
+            "type": "object",
+            "properties": {
+              "exchanges": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "*"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+                    }
+                  }
+                ],
+                "description": "Exchanges served; '*' means any."
+              },
+              "markets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Market"
+                }
+              },
+              "data": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/DataType"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/DataSupport"
+                },
+                "description": "Data types served; a missing type is not served."
+              },
+              "trading": {
+                "type": "boolean",
+                "description": "Places and cancels orders."
+              }
+            },
+            "required": [
+              "exchanges",
+              "markets",
+              "data",
+              "trading"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "DataType": {
+            "type": "string",
+            "enum": [
+              "ticker",
+              "orderbook",
+              "trades",
+              "candles",
+              "futures_stats",
+              "balances",
+              "orders",
+              "positions",
+              "my_trades"
+            ],
+            "description": "Any data type of the contract: market data or account data."
+          },
+          "DataSupport": {
+            "type": "object",
+            "properties": {
+              "fetch": {
+                "type": "boolean",
+                "description": "Answers one-off requests."
+              },
+              "stream": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Transport"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How the server streams it; null: no stream."
+              }
+            },
+            "required": [
+              "fetch",
+              "stream"
+            ],
+            "additionalProperties": false
+          },
+          "Transport": {
+            "type": "string",
+            "enum": [
+              "push",
+              "pull"
+            ]
+          },
+          "ProviderHealth": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "degraded",
+                  "down"
+                ],
+                "description": "down: skipped until retry_at_ts_us."
+              },
+              "consecutive_failures": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "last_ok_ts_us": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_error_ts_us": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "retry_at_ts_us": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "consecutive_failures",
+              "last_ok_ts_us",
+              "last_error",
+              "last_error_ts_us",
+              "retry_at_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "modules.search",
+      "title": "Search modules",
+      "description": "Search npm for installable Profitmaker modules (packages with the profitmaker-module keyword).",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "keywords": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "modules.install",
+      "title": "Install a module",
+      "description": "Install a Profitmaker module from npm; no restart. It runs third-party code on the server, so ask the user first. Operator only.",
+      "access": "write",
+      "target": "server",
+      "destructive": true,
+      "operator": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "result": {}
+        },
+        "required": [
+          "ok",
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "modules.enable",
+      "title": "Enable a module",
+      "description": "Enable an installed module: its widgets and backend start, no restart. Operator only.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Module id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "result": {}
+        },
+        "required": [
+          "ok",
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "modules.disable",
+      "title": "Disable a module",
+      "description": "Disable an installed module: its widgets and backend stop, no restart. Operator only.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Module id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "result": {}
+        },
+        "required": [
+          "ok",
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "runtime.info",
+      "title": "Runtime",
+      "description": "Get where the server runs (local, cloud or selfhost), its version, the contract version and its features.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/RuntimeInfo",
+        "$defs": {
+          "RuntimeInfo": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/RuntimeMode"
+              },
+              "version": {
+                "type": "string",
+                "description": "Server release, SemVer."
+              },
+              "contract": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string"
+                  },
+                  "major": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "version",
+                  "major"
+                ],
+                "additionalProperties": false
+              },
+              "demo": {
+                "type": "boolean",
+                "description": "Invented market data and paper accounts only."
+              },
+              "features": {
+                "type": "object",
+                "properties": {
+                  "agent_dock": {
+                    "type": "boolean",
+                    "description": "A local agent host is available for the agent column."
+                  },
+                  "local_files": {
+                    "type": "boolean"
+                  },
+                  "keychain": {
+                    "type": "boolean",
+                    "description": "Exchange keys live in the OS keychain."
+                  },
+                  "sso": {
+                    "type": "boolean",
+                    "description": "Sign-in through auth.marketmaker.cc."
+                  },
+                  "stream_v2": {
+                    "type": "boolean",
+                    "description": "WebSocket /api/v2/stream is served."
+                  }
+                },
+                "required": [
+                  "agent_dock",
+                  "local_files",
+                  "keychain",
+                  "sso",
+                  "stream_v2"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "mode",
+              "version",
+              "contract",
+              "demo",
+              "features"
+            ],
+            "additionalProperties": false,
+            "description": "Answer of GET /api/runtime."
+          },
+          "RuntimeMode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "cloud",
+              "selfhost"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ui.getState",
+      "title": "What the page shows",
+      "description": "Ask the open terminal page what it shows: the active dashboard and its widgets. Use it to see what the user looks at before acting. Needs a connected page.",
+      "access": "read",
+      "target": "ui",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/UiResult",
+        "$defs": {
+          "UiResult": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "command_id": {
+                "type": "string"
+              },
+              "data": {
+                "description": "What the page answered, e.g. the UI state."
+              }
+            },
+            "required": [
+              "ok",
+              "command_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "ui.bringWidgetToFront",
+      "title": "Bring a widget to the front",
+      "description": "Raise a widget above the others in the open page. Needs a connected page.",
+      "access": "write",
+      "target": "ui",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dashboard_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dashboard id"
+          },
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "widget_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/UiResult",
+        "$defs": {
+          "UiResult": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "command_id": {
+                "type": "string"
+              },
+              "data": {
+                "description": "What the page answered, e.g. the UI state."
+              }
+            },
+            "required": [
+              "ok",
+              "command_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "ui.setWidgetSettings",
+      "title": "Apply widget settings",
+      "description": "Apply settings to a widget in the open page, e.g. { timeframe: '5m' } for a chart. Takes effect at once with no undo: ask the user before changing a widget they work in. Needs a connected page.",
+      "access": "write",
+      "target": "ui",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          },
+          "widget_type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "e.g. chart, orderbook, trades"
+          },
+          "settings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "widget_id",
+          "widget_type",
+          "settings"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/UiResult",
+        "$defs": {
+          "UiResult": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "command_id": {
+                "type": "string"
+              },
+              "data": {
+                "description": "What the page answered, e.g. the UI state."
+              }
+            },
+            "required": [
+              "ok",
+              "command_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  ]
+}
