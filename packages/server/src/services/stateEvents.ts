@@ -17,6 +17,13 @@ export interface StateChangedEvent {
 }
 
 let io: SocketIOServer | null = null;
+/** Sends an event to the user's v2 stream sockets (set from index.ts). */
+let v2Send: ((userId: string, event: StateChangedEvent) => void) | null = null;
+
+/** Wire the v2 stream sockets in (index.ts). */
+export function setStateEventsV2(send: (userId: string, event: StateChangedEvent) => void): void {
+  v2Send = send;
+}
 
 /** Per-user monotonic revision counter for state:changed ordering. */
 const revByUser = new Map<string, number>();
@@ -51,7 +58,7 @@ export function emitStateChanged(params: {
   data: unknown;
   origin?: string;
 }): void {
-  if (!io) return;
+  if (!io && !v2Send) return;
   const event: StateChangedEvent = {
     domain: params.domain,
     action: params.action,
@@ -60,7 +67,8 @@ export function emitStateChanged(params: {
     origin: params.origin,
     rev: nextRev(params.userId),
   };
-  io.to(userRoom(params.userId)).emit('state:changed', event);
+  io?.to(userRoom(params.userId)).emit('state:changed', event);
+  v2Send?.(params.userId, event);
 }
 
 /** Read the X-Client-Id header (case-insensitive) from a request, if present. */

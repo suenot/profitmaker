@@ -414,6 +414,18 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       const ex = await instanceP;
       return ex.markets?.[symbol] ?? null;
     },
+    async listMarkets() {
+      const ex = await instanceP;
+      await ex.loadMarkets();
+      return Object.values(ex.markets ?? {});
+    },
+    async precisionMode() {
+      const ex = await instanceP;
+      // ccxt constants: DECIMAL_PLACES 2, SIGNIFICANT_DIGITS 3, TICK_SIZE 4.
+      if (ex.precisionMode === 4) return 'tick';
+      if (ex.precisionMode === 2) return 'decimals';
+      return 'significant';
+    },
     async fetchFuturesStats(symbol) {
       return readFuturesStats(await instanceP, symbol);
     },
@@ -483,5 +495,6 @@ export const ccxtProviderFactory: ServerProviderFactory = {
   displayName: 'CCXT (built-in)',
   supportedExchanges: '*',
   priority: 100, // low priority so a specialized provider can take precedence
+  capabilities: { markets: ['spot', 'margin', 'futures'], trading: true },
   create: makeCcxtInstance,
 };

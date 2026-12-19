@@ -1,0 +1,115 @@
+# API v2: contract v1 over HTTP and WebSocket
+
+API v2 is what the SolidJS client, the MCP server and other services use. It
+answers in [contract v1](contracts/README.md): every time is an integer
+`ts_us` with `ts_precision`, names are snake_case, and errors carry a fixed
+code. The server does the normalization the React client used to do in the
+browser. API v1 (`/api/exchange/*` and Socket.IO on port + 1) keeps working
+for the React client until the cutover.
+
+## Runtime
+
+`GET /api/runtime` needs no sign-in. A page reads it first.
+
+```json
+{
+  "mode": "cloud",
+  "version": "3.17.0",
+  "contract": { "version": "1.0.0", "major": 1 },
+  "demo": false,
+  "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true }
+}
+```
+
+`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload.
+
+## HTTP
+
+Every route below needs `Authorization: Bearer <token>` (API token, session or SSO JWT). A success answers the contract object itself; the provider that answered is in the `X-Profitmaker-Provider` header. A failure answers `{ "error": { "code", "message", "retryable", "provider"? } }` with the status of the code (`BAD_REQUEST` 400, `BAD_SYMBOL` 400, `NOT_FOUND` 404, `NO_PROVIDER` 503, `RATE_LIMITED` 429, `TIMEOUT` 504, `UPSTREAM_UNAVAILABLE` 502, ...). Clients branch on the code, never on the message.
+
+Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures`), `symbol`, and `provider` to pin one provider (no failover then).
+
+| Route | Answer | Extra parameters |
+|---|---|---|
+| `GET /api/v2/providers` | `Providers`: capabilities and health of each | |
+| `GET /api/v2/market/exchanges` | `Exchanges` | |
+| `GET /api/v2/market/symbols` | `Symbols` of one market | no `symbol` |
+| `GET /api/v2/market/info` | `MarketInfo`: price and amount steps, limits | |
+| `GET /api/v2/market/ticker` | `Ticker` | |
+| `GET /api/v2/market/orderbook` | `OrderBook` | `limit` |
+| `GET /api/v2/market/trades` | `Trades`, oldest first | `since_us`, `limit` |
+| `GET /api/v2/market/candles` | `Candles`, oldest first | `timeframe` (`1m` default), `since_us`, `limit` |
+| `GET /api/v2/market/futures-stats` | `FuturesStats`; 404 when the pair has no derivatives market | |
+| `GET /api/v2/account/balances` | `Balances` | `account_id`, `wallet` |
+| `GET /api/v2/account/orders` | `Orders` | `account_id`, `symbol`, `status` (`open` or `all`), `since_us`, `limit` |
+| `GET /api/v2/account/positions` | `Positions` | `account_id`, `symbols` (comma-separated) |
+| `GET /api/v2/account/my-trades` | `MyTrades` | `account_id`, `symbol`, `since_us`, `limit` |
+
+Account routes need an SSO sign-in: the server fetches the keys of `account_id` from the central accounts service for the caller, with read access. Keys never reach the browser.
+
+## Stream
+
+`ws(s)://<host>/api/v2/stream`, on the API port. Every message is a JSON object with an `op`; the schemas are `StreamClientMessage` and `StreamServerMessage`.
+
+```text
+client                                   server
+                                          {op:"hello", server_version, contract_version}
+{op:"auth", token}                    ->  {op:"authenticated", user_id}
+{op:"subscribe", id:"1", channel:{exchange, market, symbol, type, timeframe?, provider?}}
+                                      ->  {op:"subscribed", id:"1", topic, provider, transport, interval_ms}
+                                          {op:"book_snapshot", topic, seq, data} / {op:"book_delta", topic, data}
+                                          {op:"trades" | "candles" | "ticker", topic, data}
+                                          {op:"status", topic, state:"retrying" | "live", provider, retry_in_ms?}
+{op:"resync", topic}                  ->  {op:"book_snapshot", topic, seq, data}
+{op:"unsubscribe", topic}             ->  {op:"unsubscribed", topic}
+{op:"ping", id?}                      ->  {op:"pong", id?}
+                                          {op:"state:changed", event}      (signed in)
+                                          {op:"ui:command", command_id, type, payload}
+{op:"ui:result", command_id, ok, error?, data?}
+```
+
+- **Sign-in.** A browser cannot set headers on a WebSocket, so the token goes in the `auth` message. Public market data needs none. A paid stream needs an SSO identity; wait for `authenticated` before subscribing to one.
+- **Topics.** `{provider}:{exchange}:{market}:{symbol}:{type}:{timeframe}`, with `auto` when the provider is not pinned. Clients echo topics back and never parse them. The server keeps one upstream source per topic, whatever the number of clients, and stops it when the last one leaves. At most 50 topics per connection.
+- **Types.** `ticker`, `orderbook`, `trades` (new trades only, each once), `candles` (new or changed candles; needs `timeframe`).
+- **Order books.** The first message is a snapshot with a `seq`; each delta carries the next `seq`, and a level with amount 0 is removed. A client that sees a gap sends `resync`. After a provider switch the server sends a new snapshot. A client joining a live topic gets the current snapshot at once (the latest ticker or candles for those types).
+- **Push and pull.** A provider that streams (ccxt pro, the demo venue, remote providers) pushes. One that cannot, or an exchange without the watch method, is polled at the old client cadence: trades 1 s, candles 5 s, order book 0.5 s, ticker 10 min. `subscribed` names the transport.
+- **Failures.** A failing source fails over to the next provider that serves the topic, then retries with a pause that doubles from 1 s to 60 s (`status` messages). A symbol nobody lists or a type nobody streams ends the topic with a fatal `error`.
+- **Origin.** A browser origin outside `ALLOWED_ORIGINS` gets 403 before the upgrade.
+
+## Providers
+
+The v2 registry sees every provider the server has:
+
+- `builtin`: `ccxt` (live) or `demo` (demo mode);
+- `module`: providers from installed modules;
+- `remote`: services that answer contract v1 themselves.
+
+It picks by capabilities (exchange, market, data type), then health, then priority (lower wins). Health is kept per provider and exchange: three failures in a row (upstream errors, timeouts, rate limits) put the provider at the end of the queue for 30 s, doubling per further failure up to 5 min. Bad symbols and unsupported requests move on to the next provider without counting against health; rejected credentials stop at once.
+
+### Remote providers
+
+`PROFITMAKER_REMOTE_PROVIDERS` names a JSON file with an array of remote providers. The server reads it at start; a bad file stops the start. Demo mode ignores it.
+
+```json
+[
+  {
+    "id": "stream",
+    "display_name": "Stream",
+    "url": "https://stream.example.com",
+    "token_file": "/run/secrets/stream-token",
+    "priority": 50,
+    "timeout_ms": 10000,
+    "capabilities": {
+      "exchanges": ["binance", "bybit"],
+      "markets": ["spot", "futures"],
+      "data": {
+        "orderbook": { "fetch": true, "stream": "push" },
+        "trades": { "fetch": true, "stream": "push" }
+      },
+      "trading": false
+    }
+  }
+]
+```
+
+The server asks `<url>/api/v2/market/*` with `Authorization: Bearer <token from token_file>` and streams from `<url>/api/v2/stream`. Every answer is checked against the contract; one outside it counts as an upstream failure. Another Profitmaker server works as a remote provider as it is.

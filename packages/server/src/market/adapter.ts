@@ -1,0 +1,241 @@
+import type { ServerProviderFactory, ServerProviderInstance, ServerWatchDataType } from '@profitmaker/types';
+import {
+  msFromUs,
+  nowUs,
+  type Market,
+  type ProviderCapabilities,
+  type ProviderKind,
+  type TsUs,
+} from '@profitmaker/types/contract';
+import { ContractError } from './errors';
+import { STREAM_BOOK_DEPTH } from './book';
+import {
+  inMarket,
+  toBalances,
+  toCandles,
+  toFuturesStats,
+  toMarketInfo,
+  toMyTrade,
+  toOrder,
+  toOrderBook,
+  toPosition,
+  toTicker,
+  toTrades,
+} from './normalize';
+import type { AccountApi, AccountRequest, MarketProvider, StreamRequest, StreamUpdate } from './provider';
+
+export interface AdapterOptions {
+  kind: ProviderKind;
+  moduleId?: string;
+  /** Exchange ids for a provider that serves '*'. */
+  allExchanges: () => string[];
+  now?: () => TsUs;
+}
+
+const WATCH_TYPE: Record<StreamRequest['type'], ServerWatchDataType> = {
+  ticker: 'ticker',
+  orderbook: 'orderbook',
+  trades: 'trades',
+  candles: 'ohlcv',
+};
+
+const ALL_MARKETS: Market[] = ['spot', 'margin', 'futures'];
+
+/** Resolve with the promise, or reject when the signal aborts first. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  promise.catch(() => undefined); // the losing promise must not become an unhandled rejection
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function capabilitiesOf(factory: ServerProviderFactory): ProviderCapabilities {
+  const markets = factory.capabilities?.markets ?? ALL_MARKETS;
+  const trading = factory.capabilities?.trading === true;
+  const pushed = { fetch: true, stream: 'push' as const };
+  const fetched = { fetch: true, stream: null };
+  return {
+    exchanges: factory.supportedExchanges === '*' ? '*' : [...factory.supportedExchanges].sort(),
+    markets: [...markets],
+    data: {
+      ticker: pushed,
+      orderbook: pushed,
+      trades: pushed,
+      candles: pushed,
+      futures_stats: fetched,
+      ...(trading ? { balances: fetched, orders: fetched, positions: fetched, my_trades: fetched } : {}),
+    },
+    trading,
+  };
+}
+
+/**
+ * A v1 server provider factory (ccxt, demo, module providers) as a v2
+ * {@link MarketProvider}: the same instances, answers normalized to contract v1.
+ */
+export function fromServerFactory(factory: ServerProviderFactory, options: AdapterOptions): MarketProvider {
+  const now = options.now ?? nowUs;
+  const caps = capabilitiesOf(factory);
+
+  const instance = (exchange: string, market: Market, ccxtType: 'regular' | 'pro' = 'regular'): Promise<ServerProviderInstance> =>
+    Promise.resolve(factory.create({ exchangeId: exchange, marketType: market, ccxtType }));
+
+  const tradingOf = async (req: AccountRequest) => {
+    const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
+    if (!inst.trading) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} has no account data`);
+    return { inst, trading: inst.trading };
+  };
+
+  const account: AccountApi = {
+    async balances(req) {
+      const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
+      return toBalances((await inst.fetchBalance()) as Record<string, unknown>, req.accountId, req.exchange, req.wallet ?? null, now());
+    },
+    async orders(req) {
+      const { trading } = await tradingOf(req);
+      const raw =
+        req.status === 'open'
+          ? await trading.fetchOpenOrders(req.symbol)
+          : await trading.fetchOrders(req.symbol, req.since_us === undefined ? undefined : msFromUs(req.since_us), req.limit);
+      const scope = { exchange: req.exchange, market: req.market ?? 'spot' };
+      const at = now();
+      const orders = raw
+        .map((o) => toOrder(o as Record<string, unknown>, scope, at))
+        .filter((o) => o !== null)
+        .sort((a, b) => a.ts_us - b.ts_us);
+      return { account_id: req.accountId, orders };
+    },
+    async positions(req) {
+      const { trading } = await tradingOf(req);
+      const scope = { exchange: req.exchange, market: req.market ?? 'futures' };
+      const at = now();
+      const positions = (await trading.fetchPositions(req.symbols))
+        .map((p) => toPosition(p as Record<string, unknown>, scope, at))
+        .filter((p) => p !== null);
+      return { account_id: req.accountId, positions };
+    },
+    async myTrades(req) {
+      const { trading } = await tradingOf(req);
+      const scope = { exchange: req.exchange, market: req.market ?? 'spot' };
+      const trades = (
+        await trading.fetchMyTrades(req.symbol, req.since_us === undefined ? undefined : msFromUs(req.since_us), req.limit)
+      )
+        .map((t) => toMyTrade(t as Record<string, unknown>, scope))
+        .filter((t) => t !== null)
+        .sort((a, b) => a.ts_us - b.ts_us);
+      return { account_id: req.accountId, trades };
+    },
+  };
+
+  return {
+    id: factory.id,
+    displayName: factory.displayName,
+    kind: options.kind,
+    priority: factory.priority,
+    moduleId: options.moduleId,
+    capabilities: () => caps,
+
+    async exchanges() {
+      return factory.supportedExchanges === '*' ? [...options.allExchanges()].sort() : [...factory.supportedExchanges].sort();
+    },
+
+    async symbols(exchange, market) {
+      const inst = await instance(exchange, market);
+      if (inst.listMarkets) {
+        const markets = (await inst.listMarkets()) as Record<string, unknown>[];
+        return markets
+          .filter((m) => m && typeof m.symbol === 'string' && m.active !== false && inMarket(m, market))
+          .map((m) => m.symbol as string)
+          .sort();
+      }
+      return [...((await inst.getCapabilities()).symbols ?? [])].sort();
+    },
+
+    async marketInfo(req) {
+      const inst = await instance(req.exchange, req.market);
+      const raw = (await inst.getMarket(req.symbol)) as Record<string, unknown> | null;
+      if (!raw) return null;
+      return toMarketInfo(raw, req, await inst.precisionMode?.());
+    },
+
+    async ticker(req) {
+      const inst = await instance(req.exchange, req.market);
+      return toTicker((await inst.fetchTicker(req.symbol)) as Record<string, unknown>, req, now());
+    },
+
+    async orderBook(req) {
+      const inst = await instance(req.exchange, req.market);
+      return toOrderBook((await inst.fetchOrderBook(req.symbol, req.limit)) as Record<string, unknown>, req, now(), req.limit);
+    },
+
+    async trades(req) {
+      const inst = await instance(req.exchange, req.market);
+      const since = req.since_us === undefined ? undefined : msFromUs(req.since_us);
+      return toTrades(await inst.fetchTrades(req.symbol, since, req.limit), req);
+    },
+
+    async candles(req) {
+      const inst = await instance(req.exchange, req.market);
+      const since = req.since_us === undefined ? undefined : msFromUs(req.since_us);
+      return toCandles(await inst.fetchOHLCV(req.symbol, req.timeframe, since, req.limit), req, req.timeframe);
+    },
+
+    async futuresStats(req) {
+      const inst = await instance(req.exchange, req.market);
+      if (!inst.fetchFuturesStats) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} has no futures stats`);
+      const raw = await inst.fetchFuturesStats(req.symbol);
+      return raw ? toFuturesStats(raw, req) : null;
+    },
+
+    stream(req, signal) {
+      return watchLoop(factory, req, signal, now);
+    },
+
+    ...(caps.trading ? { account } : {}),
+  };
+}
+
+async function* watchLoop(
+  factory: ServerProviderFactory,
+  req: StreamRequest,
+  signal: AbortSignal,
+  now: () => TsUs,
+): AsyncGenerator<StreamUpdate> {
+  const dataType = WATCH_TYPE[req.type];
+  const inst = await factory.create({ exchangeId: req.exchange, marketType: req.market, ccxtType: 'pro' });
+  try {
+    if (!inst.supportsWatch(dataType)) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} cannot stream ${req.type}`);
+    if (req.type === 'candles' && !req.timeframe) throw ContractError.of('BAD_REQUEST', 'candles need a timeframe');
+    while (!signal.aborted) {
+      const raw = await untilAborted(inst.watch(dataType, req.symbol, req.timeframe), signal);
+      switch (req.type) {
+        case 'ticker':
+          yield { type: 'ticker', data: toTicker(raw as Record<string, unknown>, req, now()) };
+          break;
+        case 'orderbook':
+          yield { type: 'orderbook', data: toOrderBook(raw as Record<string, unknown>, req, now(), STREAM_BOOK_DEPTH) };
+          break;
+        case 'trades':
+          yield { type: 'trades', data: toTrades(raw, req) };
+          break;
+        case 'candles':
+          yield { type: 'candles', data: toCandles(raw, req, req.timeframe!) };
+          break;
+      }
+    }
+  } finally {
+    await Promise.resolve(inst.dispose?.()).catch((error) => console.warn(`[stream] dispose ${factory.id} failed:`, error));
+  }
+}

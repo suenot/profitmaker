@@ -17,6 +17,17 @@ interface PendingCommand {
 
 let io: SocketIOServer | null = null;
 
+/** The user's v2 stream sockets: how many there are and how to reach them (set from index.ts). */
+export interface UiCommandsV2Bridge {
+  count(userId: string): number;
+  send(userId: string, command: { id: string; type: string; payload: unknown }): void;
+}
+let v2: UiCommandsV2Bridge | null = null;
+
+export function setUiCommandsV2(bridge: UiCommandsV2Bridge): void {
+  v2 = bridge;
+}
+
 /** In-flight commands awaiting a client ack, keyed by command id. */
 const pending = new Map<string, PendingCommand>();
 
@@ -24,28 +35,32 @@ export function setUiCommandsIO(server: SocketIOServer): void {
   io = server;
 }
 
-/** Register the ui:command:result ack handler on a freshly connected socket. */
-export function registerUiCommandSocket(socket: Socket): void {
-  socket.on('ui:command:result', (result: UiCommandResult) => {
-    if (!result || typeof result.id !== 'string') return;
-    const entry = pending.get(result.id);
-    if (!entry) return; // already resolved or timed out
-    clearTimeout(entry.timer);
-    pending.delete(result.id);
-    entry.resolve({
-      id: result.id,
-      ok: !!result.ok,
-      error: result.error,
-      data: result.data,
-    });
+/** Settle a pending command with the first page's answer (Socket.IO or v2 stream). */
+export function resolveUiCommand(result: UiCommandResult): void {
+  if (!result || typeof result.id !== 'string') return;
+  const entry = pending.get(result.id);
+  if (!entry) return; // already resolved or timed out
+  clearTimeout(entry.timer);
+  pending.delete(result.id);
+  entry.resolve({
+    id: result.id,
+    ok: !!result.ok,
+    error: result.error,
+    data: result.data,
   });
 }
 
-/** Number of clients currently joined to a user's room. */
+/** Register the ui:command:result ack handler on a freshly connected socket. */
+export function registerUiCommandSocket(socket: Socket): void {
+  socket.on('ui:command:result', (result: UiCommandResult) => resolveUiCommand(result));
+}
+
+/** Number of pages a user has open: Socket.IO room members plus v2 stream sockets. */
 async function roomSize(userId: string): Promise<number> {
-  if (!io) return 0;
+  const v2Count = v2?.count(userId) ?? 0;
+  if (!io) return v2Count;
   const sockets = await io.in(userRoom(userId)).fetchSockets();
-  return sockets.length;
+  return sockets.length + v2Count;
 }
 
 /**
@@ -62,7 +77,7 @@ export async function dispatchUiCommand(params: {
   const id = crypto.randomUUID();
   const timeoutMs = params.timeoutMs ?? 5000;
 
-  if (!io) {
+  if (!io && !v2) {
     return { id, ok: false, error: 'Socket.IO not initialized' };
   }
 
@@ -79,10 +94,8 @@ export async function dispatchUiCommand(params: {
 
     pending.set(id, { resolve, timer });
 
-    io!.to(userRoom(params.userId)).emit('ui:command', {
-      id,
-      type: params.type,
-      payload: params.payload,
-    });
+    const command = { id, type: params.type, payload: params.payload };
+    io?.to(userRoom(params.userId)).emit('ui:command', command);
+    v2?.send(params.userId, command);
   });
 }

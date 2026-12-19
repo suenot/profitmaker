@@ -84,6 +84,19 @@ export interface ServerProviderInstance {
   getCapabilities(): Promise<ExchangeCapabilities>;
   /** Full market metadata for one symbol (limits/precision), or null. */
   getMarket(symbol: string): Promise<unknown>;
+  /**
+   * Every market the instance knows, in ccxt's market shape (symbol, type,
+   * spot/margin/swap/future flags, limits, precision). Optional: the v2 symbol
+   * list falls back to `getCapabilities().symbols` without it.
+   */
+  listMarkets?(): Promise<unknown[]>;
+  /**
+   * What `precision.price` and `precision.amount` of a market mean: a step
+   * (`tick`, ccxt TICK_SIZE), a count of decimals (`decimals`) or of
+   * significant digits (`significant`). Optional: without it a value above 1
+   * is not trusted as a step.
+   */
+  precisionMode?(): Promise<'tick' | 'decimals' | 'significant'>;
 
   /** Await the next streaming payload for `dataType` (ohlcv needs `timeframe`). */
   watch(dataType: ServerWatchDataType, symbol: string, timeframe?: string): Promise<unknown>;
@@ -175,6 +188,16 @@ export interface ServerProviderFactory {
   supportedExchanges: string[] | '*';
   /** Lower number = higher priority when several providers match an exchange. */
   priority: number;
+  /**
+   * What the provider serves, for the v2 registry (contract v1 names).
+   * Omitted: public market data of every market, streamed when the instance
+   * can watch, and no trading or account data.
+   */
+  capabilities?: {
+    markets?: Array<'spot' | 'margin' | 'futures'>;
+    /** Places orders and reads account data. */
+    trading?: boolean;
+  };
   create(config: ProviderRequestConfig): Promise<ServerProviderInstance> | ServerProviderInstance;
 }
 

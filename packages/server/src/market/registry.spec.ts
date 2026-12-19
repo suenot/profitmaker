@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { ContractError } from './errors';
+import { HealthTracker } from './health';
+import { MarketRegistry } from './registry';
+import { caps, fakeProvider } from './testing';
+
+const req = { exchange: 'binance', market: 'spot' as const, dataType: 'ticker' as const };
+
+describe('MarketRegistry.candidates', () => {
+  it('filters by exchange, market and data type, then sorts by priority', () => {
+    const a = fakeProvider({ id: 'a', priority: 200 });
+    const b = fakeProvider({ id: 'b', priority: 50, capabilities: caps({ exchanges: ['bybit'] }) });
+    const c = fakeProvider({ id: 'c', priority: 10, capabilities: caps({ markets: ['futures'] }) });
+    const d = fakeProvider({ id: 'd', priority: 100 });
+    const e = fakeProvider({ id: 'e', priority: 1, capabilities: caps({ data: { orderbook: { fetch: true, stream: null } } }) });
+    const r = new MarketRegistry(() => [a, b, c, d, e]);
+    expect(r.candidates(req).map((p) => p.id)).toEqual(['d', 'a']);
+    expect(r.candidates({ exchange: 'binance', market: 'spot' }).map((p) => p.id)).toEqual(['e', 'd', 'a']);
+  });
+
+  it('a down provider goes last, not away', () => {
+    let now = 0;
+    const health = new HealthTracker(() => now);
+    const r = new MarketRegistry(() => [fakeProvider({ id: 'fast', priority: 1 }), fakeProvider({ id: 'slow', priority: 2 })], health);
+    for (let i = 0; i < 3; i++) health.failure('fast', 'binance', 'TIMEOUT');
+    expect(r.candidates(req).map((p) => p.id)).toEqual(['slow', 'fast']);
+    now += 60 * 60_000;
+    expect(r.candidates(req).map((p) => p.id)).toEqual(['fast', 'slow']);
+  });
+
+  it('a pinned provider must exist and serve the request', () => {
+    const r = new MarketRegistry(() => [fakeProvider({ id: 'a', capabilities: caps({ exchanges: ['bybit'] }) })]);
+    expect(() => r.candidates({ ...req, provider: 'zzz' })).toThrow(ContractError);
+    expect(() => r.candidates({ ...req, provider: 'a' })).toThrow(/does not serve/);
+    expect(r.candidates({ ...req, exchange: 'bybit', provider: 'a' }).map((p) => p.id)).toEqual(['a']);
+  });
+});
+
+describe('MarketRegistry.call', () => {
+  it('fails over on an upstream failure and records health', async () => {
+    const broken = fakeProvider({ id: 'broken', priority: 1, onFetch: () => { throw new ContractError({ code: 'UPSTREAM_UNAVAILABLE', message: 'x', retryable: true }); } });
+    const good = fakeProvider({ id: 'good', priority: 2 });
+    const r = new MarketRegistry(() => [broken, good]);
+    const out = await r.call(req, (p) => p.ticker({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }));
+    expect(out.provider).toBe('good');
+    expect(r.health.of('broken', 'binance').consecutive_failures).toBe(1);
+    expect(r.health.of('good', 'binance').status).toBe('ok');
+  });
+
+  it('a bad symbol tries the next provider but is not a health failure', async () => {
+    const a = fakeProvider({ id: 'a', priority: 1, onFetch: () => { throw Object.assign(new Error('x'), { name: 'BadSymbol' }); } });
+    const b = fakeProvider({ id: 'b', priority: 2, onFetch: () => { throw Object.assign(new Error('x'), { name: 'BadSymbol' }); } });
+    const r = new MarketRegistry(() => [a, b]);
+    await expect(r.call(req, (p) => p.ticker({ exchange: 'binance', market: 'spot', symbol: 'X/Y' }))).rejects.toMatchObject({ body: { code: 'BAD_SYMBOL', provider: 'b' } });
+    expect(a.calls).toEqual(['ticker']);
+    expect(r.health.of('a', 'binance').consecutive_failures).toBe(0);
+  });
+
+  it('access denied stops at once', async () => {
+    const a = fakeProvider({ id: 'a', priority: 1, onFetch: () => { throw Object.assign(new Error('x'), { name: 'AuthenticationError' }); } });
+    const b = fakeProvider({ id: 'b', priority: 2 });
+    const r = new MarketRegistry(() => [a, b]);
+    await expect(r.call(req, (p) => p.ticker({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }))).rejects.toMatchObject({ body: { code: 'EXCHANGE_ACCESS_DENIED' } });
+    expect(b.calls).toEqual([]);
+  });
+
+  it('no candidate: NO_PROVIDER', async () => {
+    const r = new MarketRegistry(() => []);
+    await expect(r.call(req, async () => 1)).rejects.toMatchObject({ body: { code: 'NO_PROVIDER' } });
+  });
+
+  it('info lists providers by priority with health', () => {
+    const r = new MarketRegistry(() => [fakeProvider({ id: 'b', priority: 2 }), fakeProvider({ id: 'a', priority: 1 })]);
+    expect(r.info().map((p) => [p.id, p.health.status])).toEqual([['a', 'ok'], ['b', 'ok']]);
+  });
+});

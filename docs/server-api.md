@@ -33,6 +33,8 @@ curl http://localhost:3001/health
 | `db` | `true` when the database answers |
 | `demo` | `true` when the server runs on the demo provider (`PROFITMAKER_DEMO`), see [Demo provider](data-providers.md#demo-provider) |
 
+API v2 (contract v1 over HTTP and the `/api/v2/stream` WebSocket) is described in [api-v2.md](api-v2.md). This page covers API v1.
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -42,6 +44,8 @@ curl http://localhost:3001/health
 | `API_TOKEN` | `your-secret-token` | Server-to-server auth token |
 | `MODULES_ADMIN_TOKEN` | _(unset)_ | Operator shared secret for the module lifecycle routes (sent as the `X-Modules-Admin-Token` header). Optional when SSO admins exist — a caller with an `admin`/`superuser` role for `MODULES_ADMIN_SERVICE` is authorized without it. With neither path available, module management fails closed (`503`). See [docs/modules.md](modules.md). |
 | `PROFITMAKER_DEMO` | _(unset)_ | `1` (or `true`, `yes`, `on`) runs the server on invented data and paper accounts. Unset, empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. With `PROFITMAKER_DEMO_NOW` and `PROFITMAKER_DEMO_SEED` in [configuration.md](configuration.md#server). |
+| `PROFITMAKER_MODE` | `selfhost` | `local`, `cloud` or `selfhost`, reported by `GET /api/runtime`. Any other value stops the start. |
+| `PROFITMAKER_REMOTE_PROVIDERS` | _(unset)_ | Path of a JSON file with remote contract-v1 providers. See [api-v2.md](api-v2.md#remote-providers). |
 | `MODULES_ADMIN_SERVICE` | `profitmaker` | SSO service whose `admin`/`superuser` role authorizes the module lifecycle routes. Roles are granted in the auth-service admin UI. |
 
 ## Authentication
