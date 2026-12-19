@@ -193,12 +193,12 @@ export function nextPosition(size: number, entryPrice: number, delta: number, pr
   return { size: next, entryPrice: Math.sign(next) === Math.sign(size) ? entryPrice : price, realized };
 }
 
-/** Items sorted by time: from sinceUs on, the first limit of them; without sinceUs, the last limit. */
 /** Keeps the newest MAX_HISTORY items of a list. */
 function dropOldest(list: unknown[]): void {
   if (list.length > MAX_HISTORY) list.splice(0, list.length - MAX_HISTORY);
 }
 
+/** Items sorted by time: from sinceUs on, the first limit of them; without sinceUs, the last limit. */
 export function windowed<T extends { tsUs: number }>(items: readonly T[], sinceUs?: number, limit?: number): T[] {
   const max = limit === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(limit));
   if (sinceUs !== undefined) {
