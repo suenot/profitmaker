@@ -6,6 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.21.0] - 2026-12-19
+
+### Added
+- The SolidJS client (`packages/web`, #223) is a live mirror of the user's state on the server, as the React client is, on API v2 only. When its stream signs in it loads dashboards, groups and settings (the server wins) and gives an empty server the local workspace once. Every change it makes shows at once and goes to the server as a catalog command, over the stream or HTTP, in order per item; items it creates take the server's id when the server answers, and widget frames go in one batch. Changes from other pages, MCP and the CLI arrive live; it skips its own echo and stale events. It carries out the commands an agent sends to the page (`ui.getState`, `dashboards.setActive`, `ui.bringWidgetToFront`, `ui.setWidgetSettings`).
+- One stream socket per page: it signs in after `hello`, comes back after 1, 2 and 4 s and then every 60 s, waits for a new token after the server refuses one, and opens a new socket when the token changes (another identity, a refresh, a sign out).
+- Ecosystem sign-in in the SolidJS client: several identities with one active, kept in the React client's localStorage key so a rollback keeps them, refreshed at start from the shared auth.marketmaker.cc cookie.
+
+### Security
+- The SolidJS client sends its access token only over https, to a loopback server or to its own origin, on HTTP and on the stream.
+
 ## [3.20.1] - 2026-12-19
 
 ### Fixed

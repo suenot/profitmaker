@@ -19,6 +19,18 @@ major asks the page to reload. Every state change is a command of the catalog
 (`@profitmaker/types/contract`, `POST /api/v2/commands/:name`). The page
 imports contract types only (`import type`), so zod is not in its bundle.
 
+## Live sync
+
+`src/server/stream.ts` keeps one WebSocket to `/api/v2/stream`; `src/sync/bus.ts` (the React client's SyncBridge) makes the page a live mirror of the user's state on the server:
+
+- When the stream signs in, the page loads dashboards, groups and settings; the server wins. An empty server gets the local workspace once.
+- A change made here is applied to the store at once and sent as a catalog command (over the stream, else HTTP). Commands to one item go in order, and an item created here takes the server's id when the create is answered. Widget frames are sent in one batch after a short pause.
+- `state:changed` from other pages, MCP and the CLI is applied as it arrives; the page skips its own echo (`origin`) and stale events (`rev`, reset on every reconnect).
+- `ui:command` (an agent driving the page through MCP) is carried out and answered with `ui:result`.
+- The socket comes back after 1, 2 and 4 s, then every 60 s. A token the server refused is not tried again until it changes; a new token opens a new socket.
+
+Sign-ins (`src/session`) are the React client's: several identities, one active, in localStorage `profitmaker.sso.sessions`, refreshed at start from the shared ecosystem cookie (auth.marketmaker.cc). The token goes only over https, to a loopback server or to the page's own origin.
+
 ## State
 
 Each part of the state is a document: a Solid store whose plain data is saved

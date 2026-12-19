@@ -1,7 +1,11 @@
 import { For, Show, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { APP_VERSION } from '../lib/version';
+import type { Stream } from '../server/stream';
+import type { Sessions } from '../session/sessions';
+import type { Sso } from '../session/sso';
 import type { AppState } from '../state';
+import type { Bus } from '../sync/bus';
 
 /**
  * Preview page of the Solid client while Phase 2 builds its core: tabs and
@@ -14,7 +18,17 @@ export type RuntimeStatus =
   | { state: 'ready'; info: RuntimeInfo; reload: boolean }
   | { state: 'unreachable'; message: string };
 
-export function App(props: { app: AppState; runtime: RuntimeStatus; serverUrl: string }) {
+export interface AppProps {
+  app: AppState;
+  runtime: RuntimeStatus;
+  serverUrl: string;
+  stream: Stream;
+  sso: Sso;
+  sessions: Sessions;
+  bus: Bus;
+}
+
+export function App(props: AppProps) {
   const workspace = () => props.app.stores.workspace;
   const active = () => workspace().active();
 
@@ -28,12 +42,13 @@ export function App(props: { app: AppState; runtime: RuntimeStatus; serverUrl: s
               role="tab"
               aria-selected={d.id === workspace().state.active_dashboard_id ? 'true' : 'false'}
               class="rounded px-3 py-1 text-sm text-terminal-muted hover:text-terminal-text aria-selected:bg-terminal-accent aria-selected:text-terminal-text"
-              onClick={() => workspace().setActive(d.id)}
+              onClick={() => props.bus.dashboards.setActive(d.id)}
             >
               {d.title}
             </button>
           )}
         </For>
+        <Account sso={props.sso} sessions={props.sessions} />
       </header>
 
       <main data-pm-workspace="" class="relative flex-1 overflow-hidden">
@@ -68,6 +83,8 @@ export function App(props: { app: AppState; runtime: RuntimeStatus; serverUrl: s
         <span data-testid="app-version">Profitmaker {APP_VERSION}</span>
         <span aria-hidden="true">·</span>
         <ServerStatus runtime={props.runtime} serverUrl={props.serverUrl} />
+        <span aria-hidden="true">·</span>
+        <span data-testid="stream-status">{streamText(props.stream)}</span>
         <span class="ml-auto">{props.app.host.backend.kind === 'indexeddb' ? 'Saved in this browser' : 'Not saved: browser storage is off'}</span>
       </footer>
 
@@ -98,6 +115,39 @@ function ReloadDialog() {
         Reload
       </button>
     </dialog>
+  );
+}
+
+function streamText(stream: Stream): string {
+  if (stream.ready()) return 'Live';
+  const s = stream.state();
+  if (s === 'open') return 'Live, not signed in';
+  if (s === 'connecting') return 'Connecting the stream';
+  if (s === 'closed') return stream.failures() > 0 ? `Stream down, retry ${stream.failures()}` : 'Stream closed';
+  return 'Stream off';
+}
+
+function Account(props: { sso: Sso; sessions: Sessions }) {
+  return (
+    <div class="ml-auto flex items-center gap-2 text-xs text-terminal-muted">
+      <Show
+        when={props.sessions.user()}
+        fallback={
+          <button type="button" class="rounded px-2 py-1 hover:text-terminal-text" onClick={() => props.sso.login()}>
+            Sign in
+          </button>
+        }
+      >
+        {(user) => (
+          <>
+            <span data-testid="signed-in-user">{user().email || user().username || user().userId}</span>
+            <button type="button" class="rounded px-2 py-1 hover:text-terminal-text" onClick={() => void props.sso.logout()}>
+              Sign out
+            </button>
+          </>
+        )}
+      </Show>
+    </div>
   );
 }
 
