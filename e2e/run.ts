@@ -5,8 +5,12 @@
  *   bun run e2e:update          run every scenario and write the result as the reference
  *   bun run e2e -- serve        start the stack and keep it up, to write scenarios against
  *   bun run e2e -- setup        create e2e/.venv with Camoucat, the Camoufox browser (needs the internet once)
+ *   bun run e2e -- perf         window gestures on both clients, side by side (e2e/out/perf.json)
  *
- * Flags: --only a,b (scenarios by name), --keep (keep the temp dir),
+ * Flags: --client react|web (the client under test: the React client, the
+ * default, or the SolidJS client; both are compared with the same reference,
+ * which only the React client writes until the cutover), --only a,b
+ * (scenarios by name), --keep (keep the temp dir),
  * --for <s> (serve: stop after s seconds, default 1800), --sqlite (store in a
  * SQLite file, as the local install does, instead of Postgres).
  *
@@ -15,13 +19,13 @@
  * proxy answers any request meant for the internet with 403 and logs it.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { E2E_ACCOUNTS, startAuthStub } from './lib/authStub';
 import { startBlockingProxy } from './lib/blockingProxy';
-import { buildClient } from './lib/build';
+import { buildClient, type Client } from './lib/build';
 import { startPostgres } from './lib/postgres';
 import { baseEnv, reapNaming, run, stopOnAbort } from './lib/proc';
 import { DEMO_NOW, startServer } from './lib/server';
@@ -33,28 +37,36 @@ const OUT_DIR = join(E2E_DIR, 'out');
 const VENV_PYTHON = join(E2E_DIR, '.venv/bin/python');
 
 interface Args {
-  command: 'run' | 'serve' | 'setup';
+  command: 'run' | 'serve' | 'setup' | 'perf';
   update: boolean;
   keep: boolean;
   only: string | null;
   serveSeconds: number;
   sqlite: boolean;
+  client: Client;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { command: 'run', update: false, keep: false, only: null, serveSeconds: 1800, sqlite: false };
+  const args: Args = { command: 'run', update: false, keep: false, only: null, serveSeconds: 1800, sqlite: false, client: 'react' };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') continue; // `bun run e2e -- <args>` can pass the separator through
-    if (arg === 'run' || arg === 'serve' || arg === 'setup') args.command = arg;
+    if (arg === 'run' || arg === 'serve' || arg === 'setup' || arg === 'perf') args.command = arg;
     else if (arg === '--update') args.update = true;
     else if (arg === '--keep') args.keep = true;
     else if (arg === '--sqlite') args.sqlite = true;
     else if (arg === '--only') args.only = argv[++i] ?? null;
     else if (arg === '--for') args.serveSeconds = Number(argv[++i]);
+    else if (arg === '--client') {
+      const client = argv[++i];
+      if (client !== 'react' && client !== 'web') throw new Error('--client takes react or web');
+      args.client = client;
+    }
     else throw new Error(`unknown argument: ${arg}`);
   }
   if (!Number.isFinite(args.serveSeconds) || args.serveSeconds <= 0) throw new Error('--for takes seconds > 0');
+  // The reference is what the SolidJS client has to match; it cannot write it.
+  if (args.update && args.client !== 'react') throw new Error('--update writes the reference from the React client only (until the cutover)');
   return args;
 }
 
@@ -116,10 +128,96 @@ function pythonEnv(proxyPort: number, tmp: string): Record<string, string> {
   };
 }
 
+interface PerfResult {
+  frames: number;
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+  over20: number;
+  frameStyleWrites: number;
+  frameOtherWrites: number;
+  bodyWrites: number;
+  otherWrites: number;
+  wallMs: number;
+}
+
+/**
+ * The window gestures of the perf-drag scenario on both clients, one after
+ * the other on this machine, each signed in as its own user. Writes
+ * e2e/out/perf.json and fails when the SolidJS client's frames are slower
+ * than the React client's (p95 more than 2 ms longer, or more frames over 20 ms).
+ */
+async function perf(opts: {
+  python: string;
+  root: string;
+  serverUrl: string;
+  client: Client;
+  databaseUrl: string;
+  authUrl: string;
+  internalSecret: string;
+  proxyPort: number;
+  cleanup: Array<() => unknown>;
+  stop: AbortSignal;
+}) {
+  const browserTmp = join(opts.root, 'tmp');
+  mkdirSync(browserTmp);
+  opts.cleanup.push(() => reapNaming(browserTmp));
+  const results = {} as Record<Client, Record<string, PerfResult>>;
+  for (const client of ['react', 'web'] as const) {
+    let url = opts.serverUrl;
+    if (client !== opts.client) {
+      const sub = join(opts.root, client);
+      mkdirSync(sub);
+      const staticDir = await buildClient({ repo: REPO, root: sub, authUrl: opts.authUrl, client, signal: opts.stop });
+      const server = await startServer({
+        repo: REPO, root: sub, databaseUrl: opts.databaseUrl, authUrl: opts.authUrl, internalSecret: opts.internalSecret,
+        apiToken: randomToken(), staticDir, proxyPort: opts.proxyPort, signal: opts.stop,
+      });
+      opts.cleanup.push(() => server.stop());
+      url = server.url;
+    }
+    const out = join(OUT_DIR, `perf-${client}`);
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    const browser = stopOnAbort(
+      Bun.spawn(
+        [opts.python, '-I', join(E2E_DIR, 'browser/run.py'), '--base', url, '--proxy', String(opts.proxyPort), '--out', out, '--demo-now', DEMO_NOW, '--client', client, '--only', 'perf-drag'],
+        { env: pythonEnv(opts.proxyPort, browserTmp), stdout: 'inherit', stderr: 'inherit' },
+      ),
+      opts.stop,
+    );
+    const code = await browser.exited;
+    opts.stop.throwIfAborted();
+    if (code !== 0) throw new Error(`the perf scenario failed on the ${client} client; see ${out}`);
+    const report = JSON.parse(readFileSync(join(out, 'browser.json'), 'utf8')) as { scenarios: Record<string, { notes?: { perf?: Record<string, PerfResult> } }> };
+    results[client] = report.scenarios['perf-drag']?.notes?.perf ?? {};
+  }
+  writeFileSync(join(OUT_DIR, 'perf.json'), JSON.stringify(results, null, 2) + '\n');
+  const worse: string[] = [];
+  for (const gesture of Object.keys(results.react)) {
+    const r = results.react[gesture]!;
+    const w = results.web[gesture];
+    if (!w) {
+      worse.push(`${gesture}: no result on the web client`);
+      continue;
+    }
+    for (const [client, m] of [['react', r], ['web', w]] as const) {
+      console.log(
+        `e2e perf: ${gesture.padEnd(6)} ${client.padEnd(5)} frames ${m.frames}, p50 ${m.p50} ms, p95 ${m.p95} ms, max ${m.max} ms, over 20 ms ${m.over20}; ` +
+          `frame style writes ${m.frameStyleWrites}, body writes ${m.bodyWrites}, other writes ${m.otherWrites}; ${m.wallMs} ms`,
+      );
+    }
+    if ((w.p95 ?? 0) > (r.p95 ?? 0) + 2) worse.push(`${gesture}: p95 ${w.p95} ms against ${r.p95} ms`);
+    if (w.over20 > r.over20 + 1) worse.push(`${gesture}: ${w.over20} frames over 20 ms against ${r.over20}`);
+  }
+  if (worse.length) throw new Error(`the SolidJS client is slower: ${worse.join('; ')} (e2e/out/perf.json)`);
+  console.log('e2e perf: the SolidJS client is not slower than the React client (e2e/out/perf.json)');
+}
+
 async function main(stop: AbortSignal) {
   const args = parseArgs(Bun.argv.slice(2));
   if (args.command === 'setup') return setup(stop);
-  const python = args.command === 'run' ? pythonPath() : null;
+  const python = args.command === 'run' || args.command === 'perf' ? pythonPath() : null;
 
   const root = mkdtempSync(join(tmpdir(), 'pm-e2e-'));
   // The teardown, run in reverse order by the finally block below and only
@@ -147,7 +245,7 @@ async function main(stop: AbortSignal) {
             await migrate(pg.url);
             return pg;
           }),
-      buildClient({ repo: REPO, root, authUrl: auth.url, signal: stop }),
+      buildClient({ repo: REPO, root, authUrl: auth.url, client: args.client, signal: stop }),
     ]);
     stop.throwIfAborted();
     if (buildResult.status === 'rejected' || pgResult.status === 'rejected') {
@@ -170,7 +268,7 @@ async function main(stop: AbortSignal) {
     });
     cleanup.push(() => server.stop());
     stop.throwIfAborted();
-    console.log(`e2e: stack up in ${((Date.now() - started) / 1000).toFixed(1)} s: ${server.url} (demo clock ${DEMO_NOW})`);
+    console.log(`e2e: stack up in ${((Date.now() - started) / 1000).toFixed(1)} s: ${server.url} (${args.client} client, demo clock ${DEMO_NOW})`);
 
     if (args.command === 'serve') {
       console.log(`e2e: serving for ${args.serveSeconds} s; proxy port ${proxy.port}; temp ${root}`);
@@ -178,7 +276,12 @@ async function main(stop: AbortSignal) {
       return;
     }
 
-    const outDir = join(OUT_DIR, 'react');
+    if (args.command === 'perf') {
+      await perf({ python: python!, root, serverUrl: server.url, client: args.client, databaseUrl: pg.url, authUrl: auth.url, internalSecret, proxyPort: proxy.port, cleanup, stop });
+      return;
+    }
+
+    const outDir = join(OUT_DIR, args.client);
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });
     const browserTmp = join(root, 'tmp');
@@ -194,6 +297,7 @@ async function main(stop: AbortSignal) {
           '--proxy', String(proxy.port),
           '--out', outDir,
           '--demo-now', DEMO_NOW,
+          '--client', args.client,
           ...(args.only ? ['--only', args.only] : []),
         ],
         { env: pythonEnv(proxy.port, browserTmp), stdout: 'inherit', stderr: 'inherit' },
@@ -206,6 +310,8 @@ async function main(stop: AbortSignal) {
     let compareCode: number | null = null;
     if (browserCode === 0) {
       const compareArgs = args.update ? ['--update'] : [];
+      // The SolidJS client's deliberate differences from the React reference.
+      if (args.client === 'web') compareArgs.push('--allow', join(E2E_DIR, 'web-differences.json'));
       const compare = stopOnAbort(
         Bun.spawn(
           [python!, '-I', join(E2E_DIR, 'browser/compare.py'), '--reference', REFERENCE_DIR, '--actual', outDir, ...compareArgs],

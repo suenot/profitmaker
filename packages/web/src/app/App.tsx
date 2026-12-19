@@ -58,6 +58,7 @@ export function App(props: AppProps) {
           prefs={stores.prefs}
           health={health}
           offWidgets={offWidgets}
+          onWidgetSettings={(w) => stores.notifications.add({ type: 'info', title: `${w.user_title || w.default_title}: settings`, message: 'Widget settings come with the widget itself (Phase 4 of the port).' })}
           header={
             <TabNavigation
               workspace={stores.workspace}
@@ -79,9 +80,12 @@ export function App(props: AppProps) {
         />
         <RightClickHint prefs={stores.prefs} />
         <CookieNotice prefs={stores.prefs} />
-        <div class="pointer-events-none fixed bottom-2 left-2 z-[4000] text-[10px] text-terminal-muted/60" data-testid="app-version">
-          Profitmaker {APP_VERSION}
-          <Show when={runtime()}>{(r) => <> · server {r().version}{r().demo ? ' · demo' : ''}</>}</Show>
+        {/* The balance footer's corner: the footer comes with the account widgets (Phase 4); until then it shows the version. */}
+        <div class="pointer-events-none fixed bottom-0 left-0 z-[4000] h-10 w-80" data-pm-pending="port">
+          <div class="absolute bottom-2 left-2 text-[10px] text-terminal-muted/60" data-testid="app-version">
+            Profitmaker {APP_VERSION}
+            <Show when={runtime()}>{(r) => <> · server {r().version}{r().demo ? ' · demo' : ''}</>}</Show>
+          </div>
         </div>
       </BackendGate>
       <NotificationToasts notifications={stores.notifications} theme={appearance.active().mode} />

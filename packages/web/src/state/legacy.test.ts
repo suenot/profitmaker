@@ -66,7 +66,7 @@ describe('moving the React client state', () => {
     const backend = memoryBackend();
     const storage = reactStorage();
     const before = JSON.stringify(Object.fromEntries(Array.from({ length: storage.length }, (_, i) => [storage.key(i), storage.getItem(storage.key(i)!)])));
-    const { stores, legacy, host } = await initState({ backend, storage });
+    const { stores, legacy, host } = await initState({ backend, storage, seed: false });
 
     expect(legacy?.moved).toEqual(expect.arrayContaining(Object.values(LEGACY_KEYS).filter((k) => k !== LEGACY_KEYS.cookieConsent)));
     expect(legacy?.dropped).toBe(2); // the broken widget and the dashboard without an id
@@ -111,11 +111,11 @@ describe('moving the React client state', () => {
   it('runs once: a second start keeps what the page changed since', async () => {
     const backend = memoryBackend();
     const storage = reactStorage();
-    const first = await initState({ backend, storage });
+    const first = await initState({ backend, storage, seed: false });
     first.stores.workspace.setActive('d1');
     await first.host.flush();
     first.host.dispose();
-    const second = await initState({ backend, storage });
+    const second = await initState({ backend, storage, seed: false });
     expect(second.legacy).toBeNull();
     expect(second.stores.workspace.state.active_dashboard_id).toBe('d1');
     second.host.dispose();
@@ -125,7 +125,7 @@ describe('moving the React client state', () => {
     const storage = reactStorage();
     storage.setItem(LEGACY_KEYS.groups, JSON.stringify({ state: { groups: [{ id: 'g1', name: 'Old', color: 'transparent', account: 'someone@example.com' }] }, version: 2 }));
     storage.setItem(API_TOKEN_KEY, 'already-there');
-    const { stores, legacy, host } = await initState({ backend: memoryBackend(), storage });
+    const { stores, legacy, host } = await initState({ backend: memoryBackend(), storage, seed: false });
     expect(stores.groups.state.groups[0]?.account).toBeNull();
     expect(storage.getItem(API_TOKEN_KEY)).toBe('already-there');
     expect(legacy?.token_moved).toBe(false);
@@ -143,7 +143,7 @@ describe('moving the React client state', () => {
     }));
     const backend = memoryBackend();
     await backend.putDocs([['workspace', { v: 1, data: { dashboards: [], active_dashboard_id: null }, saved_ts_us: 0, tab: 't' }]]);
-    const { stores, host } = await initState({ backend, storage });
+    const { stores, host } = await initState({ backend, storage, seed: false });
     expect(stores.connection.state.server_url).toBe('https://live.example.com');
     expect(stores.workspace.state.dashboards).toEqual([]);
     expect(stores.groups.state.groups).toHaveLength(2);
@@ -151,7 +151,7 @@ describe('moving the React client state', () => {
   });
 
   it('starts empty when there is nothing to move', async () => {
-    const { stores, legacy, host } = await initState({ backend: memoryBackend(), storage: reactStorageEmpty() });
+    const { stores, legacy, host } = await initState({ backend: memoryBackend(), storage: reactStorageEmpty(), seed: false });
     expect(legacy).toEqual({ moved: [], dropped: 0, token_moved: false });
     expect(stores.workspace.state.dashboards).toEqual([]);
     host.dispose();

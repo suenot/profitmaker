@@ -21,7 +21,21 @@ imports contract types only (`import type`), so zod is not in its bundle.
 
 ## Shell
 
-`src/app/App.tsx` puts it together: the server gate (`shell/BackendGate.tsx`), the top bar with dashboard tabs, notifications, the appearance menu and the sign-in chip (`shell/TabNavigation.tsx`), the work area with the add-widget menu and the status bar (`shell/Terminal.tsx`), and two panels that load on first open (appearance, notification history). Widgets are frames until the window manager (Phase 3) and the widgets themselves (Phase 4) land.
+`src/app/App.tsx` puts it together: the server gate (`shell/BackendGate.tsx`), the top bar with dashboard tabs, notifications, the appearance menu and the sign-in chip (`shell/TabNavigation.tsx`), the work area with the widget windows, the collapsed strip, the add-widget menu and the status bar (`shell/Terminal.tsx`), and two panels that load on first open (appearance, notification history). Widget bodies come with the widgets themselves (Phase 4); until then a window shows the widget's name.
+
+A browser with no saved dashboards or groups starts with the React client's defaults (`src/state/defaults.ts`): the "Main Dashboard" with Balance, Place Order, Chart and Transaction History, the transparent group with a public instrument and seven color groups. An empty server gets them once (live sync, below).
+
+## Windows
+
+`src/windows/WidgetFrame.tsx` is the window of a widget (the React client's `WidgetSimple`). The rules are `@profitmaker/wm-core`'s, the same package the React client uses; `src/windows/frames.ts` adapts the contract's widget to it.
+
+- Drag by the header (not while maximized or collapsed), resize from eight handles, snap at 8 px to the work area and to the other widgets that are not collapsed, stay inside the work area.
+- Collapse into the strip at the bottom (`windows/CollapsedZone.tsx`; a chip expands its widget), maximize over the window (local, z-index 10001) and restore.
+- Rename on double click: Enter or leaving the field saves, an empty title goes back to the default one, Escape cancels.
+- The title hides when the widget's group has an account, exchange, market and pair. Header buttons: group selector, instrument, settings, collapse, maximize, close. A click raises the widget; right click opens the add-widget menu.
+- Each body has its own error boundary; a type no build provides shows a placeholder with a remove button.
+
+Speed: `src/windows/pointer.ts` follows the pointer from its pointerdown (moves read on the window, the pointer captured on its first move, at most one update per animation frame). During a drag only the frame's `transform` changes; during a resize its rect. The store, and through the bus the server, get the frame once, when the pointer goes up, and the body does not re-render. The backdrop blur is off while a window moves. `bun run e2e -- perf` measures it against the React client (`docs/port-solid/perf.md`).
 
 Themes come from the themes catalog (themes.marketmaker.cc, kind `terminal`): `vite/themesPlugin.ts` reads it at build time and bundles the terminal themes, so the page paints without a request to another origin and works offline in the local install. `src/styles.css` maps the catalog variables to the Tailwind tokens (`terminal-*`, `brand`), and the viewer's choices (accent, price colors, corners, font, size, texture) are data attributes on `<html>`.
 
@@ -30,7 +44,7 @@ Themes come from the themes catalog (themes.marketmaker.cc, kind `terminal`): `v
 `src/server/stream.ts` keeps one WebSocket to `/api/v2/stream`; `src/sync/bus.ts` (the React client's SyncBridge) makes the page a live mirror of the user's state on the server:
 
 - When the stream signs in, the page loads dashboards, groups and settings; the server wins. An empty server gets the local workspace once.
-- A change made here is applied to the store at once and sent as a catalog command (over the stream, else HTTP). Commands to one item go in order, and an item created here takes the server's id when the create is answered. Widget frames are sent in one batch after a short pause.
+- A change made here is applied to the store at once and sent as a catalog command (over the stream, else HTTP). Commands to one item go in order, and an item created here takes the server's id when the create is answered. Widget frames are sent in one batch after a short pause; until the server confirms a frame, answers and events about that widget keep the frame on screen.
 - `state:changed` from other pages, MCP and the CLI is applied as it arrives; the page skips its own echo (`origin`) and stale events (`rev`, reset on every reconnect).
 - `ui:command` (an agent driving the page through MCP) is carried out and answered with `ui:result`.
 - The socket comes back after 1, 2 and 4 s, then every 60 s. A token the server refused is not tried again until it changes; a new token opens a new socket.

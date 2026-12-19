@@ -69,7 +69,10 @@ export function createBus(deps: BusDeps) {
   const chains = new Map<string, Promise<unknown>>();
   /** Optimistic id -> the server's id, once its create is answered. */
   const created = new Map<string, Promise<string>>();
+  /** Frames changed here and not sent yet (they go in one batch after a pause). */
   const pendingFrames = new Map<string, WidgetPosition>();
+  /** Frames sent and not answered yet. */
+  const sendingFrames = new Map<string, WidgetPosition>();
   let framesTimer: ReturnType<typeof setTimeout> | null = null;
   const offs: Array<() => void> = [];
 
@@ -167,7 +170,7 @@ export function createBus(deps: BusDeps) {
     }
     if (!serverHasData) return;
     const full = await Promise.all(dashList.dashboards.map((d) => exec('dashboards.get', { dashboard_id: d.id })));
-    workspace.setAll(full as DashboardWithWidgets[]);
+    workspace.setAll((full as DashboardWithWidgets[]).map((d) => ({ ...d, widgets: d.widgets.map(withLocalFrame) })));
     groups.setAll(groupList.groups);
   }
 
@@ -210,7 +213,7 @@ export function createBus(deps: BusDeps) {
         if (e.action === 'deleted') return workspace.removeWidget(e.id);
         const dashboardId = isRow(e.data) && typeof e.data.dashboard_id === 'string' ? e.data.dashboard_id : '';
         const w = sanitizeWidget(e.data, dashboardId);
-        if (w) workspace.upsertWidget(w);
+        if (w) workspace.upsertWidget(withLocalFrame(w));
         return;
       }
       case 'group': {
@@ -284,6 +287,17 @@ export function createBus(deps: BusDeps) {
 
   // ---- frames -------------------------------------------------------------
 
+  /**
+   * A widget as the server sent it, with the frame this page changed and the
+   * server has not confirmed yet. A command answer or an event can be older
+   * than a raise or a drag that is still waiting for the batch (or on its
+   * way); the frame on screen stays, and the batch makes the server agree.
+   */
+  function withLocalFrame(w: Widget): Widget {
+    const local = pendingFrames.get(w.id) ?? sendingFrames.get(w.id);
+    return local ? { ...w, position: { ...local } } : w;
+  }
+
   function flushFrames(): void {
     framesTimer = null;
     if (!online() || pendingFrames.size === 0) {
@@ -292,12 +306,16 @@ export function createBus(deps: BusDeps) {
     }
     const batch = [...pendingFrames.entries()];
     pendingFrames.clear();
+    for (const [id, position] of batch) sendingFrames.set(id, position);
     void write('frames', 'widget frames', async () => {
       const frames = await Promise.all(batch.map(async ([id, position]) => ({ widget_id: await resolveId(id), position })));
       const ready = frames.filter((f) => !isLocal(f.widget_id));
       for (let i = 0; i < ready.length; i += MAX_FRAMES_PER_WRITE) {
         await exec('widgets.setFrames', { frames: ready.slice(i, i + MAX_FRAMES_PER_WRITE) });
       }
+    }).finally(() => {
+      // A newer frame of the same widget may be on its way already: keep that one.
+      for (const [id, position] of batch) if (sendingFrames.get(id) === position) sendingFrames.delete(id);
     });
   }
 
@@ -401,9 +419,11 @@ export function createBus(deps: BusDeps) {
         workspace.patchWidget(id, (w) => {
           for (const [k, v] of Object.entries(patch)) if (v !== undefined) (w as unknown as Record<string, unknown>)[k] = v;
         });
+        // A frame in this update is newer than one waiting for the batch: the batch carries it too.
+        if (patch.position && pendingFrames.has(id)) pendingFrames.set(id, { ...patch.position });
         return write(id, 'the widget', async () => {
           const group = patch.group_id ? await resolveId(patch.group_id) : patch.group_id;
-          workspace.upsertWidget(await exec('widgets.update', { widget_id: await resolveId(id), ...patch, ...(group === undefined ? {} : { group_id: group }) }));
+          workspace.upsertWidget(withLocalFrame(await exec('widgets.update', { widget_id: await resolveId(id), ...patch, ...(group === undefined ? {} : { group_id: group }) })));
         });
       },
       /** New frames now; the server gets them in one batch after a pause (drag and resize end, raise). */

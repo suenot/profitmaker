@@ -8,7 +8,14 @@ For each scenario of the run (the folders that <actual>/browser.json lists):
 - every screenshot must exist in both folders with the same size, and differ
   in at most --max-ratio of its pixels; a pixel differs when one of its
   channels differs by more than --channel;
-- geometry.json must match, numbers within --geometry-tolerance.
+- geometry.json must match, numbers within --geometry-tolerance. z-index is
+  compared as stacking order: each normal widget's z becomes its rank among
+  the normal widgets of the step (collapsed and maximized keep their fixed
+  z), so raising a widget that is already on top may skip a new z-index.
+
+Content a client has not ported yet is marked [data-pm-pending] in it; the
+run records those boxes per screenshot, and both images get them painted
+over before the comparison.
 
 A differing screenshot gets a diff image in <actual>/_diff/<scenario>/: the
 actual shot dimmed to grey, differing pixels in red. The summary goes to
@@ -36,14 +43,38 @@ def load_rgba(path: Path) -> np.ndarray:
         return np.asarray(image.convert('RGBA'), dtype=np.int16)
 
 
-def compare_png(ref: Path, act: Path, channel: int, max_ratio: float, diff_path: Path) -> dict[str, Any]:
+PENDING_FILL = (255, 0, 255, 255)
+
+
+def paint_pending(image: np.ndarray, boxes: list[list[float]]) -> int:
+    """Paints the boxes (x, y, width, height, widened to whole pixels) in place; returns the pixels painted."""
+    height, width = image.shape[:2]
+    painted = np.zeros((height, width), dtype=bool)
+    for x, y, w, h in boxes:
+        x0, y0 = max(0, int(np.floor(x))), max(0, int(np.floor(y)))
+        x1, y1 = min(width, int(np.ceil(x + w))), min(height, int(np.ceil(y + h)))
+        if x1 > x0 and y1 > y0:
+            painted[y0:y1, x0:x1] = True
+    image[painted] = PENDING_FILL
+    return int(painted.sum())
+
+
+def compare_png(ref: Path, act: Path, channel: int, max_ratio: float, diff_path: Path,
+                pending: list[list[float]] | None = None) -> dict[str, Any]:
     a, b = load_rgba(ref), load_rgba(act)
     if a.shape != b.shape:
         return {'ok': False, 'reason': f'size {a.shape[1]}x{a.shape[0]} in reference, {b.shape[1]}x{b.shape[0]} now'}
+    masked = 0
+    if pending:
+        a, b = a.copy(), b.copy()
+        masked = paint_pending(a, pending)
+        paint_pending(b, pending)
     differs = np.abs(a - b).max(axis=2) > channel
     count = int(differs.sum())
     ratio = count / differs.size
     result: dict[str, Any] = {'ok': ratio <= max_ratio, 'pixels': count, 'ratio': round(ratio, 6)}
+    if masked:
+        result['pendingPixels'] = masked
     if count:
         ys, xs = np.nonzero(differs)
         result['bbox'] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
@@ -81,11 +112,46 @@ def diff_values(ref: Any, act: Any, tolerance: float, path: str, out: list[str])
         out.append(f'{path}: {ref!r} -> {act!r}')
 
 
+def stacking_order(geometry: Any) -> Any:
+    """Replaces each normal widget's z with its rank among the normal widgets of its step."""
+    for step in (geometry.get('steps') or {}).values():
+        widgets = step.get('widgets') or []
+        normal = sorted({w['z'] for w in widgets if w.get('state') == 'normal' and isinstance(w.get('z'), (int, float))})
+        rank = {z: i + 1 for i, z in enumerate(normal)}
+        for w in widgets:
+            if w.get('state') == 'normal' and w.get('z') in rank:
+                w['z'] = rank[w['z']]
+    return geometry
+
+
+def apply_allowed(result: dict[str, Any], entry: dict[str, Any] | None) -> dict[str, Any]:
+    """Marks the documented differences of a scenario as allowed; the rest still decide."""
+    if not entry or 'shots' not in result:
+        return result
+    allowed_shots, prefixes = set(entry.get('shots', [])), tuple(entry.get('geometry', []))
+    notes = []
+    for shot, item in result['shots'].items():
+        missing = item.get('reason') in ('missing in this run', 'not in the reference')
+        if not item['ok'] and shot in allowed_shots and not missing:
+            item['ok'], item['allowed'] = True, entry['reason']
+            notes.append(shot)
+    kept = [line for line in result['geometry'] if not line.startswith(prefixes)]
+    if len(kept) != len(result['geometry']):
+        notes.append(f"{len(result['geometry']) - len(kept)} geometry value(s)")
+        result['allowedGeometry'] = [line for line in result['geometry'] if line.startswith(prefixes)]
+        result['geometry'] = kept
+    result['ok'] = all(item['ok'] for item in result['shots'].values()) and not result['geometry']
+    if notes:
+        result['allowed'] = {'what': notes, 'reason': entry['reason']}
+    return result
+
+
 def shots(folder: Path) -> set[str]:
     return {p.name for p in folder.glob('*.png') if not p.name.startswith('_')} if folder.is_dir() else set()
 
 
-def compare_scenario(name: str, ref_dir: Path, act_dir: Path, diff_dir: Path, opts: argparse.Namespace) -> dict[str, Any]:
+def compare_scenario(name: str, ref_dir: Path, act_dir: Path, diff_dir: Path, opts: argparse.Namespace,
+                     meta: dict[str, Any] | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {'ok': True, 'shots': {}, 'geometry': []}
     if not ref_dir.is_dir():
         return {'ok': False, 'reason': 'no reference for this scenario (run with --update)'}
@@ -96,13 +162,15 @@ def compare_scenario(name: str, ref_dir: Path, act_dir: Path, diff_dir: Path, op
         elif shot not in ref_shots:
             entry = {'ok': False, 'reason': 'not in the reference'}
         else:
-            entry = compare_png(ref_dir / shot, act_dir / shot, opts.channel, opts.max_ratio, diff_dir / shot)
+            pending = ((meta or {}).get(shot.removesuffix('.png')) or {}).get('pending')
+            entry = compare_png(ref_dir / shot, act_dir / shot, opts.channel, opts.max_ratio, diff_dir / shot, pending)
         result['shots'][shot] = entry
         result['ok'] &= entry['ok']
     ref_geo, act_geo = ref_dir / 'geometry.json', act_dir / 'geometry.json'
     if ref_geo.exists() and act_geo.exists():
         out: list[str] = []
-        diff_values(json.loads(ref_geo.read_text()), json.loads(act_geo.read_text()), opts.geometry_tolerance, 'geometry', out)
+        diff_values(stacking_order(json.loads(ref_geo.read_text())), stacking_order(json.loads(act_geo.read_text())),
+                    opts.geometry_tolerance, 'geometry', out)
         result['geometry'] = out
         result['ok'] &= not out
     elif ref_geo.exists() != act_geo.exists():
@@ -137,15 +205,22 @@ def main() -> int:
     parser.add_argument('--channel', type=int, default=16, help='channel difference that makes a pixel differ (0-255)')
     parser.add_argument('--max-ratio', type=float, default=0.001, help='share of differing pixels a shot may have')
     parser.add_argument('--geometry-tolerance', type=float, default=0.0, help='allowed difference of geometry numbers')
+    parser.add_argument('--allow', type=Path, help='JSON of deliberate differences (shots and geometry path prefixes per scenario) that do not fail the run')
     opts = parser.parse_args()
 
+    allowed: dict[str, dict[str, Any]] = {}
+    if opts.allow:
+        for entry in json.loads(opts.allow.read_text())['differences']:
+            allowed[entry['scenario']] = entry
     browser = json.loads((opts.actual / 'browser.json').read_text())
     names = list(browser['scenarios'])
     complete = bool(browser.get('complete'))
     report: dict[str, Any] = {'reference': str(opts.reference), 'scenarios': {}}
     for name in names:
-        report['scenarios'][name] = compare_scenario(
-            name, opts.reference / name, opts.actual / name, opts.actual / '_diff' / name, opts)
+        result = compare_scenario(
+            name, opts.reference / name, opts.actual / name, opts.actual / '_diff' / name, opts,
+            browser['scenarios'][name].get('shots'))
+        report['scenarios'][name] = apply_allowed(result, allowed.get(name))
     if complete and opts.reference.is_dir():
         for extra in sorted(p.name for p in opts.reference.iterdir() if p.is_dir() and p.name not in names):
             report['scenarios'][extra] = {'ok': False, 'reason': 'in the reference but not in this run'}
@@ -154,7 +229,8 @@ def main() -> int:
     failed = 0
     for name, result in report['scenarios'].items():
         if result['ok']:
-            print(f'compare: {name}: ok')
+            allowed_note = result.get('allowed')
+            print(f'compare: {name}: ok' + (f" (documented differences: {', '.join(allowed_note['what'])})" if allowed_note else ''))
             continue
         failed += 1
         print(f'compare: {name}: ' + (result.get('reason') or 'differs'))

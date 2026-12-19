@@ -6,6 +6,21 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.25.0] - 2026-12-20
+
+### Added
+- Widget windows in the SolidJS client (`packages/web`, #231), on `@profitmaker/wm-core` like the React client: drag by the header, resize from eight handles, snapping to the work area and to other widgets, collapse into the bottom strip and expand from it, maximize and restore, rename on double click (Enter or leaving the field saves, an empty title resets, Escape cancels), the title hidden when the group has a full instrument, the header buttons, an error boundary per widget and a placeholder for an unknown widget type. Right click on a widget opens the add-widget menu, as on the work area. Widget bodies come with the widgets (Phase 4).
+- A new browser starts with the React client's default dashboard (Balance, Place Order, Chart, Transaction History) and groups (the transparent group with a public instrument and seven colors); an empty server gets them once.
+- E2E for the SolidJS client: `bun run e2e -- --client web` builds and runs it against the React reference. Content it has not ported yet is painted over in both images; deliberate differences are listed in `e2e/web-differences.json`; z-index is compared as stacking order. It passes `default`, `drag-snap`, `resize`, `collapse`, `rename` and `context-menu`.
+- `bun run e2e -- perf`: window gestures on both clients side by side, with frame intervals and DOM writes (`docs/port-solid/perf.md`).
+
+### Changed
+- Window gestures in the SolidJS client follow the pointer once per animation frame: a drag changes only the window's `transform`, and the store and the server get the frame once, when the pointer goes up. The backdrop blur is off while a window moves. On the perf scenario a drag keeps the 120 Hz frame rate (p95 9 ms) where the React client misses frames (p95 17 ms).
+- The SolidJS client draws text without forced grayscale smoothing and with the system UI font of the default palette, as the React client does (themes catalog 0.3.1).
+
+### Fixed
+- SolidJS client: a widget raised by a click could drop back under the others when a command about it (a rename right after the click) was answered before the batched frame reached the server. Answers and events now keep the frames the server has not confirmed yet.
+
 ## [3.24.0] - 2026-12-20
 
 ### Fixed

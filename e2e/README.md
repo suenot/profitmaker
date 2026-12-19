@@ -4,8 +4,8 @@ Browser tests of the web client on demo data. Each scenario drives the
 terminal in Camoufox (headless Firefox), checks widget geometry and titles
 step by step and takes screenshots. A run is compared with `e2e/reference/`,
 which holds the screenshots and geometry of the React client. The SolidJS
-client (#196) has to pass the same scenarios and match the same reference
-before it replaces the React one.
+client (#196, `--client web`) has to pass the same scenarios and match the
+same reference before it replaces the React one.
 
 The suite runs locally, not in CI: it needs PostgreSQL binaries and a browser
 download.
@@ -18,8 +18,11 @@ download.
 | `bun run e2e` | Runs every scenario and compares the run with `e2e/reference/`. |
 | `bun run e2e:update` | Runs every scenario and writes the run as the new reference. |
 | `bun run e2e -- serve` | Starts the stack and keeps it up for 30 minutes (`--for <seconds>`), to write scenarios against. |
+| `bun run e2e -- --client web` | Runs the scenarios on the SolidJS client (`packages/web`) and compares it with the same reference. |
+| `bun run e2e -- perf` | Runs the window gestures on both clients, one after the other, and fails when the SolidJS client's frames are slower (`e2e/out/perf.json`, see `docs/port-solid/perf.md`). |
 
-Flags: `--only a,b` runs the named scenarios, `--keep` keeps the temp dir.
+Flags: `--client react|web` picks the client under test (`react` by default), `--only a,b` runs the named scenarios, `--keep` keeps the temp dir.
+`--update` writes the reference from the React client only, until the cutover.
 `E2E_PYTHON` points the runner at another Python that has the packages of
 `e2e/requirements.txt`.
 
@@ -37,7 +40,7 @@ Everything listens on 127.0.0.1 and lives in a temp dir that the run removes:
 - a throwaway Postgres cluster;
 - an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account;
 - the server in demo mode (`PROFITMAKER_DEMO=1`, clock frozen at `2026-12-18T12:00:00Z`), started with `--no-env-file`;
-- the client, built like production (`vite build`) with an empty env dir, so no `.env` file of the repo is read;
+- the client under test, built like production (`vite build`, with the Vite of that client) with an empty env dir, so no `.env` file of the repo is read;
 - a blocking proxy for the browser and the server: a request meant for the internet gets 403 and is logged;
 - Camoufox headless at 1600×1000, `en-US`, UTC.
 
@@ -60,7 +63,7 @@ called and no exchange key is needed; orders are paper orders.
 
 ## Results
 
-In `e2e/out/react/` (ignored by git):
+In `e2e/out/<client>/` (ignored by git):
 
 - `browser.json`: per scenario, the steps with widget geometry and titles, failed checks, screenshots, console warnings and errors, page errors and blocked requests;
 - `<scenario>/*.png` and `<scenario>/geometry.json`;
@@ -68,7 +71,24 @@ In `e2e/out/react/` (ignored by git):
 - `run.json`: the summary of the run.
 
 A screenshot matches when at most 0.1% of its pixels differ; a pixel differs
-when one of its channels differs by more than 16. Geometry must match exactly.
+when one of its channels differs by more than 16. Geometry must match exactly,
+with one reading: z-index is compared as stacking order (each normal widget's
+rank among the normal widgets of the step), so a client may skip a new
+z-index when it raises a widget that is on top already.
+
+## The SolidJS client against the React reference
+
+- Content the SolidJS client has not ported yet carries `data-pm-pending`
+  (widget bodies until Phase 4, the balance footer's corner). The run records
+  those boxes per screenshot, and the comparison paints them over in both the
+  shot and the reference, so the window around them is compared.
+- `e2e/web-differences.json` lists the deliberate differences (each with a
+  row in `docs/port-solid/parity.md` and a CHANGELOG line): the shots and
+  geometry values named there are reported, not failed.
+- As of 3.25.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
+  `collapse`, `rename` and `context-menu`. `groups` needs the group menu and
+  the instrument picker (next release), `settings` and `widgets` need the
+  widgets (Phase 4).
 
 ## Updating the reference
 
@@ -102,6 +122,7 @@ classes. A client that runs these scenarios keeps them:
 | `data-pm-instrument-menu`, `data-pm-instrument-search`, `data-pm-instrument-row` | The instrument picker. |
 | `data-pm-settings-drawer` | The settings drawer. |
 | `data-pm-volatile="live\|env"` | Masked in screenshots (see Determinism). |
+| `data-pm-pending="port"` | Not ported yet in the SolidJS client: painted over in both images when compared. |
 
 ## Expected noise
 

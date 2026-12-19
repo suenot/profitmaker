@@ -1,0 +1,21 @@
+{
+  "$comment": "Deliberate differences of the SolidJS client (packages/web) from the React reference. compare.py --allow reports them and does not fail on them. Each one has a row in docs/port-solid/parity.md and a CHANGELOG line. Remove an entry when the reference no longer differs there (after the cutover the SolidJS client writes the reference).",
+  "differences": [
+    {
+      "scenario": "context-menu",
+      "shots": [
+        "menu.png",
+        "diagnostics.png",
+        "corner.png"
+      ],
+      "geometry": [
+        "geometry.steps.open.menu",
+        "geometry.steps.open.submenu",
+        "geometry.steps.open.workspace",
+        "geometry.steps.open.widgets",
+        "geometry.steps.corner.menu"
+      ],
+      "reason": "The add menu fits the window and scrolls (3.23.0). The React menu runs past the bottom of the window (by 1 px here, by 391 px when opened in the corner) and scrolls the page up by 1 px."
+    }
+  ]
+}

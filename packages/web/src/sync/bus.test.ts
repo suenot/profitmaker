@@ -149,6 +149,30 @@ describe('command bus', () => {
     expect(server.widgets[0]?.position).toEqual({ x: 20, y: 20, width: 300, height: 200, z_index: 5 });
   });
 
+  it('keeps a raise that waits for the batch when an older answer arrives (rename right after a click)', async () => {
+    const { server, stores, bus, start } = await setup((s) => {
+      seedWorkspace(s);
+      s.widgets.push({ ...s.widgets[0]!, id: 'w2', position: { x: 400, y: 0, width: 300, height: 200, z_index: 2 } });
+    });
+    await start();
+    await tick(10);
+    flush();
+    bus.widgets.bringToFront('w1');
+    flush();
+    expect(stores.workspace.widget('w1')?.position.z_index).toBe(3);
+    // The server answers the rename with the frame it has (z 1): the raise is not there yet.
+    void bus.widgets.update('w1', { user_title: 'BTC 1h' });
+    await tick(2);
+    flush();
+    expect(stores.workspace.widget('w1')?.user_title).toBe('BTC 1h');
+    expect(stores.workspace.widget('w1')?.position.z_index).toBe(3);
+    // The batch reaches the server, which then agrees.
+    await tick(20);
+    flush();
+    expect(server.widgets.find((w) => w.id === 'w1')?.position.z_index).toBe(3);
+    expect(stores.workspace.widget('w1')?.position.z_index).toBe(3);
+  });
+
   it('carries out commands an agent sends to the page and answers them', async () => {
     const { server, stores, start } = await setup((s) => {
       seedWorkspace(s);
