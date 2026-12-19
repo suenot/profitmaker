@@ -46,8 +46,8 @@ export interface BusDeps {
   notify?: (title: string, message?: string) => void;
   /** Debounce of frame writes (drag end, resize end, raise), ms. */
   framesDelayMs?: number;
-  /** The local identity (SSO session id or "token"), kept with the settings copy. */
-  identity?: () => string | null;
+  /** The local identity (SSO session id or "token") that holds a token, kept with the settings copy. */
+  identity?: (token: string | undefined) => string | null;
 }
 
 const LOCAL = 'local-';
@@ -153,10 +153,11 @@ export function createBus(deps: BusDeps) {
 
   async function load(): Promise<void> {
     const user = owner();
-    const identity = deps.identity?.() ?? null;
+    // The identity of the socket's own token, not the one selected now: after a
+    // switch the old socket still answers for the old user until it reconnects.
+    const identity = deps.identity?.(stream.authToken()) ?? null;
     const [dashList, groupList, settings] = await Promise.all([exec('dashboards.list', {}), exec('groups.list', {}), exec('settings.list', {})]);
-    // A sign-in switch during the load: these settings belong to the old identity.
-    if (user && (deps.identity?.() ?? null) === identity) userSettings.setAll(user, settings.settings, identity);
+    if (user) userSettings.setAll(user, settings.settings, identity);
     const serverHasData = dashList.dashboards.length > 0 || groupList.groups.length > 0;
     const localHasData = workspace.state.dashboards.length > 0 || groups.state.groups.length > 0;
     if (!serverHasData && localHasData && !(await backend.getMeta(SYNC_IMPORTED_FLAG))) {

@@ -28,8 +28,11 @@ const dateKey = (d: Date) => `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUT
 /** The day heading of a notification, in the zone the clocks use. */
 export function dayOf(tsUs: number, tz: string, nowMs: number): string {
   const date = inZone(Math.floor(tsUs / 1000), tz);
-  if (dateKey(date) === dateKey(inZone(nowMs, tz))) return 'Today';
-  if (dateKey(date) === dateKey(inZone(nowMs - 86_400_000, tz))) return 'Yesterday';
+  const today = inZone(nowMs, tz);
+  if (dateKey(date) === dateKey(today)) return 'Today';
+  // The calendar day before, not 24 hours before (a DST day is 23 or 25 hours).
+  const yesterday = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1));
+  if (dateKey(date) === dateKey(yesterday)) return 'Yesterday';
   return date.toLocaleDateString('en-US', { day: '2-digit', month: 'long', timeZone: 'UTC' });
 }
 

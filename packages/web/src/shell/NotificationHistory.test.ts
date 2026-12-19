@@ -10,5 +10,7 @@ describe('notification day headings', () => {
     expect(dayOf(us('2026-12-18T23:00:00Z'), 'utc+3', now)).toBe('Today');
     expect(dayOf(us('2026-12-19T00:30:00Z'), 'utc', now)).toBe('Today');
     expect(dayOf(us('2026-12-16T12:00:00Z'), 'utc', now)).toBe('December 16');
+    // Yesterday is the calendar day before, also across a month boundary.
+    expect(dayOf(us('2026-02-28T12:00:00Z'), 'utc', Date.parse('2026-03-01T00:10:00Z'))).toBe('Yesterday');
   });
 });

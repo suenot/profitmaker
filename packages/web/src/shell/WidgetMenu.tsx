@@ -112,15 +112,22 @@ export function WidgetMenu(props: {
     const dash = props.workspace.active();
     const existing = dash?.widgets.find((w) => w.type === type);
     if (existing) {
-      // A hidden or collapsed one is shown again, at its place before collapsing.
+      // A hidden or collapsed one is shown again, at its place before
+      // collapsing and on top, in one update (a separate raise could be
+      // undone by the update's answer).
       if (!existing.is_visible || existing.is_minimized) {
+        const restored = existing.is_minimized && existing.pre_collapse_position;
+        const frame = restored ? existing.pre_collapse_position! : existing.position;
+        const z = nextZIndex((dash?.widgets ?? []).map((w) => w.position.z_index));
         void props.bus.widgets.update(existing.id, {
           is_visible: true,
           is_minimized: false,
-          ...(existing.is_minimized && existing.pre_collapse_position ? { position: { ...existing.pre_collapse_position }, pre_collapse_position: null } : {}),
+          position: { ...frame, z_index: z },
+          ...(restored ? { pre_collapse_position: null } : {}),
         });
+      } else {
+        props.bus.widgets.bringToFront(existing.id);
       }
-      props.bus.widgets.bringToFront(existing.id);
       props.onClose();
       return;
     }

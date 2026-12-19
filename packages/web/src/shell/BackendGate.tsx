@@ -85,12 +85,17 @@ export function BackendGate(props: {
   onSettled(() => {
     void open();
   });
-  // A sign-in, a sign-out or another token: check again whether the server accepts us.
+  // A sign-in, a sign-out or another token: check again whether the server
+  // accepts us. Only the latest check may set the banner.
+  let check = 0;
   createEffect(
     () => [props.hasSso(), props.token()] as const,
     () => {
       if (status() !== 'connected') return;
-      void authed().then((ok) => setUnauthorized(!ok));
+      const n = ++check;
+      void authed().then((ok) => {
+        if (n === check) setUnauthorized(!ok);
+      });
     },
   );
 

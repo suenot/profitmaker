@@ -276,6 +276,8 @@ export function createStream(opts: StreamOptions) {
     /** A new socket now (another identity, another server). */
     reconnect,
     retarget,
+    /** The token the current socket signed in with (not reactive). */
+    authToken: (): string | undefined => usedToken,
     send,
     on<O extends ServerOp>(op: O, fn: (m: MessageOf<O>) => void): () => void {
       let set = listeners.get(op);

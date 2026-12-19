@@ -25,11 +25,14 @@ window.addEventListener('storage', (e) => {
 const sso = createSso(sessions);
 
 const token = () => sessions.token() ?? apiToken();
-const identity = () => {
-  const s = sessions.active();
-  if (s && sessions.token()) return `sso:${s.id}`;
-  return apiToken() ? 'token' : null;
+/** The local identity that holds a token: "sso:<session id>", "token" (the API token) or null. */
+const identityOf = (tok: string | undefined): string | null => {
+  if (!tok) return null;
+  const s = sessions.state().sessions.find((x) => x.token === tok);
+  if (s) return `sso:${s.id}`;
+  return tok === apiToken() ? 'token' : null;
 };
+const identity = () => identityOf(token());
 const target = { baseUrl: () => app.stores.connection.serverUrl(), token };
 const stream = createStream({ url: () => streamUrlOf(target.baseUrl()), token });
 const bus = createBus({
@@ -37,7 +40,7 @@ const bus = createBus({
   stores: app.stores,
   backend: app.host.backend,
   target,
-  identity,
+  identity: identityOf,
   ownOrigins: () => [CLIENT_ID, stream.connectionId() ?? ''].filter(Boolean),
   notify: (title, message) => app.stores.notifications.add({ type: 'error', title, ...(message ? { message } : {}) }),
 });

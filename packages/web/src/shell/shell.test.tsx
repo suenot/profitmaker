@@ -77,7 +77,7 @@ describe('add-widget menu', () => {
     const bus = { widgets: { add: () => log.push('add'), update: (id: string, patch: unknown) => log.push(['update', id, patch]), bringToFront: (id: string) => log.push(['front', id]) } } as unknown as Bus;
     render(() => <WidgetMenu x={10} y={10} onClose={() => undefined} workspace={stores.workspace} groups={stores.groups} bus={bus} off={() => []} dev={false} />);
     fireEvent.click(document.querySelector('[data-pm-menu-item="system.moduleStore"]')!);
-    expect(log).toEqual([['update', 'ms', { is_visible: true, is_minimized: false, position: pre, pre_collapse_position: null }], ['front', 'ms']]);
+    expect(log).toEqual([['update', 'ms', { is_visible: true, is_minimized: false, position: { ...pre, z_index: 4 }, pre_collapse_position: null }]]);
     host.dispose();
   });
 
