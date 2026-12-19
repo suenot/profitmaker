@@ -33,13 +33,13 @@ curl http://localhost:3001/health
 | `db` | `true` when the database answers |
 | `demo` | `true` when the server runs on the demo provider (`PROFITMAKER_DEMO`), see [Demo provider](data-providers.md#demo-provider) |
 
-API v2 (contract v1 over HTTP and the `/api/v2/stream` WebSocket) is described in [api-v2.md](api-v2.md). This page covers API v1.
+API v2 (contract v1 over HTTP and the `/api/v2/stream` WebSocket) is described in [api-v2.md](api-v2.md). This page covers API v1. Storage (Postgres or SQLite) is in [storage.md](storage.md).
 
 ## Environment Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATABASE_URL` | -- | PostgreSQL connection string (required) |
+| `DATABASE_URL` | -- | Postgres (`postgres://...`, hosted and self-hosted servers) or a SQLite file (`file:<path>`). Unset: `PROFITMAKER_MODE=local` uses SQLite at `$PROFITMAKER_HOME/data/profitmaker.sqlite`; any other mode stops the start. |
 | `PORT` | `3001` | HTTP API port |
 | `API_TOKEN` | `your-secret-token` | Server-to-server auth token |
 | `MODULES_ADMIN_TOKEN` | _(unset)_ | Operator shared secret for the module lifecycle routes (sent as the `X-Modules-Admin-Token` header). Optional when SSO admins exist — a caller with an `admin`/`superuser` role for `MODULES_ADMIN_SERVICE` is authorized without it. With neither path available, module management fails closed (`503`). See [docs/modules.md](modules.md). |

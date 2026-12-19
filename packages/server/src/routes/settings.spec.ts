@@ -2,15 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getUserFromRequest: vi.fn(),
-  select: vi.fn(),
-  from: vi.fn(),
-  where: vi.fn(),
-  innerJoin: vi.fn(),
-  joinWhere: vi.fn(),
-  insert: vi.fn(),
-  values: vi.fn(),
-  returning: vi.fn(),
-  onConflictDoUpdate: vi.fn(),
+  get: vi.fn(),
+  owns: vi.fn(),
+  putWidget: vi.fn(),
+  getWidget: vi.fn(),
+  putMany: vi.fn(),
 }));
 
 vi.mock('../middleware/requireUser', () => ({
@@ -18,9 +14,14 @@ vi.mock('../middleware/requireUser', () => ({
 }));
 
 vi.mock('../db', () => ({
-  db: {
-    select: (...args: unknown[]) => mocks.select(...args),
-    insert: (...args: unknown[]) => mocks.insert(...args),
+  repos: {
+    widgets: { owns: (...args: unknown[]) => mocks.owns(...args) },
+    settings: {
+      get: (...args: unknown[]) => mocks.get(...args),
+      getWidget: (...args: unknown[]) => mocks.getWidget(...args),
+      putWidget: (...args: unknown[]) => mocks.putWidget(...args),
+      putMany: (...args: unknown[]) => mocks.putMany(...args),
+    },
   },
 }));
 
@@ -46,15 +47,11 @@ async function getSetting(key: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getUserFromRequest.mockResolvedValue({ id: 'user-1', email: 'user@example.com', name: null });
-  mocks.select.mockReturnValue({ from: mocks.from });
-  mocks.from.mockReturnValue({ where: mocks.where, innerJoin: mocks.innerJoin });
-  mocks.where.mockResolvedValue([]);
-  mocks.innerJoin.mockReturnValue({ where: mocks.joinWhere });
-  mocks.joinWhere.mockResolvedValue([]);
-  mocks.insert.mockReturnValue({ values: mocks.values });
-  mocks.values.mockReturnValue({ returning: mocks.returning, onConflictDoUpdate: mocks.onConflictDoUpdate });
-  mocks.onConflictDoUpdate.mockResolvedValue([]);
-  mocks.returning.mockResolvedValue([{ settings: { a: 1 } }]);
+  mocks.get.mockResolvedValue(null);
+  mocks.owns.mockResolvedValue(false);
+  mocks.getWidget.mockResolvedValue(null);
+  mocks.putWidget.mockResolvedValue({ row: { settings: { a: 1 } }, created: true });
+  mocks.putMany.mockResolvedValue(undefined);
 });
 
 describe('GET /api/settings/:key', () => {
@@ -83,10 +80,10 @@ describe('GET /api/settings/:key', () => {
   });
 
   it('prefers a stored value over the optional setting default', async () => {
-    mocks.where.mockResolvedValueOnce([{
+    mocks.get.mockResolvedValueOnce({
       key: 'builtinWidgets.disabled',
       value: ['chart'],
-    }]);
+    });
 
     const result = await getSetting('builtinWidgets.disabled');
 
@@ -125,24 +122,25 @@ describe('/api/settings/widget/:widgetId', () => {
   it('answers 404 and writes nothing for a widget the caller does not own', async () => {
     const put = await call('PUT', WIDGET);
     expect(put).toEqual({ status: 404, body: { error: 'Widget not found' } });
-    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.putWidget).not.toHaveBeenCalled();
 
     const get = await call('GET', WIDGET);
     expect(get).toEqual({ status: 404, body: { error: 'Widget not found' } });
   });
 
   it('stores settings for a widget on the caller\'s dashboard', async () => {
-    mocks.joinWhere.mockResolvedValue([{ id: WIDGET }]);
+    mocks.owns.mockResolvedValue(true);
     const put = await call('PUT', WIDGET);
     expect(put).toEqual({ status: 200, body: { success: true, data: { a: 1 } } });
-    expect(mocks.values).toHaveBeenCalledWith({ widgetId: WIDGET, userId: 'user-1', settings: { a: 1 } });
+    expect(mocks.owns).toHaveBeenCalledWith('user-1', WIDGET);
+    expect(mocks.putWidget).toHaveBeenCalledWith(WIDGET, 'user-1', { a: 1 });
   });
 
   it('rejects a malformed widget id before touching the database', async () => {
     const put = await call('PUT', 'not-a-uuid');
     expect(put.status).toBe(422);
-    expect(mocks.select).not.toHaveBeenCalled();
-    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.owns).not.toHaveBeenCalled();
+    expect(mocks.putWidget).not.toHaveBeenCalled();
   });
 });
 
@@ -162,13 +160,11 @@ describe('PUT /api/settings bulk (#95)', () => {
     const { status, body } = await putBulk({ theme: 'light', layout: { a: 1 } });
     expect(status).toBe(200);
     expect(body).toEqual({ success: true, data: { theme: 'light', layout: { a: 1 } } });
-    expect(mocks.insert).toHaveBeenCalledTimes(1);
-    expect(mocks.select).not.toHaveBeenCalled();
-    expect(mocks.values).toHaveBeenCalledWith([
-      { userId: 'user-1', key: 'theme', value: 'light' },
-      { userId: 'user-1', key: 'layout', value: { a: 1 } },
+    expect(mocks.putMany).toHaveBeenCalledTimes(1);
+    expect(mocks.putMany).toHaveBeenCalledWith('user-1', [
+      ['theme', 'light'],
+      ['layout', { a: 1 }],
     ]);
-    expect(mocks.onConflictDoUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('refuses more than 100 keys before touching the db', async () => {
@@ -176,6 +172,6 @@ describe('PUT /api/settings bulk (#95)', () => {
     const { status } = await putBulk(settings);
     expect(status).toBeGreaterThanOrEqual(400);
     expect(status).toBeLessThan(500);
-    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.putMany).not.toHaveBeenCalled();
   });
 });

@@ -7,9 +7,10 @@
  *   bun run e2e -- setup        create e2e/.venv with Camoucat, the Camoufox browser (needs the internet once)
  *
  * Flags: --only a,b (scenarios by name), --keep (keep the temp dir),
- * --for <s> (serve: stop after s seconds, default 1800).
+ * --for <s> (serve: stop after s seconds, default 1800), --sqlite (store in a
+ * SQLite file, as the local install does, instead of Postgres).
  *
- * Everything runs on 127.0.0.1: a throwaway Postgres, an auth stub, the
+ * Everything runs on 127.0.0.1: a throwaway Postgres (or SQLite file), an auth stub, the
  * server in demo mode with a frozen clock and Camoufox headless. A blocking
  * proxy answers any request meant for the internet with 403 and logs it.
  */
@@ -37,16 +38,18 @@ interface Args {
   keep: boolean;
   only: string | null;
   serveSeconds: number;
+  sqlite: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { command: 'run', update: false, keep: false, only: null, serveSeconds: 1800 };
+  const args: Args = { command: 'run', update: false, keep: false, only: null, serveSeconds: 1800, sqlite: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') continue; // `bun run e2e -- <args>` can pass the separator through
     if (arg === 'run' || arg === 'serve' || arg === 'setup') args.command = arg;
     else if (arg === '--update') args.update = true;
     else if (arg === '--keep') args.keep = true;
+    else if (arg === '--sqlite') args.sqlite = true;
     else if (arg === '--only') args.only = argv[++i] ?? null;
     else if (arg === '--for') args.serveSeconds = Number(argv[++i]);
     else throw new Error(`unknown argument: ${arg}`);
@@ -135,12 +138,15 @@ async function main(stop: AbortSignal) {
     const started = Date.now();
     // Wait for both even when one fails: a pg_ctl start in flight has to
     // finish before the teardown stops the server it started.
+    // SQLite: the server creates and migrates the file itself at start.
     const [pgResult, buildResult] = await Promise.allSettled([
-      startPostgres(root, { env: baseEnv(), signal: stop, onStop: (stopPg) => cleanup.push(stopPg) }).then(async (pg) => {
-        stop.throwIfAborted();
-        await migrate(pg.url);
-        return pg;
-      }),
+      args.sqlite
+        ? Promise.resolve({ url: `file:${join(root, 'profitmaker.sqlite')}` })
+        : startPostgres(root, { env: baseEnv(), signal: stop, onStop: (stopPg) => cleanup.push(stopPg) }).then(async (pg) => {
+            stop.throwIfAborted();
+            await migrate(pg.url);
+            return pg;
+          }),
       buildClient({ repo: REPO, root, authUrl: auth.url, signal: stop }),
     ]);
     stop.throwIfAborted();

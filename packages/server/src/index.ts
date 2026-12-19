@@ -39,7 +39,7 @@ import { getBootstrapUser } from './services/bootstrapUser';
 import { getSsoUserFromToken } from './services/ssoAuth';
 import { setStateEventsIO, setStateEventsV2, userRoom } from './services/stateEvents';
 import { setUiCommandsIO, setUiCommandsV2, registerUiCommandSocket, resolveUiCommand } from './services/uiCommands';
-import { db } from './db';
+import { databaseTarget } from './db';
 import {
   createSubscriptionKey,
   startWebSocketSubscription,
@@ -208,7 +208,7 @@ function serveIndex(): Response {
  */
 async function resolveSocketIdentity(token: string): Promise<StreamIdentity | null> {
   if (matchesApiToken(token)) return { userId: (await getBootstrapUser()).id, billingUserId: null };
-  const session = await validateSession(db, token);
+  const session = await validateSession(token);
   if (session) return { userId: session.id, billingUserId: null };
   const ssoUser = await getSsoUserFromToken(token);
   return ssoUser ? { userId: ssoUser.id, billingUserId: ssoUser.authUserId ?? null } : null;
@@ -596,10 +596,11 @@ setInterval(() => sweepCredentialCache(), 60 * 1000);
 setInterval(() => sweepLoginThrottle(), 5 * 60 * 1000);
 
 // Cleanup expired sessions every hour
-setInterval(() => void sweepExpiredSessions(db), 60 * 60 * 1000);
+setInterval(() => void sweepExpiredSessions(), 60 * 60 * 1000);
 
 console.log(`Profitmaker API server v${RELEASE_VERSION} running on port ${PORT} (Elysia/Bun)`);
 if (isDemoMode()) console.log('Demo mode: invented market data and paper accounts only (PROFITMAKER_DEMO)');
 console.log(`WebSocket server running on port ${PORT + 1} (Socket.IO)`);
 console.log(`Stream v2: ws://localhost:${PORT}${STREAM_PATH} (mode ${RUNTIME_MODE})`);
+console.log(`Database: ${databaseTarget.kind === 'postgres' ? 'Postgres' : `SQLite at ${databaseTarget.path}`}`);
 console.log(`Health check: http://localhost:${PORT}/health`);

@@ -11,7 +11,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['src/**/*.{spec,test}.ts', 'test/**/*.{spec,test}.ts'],
-    exclude: ['**/node_modules/**'],
+    // *.bun.test.ts need bun:sqlite and run under bun test (package.json "test").
+    exclude: ['**/node_modules/**', '**/*.bun.test.ts'],
     setupFiles: ['./test/setup/loadEnv.ts'],
     environment: 'node',
     // The live integration suite talks to real services; give it room.

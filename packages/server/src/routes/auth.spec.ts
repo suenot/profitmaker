@@ -6,17 +6,20 @@ const mocks = vi.hoisted(() => {
     rows: [] as Array<Record<string, unknown>>,
     verifyPassword: vi.fn(),
     createSession: vi.fn(),
-    createDefaultDashboard: vi.fn(),
-    transaction: vi.fn(),
+    register: vi.fn(),
   };
 });
 
-vi.mock('../db', () => ({
-  db: {
-    select: () => ({ from: () => ({ where: () => ({ limit: async () => mocks.rows }) }) }),
-    transaction: (fn: (tx: unknown) => Promise<unknown>) => mocks.transaction(fn),
-  },
-}));
+vi.mock('../db', async () => {
+  const { UniqueViolation } = await import('../db/repositories');
+  return {
+    UniqueViolation,
+    repos: {
+      users: { findByEmail: async () => mocks.rows[0] ?? null },
+      register: (...args: unknown[]) => mocks.register(...args),
+    },
+  };
+});
 
 vi.mock('../services/auth', () => ({
   hashPassword: vi.fn(async () => 'hash'),
@@ -24,10 +27,9 @@ vi.mock('../services/auth', () => ({
   createSession: (...args: unknown[]) => mocks.createSession(...args),
   validateSession: vi.fn(),
   deleteSession: vi.fn(),
-}));
-
-vi.mock('../services/defaultDashboard', () => ({
-  createDefaultDashboard: (...args: unknown[]) => mocks.createDefaultDashboard(...args),
+  generateToken: () => 'session-token',
+  hashSessionToken: (token: string) => `hashed:${token}`,
+  sessionExpiry: () => new Date('2027-01-18T00:00:00Z'),
 }));
 
 const { authRoutes } = await import('./auth');
@@ -92,9 +94,6 @@ describe('POST /api/auth/login throttle', () => {
 
 describe('POST /api/auth/register provisioning (#92)', () => {
   const NEW_USER = { id: 'u2', email: 'new@example.com', name: null };
-  const tx = {
-    insert: () => ({ values: () => ({ returning: async () => [NEW_USER] }) }),
-  };
 
   function register(email = 'New@Example.com') {
     return authRoutes.handle(
@@ -108,30 +107,31 @@ describe('POST /api/auth/register provisioning (#92)', () => {
 
   beforeEach(() => {
     mocks.rows = [];
-    mocks.createDefaultDashboard.mockReset();
-    mocks.createDefaultDashboard.mockResolvedValue({});
-    mocks.transaction.mockReset();
-    mocks.transaction.mockImplementation(async (fn: (t: unknown) => Promise<unknown>) => fn(tx));
+    mocks.register.mockReset();
+    mocks.register.mockResolvedValue(NEW_USER);
   });
 
-  it('creates the user, session and workspace inside one transaction', async () => {
+  it('creates the user, session and workspace in one repository call (one transaction)', async () => {
     const res = await register();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ user: NEW_USER, token: 'session-token' });
-    expect(mocks.transaction).toHaveBeenCalledTimes(1);
-    expect(mocks.createSession).toHaveBeenCalledWith(tx, 'u2');
-    expect(mocks.createDefaultDashboard).toHaveBeenCalledWith('u2', tx);
+    expect(mocks.register).toHaveBeenCalledTimes(1);
+    const [user, session, workspace] = mocks.register.mock.calls[0]!;
+    expect(user).toEqual({ email: 'new@example.com', passwordHash: 'hash', name: null });
+    expect(session).toEqual({ token: 'hashed:session-token', expiresAt: new Date('2027-01-18T00:00:00Z') });
+    expect(workspace('u2').provider.id).toBe('primary-server-u2');
   });
 
   it('fails the request when provisioning fails, so the transaction rolls back', async () => {
-    mocks.createDefaultDashboard.mockRejectedValue(new Error('insert widgets failed'));
+    mocks.register.mockRejectedValue(new Error('insert widgets failed'));
     const res = await register();
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json().catch(() => ({})))).not.toContain('session-token');
   });
 
   it('answers 409 when a concurrent registration wins the unique index', async () => {
-    mocks.transaction.mockRejectedValue(Object.assign(new Error('Failed query'), { cause: { code: '23505' } }));
+    const { UniqueViolation } = await import('../db/repositories');
+    mocks.register.mockRejectedValue(new UniqueViolation());
     const res = await register();
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'Email already registered' });

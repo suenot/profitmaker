@@ -1,4 +1,3 @@
-import { db } from '../db';
 import { validateSession } from '../services/auth';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getSsoUserFromToken, verifySsoToken } from '../services/ssoAuth';
@@ -21,7 +20,7 @@ export const getUserFromRequest = async (request: Request): Promise<AuthUser | n
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return null;
   if (matchesApiToken(token)) return await getBootstrapUser();
-  const session = await validateSession(db, token);
+  const session = await validateSession(token);
   if (session) return session;
   return await getSsoUserFromToken(token);
 };

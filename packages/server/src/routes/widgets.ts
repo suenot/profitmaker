@@ -1,16 +1,10 @@
 import { Elysia, t } from 'elysia';
-import { eq, and, inArray, sql } from 'drizzle-orm';
-import { db } from '../db';
-import { dashboards, widgets } from '../db/schema/dashboards';
+import { repos } from '../db';
 import { getUserFromRequest } from '../middleware/requireUser';
 import { emitStateChanged, clientIdFromRequest } from '../services/stateEvents';
 
 // Helper: verify dashboard belongs to user
-const verifyDashboardOwner = async (dashboardId: string, userId: string) => {
-  const [dash] = await db.select({ id: dashboards.id }).from(dashboards)
-    .where(and(eq(dashboards.id, dashboardId), eq(dashboards.userId, userId)));
-  return !!dash;
-};
+const verifyDashboardOwner = (dashboardId: string, userId: string) => repos.dashboards.owns(userId, dashboardId);
 
 // #95: a batch is one dashboard's drag/resize burst; far more than any layout
 // holds, and small enough that one request stays one cheap UPDATE.
@@ -26,8 +20,7 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
     if (!await verifyDashboardOwner(params.dashboardId, user.id)) {
       set.status = 403; return { error: 'Not your dashboard' };
     }
-    const rows = await db.select().from(widgets).where(eq(widgets.dashboardId, params.dashboardId));
-    return { success: true, data: rows };
+    return { success: true, data: await repos.widgets.list(params.dashboardId) };
   })
 
   // Create widget
@@ -37,7 +30,7 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
     if (!await verifyDashboardOwner(body.dashboardId, user.id)) {
       set.status = 403; return { error: 'Not your dashboard' };
     }
-    const [widget] = await db.insert(widgets).values({
+    const widget = await repos.widgets.create({
       dashboardId: body.dashboardId,
       type: body.type,
       defaultTitle: body.defaultTitle || body.type,
@@ -48,7 +41,7 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
       showGroupSelector: body.showGroupSelector ?? true,
       isVisible: body.isVisible ?? true,
       isMinimized: false,
-    }).returning();
+    });
     emitStateChanged({ userId: user.id, domain: 'widget', action: 'created', id: widget.id, data: widget, origin: clientIdFromRequest(request) });
     return { success: true, data: widget };
   }, {
@@ -70,15 +63,13 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
     // First get the widget to check ownership
-    const [existing] = await db.select().from(widgets).where(eq(widgets.id, params.id));
+    const existing = await repos.widgets.get(params.id);
     if (!existing) { set.status = 404; return { error: 'Widget not found' }; }
     if (!await verifyDashboardOwner(existing.dashboardId, user.id)) {
       set.status = 403; return { error: 'Not your widget' };
     }
-    const [widget] = await db.update(widgets)
-      .set({ ...body, updatedAt: new Date() })
-      .where(eq(widgets.id, params.id))
-      .returning();
+    const widget = await repos.widgets.update(params.id, body);
+    if (!widget) { set.status = 404; return { error: 'Widget not found' }; }
     emitStateChanged({ userId: user.id, domain: 'widget', action: 'updated', id: widget.id, data: widget, origin: clientIdFromRequest(request) });
     return { success: true, data: widget };
   }, {
@@ -108,17 +99,11 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
 
     // #95: one ownership query and one UPDATE for the whole batch. Unknown and
     // foreign ids are skipped silently, as before.
-    const owned = await db.select({ id: widgets.id }).from(widgets)
-      .innerJoin(dashboards, eq(widgets.dashboardId, dashboards.id))
-      .where(and(inArray(widgets.id, [...positions.keys()]), eq(dashboards.userId, user.id)));
-    if (owned.length === 0) return { success: true, data: [] };
+    const ids = await repos.widgets.ownedIds(user.id, [...positions.keys()]);
+    if (ids.length === 0) return { success: true, data: [] };
 
-    const ids = owned.map((row) => row.id);
     const byId = Object.fromEntries(ids.map((id) => [id, positions.get(id.toLowerCase())]));
-    const results = await db.update(widgets)
-      .set({ position: sql`(${JSON.stringify(byId)}::jsonb -> (${widgets.id}::text))`, updatedAt: new Date() })
-      .where(inArray(widgets.id, ids))
-      .returning();
+    const results = await repos.widgets.setPositions(byId);
     const origin = clientIdFromRequest(request);
     for (const updated of results) {
       emitStateChanged({ userId: user.id, domain: 'widget', action: 'updated', id: updated.id, data: updated, origin });
@@ -134,12 +119,12 @@ export const widgetRoutes = new Elysia({ prefix: '/api/widgets' })
   .delete('/:id', async ({ params, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
-    const [existing] = await db.select().from(widgets).where(eq(widgets.id, params.id));
+    const existing = await repos.widgets.get(params.id);
     if (!existing) { set.status = 404; return { error: 'Widget not found' }; }
     if (!await verifyDashboardOwner(existing.dashboardId, user.id)) {
       set.status = 403; return { error: 'Not your widget' };
     }
-    await db.delete(widgets).where(eq(widgets.id, params.id));
+    await repos.widgets.delete(params.id);
     emitStateChanged({ userId: user.id, domain: 'widget', action: 'deleted', id: existing.id, data: existing, origin: clientIdFromRequest(request) });
     return { success: true };
   });

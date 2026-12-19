@@ -1,7 +1,5 @@
 import { Elysia, t } from 'elysia';
-import { eq, and } from 'drizzle-orm';
-import { db } from '../db';
-import { dataProviders } from '../db/schema/providers';
+import { repos } from '../db';
 import { getUserFromRequest } from '../middleware/requireUser';
 import { emitStateChanged, clientIdFromRequest } from '../services/stateEvents';
 import { providerRegistry } from '../providers';
@@ -18,15 +16,14 @@ export const providerRoutes = new Elysia({ prefix: '/api/providers' })
   .get('/', async ({ request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
-    const rows = await db.select().from(dataProviders).where(eq(dataProviders.userId, user.id));
-    return { success: true, data: rows };
+    return { success: true, data: await repos.providers.list(user.id) };
   })
 
   // Create provider
   .post('/', async ({ body, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
-    const [provider] = await db.insert(dataProviders).values({
+    const provider = await repos.providers.create({
       id: body.id || crypto.randomUUID(),
       userId: user.id,
       name: body.name,
@@ -35,7 +32,7 @@ export const providerRoutes = new Elysia({ prefix: '/api/providers' })
       exchanges: body.exchanges || ['*'],
       priority: body.priority ?? 100,
       config: body.config || {},
-    }).returning();
+    });
     emitStateChanged({ userId: user.id, domain: 'provider', action: 'created', id: provider.id, data: provider, origin: clientIdFromRequest(request) });
     return { success: true, data: provider };
   }, {
@@ -54,10 +51,7 @@ export const providerRoutes = new Elysia({ prefix: '/api/providers' })
   .put('/:id', async ({ params, body, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
-    const [provider] = await db.update(dataProviders)
-      .set({ ...body, updatedAt: new Date() })
-      .where(and(eq(dataProviders.id, params.id), eq(dataProviders.userId, user.id)))
-      .returning();
+    const provider = await repos.providers.update(user.id, params.id, body);
     if (!provider) { set.status = 404; return { error: 'Provider not found' }; }
     emitStateChanged({ userId: user.id, domain: 'provider', action: 'updated', id: provider.id, data: provider, origin: clientIdFromRequest(request) });
     return { success: true, data: provider };
@@ -76,9 +70,7 @@ export const providerRoutes = new Elysia({ prefix: '/api/providers' })
   .delete('/:id', async ({ params, request, set }) => {
     const user = await getUserFromRequest(request);
     if (!user) { set.status = 401; return { error: 'Authentication required' }; }
-    const [provider] = await db.delete(dataProviders)
-      .where(and(eq(dataProviders.id, params.id), eq(dataProviders.userId, user.id)))
-      .returning();
+    const provider = await repos.providers.delete(user.id, params.id);
     if (!provider) { set.status = 404; return { error: 'Provider not found' }; }
     emitStateChanged({ userId: user.id, domain: 'provider', action: 'deleted', id: provider.id, data: provider, origin: clientIdFromRequest(request) });
     return { success: true };

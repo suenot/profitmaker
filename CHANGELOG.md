@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.19.0] - 2026-12-19
+
+### Added
+- SQLite storage beside Postgres (#218), for the local install. `DATABASE_URL=file:<path>` stores everything in one SQLite file; with no URL, `PROFITMAKER_MODE=local` uses `$PROFITMAKER_HOME/data/profitmaker.sqlite` (default `~/.profitmaker`). The server creates and migrates the file at start, so it no longer needs Postgres to run. The whole browser suite passes on SQLite (`bun run e2e -- --sqlite`).
+- `docs/storage.md`: how the database is chosen, what differs between the dialects, and how to change the schema.
+
+### Changed
+- Routes and services read and write through repositories instead of building SQL, so they do not know which database is underneath. One implementation serves both dialects and passes the same contract tests on SQLite and on Postgres; a test fails when the two schemas drift apart. Postgres keeps its migrations, its single-statement batch writes (#95) and its registration transaction (#92).
+
 ## [3.18.0] - 2026-12-19
 
 ### Added

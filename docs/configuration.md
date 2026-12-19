@@ -8,7 +8,8 @@ same variables with comments.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DATABASE_URL` | none, required | PostgreSQL connection string. The server does not start without it. |
+| `DATABASE_URL` | none | Postgres (`postgres://...`, hosted and self-hosted servers) or a SQLite file (`file:<path>`). Unset: `PROFITMAKER_MODE=local` uses SQLite at `$PROFITMAKER_HOME/data/profitmaker.sqlite`; any other mode stops the start. |
+| `PROFITMAKER_HOME` | `~/.profitmaker` | Where the local install keeps the owner's data; the SQLite file lives in its `data/` folder. |
 | `PORT` | `3001` | HTTP port. Socket.IO listens on `PORT + 1`. |
 | `LISTEN_HOST` | every interface | Address both ports listen on. Set `127.0.0.1` to keep the server off the network, for example behind a reverse proxy on the same host. |
 | `API_TOKEN` | empty (off) | Static bearer token for scripts, agents and a self-hosted browser. It maps to the bootstrap user. Empty means token access is off, not that some default works. |

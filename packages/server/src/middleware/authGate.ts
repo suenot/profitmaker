@@ -1,4 +1,3 @@
-import { db } from '../db';
 import { validateSession } from '../services/auth';
 import { matchesApiToken } from '../services/apiToken';
 import { getSsoUserFromToken } from '../services/ssoAuth';
@@ -49,7 +48,7 @@ export async function authGate({
   // link), so authUserId is minted as null — same semantics as the socket
   // path's billing user. It carries no roles either: roles exist only on the
   // SSO path, where the verified JWT asserts them.
-  const user = await validateSession(db, token);
+  const user = await validateSession(token);
   if (user) {
     recordRequestIdentity(request, { userId: user.id, authUserId: null, roles: null });
     return;

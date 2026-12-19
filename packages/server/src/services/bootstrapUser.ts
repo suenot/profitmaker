@@ -1,6 +1,4 @@
-import { eq } from 'drizzle-orm';
-import { db } from '../db';
-import { users } from '../db/schema/users';
+import { repos } from '../db';
 import { hashPassword } from './auth';
 
 const BOOTSTRAP_EMAIL = 'default@local';
@@ -21,12 +19,7 @@ export async function getBootstrapUser(): Promise<{ id: string; email: string; n
     return { id: cachedBootstrapUserId, email: BOOTSTRAP_EMAIL, name: 'Default' };
   }
 
-  const [existing] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, BOOTSTRAP_EMAIL))
-    .limit(1);
-
+  const existing = await repos.users.findByEmail(BOOTSTRAP_EMAIL);
   if (existing) {
     cachedBootstrapUserId = existing.id;
     return { id: existing.id, email: BOOTSTRAP_EMAIL, name: 'Default' };
@@ -35,23 +28,15 @@ export async function getBootstrapUser(): Promise<{ id: string; email: string; n
   // The password hash is never used for login (there is no password to enter),
   // but the column is NOT NULL, so we store a hash of a random secret.
   const passwordHash = await hashPassword(crypto.randomUUID());
-  const [created] = await db
-    .insert(users)
-    .values({ email: BOOTSTRAP_EMAIL, passwordHash, name: 'Default' })
-    .onConflictDoNothing()
-    .returning({ id: users.id });
-
+  const created = await repos.users.createIfAbsent({ email: BOOTSTRAP_EMAIL, passwordHash, name: 'Default' });
   if (created) {
     cachedBootstrapUserId = created.id;
     return { id: created.id, email: BOOTSTRAP_EMAIL, name: 'Default' };
   }
 
   // Lost an insert race with a concurrent request — read the winner back.
-  const [winner] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, BOOTSTRAP_EMAIL))
-    .limit(1);
+  const winner = await repos.users.findByEmail(BOOTSTRAP_EMAIL);
+  if (!winner) throw new Error('bootstrap user vanished after an insert conflict');
   cachedBootstrapUserId = winner.id;
   return { id: winner.id, email: BOOTSTRAP_EMAIL, name: 'Default' };
 }

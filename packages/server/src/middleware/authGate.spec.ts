@@ -23,7 +23,7 @@ vi.mock('../services/apiToken', () => ({
   matchesApiToken: (...args: unknown[]) => apiTokenMock(...args),
 }));
 
-vi.mock('../db', () => ({ db: { tag: 'mock-db' } }));
+vi.mock('../db', () => ({ repos: {} }));
 
 const { authGate } = await import('./authGate');
 const { peekRequestIdentity } = await import('../modules/requestIdentity');
@@ -95,7 +95,7 @@ describe('local session token', () => {
     });
     expect(result).toBeUndefined();
     expect(set.status).toBeUndefined();
-    expect(validateSessionMock).toHaveBeenCalledWith(expect.anything(), 'session-token');
+    expect(validateSessionMock).toHaveBeenCalledWith('session-token');
     // A local session has no auth-service roles — null, never absent.
     expect(peekRequestIdentity(request)).toEqual({ userId: 'u-1', authUserId: null, roles: null });
   });
