@@ -6,7 +6,8 @@ export type DemoErrorName =
   | 'InsufficientFunds'
   | 'InvalidOrder'
   | 'OrderNotFound'
-  | 'NotSupported';
+  | 'NotSupported'
+  | 'OperationRejected';
 
 /** An error named like the ccxt class it stands for, so callers handle it the same way. */
 export class DemoExchangeError extends Error {

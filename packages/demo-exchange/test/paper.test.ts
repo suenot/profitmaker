@@ -160,7 +160,8 @@ describe('seeded history', () => {
     for (const days of [0, 1, 30]) {
       test('seed ' + seed + ', day +' + days, () => {
         const at = NOW + days * US_PER_DAY;
-        const open = () => new DemoVenue({ seed, clock: frozenClock(at) }).account('binance', 'k');
+        // Fixed ids: by default they count from the wall clock.
+        const open = () => new DemoVenue({ seed, clock: frozenClock(at), idBase: ID_BASE }).account('binance', 'k');
         const account = open();
         const ledger = account.ledger();
         expect(open().ledger()).toEqual(ledger);
@@ -202,6 +203,8 @@ describe('venue', () => {
     expect(() => new DemoVenue({ seed: 1.5 })).toThrow(RangeError);
     expect(() => new DemoVenue({ seed: 2 ** 32 })).toThrow(RangeError);
     expect(() => new DemoVenue({ maxAccounts: 0 })).toThrow(RangeError);
+    expect(() => new DemoVenue({ idBase: -1 })).toThrow(RangeError);
+    expect(() => new DemoVenue({ idBase: 1.5 })).toThrow(RangeError);
     expectError(() => new DemoVenue().marketData('bad id!'), 'BadRequest');
   });
 
@@ -214,6 +217,17 @@ describe('venue', () => {
     expect(venue.account('binance', 'a')).toBe(a);
     expect(venue.account('binance', 'b')).not.toBe(b);
   });
+
+  test('findAccount finds a held account, keeps it recently used and never opens one', () => {
+    const venue = new DemoVenue({ clock: frozenClock(NOW), history: false, maxAccounts: 2 });
+    expect(venue.findAccount('binance', 'a')).toBeUndefined();
+    const a = venue.account('binance', 'a');
+    venue.account('binance', 'b');
+    expect(venue.findAccount(' Binance ', 'a')).toBe(a);
+    venue.account('binance', 'c');
+    expect(venue.findAccount('binance', 'a')).toBe(a);
+    expect(venue.findAccount('binance', 'b')).toBeUndefined();
+  });
 });
 
 describe('ids', () => {
@@ -223,7 +237,7 @@ describe('ids', () => {
   };
 
   test('accounts of one venue never share ids, and a dropped account comes back with new ones', () => {
-    const venue = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false, maxAccounts: 1 });
+    const venue = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false, maxAccounts: 1, idBase: ID_BASE });
     const a = venue.account('binance', 'a');
     const first = buy(a);
     expect(first).toBeGreaterThan(ID_BASE);
@@ -239,6 +253,17 @@ describe('ids', () => {
     const before = (Date.now() - 60_000) * 1000;
     const account = new DemoVenue({ seed: 7, history: false }).account('binance', 'a');
     expect(Number(account.deposit('spot', 'USDT', 1_000).id)).toBeGreaterThan(before);
+  });
+
+  test('a frozen market clock still counts ids from the wall clock, so a restart never repeats them', async () => {
+    const run = () => {
+      const account = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false }).account('binance', 'a');
+      return [buy(account), buy(account), buy(account)];
+    };
+    const before = run();
+    await Bun.sleep(2);
+    const after = run();
+    expect(Math.min(...after)).toBeGreaterThan(Math.max(...before));
   });
 });
 
@@ -427,6 +452,24 @@ describe('bounded state', () => {
     expect(account.myTrades().at(-1)!.orderId).toBe(orders.at(-1)!.id);
     expect(account.ledger()).toHaveLength(MAX_HISTORY);
     expect(account.transfers()).toHaveLength(MAX_HISTORY);
+  });
+
+  test('an order placed long ago stays readable once it closes; the order that closed first goes', () => {
+    const account = make();
+    account.deposit('spot', 'USDT', 10_000_000);
+    const market = account.data.market(SPOT);
+    const low = snap(account.data.bestPrices(market, NOW).bid * 0.5, market.priceDecimals, 'floor');
+    const resting = account.createOrder({ symbol: SPOT, type: 'limit', side: 'buy', amount: 0.01, price: low });
+    const first = account.createOrder({ symbol: SPOT, type: 'market', side: 'buy', amount: 0.01 });
+    for (let i = 1; i < MAX_HISTORY; i++) {
+      account.createOrder({ symbol: SPOT, type: 'market', side: i % 2 === 0 ? 'buy' : 'sell', amount: 0.01 });
+    }
+    account.cancelOrder(resting.id);
+    expect(account.order(resting.id).status).toBe('canceled');
+    expectError(() => account.order(first.id), 'OrderNotFound');
+    const orders = account.orders();
+    expect(orders).toHaveLength(MAX_HISTORY);
+    expect(orders[0]!.id).toBe(resting.id);
   });
 
   test('an account holds at most MAX_OPEN_ORDERS resting orders', () => {

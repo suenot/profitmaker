@@ -10,6 +10,7 @@ import {
   WATCH_INTERVAL_MS,
   type DemoSleep,
 } from './demoProvider';
+import { withCentralAccount } from './centralAccount';
 import { BUILTIN_PROVIDER_PRIORITY } from './registry';
 
 /**
@@ -197,6 +198,22 @@ describe('demo paper trading', () => {
     expect(await btcTotal({ exchangeId: 'binance', apiKey: 'carol' })).toBe(before);
   });
 
+  it('names a paper account by its central account id, apart from the same keys sent inline', async () => {
+    const factory = frozenFactory();
+    const btcTotal = async (config: ProviderRequestConfig) => ((await factory.create(config).fetchBalance()) as any).BTC?.total ?? 0;
+    const readKeys: ProviderRequestConfig = { exchangeId: 'binance', apiKey: 'dave-read', secret: 'r' };
+    const tradeKeys: ProviderRequestConfig = { exchangeId: 'binance', apiKey: 'dave-trade', secret: 't' };
+    const before = await btcTotal(withCentralAccount(readKeys, 'acc-1'));
+    await trading(factory.create(withCentralAccount(tradeKeys, 'acc-1'))).createOrder('BTC/USDT', 'market', 'buy', 0.01);
+    // The read keys of the same central account see the trade.
+    expect(await btcTotal(withCentralAccount(readKeys, 'acc-1'))).toBeCloseTo(before + 0.01, 8);
+    // The same keys sent inline, another central account, or a JSON copy of the config
+    // (the mark does not survive it) reach other paper accounts.
+    expect(await btcTotal(tradeKeys)).toBe(before);
+    expect(await btcTotal(withCentralAccount(tradeKeys, 'acc-2'))).toBe(before);
+    expect(await btcTotal(JSON.parse(JSON.stringify(withCentralAccount(tradeKeys, 'acc-1'))))).toBe(before);
+  });
+
   it('places, lists and cancels limit orders with their options', async () => {
     const instance = frozenFactory().create(SPOT);
     const ticker: any = await instance.fetchTicker('BTC/USDT');
@@ -268,6 +285,22 @@ describe('demo paper trading', () => {
     expect(await t.fetchLeverages(['BTC/USDT:USDT'])).toEqual([
       { symbol: 'BTC/USDT:USDT', leverage: 10, longLeverage: 10, shortLeverage: 10, marginMode: 'cross', source: 'fetchLeverages' },
     ]);
+  });
+
+  it('refuses the rest of a request once its paper account is dropped', async () => {
+    const factory = createDemoProviderFactory({ clock: frozenClock(T0), maxAccounts: 1 });
+    const instance = factory.create(SWAP);
+    expect(await trading(instance).setLeverage(5, 'BTC/USDT:USDT')).toMatchObject({ success: true });
+    // Another account opens; the venue holds one, so it drops the first.
+    await factory.create({ exchangeId: 'binance', apiKey: 'bob', marketType: 'swap' }).fetchBalance();
+    expect(await trading(instance).setLeverage(7, 'ETH/USDT:USDT')).toMatchObject({
+      success: false,
+      message: expect.stringContaining('reset'),
+    });
+    await expect(instance.fetchBalance()).rejects.toMatchObject({ name: 'OperationRejected' });
+    // The refused change reached neither account; a new request gets the fresh account.
+    const fresh = await trading(factory.create(SWAP)).fetchLeverages(['ETH/USDT:USDT']);
+    expect(fresh[0]?.leverage).not.toBe(7);
   });
 
   it('lists leverage markets by type', async () => {

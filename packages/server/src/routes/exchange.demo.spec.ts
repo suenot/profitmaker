@@ -6,11 +6,23 @@ import { describe, expect, it, vi } from 'vitest';
  * errors map to the same HTTP statuses.
  */
 
+const ssoMock = vi.fn(async (): Promise<{ ssoUserId: string } | null> => null);
 vi.mock('../middleware/requireUser', () => ({
-  getSsoContextFromRequest: async () => null,
+  getSsoContextFromRequest: () => ssoMock(),
   getBearerToken: () => null,
   getUserFromRequest: async () => null,
 }));
+
+// A central account hands out different keys for reading and for trading.
+const fetchCredsMock = vi.fn(async (args: { want?: string }) =>
+  args.want === 'trade'
+    ? { apiKey: 'acc-trade-key', secret: 'acc-trade-secret' }
+    : { apiKey: 'acc-read-key', secret: 'acc-read-secret' },
+);
+vi.mock('../services/authAccounts', async (orig) => {
+  const actual = await orig<typeof import('../services/authAccounts')>();
+  return { ...actual, fetchCredentials: (args: { want?: string }) => fetchCredsMock(args) };
+});
 
 vi.mock('../services/egressIp', () => ({
   getCachedEgressIp: () => null,
@@ -82,6 +94,22 @@ describe('/api/exchange on the demo provider (#201)', () => {
     expect(ok.json).toMatchObject({ success: true, provider: 'demo', data: { status: 'ok', code: 'USDT', amount: 10 } });
     const bad = await post('transfer', { config: PAPER, code: 'USDT', amount: 10, fromAccount: 'spot', toAccount: 'margin' });
     expect(bad.status).toBe(400);
+  });
+
+  it('keeps one paper account per central account, apart from its keys sent inline', async () => {
+    ssoMock.mockResolvedValue({ ssoUserId: 'demo-user' });
+    try {
+      const btc = async (body: object) => (await post('fetchBalance', body)).json.data.BTC.total as number;
+      const central = { accountId: 'acc-1', exchange: 'binance' };
+      const before = await btc(central);
+      const order = await post('createOrder', { ...central, symbol: 'BTC/USDT', type: 'market', side: 'buy', amount: 0.01 });
+      expect(order.status).toBe(200);
+      expect(await btc(central)).toBeCloseTo(before + 0.01, 8);
+      expect(await btc({ config: { exchangeId: 'binance', apiKey: 'acc-trade-key', secret: 'acc-trade-secret' } })).toBe(before);
+      expect(fetchCredsMock).toHaveBeenCalledWith(expect.objectContaining({ want: 'trade' }));
+    } finally {
+      ssoMock.mockResolvedValue(null);
+    }
   });
 
   it('sets leverage to the market cap with "max"', async () => {

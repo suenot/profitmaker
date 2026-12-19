@@ -55,6 +55,7 @@ import {
 } from '@profitmaker/demo-exchange';
 import { BUILTIN_PROVIDER_PRIORITY } from './registry';
 import { validateTransfer } from './transfers';
+import { centralAccountOf } from './centralAccount';
 
 export const DEMO_PROVIDER_ID = 'demo';
 
@@ -158,6 +159,8 @@ export interface DemoProviderOptions {
   clock?: DemoClock;
   /** Seed of the invented market, an integer from 0 to 4294967295; the venue default otherwise. */
   seed?: number;
+  /** Paper accounts kept in memory, the least recently used dropped first; the venue default otherwise. */
+  maxAccounts?: number;
   /** Stream pacing; tests inject a fake one. */
   sleep?: DemoSleep;
 }
@@ -175,6 +178,7 @@ export function createDemoProviderFactory(options: DemoProviderOptions = {}): De
   const venue = new DemoVenue({
     clock: options.clock ?? realClock(),
     ...(options.seed === undefined ? {} : { seed: options.seed }),
+    ...(options.maxAccounts === undefined ? {} : { maxAccounts: options.maxAccounts }),
   });
   const sleep = options.sleep ?? abortableSleep;
   return {
@@ -196,14 +200,38 @@ interface StreamState {
   balance?: string;
 }
 
+/**
+ * The name of a paper account. A config resolved from a central account (`accountId`) is
+ * named by that id, so the read and trade keys of the account reach one paper account.
+ * Inline keys name their own accounts by the key, secret and passphrase together; the two
+ * kinds never share an account. The venue hashes the name and never keeps it.
+ */
+function paperIdentity(config: ProviderRequestConfig): string {
+  const central = centralAccountOf(config);
+  return JSON.stringify(
+    central === undefined ? ['inline', config.apiKey ?? '', config.secret ?? '', config.password ?? ''] : ['central', central],
+  );
+}
+
 function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: ProviderRequestConfig): ServerProviderInstance {
   const data = venue.marketData(config.exchangeId);
   const wallet: WalletId = DERIVATIVE_MARKET_TYPES.has((config.marketType ?? '').trim().toLowerCase()) ? 'future' : 'spot';
   const scope: OrderScope = wallet === 'future' ? 'derivatives' : 'spot';
-  // The key, secret and passphrase only name a paper account and are hashed by the
-  // venue, never kept. Callers without them share one paper account per exchange.
-  const account = (): PaperAccount =>
-    venue.account(config.exchangeId, JSON.stringify([config.apiKey ?? '', config.secret ?? '', config.password ?? '']));
+  // Callers without keys or an account id share one paper account per exchange.
+  const identity = paperIdentity(config);
+  // A stream follows whichever paper account the venue holds now.
+  const currentAccount = (): PaperAccount => venue.account(config.exchangeId, identity);
+  // A request keeps the paper account it started on. If the venue drops that account
+  // mid-request (a long leverage batch on a busy server), the rest of the request is
+  // refused instead of writing to the fresh account that replaced it.
+  let bound: PaperAccount | undefined;
+  const account = (): PaperAccount => {
+    if (bound === undefined) return (bound = currentAccount());
+    if (venue.findAccount(config.exchangeId, identity) !== bound) {
+      throw new DemoExchangeError('OperationRejected', 'the paper account was reset during this request; repeat the request');
+    }
+    return bound;
+  };
   const lifetime = new AbortController();
   const streams = new Map<string, StreamState>();
 
@@ -239,7 +267,7 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
   const nextBalance = async (state: StreamState): Promise<unknown> => {
     for (;;) {
       const now = data.nowUs();
-      const balance = account().balance(wallet, now);
+      const balance = currentAccount().balance(wallet, now);
       const fingerprint = JSON.stringify(balance);
       if (fingerprint !== state.balance) {
         state.balance = fingerprint;

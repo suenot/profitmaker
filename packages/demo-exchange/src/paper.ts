@@ -290,15 +290,17 @@ const CURRENCY_CODE = /^[A-Z0-9]{1,20}$/;
  * A contract fill that opens or grows exposure must leave the free collateral of its settle
  * currency at zero or more. A fill that only reduces a position always goes through: there
  * are no liquidations, so a losing position can take the wallet below zero.
- * An account keeps its last MAX_HISTORY closed orders, trades, ledger entries and transfers,
- * holds at most MAX_OPEN_ORDERS resting orders and uses at most MAX_SYMBOLS symbols, so a busy
- * account stays bounded in memory.
+ * An account keeps the MAX_HISTORY orders that closed last and its last MAX_HISTORY trades, ledger
+ * entries and transfers, holds at most MAX_OPEN_ORDERS resting orders and uses at most MAX_SYMBOLS
+ * symbols, so a busy account stays bounded in memory.
  */
 export class PaperAccount {
   private readonly holdings = new Map<WalletId, Map<string, Holding>>();
   private readonly orderStates: OrderState[] = [];
   private readonly orderById = new Map<string, OrderState>();
   private readonly resting = new Set<OrderState>();
+  /** Closed and canceled orders in the order they closed; the first ones are dropped past MAX_HISTORY. */
+  private readonly closedStates = new Set<OrderState>();
   private readonly contractBySymbol = new Map<string, boolean>();
   private readonly fills: PaperTrade[] = [];
   private readonly entries: LedgerEntry[] = [];
@@ -715,6 +717,7 @@ export class PaperAccount {
       order.remaining = 0;
       order.status = 'closed';
       this.resting.delete(state);
+      this.closedStates.add(state);
     }
     const trade: PaperTrade = {
       id,
@@ -826,16 +829,19 @@ export class PaperAccount {
     this.orderById.set(state.order.id, state);
     this.contractBySymbol.set(state.market.symbol, state.market.contract);
     if (state.order.status === 'open') this.resting.add(state);
+    else this.closedStates.add(state);
     this.symbols.add(state.market.symbol);
     this.pruneOrders();
   }
 
-  /** Drops the oldest closed orders past MAX_HISTORY; open orders always stay. */
+  /** Drops the orders that closed first once more than MAX_HISTORY are closed; open orders always stay. */
   private pruneOrders(): void {
-    for (let excess = this.orderStates.length - this.resting.size - MAX_HISTORY; excess > 0; excess--) {
-      const i = this.orderStates.findIndex((s) => s.order.status !== 'open');
-      if (i < 0) return;
-      this.orderById.delete(this.orderStates.splice(i, 1)[0]!.order.id);
+    for (const state of this.closedStates) {
+      if (this.closedStates.size <= MAX_HISTORY) return;
+      this.closedStates.delete(state);
+      this.orderById.delete(state.order.id);
+      const i = this.orderStates.indexOf(state);
+      if (i >= 0) this.orderStates.splice(i, 1);
     }
   }
 
@@ -849,6 +855,7 @@ export class PaperAccount {
   private close(state: OrderState, status: 'closed' | 'canceled', tUs: number): void {
     this.release(state);
     this.resting.delete(state);
+    this.closedStates.add(state);
     state.order.status = status;
     state.order.lastUpdateTsUs = tUs;
     this.pruneOrders();

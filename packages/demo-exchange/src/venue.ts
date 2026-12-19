@@ -19,6 +19,11 @@ export interface DemoVenueOptions {
   maxAccounts?: number;
   /** Start new accounts with two weeks of invented history. Default true. */
   history?: boolean;
+  /**
+   * The last id before the first one handed out. Default: the wall clock at start in µs, whatever
+   * the market clock says, so a restarted venue does not repeat ids. Tests pass ID_BASE for fixed ids.
+   */
+  idBase?: number;
 }
 
 /** The invented exchange: market data per exchange id and paper accounts per credential. */
@@ -46,14 +51,19 @@ export class DemoVenue {
     if (!Number.isInteger(maxAccounts) || maxAccounts < 1) {
       throw new RangeError(`maxAccounts must be a whole number of at least 1, got ${maxAccounts}`);
     }
+    const idBase = options.idBase ?? Math.max(ID_BASE, realClock().nowUs());
+    if (!Number.isSafeInteger(idBase) || idBase < 0) {
+      throw new RangeError(`idBase must be a whole number of at least 0, got ${idBase}`);
+    }
     this.seed = seed;
     this.clock = options.clock ?? realClock();
     this.prices = new PriceModel(seed);
     this.maxAccounts = maxAccounts;
     this.history = options.history ?? true;
-    // A frozen clock starts ids at ID_BASE, so runs repeat. A live venue starts at the current µs,
-    // so ids do not repeat after a restart either (paper accounts live in memory only).
-    this.lastId = this.clock.frozen ? ID_BASE : Math.max(ID_BASE, this.clock.nowUs());
+    // Paper accounts live in memory only, so a restart opens them afresh. Ids count up from the
+    // wall clock at start, so ids of an earlier run come back only if it handed out more ids than
+    // µs passed between the two starts.
+    this.lastId = idBase;
   }
 
   nowUs(): number {
@@ -80,13 +90,9 @@ export class DemoVenue {
    */
   account(exchangeId: string, credential: string): PaperAccount {
     const id = exchangeKey(exchangeId);
-    const key = `${id}:${sha256Hex(String(credential))}`;
-    const known = this.accounts.get(key);
-    if (known !== undefined) {
-      this.accounts.delete(key);
-      this.accounts.set(key, known);
-      return known;
-    }
+    const key = accountKey(id, credential);
+    const known = this.touch(key);
+    if (known !== undefined) return known;
     const account = new PaperAccount(this.marketData(id), this.nextId);
     if (this.history) seedHistory(account, this.clock.nowUs());
     this.accounts.set(key, account);
@@ -97,6 +103,25 @@ export class DemoVenue {
     }
     return account;
   }
+
+  /** The paper account of one exchange id and credential if the venue still holds it; never opens one. */
+  findAccount(exchangeId: string, credential: string): PaperAccount | undefined {
+    return this.touch(accountKey(exchangeKey(exchangeId), credential));
+  }
+
+  /** A held account, moved to the most recently used end. */
+  private touch(key: string): PaperAccount | undefined {
+    const known = this.accounts.get(key);
+    if (known !== undefined) {
+      this.accounts.delete(key);
+      this.accounts.set(key, known);
+    }
+    return known;
+  }
+}
+
+function accountKey(exchangeId: string, credential: string): string {
+  return `${exchangeId}:${sha256Hex(String(credential))}`;
 }
 
 function exchangeKey(exchangeId: string): string {

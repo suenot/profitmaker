@@ -7,6 +7,7 @@ import type {
 } from '@profitmaker/types';
 import { validateTransfer } from '../providers/transfers';
 import { providerRegistry } from '../providers';
+import { withCentralAccount } from '../providers/centralAccount';
 import { getSsoContextFromRequest } from '../middleware/requireUser';
 import {
   fetchCredentials,
@@ -224,14 +225,18 @@ async function resolveAuthedConfig(
         want,
       });
       return {
-        config: {
-          // Trust only the server-fetched keys on the accountId path; `base`
-          // never carries inline secrets (routingConfig drops them).
-          ...base,
-          apiKey: creds.apiKey,
-          secret: creds.secret,
-          password: creds.password,
-        },
+        config: withCentralAccount(
+          {
+            // Trust only the server-fetched keys on the accountId path; `base`
+            // never carries inline secrets (routingConfig drops them).
+            ...base,
+            apiKey: creds.apiKey,
+            secret: creds.secret,
+            password: creds.password,
+          },
+          // Providers that keep their own accounts (the demo) name them by this id.
+          body.accountId,
+        ),
       };
     } catch (err) {
       if (err instanceof AuthAccountsError) {

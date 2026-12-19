@@ -98,10 +98,13 @@ exchange. `/health` reports
   Prices, books, trades and candles are pure functions of the seed and the time:
   the same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same
   answers on every run and every machine.
-- **Paper accounts.** One account per exchange id, API key, secret and
-  passphrase (`password`, when given). They only name the account: any
+- **Paper accounts.** A request with an `accountId` reaches the paper account
+  of that central account, whichever of its keys the auth service hands out for
+  reading or trading. Inline keys reach an account of their own, one per
+  exchange id, API key, secret and passphrase (`password`, when given): any
   non-empty `apiKey` and `secret` work (`demo`/`demo`), and the same values
-  reach the same account from every request. A new account starts with two weeks of invented history: deposits,
+  reach the same account from every request. The two kinds never share an
+  account, even with the same keys. A new account starts with two weeks of invented history: deposits,
   trades, a long BTC and a short ETH perpetual. Market orders fill at once at the
   best price; limit orders that do not cross rest until the invented price
   reaches them, then fill at their price. The price is checked on every whole
@@ -131,9 +134,15 @@ What the demo does not do:
   can go below zero.
 - Paper accounts live in memory, so a restart loses them. Past 1000 accounts
   the least recently used one is dropped; it comes back with fresh invented
-  history and new order ids.
-- A paper account keeps its last 500 closed orders, trades, ledger entries and
-  transfers; an older order answers `OrderNotFound`. It holds at most 200 open
+  history. A request whose account is dropped while it runs (a long leverage
+  batch on a busy server) refuses the rest of its work: the remaining symbols
+  answer "the paper account was reset during this request".
+- Ids of orders, trades, ledger entries and transfers count up from the
+  server's clock at start, so they differ on every run, even with
+  `PROFITMAKER_DEMO_NOW`, and a restarted server does not repeat them.
+- A paper account keeps the 500 orders that closed last and its last 500
+  trades, ledger entries and transfers; an order that closed earlier answers
+  `OrderNotFound`. It holds at most 200 open
   orders (one more is refused as `InvalidOrder`) and uses at most 200 symbols
   (an order or a leverage change on one more is refused as `BadRequest`).
 - No trigger orders: an order with stop, take-profit or trailing params is
@@ -145,7 +154,8 @@ What the demo does not do:
 - `GET /api/exchange/list` still lists the exchanges ccxt knows. It reads the
   installed ccxt package and makes no request.
 - A request with an `accountId` still fetches the stored keys from the auth
-  service; the demo uses them only to name the paper account.
+  service, so it needs `AUTH_INTERNAL_SECRET` and answers 503 without it. The
+  demo does not use those keys: the account id names the paper account.
 - `InsufficientFunds` and `InvalidOrder` answer HTTP 500 with a generic message,
   as they do on ccxt.
 - Module providers stay reachable by an explicit `providerId`, and module code

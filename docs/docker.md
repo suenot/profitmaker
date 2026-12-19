@@ -74,6 +74,14 @@ curl -s http://localhost:3001/health
 
 The answer must contain `"demo":true`.
 
+Demo mode alone does not give the terminal paper trading. The terminal trades
+through central accounts (`accountId`): the server needs an SSO sign-in and
+fetches the account's keys from the auth service, so without
+`AUTH_INTERNAL_SECRET` those requests answer 503. Without the auth service,
+trade on paper through the REST API with inline keys: any non-empty
+`config.apiKey` and `config.secret` (`demo`/`demo`) open a paper account of
+their own.
+
 ## On a server with a domain
 
 Put a reverse proxy (Caddy, nginx, Traefik) in front and route both ports

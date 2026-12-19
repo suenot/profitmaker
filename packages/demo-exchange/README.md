@@ -7,12 +7,12 @@ An invented exchange: market data that is the same on every run, and a paper acc
 - **The same data on every run.** Prices, order books, trades and candles are pure functions of the seed, the exchange id, the symbol and the time. Two servers with the same seed show the same market, and closed candles never change.
 - **Any symbol.** Spot (`BTC/USDT`, `ETH/BTC`), perpetuals (`BTC/USDT:USDT`) and quarterly futures (`BTC/USDT:USDT-YYMMDD`) work for any base and quote. `listedSymbols()` names a default set of 21 markets. An unknown coin gets a price picked by its name hash, between $0.01 and $1,000.
 - **Time in microseconds.** Every timestamp is an integer in µs (`tsUs`). A frozen clock pins "now" for tests and screenshots.
-- **A paper account per credential.** Deposits, transfers between the spot, funding and futures wallets, market and limit orders (GTC, IOC, FOK, post-only, reduce-only), maker and taker fees, positions with leverage, and a ledger. A resting limit order fills as maker when the invented market reaches its price. Errors carry ccxt class names (`InsufficientFunds`, `InvalidOrder`, `OrderNotFound`, ...). An account stays bounded in memory: it keeps its last 500 closed orders, trades, ledger entries and transfers, and allows at most 200 open orders and 200 symbols.
+- **A paper account per credential.** Deposits, transfers between the spot, funding and futures wallets, market and limit orders (GTC, IOC, FOK, post-only, reduce-only), maker and taker fees, positions with leverage, and a ledger. A resting limit order fills as maker when the invented market reaches its price. Errors carry ccxt class names (`InsufficientFunds`, `InvalidOrder`, `OrderNotFound`, ...). An account stays bounded in memory: it keeps the 500 orders that closed last and its last 500 trades, ledger entries and transfers, and allows at most 200 open orders and 200 symbols. Ids count up from the wall clock at start, so a restarted venue does not repeat them; tests pass `idBase: ID_BASE` for fixed ids.
 
 ## Usage
 
 ```ts
-import { DemoVenue, frozenClock, parseClockSetting } from '@profitmaker/demo-exchange';
+import { DemoVenue, ID_BASE, frozenClock, parseClockSetting } from '@profitmaker/demo-exchange';
 
 const venue = new DemoVenue({ seed: 42 }); // real clock, 14 days of seeded account history
 const feed = venue.marketData('binance');
@@ -22,8 +22,8 @@ feed.ohlcv('BTC/USDT:USDT', '1h', { limit: 48 });
 const account = venue.account('binance', apiKey); // the key is hashed, never stored
 account.createOrder({ symbol: 'BTC/USDT', type: 'limit', side: 'buy', amount: 0.01, price: 90_000 });
 
-// Pinned time for tests: every read and every order happens at this moment.
-const pinned = new DemoVenue({ clock: frozenClock(parseClockSetting('2026-12-18T12:00:00Z')!) });
+// Pinned time and ids for tests: every read and every order happens at this moment.
+const pinned = new DemoVenue({ clock: frozenClock(parseClockSetting('2026-12-18T12:00:00Z')!), idBase: ID_BASE });
 ```
 
 ## Model
