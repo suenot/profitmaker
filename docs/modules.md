@@ -160,7 +160,7 @@ fetch: `getTerminal().api.fetch('/api/modules/example/hello')`.
 | `routesPrefix` | `string` | `'/api/modules/<id>'` — the mount prefix (informational; your routes are still root-relative). |
 | `io` | `ModuleSocketNamespace` | Socket.IO namespace `'/m/<id>'`. `io.emit(event, ...)` reaches clients connected to that namespace; `io.on('connection', ...)` for inbound. |
 | `ccxt.getInstance(cfg)` | `Promise<exchange>` | Shared server-side CCXT access — same instance cache and rate-limit budgets as the terminal. `cfg`: `{ exchangeId, marketType?, sandbox?, apiKey?, secret?, password? }`. |
-| `providers.register(factory)` | `Disposable` | Register a server-side data/trading provider (see **Provider modules** below). Auto-unregistered on stop/disable. |
+| `providers.register(factory)` | `Disposable` | Register a server-side data/trading provider (see **Provider modules** below). Auto-unregistered on stop/disable. Throws `NotSupported` on a demo server. |
 | `providers.unregister(id)` | `boolean` | Remove a provider this module registered. |
 | `storage` | `ModuleStorage` | Per-module persisted JSON: `get<T>(key)`, `set(key, value)`, `delete(key)`, `all()`. Backed by one file under the server's modules dir, written atomically (temp+rename) and debounced. Survives enable/disable; treat as small key/value state. |
 | `jobs` | `ModuleJobs` | `every(ms, fn, name?)` and `once(ms, fn)` return a `Disposable`. **All jobs are force-cleared when the module stops or is disabled**, so a forgotten interval can't outlive the module. |
@@ -201,7 +201,9 @@ Rust implementation compiled to a Node.js napi addon, installed via
 ### Registration
 
 In `start(ctx)`, call `ctx.providers.register(factory)` with a
-`ServerProviderFactory` (from `@profitmaker/module-sdk`):
+`ServerProviderFactory` (from `@profitmaker/module-sdk`). On a demo server
+([Demo provider](data-providers.md#demo-provider)) the call throws
+`NotSupported`, and a module that does not catch it fails to start:
 
 ```ts
 import type { ServerProviderFactory } from '@profitmaker/module-sdk';

@@ -76,6 +76,13 @@ describe('module context permissions (#101)', () => {
     expect(providerRegistry.register).toHaveBeenCalledWith(factory, 'demo');
   });
 
+  it('refuses provider registration in demo mode, so no request keys reach a module (#201)', () => {
+    vi.mocked(isDemoMode).mockReturnValueOnce(true);
+    const factory = { id: 'rust-feed' } as unknown as ServerProviderFactory;
+    expect(() => build(['provider']).ctx.providers.register(factory)).toThrow(/demo mode/);
+    expect(providerRegistry.register).not.toHaveBeenCalled();
+  });
+
   it('leaves a denied api readable so passing ctx around does not throw', () => {
     const { ctx } = build([]);
     expect(ctx.storage).toBeDefined();

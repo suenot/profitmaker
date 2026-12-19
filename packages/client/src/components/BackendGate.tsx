@@ -20,6 +20,8 @@ const RUNTIME_POLL_MS = 30_000;
 // How often the connection screen checks again a server that was down or whose
 // /health could not be read.
 const UNREACHABLE_RETRY_MS = 10_000;
+// How long the health and auth checks wait for an answer.
+const PROBE_TIMEOUT_MS = 5_000;
 
 /**
  * Gates the terminal behind a reachable ccxt-server backend.
@@ -54,7 +56,7 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     try {
       const base = serverUrl.replace(/\/$/, '');
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
+      const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
       const response = await fetch(`${base}/health`, { signal: controller.signal });
       clearTimeout(timeout);
       return response.ok;
@@ -69,14 +71,19 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // server verifies against the auth service.
   const checkAuth = useCallback(async (): Promise<boolean> => {
     if (!serverUrl || getSsoToken()) return true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
     try {
       const token = resolveServerToken();
       const response = await fetch(`${serverUrl.replace(/\/$/, '')}/api/exchange/list`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: controller.signal,
       });
       return response.status !== 401 && response.status !== 403;
     } catch {
-      return true; // network errors are the health check's job
+      return true; // network errors and timeouts are the health check's job
+    } finally {
+      clearTimeout(timeout);
     }
   }, [serverUrl]);
 

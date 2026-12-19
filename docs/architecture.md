@@ -125,8 +125,9 @@ built-in `ccxt`, or a module-supplied provider such as a Rust napi binding).
 
 ```
 ServerProviderFactory { id, displayName, supportedExchanges, priority, create() }
-  -> registered at boot ('ccxt', priority 100, all exchanges)
-  -> or by a module via ctx.providers.register() (auto-unregistered on stop)
+  -> registered at boot ('ccxt', priority 100, all exchanges; 'demo' alone in demo mode)
+  -> or by a module via ctx.providers.register() (auto-unregistered on stop;
+     refused in demo mode)
 
 registry.resolve(exchange, providerId?)
   -> explicit providerId, else lowest-priority factory supporting the exchange

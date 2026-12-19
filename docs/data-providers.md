@@ -177,8 +177,10 @@ What the demo does not do:
   demo does not use those keys: the account id names the paper account.
 - `InsufficientFunds` and `InvalidOrder` answer HTTP 500 with a generic message,
   as they do on ccxt.
-- Module providers stay reachable by an explicit `providerId`, and module code
-  can still make its own network requests. `ctx.ccxt.getInstance` is refused.
+- Modules cannot register providers: `ctx.providers.register()` throws
+  `NotSupported`, so the demo provider answers every request and no module
+  receives the keys a request carries. `ctx.ccxt.getInstance` is refused too.
+  Module code can still make its own network requests.
 
 ## Provider Selection
 

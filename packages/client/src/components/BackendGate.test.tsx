@@ -26,11 +26,14 @@ function serve(health: () => Response): void {
 
 const json = (body: unknown) => (): Response => new Response(JSON.stringify(body), { status: 200 });
 
+// settle() waits on the real clock, also while a test fakes setTimeout.
+const realSetTimeout = globalThis.setTimeout;
+
 /** Let pending health checks, mode reads, auth checks and renders finish. */
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i += 1) {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => realSetTimeout(resolve, 0));
     });
   }
 }
@@ -178,5 +181,35 @@ describe('BackendGate checks a blocked server again until it can open (#201)', (
     await nextRetry();
     expect(terminalShown()).toBe(true);
     expect(calls).toBe(4);
+  });
+
+  it('opens after a re-check whose auth check hangs, once that check times out', async () => {
+    let up = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === `${SERVER}/health`) {
+          return Promise.resolve(up ? json({ status: 'ok', demo: false })() : new Response('down', { status: 503 }));
+        }
+        // The auth check never gets an answer; only its timeout ends it.
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }),
+    );
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    await renderGate();
+    expect(terminalShown()).toBe(false);
+
+    up = true;
+    await nextRetry();
+    expect(terminalShown()).toBe(false);
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    await settle();
+    expect(terminalShown()).toBe(true);
+    expect(expectedServerMode(SERVER)).toBe('live');
   });
 });

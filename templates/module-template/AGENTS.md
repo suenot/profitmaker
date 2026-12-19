@@ -178,4 +178,6 @@ Lifecycle after install:
 - **Declare every `permission` you use.** The store shows them to users, and the
   server gates `ctx.ccxt` (`market-data`; `private-data` or `orders` with API
   keys), `ctx.storage`, `ctx.jobs` and `ctx.providers.register` (`provider`) on
-  them: an undeclared call throws `ModulePermissionError`.
+  them: an undeclared call throws `ModulePermissionError`. On a demo server
+  `ctx.ccxt.getInstance` and `ctx.providers.register` throw `NotSupported`
+  whatever the permissions.
