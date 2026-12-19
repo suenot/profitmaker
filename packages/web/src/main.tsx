@@ -10,6 +10,7 @@ import { loadRuntime, needsReload } from './server/runtime';
 import { createStream, streamUrlOf } from './server/stream';
 import { initState } from './state';
 import { createBus } from './sync/bus';
+import { createDataClient } from './data/client';
 
 // Read the saved state before the first render: the page opens as it was left.
 const app = await initState();
@@ -35,6 +36,8 @@ const bus = createBus({
   notify: (title, message) => app.stores.notifications.add({ type: 'error', title, ...(message ? { message } : {}) }),
 });
 bus.start();
+const data = createDataClient({ stream, target, fetchSettings: () => app.stores.connection.state.fetch });
+data.start();
 
 const [runtime, setRuntime] = createSignal<RuntimeStatus>({ state: 'checking' });
 loadRuntime(target).then(
@@ -46,7 +49,7 @@ loadRuntime(target).then(
 void sso.bootstrap().finally(() => stream.start());
 
 render(
-  () => <App app={app} runtime={runtime()} serverUrl={target.baseUrl()} stream={stream} sso={sso} sessions={sessions} bus={bus} />,
+  () => <App app={app} runtime={runtime()} serverUrl={target.baseUrl()} stream={stream} sso={sso} sessions={sessions} bus={bus} data={data} />,
   document.getElementById('app')!,
 );
 

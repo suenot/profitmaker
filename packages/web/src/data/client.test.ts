@@ -1,0 +1,215 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flush } from 'solid-js';
+import type { Trade } from '@profitmaker/types/contract';
+import { createStream } from '../server/stream';
+import { DEFAULT_FETCH, type FetchSettings } from '../state/connection';
+import { FakeServer } from '../test/fakeServer';
+import { createDataClient } from './client';
+import { BookSide, mergeCandles, TradeRing } from './structures';
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+let stops: Array<() => void> = [];
+afterEach(() => {
+  for (const s of stops.splice(0)) s();
+  vi.unstubAllGlobals();
+});
+
+const TS = 1_766_000_000_000_000;
+const inst = { exchange: 'binance', market: 'spot' as const, symbol: 'BTC/USDT' };
+const trade = (id: string, price = 100): Trade => ({ id, ts_us: (TS + Number(id.replace(/\D/g, '') || 0)) as never, price, amount: 1, side: 'buy' });
+
+function restStub() {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    const u = new URL(url);
+    calls.push(u.pathname + u.search);
+    const base = { ...inst, ts_precision: 'ms' };
+    if (u.pathname.endsWith('/candles')) return Response.json({ ...base, timeframe: '1m', candles: [{ ts_us: TS, open: 1, high: 2, low: 1, close: 2, volume: 3 }] });
+    if (u.pathname.endsWith('/trades')) return Response.json({ ...base, trades: [trade('r1'), trade('r2')] });
+    if (u.pathname.endsWith('/orderbook')) return Response.json({ ...base, ts_us: TS, bids: [[99, 1]], asks: [[101, 2]] });
+    if (u.pathname.endsWith('/ticker')) return Response.json({ ...base, ts_us: TS, bid: 99, ask: 101, last: 100 });
+    if (u.pathname.endsWith('/balances')) return Response.json({ account_id: 'a1', exchange: 'binance', ts_us: TS, ts_precision: 'ms', balances: [{ asset: 'USDT', free: 10, used: 0, total: 10 }] });
+    return Response.json({ error: { code: 'NOT_FOUND', message: 'no', retryable: false } }, { status: 404 });
+  });
+  return calls;
+}
+
+function setup(fetch: Partial<FetchSettings> = {}) {
+  const server = new FakeServer();
+  const stream = createStream({ url: () => 'wss://x/api/v2/stream', token: () => 'good', WebSocketImpl: server.WebSocket, tokenCheckMs: 1_000_000, retryMs: [5, 5, 5], slowRetryMs: 50 });
+  const frames: Array<() => void> = [];
+  const settings: FetchSettings = { ...structuredClone(DEFAULT_FETCH), ...fetch };
+  const data = createDataClient({
+    stream,
+    target: { baseUrl: () => 'https://server.test', token: () => 'good' },
+    fetchSettings: () => settings,
+    frame: (fn) => void frames.push(fn),
+  });
+  data.start();
+  stops.push(() => { data.stop(); stream.stop(); });
+  const runFrame = () => {
+    for (const f of frames.splice(0)) f();
+    flush();
+  };
+  return { server, stream, data, settings, runFrame, frames };
+}
+
+describe('data structures', () => {
+  it('keeps book sides sorted and changes them in place', () => {
+    const bids = new BookSide(true);
+    bids.replace([[99, 1], [101, 2], [100, 0], [98, 3]]);
+    expect(bids.levels).toEqual([[101, 2], [99, 1], [98, 3]]);
+    bids.set(100, 5);
+    bids.set(101, 0);
+    bids.set(98, 4);
+    expect(bids.levels).toEqual([[100, 5], [99, 1], [98, 4]]);
+    const asks = new BookSide(false);
+    asks.replace([[102, 1], [101, 1]]);
+    asks.set(101.5, 2);
+    expect(asks.snapshot(2)).toEqual([[101, 1], [101.5, 2]]);
+  });
+
+  it('keeps the newest trades once each and merges candles by open time', () => {
+    const ring = new TradeRing(3);
+    ring.push([trade('t1'), trade('t2'), trade('t1')]);
+    ring.push([trade('t3'), trade('t4')]);
+    expect(ring.toArray().map((t) => t.id)).toEqual(['t2', 't3', 't4']);
+    const c = (t: number, close: number) => ({ ts_us: t as never, open: 1, high: 1, low: 1, close, volume: 1 });
+    const list = [c(1, 1), c(3, 3)];
+    mergeCandles(list, [c(3, 30), c(2, 2), c(4, 4)], 3);
+    expect(list.map((x) => [x.ts_us, x.close])).toEqual([[2, 2], [3, 30], [4, 4]]);
+  });
+});
+
+describe('data client', () => {
+  it('subscribes once per key and unsubscribes when the last reader leaves', async () => {
+    restStub();
+    const { server, stream, data } = setup();
+    stream.start();
+    await tick(10);
+    const a = data.market({ ...inst, type: 'orderbook' });
+    const b = data.market({ ...inst, type: 'orderbook' });
+    await tick(5);
+    flush();
+    expect(server.subscribes).toEqual(['auto:binance:spot:BTC/USDT:orderbook:']);
+    expect(a.status()).toBe('live');
+    expect(a.provider()).toBe('demo');
+    a.release();
+    a.release();
+    await tick(5);
+    expect(server.unsubscribes).toEqual([]);
+    b.release();
+    await tick(5);
+    expect(server.unsubscribes).toEqual(['auto:binance:spot:BTC/USDT:orderbook:']);
+  });
+
+  it('applies book deltas in place, once per frame, and resyncs after a gap', async () => {
+    restStub();
+    const { server, stream, data, runFrame, frames } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'orderbook' });
+    await tick(5);
+    const topic = server.subscribes[0]!;
+    server.push({ op: 'book_snapshot', topic, seq: 1, data: { ...inst, ts_us: TS as never, ts_precision: 'ms', bids: [[100, 1], [99, 2]], asks: [[101, 1]] } });
+    for (let s = 2; s <= 6; s++) server.push({ op: 'book_delta', topic, data: { ...inst, ts_us: (TS + s) as never, ts_precision: 'ms', seq: s, bids: [[100, s]], asks: [] } });
+    server.push({ op: 'book_delta', topic, data: { ...inst, ts_us: TS as never, ts_precision: 'ms', seq: 7, bids: [[99, 0]], asks: [[100.5, 3]] } });
+    await tick(5);
+    expect(frames).toHaveLength(1); // seven messages, one frame
+    const before = h.version();
+    runFrame();
+    expect(h.version()).toBe(before + 1);
+    expect(h.book()).toMatchObject({ bids: [[100, 6]], asks: [[100.5, 3], [101, 1]] });
+    expect(h.book()).toBe(h.book()); // one copy per version
+
+    server.push({ op: 'book_delta', topic, data: { ...inst, ts_us: TS as never, ts_precision: 'ms', seq: 9, bids: [[1, 1]], asks: [] } });
+    server.push({ op: 'book_delta', topic, data: { ...inst, ts_us: TS as never, ts_precision: 'ms', seq: 10, bids: [[2, 1]], asks: [] } });
+    await tick(5);
+    expect(server.resyncs).toEqual([topic]);
+    server.push({ op: 'book_snapshot', topic, seq: 20, data: { ...inst, ts_us: TS as never, ts_precision: 'ms', bids: [[90, 1]], asks: [[91, 1]] } });
+    server.push({ op: 'book_delta', topic, data: { ...inst, ts_us: TS as never, ts_precision: 'ms', seq: 21, bids: [[90, 2]], asks: [] } });
+    await tick(5);
+    runFrame();
+    expect(h.book()).toMatchObject({ bids: [[90, 2]], asks: [[91, 1]] });
+    h.release();
+  });
+
+  it('loads trade and candle history over REST, then adds what the stream sends', async () => {
+    const calls = restStub();
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const t = data.market({ ...inst, type: 'trades' });
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    await tick(10);
+    expect(calls.some((x) => x.startsWith('/api/v2/market/trades') && x.includes('limit=100'))).toBe(true);
+    expect(calls.some((x) => x.startsWith('/api/v2/market/candles') && x.includes('timeframe=5m') && x.includes('limit=500'))).toBe(true);
+    const tradesTopic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    const candlesTopic = server.subscribes.find((s) => s.endsWith(':candles:5m'))!;
+    server.push({ op: 'trades', topic: tradesTopic, data: { ...inst, ts_precision: 'ms', trades: [trade('r2'), trade('s3')] } });
+    server.push({ op: 'candles', topic: candlesTopic, data: { ...inst, timeframe: '5m', ts_precision: 'ms', candles: [{ ts_us: TS as never, open: 1, high: 5, low: 1, close: 4, volume: 9 }] } });
+    await tick(5);
+    runFrame();
+    expect(t.trades().map((x) => x.id)).toEqual(['r1', 'r2', 's3']);
+    expect(c.candles()).toEqual([{ ts_us: TS, open: 1, high: 5, low: 1, close: 4, volume: 9 }]);
+    t.release();
+    c.release();
+  });
+
+  it('polls REST as a fallback once the quick retries are spent, and goes back to the stream', async () => {
+    const calls = restStub();
+    const { server, stream, data } = setup({ rest_intervals_ms: { ...DEFAULT_FETCH.rest_intervals_ms, ticker: 1000 } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'ticker' });
+    await tick(5);
+    flush();
+    expect(h.status()).toBe('live');
+    // The server goes away: sockets close and new ones fail.
+    server.down = true;
+    server.dropAll();
+    await tick(700);
+    flush();
+    expect(stream.failures()).toBeGreaterThan(3);
+    expect(h.status()).toBe('polling');
+    expect(h.isFallback()).toBe(true);
+    expect(h.transport()).toBe('rest');
+    expect(calls.some((x) => x.startsWith('/api/v2/market/ticker'))).toBe(true);
+    // It comes back: the next retry (50 ms here, 60 s live) subscribes again.
+    server.down = false;
+    server.subscribes = [];
+    await tick(120);
+    flush();
+    expect(server.subscribes).toEqual(['auto:binance:spot:BTC/USDT:ticker:']);
+    expect(h.status()).toBe('live');
+    expect(h.isFallback()).toBe(false);
+    warn.mockRestore();
+    h.release();
+  });
+
+  it('polls without the fallback mark when the user chose REST', async () => {
+    restStub();
+    const { stream, data, runFrame } = setup({ method: 'rest' });
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'orderbook' });
+    await tick(10);
+    runFrame();
+    expect(h.status()).toBe('polling');
+    expect(h.isFallback()).toBe(false);
+    expect(h.book()).toMatchObject({ bids: [[99, 1]], asks: [[101, 2]], ts_precision: 'ms' });
+    h.release();
+  });
+
+  it('polls account balances', async () => {
+    const calls = restStub();
+    const { data } = setup();
+    const a = data.account({ account_id: 'a1', exchange: 'binance', type: 'balances' });
+    await tick(10);
+    flush();
+    expect(calls[0]).toBe('/api/v2/account/balances?account_id=a1&exchange=binance');
+    expect(a.balances()?.balances[0]).toMatchObject({ asset: 'USDT', total: 10 });
+    a.release();
+  });
+});

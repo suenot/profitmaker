@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { formatClock, formatDurationUs, tzOffsetHours, usFromLegacyTime, usFromMs } from './time';
+
+describe('time', () => {
+  const ts = Date.UTC(2026, 11, 19, 10, 5, 7, 123) * 1000 + 456; // .123456
+
+  it('shows the digits the source measured, in µs by default', () => {
+    expect(formatClock(ts)).toBe('10:05:07.123456');
+    expect(formatClock(ts, { unit: 'ms' })).toBe('10:05:07.123');
+    expect(formatClock(usFromMs(Date.UTC(2026, 0, 1, 0, 0, 0, 5)), { precision: 'ms' })).toBe('00:00:00.005');
+    expect(formatClock(ts, { precision: 's' })).toBe('10:05:07');
+  });
+
+  it('moves the clock to the chosen zone', () => {
+    expect(formatClock(ts, { tz: 'utc+3' })).toBe('13:05:07.123456');
+    expect(formatClock(ts, { tz: 'utc+5.5' })).toBe('15:35:07.123456');
+    expect(formatClock(ts, { tz: 'utc-8' })).toBe('02:05:07.123456');
+    expect(tzOffsetHours('nonsense')).toBe(0);
+  });
+
+  it('formats durations without invented digits', () => {
+    expect(formatDurationUs(12345, 'us')).toBe('12,345 µs');
+    expect(formatDurationUs(12345, 'ms')).toBe('12.3 ms');
+    expect(formatDurationUs(250_000, 'ms')).toBe('250 ms');
+  });
+
+  it('reads legacy times as whole ms', () => {
+    expect(usFromLegacyTime('2026-12-01T10:00:00.123Z')).toBe(Date.UTC(2026, 11, 1, 10, 0, 0, 123) * 1000);
+    expect(usFromLegacyTime('not a time')).toBeUndefined();
+  });
+});

@@ -24,6 +24,45 @@ export function msFromUs(us: number): number {
   return Math.floor(us / US_PER_MS);
 }
 
+export type TimeUnit = 'us' | 'ms';
+
+const groupUs = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+/**
+ * A duration: "12,345 µs" or "12.3 ms" (one decimal under 100 ms, none
+ * above). Neither form adds digits the integer µs value does not have.
+ */
+export function formatDurationUs(us: number, unit: TimeUnit): string {
+  if (unit === 'us') return `${groupUs.format(Math.round(us))} µs`;
+  const ms = us / US_PER_MS;
+  return `${ms.toFixed(ms < 100 ? 1 : 0)} ms`;
+}
+
+/** Offset in hours for a time zone choice; null is the browser's own zone. */
+export function tzOffsetHours(tz: string, at: Date = new Date()): number {
+  if (tz === 'utc') return 0;
+  if (tz === 'local') return -at.getTimezoneOffset() / 60;
+  const m = /^utc([+-]\d+(?:\.\d+)?)$/.exec(tz);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * Wall time of a timestamp in a time zone: HH:MM:SS with the fraction the
+ * source measured: six digits for µs, three for ms, none when asked. A time
+ * measured in ms is never shown with µs digits.
+ */
+export function formatClock(tsUs: number, opts: { tz?: string; precision?: 'us' | 'ms' | 's'; unit?: TimeUnit } = {}): string {
+  const precision = opts.precision ?? 'us';
+  const shownUs = precision === 'us' && opts.unit !== 'ms';
+  const ms = Math.floor(tsUs / US_PER_MS);
+  const shifted = new Date(ms + tzOffsetHours(opts.tz ?? 'utc', new Date(ms)) * 3_600_000);
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const hms = `${p2(shifted.getUTCHours())}:${p2(shifted.getUTCMinutes())}:${p2(shifted.getUTCSeconds())}`;
+  if (precision === 's') return hms;
+  const subUs = ((tsUs % 1_000_000) + 1_000_000) % 1_000_000;
+  return shownUs ? `${hms}.${String(subUs).padStart(6, '0')}` : `${hms}.${String(Math.floor(subUs / 1000)).padStart(3, '0')}`;
+}
+
 /** An ISO string, epoch ms or a Date as µs; undefined when it is not a time. */
 export function usFromLegacyTime(value: unknown): TsUs | undefined {
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? usFromMs(value.getTime()) : undefined;

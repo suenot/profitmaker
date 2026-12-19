@@ -1,7 +1,7 @@
 {
   "name": "@profitmaker/web",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Profitmaker terminal on SolidJS 2 (replaces packages/client after the cutover).",
   "scripts": {

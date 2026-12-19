@@ -31,6 +31,18 @@ imports contract types only (`import type`), so zod is not in its bundle.
 
 Sign-ins (`src/session`) are the React client's: several identities, one active, in localStorage `profitmaker.sso.sessions`, refreshed at start from the shared ecosystem cookie (auth.marketmaker.cc). The token goes only over https, to a loopback server or to the page's own origin.
 
+## Market and account data
+
+`src/data/client.ts` serves the widgets; it talks only to the server, which picks the providers.
+
+- `data.market({ exchange, market, symbol, type, timeframe? })` returns a handle with accessors (`ticker`, `book`, `trades`, `candles`, `status`, `provider`, `isFallback`); call `release()` when done. One entry per key is shared and counted; the last release unsubscribes.
+- Messages change raw data in place (sorted book sides, a ring of trades, merged candles); `version` moves at most once per animation frame. `book()`, `trades()` and `candles()` copy at most once per version; `bookRaw()` gives the live sides for a widget that draws them itself.
+- Book deltas are checked by `seq`; a gap asks for a fresh snapshot.
+- When the stream is down past its quick retries (1, 2, 4 s), entries poll REST v2 at the intervals of the `connection` document and say `isFallback`; the stream retries every 60 s and every entry subscribes again when it is back. Trade and candle history comes over REST when an entry starts.
+- `data.account({ account_id, exchange, type: 'balances' | 'orders' })` polls REST v2 at the balance interval.
+
+Times are integer µs (`*_ts_us`). `src/lib/time.ts` shows them in µs by default or ms on request (`prefs.time_unit`), never with more digits than the source measured.
+
 ## State
 
 Each part of the state is a document: a Solid store whose plain data is saved

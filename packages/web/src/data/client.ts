@@ -1,0 +1,608 @@
+import { createSignal, type Accessor } from 'solid-js';
+import type {
+  Balances,
+  BookLevel,
+  Candle,
+  Candles,
+  Market,
+  OrderBook,
+  Orders,
+  StreamServerMessage,
+  Ticker,
+  Timeframe,
+  Trade,
+  Trades,
+  TsPrecision,
+} from '@profitmaker/types/contract';
+import { randomId } from '../lib/ids';
+import { ApiError, request, type ServerTarget } from '../server/http';
+import type { Stream } from '../server/stream';
+import type { FetchSettings } from '../state/connection';
+import { BookSide, mergeCandles, TradeRing } from './structures';
+
+/**
+ * The data client: market and account data for the widgets, from the server
+ * only (the server picks and fails over between providers).
+ *
+ * - One entry per key, counted: the first widget subscribes, the last one to
+ *   leave unsubscribes.
+ * - Messages change the raw data in place (book sides, a trade ring, merged
+ *   candles); each entry's version moves at most once per animation frame,
+ *   so a burst of messages costs one update of the screen.
+ * - Order book deltas carry seq; a gap asks the server for a fresh snapshot.
+ * - The stream is the default. While it is down past its quick retries (1, 2
+ *   and 4 s), or when the user chose REST, the client polls REST v2 at the
+ *   old intervals; entries say is_fallback while that is a fallback. When the
+ *   stream comes back (it retries every 60 s), every entry subscribes again.
+ * - Account data (balances, orders) is polled over REST v2: the stream has
+ *   no private channels yet.
+ */
+
+export type MarketKind = 'ticker' | 'orderbook' | 'trades' | 'candles';
+
+export interface MarketKey {
+  exchange: string;
+  market?: Market;
+  symbol: string;
+  type: MarketKind;
+  timeframe?: Timeframe;
+  /** Pin a provider; omitted, the server picks and fails over. */
+  provider?: string;
+}
+
+export type EntryStatus = 'connecting' | 'live' | 'retrying' | 'polling' | 'error';
+
+export interface BookView {
+  bids: BookLevel[];
+  asks: BookLevel[];
+  ts_us: number;
+  ts_precision: TsPrecision;
+}
+
+export interface MarketHandle {
+  readonly key: string;
+  /** Moves once per frame in which the data changed. */
+  version: Accessor<number>;
+  status: Accessor<EntryStatus>;
+  provider: Accessor<string | null>;
+  /** push or pull on the stream, rest while polling. */
+  transport: Accessor<'push' | 'pull' | 'rest' | null>;
+  /** Polling REST because the stream is down (not because the user chose REST). */
+  isFallback: Accessor<boolean>;
+  error: Accessor<{ code: string; message: string } | null>;
+  ticker: Accessor<Ticker | null>;
+  /** A copy for the UI, made at most once per version. */
+  book: Accessor<BookView | null>;
+  /** The live sides, best first, changed in place: read them in the frame they are given, never keep or change them. */
+  bookRaw: () => { bids: readonly BookLevel[]; asks: readonly BookLevel[] };
+  /** Oldest first, a copy made at most once per version. */
+  trades: Accessor<Trade[]>;
+  /** Oldest first; the last one may still be open. */
+  candles: Accessor<Candle[]>;
+  release(): void;
+}
+
+export interface AccountKey {
+  account_id: string;
+  exchange: string;
+  market?: Market;
+  type: 'balances' | 'orders';
+}
+
+export interface AccountHandle {
+  readonly key: string;
+  version: Accessor<number>;
+  status: Accessor<EntryStatus>;
+  error: Accessor<{ code: string; message: string } | null>;
+  balances: Accessor<Balances | null>;
+  orders: Accessor<Orders | null>;
+  release(): void;
+}
+
+export interface DataClientOptions {
+  stream: Stream;
+  target: ServerTarget;
+  fetchSettings: () => FetchSettings;
+  /** Frame scheduler; requestAnimationFrame in a browser. */
+  frame?: (fn: () => void) => void;
+  tradesCapacity?: number;
+  candlesMax?: number;
+  /** Initial history asked over REST when a candles or trades entry starts. */
+  historyLimits?: { candles: number; trades: number };
+}
+
+/** Quick stream retries before polling starts (the stream's 1, 2 and 4 s). */
+export const QUICK_RETRIES = 3;
+
+export function marketKeyOf(k: MarketKey): string {
+  return [k.provider ?? 'auto', k.exchange, k.market ?? 'spot', k.symbol, k.type, k.type === 'candles' ? (k.timeframe ?? '1m') : ''].join(':');
+}
+
+interface MarketEntry {
+  key: string;
+  channel: Required<Pick<MarketKey, 'exchange' | 'market' | 'symbol' | 'type'>> & Pick<MarketKey, 'timeframe' | 'provider'>;
+  refs: number;
+  requestId: string | null;
+  topic: string | null;
+  seq: number | null;
+  resyncing: boolean;
+  bids: BookSide;
+  asks: BookSide;
+  bookMeta: { ts_us: number; ts_precision: TsPrecision } | null;
+  ring: TradeRing;
+  candles: Candle[];
+  ticker: Ticker | null;
+  poll: ReturnType<typeof setTimeout> | null;
+  historyLoaded: boolean;
+  dirty: boolean;
+  set: {
+    version: (fn: (v: number) => number) => void;
+    status: (v: EntryStatus) => void;
+    provider: (v: string | null) => void;
+    transport: (v: 'push' | 'pull' | 'rest' | null) => void;
+    isFallback: (v: boolean) => void;
+    error: (v: { code: string; message: string } | null) => void;
+  };
+  get: {
+    version: Accessor<number>;
+    status: Accessor<EntryStatus>;
+    provider: Accessor<string | null>;
+    transport: Accessor<'push' | 'pull' | 'rest' | null>;
+    isFallback: Accessor<boolean>;
+    error: Accessor<{ code: string; message: string } | null>;
+  };
+  cache: { bookAt: number; book: BookView | null; tradesAt: number; trades: Trade[]; candlesAt: number; candles: Candle[] };
+}
+
+interface AccountEntry {
+  key: string;
+  channel: AccountKey;
+  refs: number;
+  poll: ReturnType<typeof setTimeout> | null;
+  balances: Balances | null;
+  orders: Orders | null;
+  set: { version: (fn: (v: number) => number) => void; status: (v: EntryStatus) => void; error: (v: { code: string; message: string } | null) => void };
+  get: { version: Accessor<number>; status: Accessor<EntryStatus>; error: Accessor<{ code: string; message: string } | null> };
+}
+
+export type DataClient = ReturnType<typeof createDataClient>;
+
+export function createDataClient(opts: DataClientOptions) {
+  const { stream, target } = opts;
+  const frame = opts.frame ?? ((fn: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => fn()) : setTimeout(fn, 16)));
+  const tradesCapacity = opts.tradesCapacity ?? 1000;
+  const candlesMax = opts.candlesMax ?? 2000;
+  const history = opts.historyLimits ?? { candles: 500, trades: 100 };
+
+  const entries = new Map<string, MarketEntry>();
+  const byRequest = new Map<string, MarketEntry>();
+  const byTopic = new Map<string, MarketEntry>();
+  const accounts = new Map<string, AccountEntry>();
+  const dirty = new Set<MarketEntry>();
+  let framePending = false;
+  let polling = false;
+  const offs: Array<() => void> = [];
+
+  // ---- frames ---------------------------------------------------------------
+
+  function touch(e: MarketEntry) {
+    e.dirty = true;
+    dirty.add(e);
+    if (framePending) return;
+    framePending = true;
+    frame(() => {
+      framePending = false;
+      const batch = [...dirty];
+      dirty.clear();
+      for (const x of batch) {
+        x.dirty = false;
+        x.set.version((v) => v + 1);
+      }
+    });
+  }
+
+  // ---- stream ---------------------------------------------------------------
+
+  const streamWanted = () => opts.fetchSettings().method === 'websocket';
+  const streamUp = () => stream.state() === 'open';
+
+  function subscribeOnStream(e: MarketEntry) {
+    if (!streamWanted() || !streamUp() || e.requestId) return;
+    const id = randomId('s-');
+    e.requestId = id;
+    byRequest.set(id, e);
+    const channel = { exchange: e.channel.exchange, market: e.channel.market, symbol: e.channel.symbol, type: e.channel.type, ...(e.channel.type === 'candles' ? { timeframe: e.channel.timeframe ?? '1m' } : {}), ...(e.channel.provider ? { provider: e.channel.provider } : {}) };
+    if (!stream.send({ op: 'subscribe', id, channel })) {
+      byRequest.delete(id);
+      e.requestId = null;
+    }
+  }
+
+  function forgetStream(e: MarketEntry) {
+    if (e.requestId) byRequest.delete(e.requestId);
+    if (e.topic) byTopic.delete(e.topic);
+    e.requestId = null;
+    e.topic = null;
+    e.seq = null;
+    e.resyncing = false;
+  }
+
+  function onMessage(m: StreamServerMessage) {
+    switch (m.op) {
+      case 'subscribed': {
+        const e = byRequest.get(m.id);
+        if (!e) {
+          stream.send({ op: 'unsubscribe', topic: m.topic }); // released meanwhile
+          return;
+        }
+        byRequest.delete(m.id);
+        e.requestId = null;
+        e.topic = m.topic;
+        byTopic.set(m.topic, e);
+        e.set.provider(m.provider);
+        e.set.transport(m.transport);
+        e.set.isFallback(false);
+        e.set.status('live');
+        e.set.error(null);
+        stopPoll(e);
+        return;
+      }
+      case 'book_snapshot': {
+        const e = byTopic.get(m.topic);
+        if (!e) return;
+        e.bids.replace(m.data.bids);
+        e.asks.replace(m.data.asks);
+        e.bookMeta = { ts_us: m.data.ts_us, ts_precision: m.data.ts_precision };
+        e.seq = m.seq;
+        e.resyncing = false;
+        touch(e);
+        return;
+      }
+      case 'book_delta': {
+        const e = byTopic.get(m.topic);
+        if (!e || e.resyncing) return;
+        if (e.seq === null || m.data.seq !== e.seq + 1) {
+          e.resyncing = true;
+          stream.send({ op: 'resync', topic: m.topic });
+          return;
+        }
+        e.seq = m.data.seq;
+        for (const [p, a] of m.data.bids) e.bids.set(p, a);
+        for (const [p, a] of m.data.asks) e.asks.set(p, a);
+        e.bookMeta = { ts_us: m.data.ts_us, ts_precision: m.data.ts_precision };
+        touch(e);
+        return;
+      }
+      case 'trades': {
+        const e = byTopic.get(m.topic);
+        if (e && e.ring.push(m.data.trades) > 0) touch(e);
+        return;
+      }
+      case 'candles': {
+        const e = byTopic.get(m.topic);
+        if (!e) return;
+        mergeCandles(e.candles, m.data.candles, candlesMax);
+        touch(e);
+        return;
+      }
+      case 'ticker': {
+        const e = byTopic.get(m.topic);
+        if (!e) return;
+        e.ticker = m.data;
+        touch(e);
+        return;
+      }
+      case 'status': {
+        const e = byTopic.get(m.topic);
+        if (!e) return;
+        e.set.status(m.state === 'live' ? 'live' : 'retrying');
+        if (m.provider) e.set.provider(m.provider);
+        e.set.error(m.error ? { code: m.error.code, message: m.error.message } : null);
+        return;
+      }
+      case 'error': {
+        const e = (m.id && byRequest.get(m.id)) || (m.topic && byTopic.get(m.topic)) || undefined;
+        if (!e) return;
+        e.set.error({ code: m.error.code, message: m.error.message });
+        if (m.fatal) {
+          forgetStream(e);
+          e.set.status('error');
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /** The socket said hello: every topic of the old socket is gone. */
+  function onHello() {
+    polling = false;
+    for (const e of entries.values()) {
+      forgetStream(e);
+      if (streamWanted()) subscribeOnStream(e);
+    }
+    if (!streamWanted()) startPollingAll(false);
+  }
+
+  /** The socket closed: wait for the quick retries, then poll. */
+  function onStreamDown() {
+    for (const e of entries.values()) {
+      forgetStream(e);
+      if (e.get.status() !== 'polling') e.set.status('connecting');
+    }
+    if (stream.failures() > QUICK_RETRIES || !streamWanted()) startPollingAll(streamWanted());
+  }
+
+  // ---- REST -----------------------------------------------------------------
+
+  const intervalOf = (type: MarketKind) => opts.fetchSettings().rest_intervals_ms[type === 'orderbook' ? 'orderbook' : type];
+
+  function query(e: MarketEntry, extra: Record<string, string | number | undefined> = {}) {
+    return { exchange: e.channel.exchange, market: e.channel.market, symbol: e.channel.symbol, provider: e.channel.provider, ...extra };
+  }
+
+  /** One REST read; history asks for the full depth, a poll for the last few candles. */
+  async function fetchOnce(e: MarketEntry, historyRead = false): Promise<void> {
+    switch (e.channel.type) {
+      case 'ticker': {
+        e.ticker = await request<Ticker>(target, 'GET', '/api/v2/market/ticker', undefined, { query: query(e) });
+        break;
+      }
+      case 'orderbook': {
+        const b = await request<OrderBook>(target, 'GET', '/api/v2/market/orderbook', undefined, { query: query(e) });
+        e.bids.replace(b.bids);
+        e.asks.replace(b.asks);
+        e.bookMeta = { ts_us: b.ts_us, ts_precision: b.ts_precision };
+        break;
+      }
+      case 'trades': {
+        const t = await request<Trades>(target, 'GET', '/api/v2/market/trades', undefined, { query: query(e, { limit: history.trades }) });
+        e.ring.push(t.trades);
+        break;
+      }
+      case 'candles': {
+        const c = await request<Candles>(target, 'GET', '/api/v2/market/candles', undefined, {
+          query: query(e, { timeframe: e.channel.timeframe ?? '1m', limit: historyRead || e.candles.length === 0 ? history.candles : 10 }),
+        });
+        mergeCandles(e.candles, c.candles, candlesMax);
+        break;
+      }
+    }
+    touch(e);
+  }
+
+  /** History the stream does not send: recent trades and candles, once per entry. */
+  function loadHistory(e: MarketEntry) {
+    if (e.historyLoaded || (e.channel.type !== 'candles' && e.channel.type !== 'trades')) return;
+    e.historyLoaded = true;
+    fetchOnce(e, true).catch((err: unknown) => {
+      e.historyLoaded = false;
+      console.warn(`[data] history of ${e.key} failed`, err);
+    });
+  }
+
+  function stopPoll(e: MarketEntry) {
+    if (e.poll) clearTimeout(e.poll);
+    e.poll = null;
+  }
+
+  function startPoll(e: MarketEntry, fallback: boolean) {
+    stopPoll(e);
+    e.set.status('polling');
+    e.set.transport('rest');
+    e.set.isFallback(fallback);
+    const tick = async () => {
+      if (!entries.has(e.key)) return;
+      try {
+        await fetchOnce(e);
+        e.set.error(null);
+      } catch (err) {
+        e.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
+      }
+      if (entries.has(e.key) && e.get.status() === 'polling') e.poll = setTimeout(() => void tick(), intervalOf(e.channel.type));
+    };
+    void tick();
+  }
+
+  function startPollingAll(fallback: boolean) {
+    polling = true;
+    for (const e of entries.values()) if (!e.poll) startPoll(e, fallback);
+  }
+
+  // ---- account --------------------------------------------------------------
+
+  function startAccountPoll(a: AccountEntry) {
+    const run = async () => {
+      if (!accounts.has(a.key)) return;
+      const path = a.channel.type === 'balances' ? '/api/v2/account/balances' : '/api/v2/account/orders';
+      try {
+        const out = await request<Balances | Orders>(target, 'GET', path, undefined, {
+          query: { account_id: a.channel.account_id, exchange: a.channel.exchange, market: a.channel.market },
+        });
+        if (a.channel.type === 'balances') a.balances = out as Balances;
+        else a.orders = out as Orders;
+        a.set.error(null);
+        a.set.status('polling');
+        a.set.version((v) => v + 1);
+      } catch (err) {
+        a.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
+        a.set.status('error');
+      }
+      if (accounts.has(a.key)) a.poll = setTimeout(() => void run(), opts.fetchSettings().rest_intervals_ms.balance);
+    };
+    void run();
+  }
+
+  // ---- public ---------------------------------------------------------------
+
+  function market(k: MarketKey): MarketHandle {
+    const key = marketKeyOf(k);
+    let e = entries.get(key);
+    if (!e) {
+      const [version, setVersion] = createSignal(0);
+      const [status, setStatus] = createSignal<EntryStatus>('connecting');
+      const [provider, setProvider] = createSignal<string | null>(null);
+      const [transport, setTransport] = createSignal<'push' | 'pull' | 'rest' | null>(null);
+      const [isFallback, setIsFallback] = createSignal(false);
+      const [error, setError] = createSignal<{ code: string; message: string } | null>(null);
+      const created: MarketEntry = {
+        key,
+        channel: { exchange: k.exchange, market: k.market ?? 'spot', symbol: k.symbol, type: k.type, ...(k.timeframe ? { timeframe: k.timeframe } : {}), ...(k.provider ? { provider: k.provider } : {}) },
+        refs: 0,
+        requestId: null,
+        topic: null,
+        seq: null,
+        resyncing: false,
+        bids: new BookSide(true),
+        asks: new BookSide(false),
+        bookMeta: null,
+        ring: new TradeRing(tradesCapacity),
+        candles: [],
+        ticker: null,
+        poll: null,
+        historyLoaded: false,
+        dirty: false,
+        set: { version: setVersion, status: setStatus, provider: setProvider, transport: setTransport, isFallback: setIsFallback, error: setError },
+        get: { version, status, provider, transport, isFallback, error },
+        cache: { bookAt: -1, book: null, tradesAt: -1, trades: [], candlesAt: -1, candles: [] },
+      };
+      e = created;
+      entries.set(key, e);
+      loadHistory(e);
+      if (polling || !streamWanted()) startPoll(e, streamWanted());
+      else subscribeOnStream(e);
+    }
+    e.refs++;
+    const entry = e;
+    let released = false;
+    return {
+      key,
+      version: entry.get.version,
+      status: entry.get.status,
+      provider: entry.get.provider,
+      transport: entry.get.transport,
+      isFallback: entry.get.isFallback,
+      error: entry.get.error,
+      ticker: () => {
+        entry.get.version();
+        return entry.ticker;
+      },
+      book: () => {
+        const v = entry.get.version();
+        if (entry.cache.bookAt !== v) {
+          entry.cache.bookAt = v;
+          entry.cache.book = entry.bookMeta ? { bids: entry.bids.snapshot(), asks: entry.asks.snapshot(), ...entry.bookMeta } : null;
+        }
+        return entry.cache.book;
+      },
+      bookRaw: () => ({ bids: entry.bids.levels, asks: entry.asks.levels }),
+      trades: () => {
+        const v = entry.get.version();
+        if (entry.cache.tradesAt !== v) {
+          entry.cache.tradesAt = v;
+          entry.cache.trades = entry.ring.toArray();
+        }
+        return entry.cache.trades;
+      },
+      candles: () => {
+        const v = entry.get.version();
+        if (entry.cache.candlesAt !== v) {
+          entry.cache.candlesAt = v;
+          entry.cache.candles = entry.candles.slice();
+        }
+        return entry.cache.candles;
+      },
+      release() {
+        if (released) return;
+        released = true;
+        entry.refs--;
+        if (entry.refs > 0) return;
+        entries.delete(key);
+        stopPoll(entry);
+        dirty.delete(entry);
+        if (entry.topic) stream.send({ op: 'unsubscribe', topic: entry.topic });
+        forgetStream(entry);
+      },
+    };
+  }
+
+  function account(k: AccountKey): AccountHandle {
+    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type].join(':');
+    let a = accounts.get(key);
+    if (!a) {
+      const [version, setVersion] = createSignal(0);
+      const [status, setStatus] = createSignal<EntryStatus>('connecting');
+      const [error, setError] = createSignal<{ code: string; message: string } | null>(null);
+      a = { key, channel: k, refs: 0, poll: null, balances: null, orders: null, set: { version: setVersion, status: setStatus, error: setError }, get: { version, status, error } };
+      accounts.set(key, a);
+      startAccountPoll(a);
+    }
+    a.refs++;
+    const entry = a;
+    let released = false;
+    return {
+      key,
+      version: entry.get.version,
+      status: entry.get.status,
+      error: entry.get.error,
+      balances: () => (entry.get.version(), entry.balances),
+      orders: () => (entry.get.version(), entry.orders),
+      release() {
+        if (released) return;
+        released = true;
+        entry.refs--;
+        if (entry.refs > 0) return;
+        accounts.delete(key);
+        if (entry.poll) clearTimeout(entry.poll);
+      },
+    };
+  }
+
+  return {
+    market,
+    account,
+    /** Keys with their reference counts (diagnostics, the provider debug widget). */
+    stats: () => [...entries.values()].map((e) => ({ key: e.key, refs: e.refs, topic: e.topic, status: e.get.status() })),
+    start() {
+      offs.push(
+        stream.on('hello', onHello),
+        stream.on('subscribed', onMessage),
+        stream.on('book_snapshot', onMessage),
+        stream.on('book_delta', onMessage),
+        stream.on('trades', onMessage),
+        stream.on('candles', onMessage),
+        stream.on('ticker', onMessage),
+        stream.on('status', onMessage),
+        stream.on('error', onMessage),
+      );
+      // The stream has no close message: watch its state from its own retries.
+      const watch = setInterval(() => {
+        if (!streamUp() && entries.size && !polling) onStreamDown();
+      }, 500);
+      offs.push(() => clearInterval(watch));
+    },
+    /** The fetch method changed (settings). */
+    refresh() {
+      if (streamWanted() && streamUp()) {
+        polling = false;
+        for (const e of entries.values()) {
+          stopPoll(e);
+          forgetStream(e);
+          subscribeOnStream(e);
+        }
+      } else if (!streamWanted()) {
+        for (const e of entries.values()) {
+          if (e.topic) stream.send({ op: 'unsubscribe', topic: e.topic });
+          forgetStream(e);
+        }
+        startPollingAll(false);
+      }
+    },
+    stop() {
+      for (const off of offs.splice(0)) off();
+      for (const e of entries.values()) stopPoll(e);
+      for (const a of accounts.values()) if (a.poll) clearTimeout(a.poll);
+    },
+  };
+}

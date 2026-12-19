@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.22.0] - 2026-12-19
+
+### Added
+- Data client in the SolidJS client (`packages/web`, #225): market data for the widgets from the server only. Widgets that ask for the same instrument and data type share one stream subscription, which ends when the last one leaves. Messages change the data in place (sorted book sides, a ring of trades, candles merged by open time) and the screen updates at most once per frame, so a burst of messages costs one render. Order book deltas are checked by sequence number and a gap asks the server for a fresh snapshot.
+- The fallback of the React client, kept: after the stream's quick retries (1, 2 and 4 s) the widgets poll REST v2 at the old intervals and say so; the stream keeps trying every 60 s and the widgets go back to it. Trade and candle history comes over REST when a widget starts; account balances and orders are polled over REST v2.
+- Time display helpers: µs by default, ms on request, never more digits than the source measured, in the chosen time zone.
+
 ## [3.21.0] - 2026-12-19
 
 ### Added

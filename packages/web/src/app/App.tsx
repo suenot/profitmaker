@@ -1,4 +1,4 @@
-import { For, Show, onSettled } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { APP_VERSION } from '../lib/version';
 import type { Stream } from '../server/stream';
@@ -6,6 +6,8 @@ import type { Sessions } from '../session/sessions';
 import type { Sso } from '../session/sso';
 import type { AppState } from '../state';
 import type { Bus } from '../sync/bus';
+import type { DataClient, MarketHandle } from '../data/client';
+import type { Groups } from '../state/groups';
 
 /**
  * Preview page of the Solid client while Phase 2 builds its core: tabs and
@@ -26,6 +28,7 @@ export interface AppProps {
   sso: Sso;
   sessions: Sessions;
   bus: Bus;
+  data: DataClient;
 }
 
 export function App(props: AppProps) {
@@ -85,6 +88,8 @@ export function App(props: AppProps) {
         <ServerStatus runtime={props.runtime} serverUrl={props.serverUrl} />
         <span aria-hidden="true">·</span>
         <span data-testid="stream-status">{streamText(props.stream)}</span>
+        <span aria-hidden="true">·</span>
+        <LiveTicker data={props.data} groups={props.app.stores.groups} />
         <span class="ml-auto">{props.app.host.backend.kind === 'indexeddb' ? 'Saved in this browser' : 'Not saved: browser storage is off'}</span>
       </footer>
 
@@ -115,6 +120,35 @@ function ReloadDialog() {
         Reload
       </button>
     </dialog>
+  );
+}
+
+/** The last price of the selected group's instrument, live from the data client. */
+function LiveTicker(props: { data: DataClient; groups: Groups }) {
+  const instrument = createMemo(() => {
+    const g = props.groups.get(props.groups.state.selected_group_id);
+    return g?.exchange && g.trading_pair ? `${g.exchange}|${g.market ?? 'spot'}|${g.trading_pair}` : '';
+  });
+  const [handle, setHandle] = createSignal<MarketHandle | null>(null);
+  createEffect(instrument, (key) => {
+    if (!key) {
+      setHandle(null);
+      return;
+    }
+    const [exchange, market, symbol] = key.split('|') as [string, 'spot' | 'margin' | 'futures', string];
+    const h = props.data.market({ exchange, market, symbol, type: 'ticker' });
+    setHandle(h);
+    return () => h.release();
+  });
+  return (
+    <Show when={handle()}>
+      {(h) => (
+        <span data-testid="live-ticker">
+          {instrument().split('|')[2]} {h().ticker()?.last ?? '…'}
+          {h().isFallback() ? ' (REST)' : ''}
+        </span>
+      )}
+    </Show>
   );
 }
 
