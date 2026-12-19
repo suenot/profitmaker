@@ -85,10 +85,13 @@ their own.
 Roll a demo server back only to 3.14.0 or later, or stop it. Earlier releases
 have no demo mode: they ignore `PROFITMAKER_DEMO` and the terminal's mode
 header and trade live with every key they can reach, including the keys the
-auth service hands out for central accounts. A public demo is safest with its
-own database and either no `AUTH_INTERNAL_SECRET` (paper trading through inline
-keys only) or an auth service whose accounts hold no real exchange keys; then
-even a wrong image cannot place a real order.
+auth service hands out for central accounts and real keys a caller sends
+inline. Give a public demo its own database and either no
+`AUTH_INTERNAL_SECRET` (paper trading through inline keys only) or an auth
+service whose accounts hold no real exchange keys, so a wrong image has no keys
+of its own to trade with. Only a block on the server's outbound access to
+exchange APIs, at the network or proxy layer, also stops real keys sent inline,
+whatever image runs.
 
 ## On a server with a domain
 

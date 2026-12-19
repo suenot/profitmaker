@@ -112,7 +112,9 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   // While the connection screen shows, check again on a timer, so a server that
   // comes back, or whose /health becomes readable, opens the terminal by itself.
-  // The screen stays until a check succeeds, so nothing typed into it is lost.
+  // A failed check only updates the reason on the screen, and a successful one
+  // opens the terminal with its own result instead of checking again, so the
+  // screen, and whatever was typed into it, stays until the terminal opens.
   useEffect(() => {
     if (status !== 'unreachable' || !serverUrl) return;
     let cancelled = false;
@@ -121,8 +123,15 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       if (busy) return;
       busy = true;
       try {
-        const ready = (await checkHealth()) && (await readServerMode(serverUrl));
-        if (ready && !cancelled) setAttempt((n) => n + 1);
+        const healthy = await checkHealth();
+        const known = healthy && (await readServerMode(serverUrl));
+        const authed = known ? await checkAuth() : true;
+        if (cancelled) return;
+        setHealthUnreadable(healthy && !known);
+        if (!known) return;
+        setRuntimeDisconnected(false);
+        setUnauthorized(!authed);
+        setStatus('connected');
       } finally {
         busy = false;
       }
@@ -131,7 +140,7 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [status, checkHealth, serverUrl]);
+  }, [status, checkHealth, checkAuth, serverUrl]);
 
   // Runtime poll once connected.
   useEffect(() => {

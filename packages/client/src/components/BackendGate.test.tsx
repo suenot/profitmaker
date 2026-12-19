@@ -141,4 +141,42 @@ describe('BackendGate checks a blocked server again until it can open (#201)', (
     expect(terminalShown()).toBe(true);
     expect(expectedServerMode(SERVER)).toBe('demo');
   });
+
+  it('updates the reason after each failed re-check and keeps what was typed', async () => {
+    let health = (): Response => new Response('down', { status: 503 });
+    serve(() => health());
+    await renderGate();
+    const input = container.querySelector<HTMLInputElement>('#cs-server-url');
+    if (!input) throw new Error('the connection screen has no server URL input');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'http://draft.test:9');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).not.toContain('could not be read');
+
+    health = () => new Response('<!doctype html><title>app</title>', { status: 200 });
+    await nextRetry();
+    expect(container.textContent).toContain('could not be read');
+
+    health = () => new Response('down', { status: 503 });
+    await nextRetry();
+    expect(container.textContent).not.toContain('could not be read');
+    expect(container.querySelector<HTMLInputElement>('#cs-server-url')?.value).toBe('http://draft.test:9');
+    expect(terminalShown()).toBe(false);
+  });
+
+  it('opens with the result of a successful re-check, without checking again', async () => {
+    // The first checks fail, the re-check (health, then mode) succeeds, and every
+    // later /health fails: a gate that checked again would fall back to a new screen.
+    let calls = 0;
+    serve(() => {
+      calls += 1;
+      return calls === 3 || calls === 4 ? json({ status: 'ok', demo: true })() : new Response('down', { status: 503 });
+    });
+    await renderGate();
+    expect(calls).toBe(2);
+    await nextRetry();
+    expect(terminalShown()).toBe(true);
+    expect(calls).toBe(4);
+  });
 });

@@ -112,9 +112,10 @@ exchange. `/health` reports
   reaches them, then fill at their price. The price is checked on every whole
   second, so a resting order fills on the same second however often the account
   is read, as long as two reads are at most 7 days apart. A longer gap checks
-  only its last 7 days, so an order the price reached earlier in the gap stays
-  open. Spot and derivatives use separate wallets (`spot`, `funding`,
-  `future`); `/transfer` moves funds between them.
+  only its last 7 days: a crossing earlier in the gap is missed, and the order
+  fills only if the price reaches it again within those 7 days. Spot and
+  derivatives use separate wallets (`spot`, `funding`, `future`);
+  `/transfer` moves funds between them.
 - **Collateral.** A contract order that opens or grows a position must leave the
   free collateral of the `future` wallet at zero or more: the margin at the
   symbol's leverage, the fee and unrealized losses all count. A resting order
@@ -136,6 +137,9 @@ exchange. `/health` reports
   mode and the server checks nothing, as with the CLI, MCP and scripts. Servers
   before 3.14.0 have no demo mode and ignore the header, so a demo server is
   never rolled back past 3.14.0 ([Demo mode in Docker](docker.md#demo-mode)).
+  Their `/health` names no mode, and a page keeps that answer: after such a
+  server is upgraded, a page loaded before the upgrade sends no mode until it
+  is reloaded.
 
 What the demo does not do:
 
