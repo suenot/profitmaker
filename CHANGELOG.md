@@ -6,6 +6,11 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.15.1] - 2026-12-19
+
+### Added
+- `docs/port-solid/parity.md` lists what the SolidJS client has to keep from the React client (#209): every widget type with its settings, default size and reference screenshot, the terminal settings, the hotkeys, and every browser storage key with what Phase 2 does with it. Credentials are marked so they stay out of IndexedDB caches. The list also records the React quirks found while building the E2E suite, for the owner to keep or fix, and the third-party modules the SDK change will affect. This closes Phase 0 of the port; baseline metrics were skipped by owner decision.
+
 ## [3.15.0] - 2026-12-19
 
 ### Added
