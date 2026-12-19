@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OrderBookDelta.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "bids": {
+      "type": "array",
+      "items": {
+        "$ref": "BookLevel.schema.json"
+      },
+      "description": "Changed bid levels; amount 0 removes the level."
+    },
+    "asks": {
+      "type": "array",
+      "items": {
+        "$ref": "BookLevel.schema.json"
+      },
+      "description": "Changed ask levels; amount 0 removes the level."
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "ts_us",
+    "ts_precision",
+    "seq",
+    "bids",
+    "asks"
+  ],
+  "description": "Changed levels of a streamed order book. seq is the previous seq + 1; a gap means resync."
+}

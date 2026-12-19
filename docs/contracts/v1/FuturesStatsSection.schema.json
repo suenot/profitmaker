@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "FuturesStatsSection.schema.json",
+  "type": "string",
+  "enum": [
+    "ticker",
+    "funding_rate",
+    "open_interest"
+  ]
+}

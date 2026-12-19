@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ProviderInfo.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "ProviderKind.schema.json"
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "Lower wins when several providers serve a request."
+    },
+    "module_id": {
+      "type": "string"
+    },
+    "capabilities": {
+      "$ref": "ProviderCapabilities.schema.json"
+    },
+    "health": {
+      "$ref": "ProviderHealth.schema.json"
+    }
+  },
+  "required": [
+    "id",
+    "display_name",
+    "kind",
+    "priority",
+    "capabilities",
+    "health"
+  ]
+}

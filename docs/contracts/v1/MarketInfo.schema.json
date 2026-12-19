@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MarketInfo.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "base": {
+      "type": "string"
+    },
+    "quote": {
+      "type": "string"
+    },
+    "settle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "active": {
+      "type": "boolean"
+    },
+    "contract": {
+      "type": "boolean",
+      "description": "True for swaps and futures."
+    },
+    "linear": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "contract_size": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "expiry_ts_us": {
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "price_step": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Smallest price change (tick size)."
+    },
+    "amount_step": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Smallest amount change (lot size)."
+    },
+    "min_amount": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "max_amount": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "min_cost": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "min_price": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "max_price": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "base",
+    "quote",
+    "active",
+    "contract",
+    "price_step",
+    "amount_step"
+  ],
+  "description": "Trading rules of one instrument: steps and limits."
+}

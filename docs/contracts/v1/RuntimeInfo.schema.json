@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "RuntimeInfo.schema.json",
+  "type": "object",
+  "properties": {
+    "mode": {
+      "$ref": "RuntimeMode.schema.json"
+    },
+    "version": {
+      "type": "string",
+      "description": "Server release, SemVer."
+    },
+    "contract": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "major": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "version",
+        "major"
+      ]
+    },
+    "demo": {
+      "type": "boolean",
+      "description": "Invented market data and paper accounts only."
+    },
+    "features": {
+      "type": "object",
+      "properties": {
+        "agent_dock": {
+          "type": "boolean",
+          "description": "A local agent host is available for the agent column."
+        },
+        "local_files": {
+          "type": "boolean"
+        },
+        "keychain": {
+          "type": "boolean",
+          "description": "Exchange keys live in the OS keychain."
+        },
+        "sso": {
+          "type": "boolean",
+          "description": "Sign-in through auth.marketmaker.cc."
+        },
+        "stream_v2": {
+          "type": "boolean",
+          "description": "WebSocket /api/v2/stream is served."
+        }
+      },
+      "required": [
+        "agent_dock",
+        "local_files",
+        "keychain",
+        "sso",
+        "stream_v2"
+      ]
+    }
+  },
+  "required": [
+    "mode",
+    "version",
+    "contract",
+    "demo",
+    "features"
+  ],
+  "description": "Answer of GET /api/runtime."
+}

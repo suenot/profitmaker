@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+export const marketSchema = z
+  .enum(['spot', 'margin', 'futures'])
+  .meta({
+    id: 'Market',
+    description: 'Market of an instrument. futures covers perpetual swaps and dated futures.',
+  });
+export type Market = z.infer<typeof marketSchema>;
+
+export const TIMEFRAMES = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M'] as const;
+export const timeframeSchema = z
+  .enum(TIMEFRAMES)
+  .meta({ id: 'Timeframe', description: 'Candle length: m minutes, h hours, d day, w week, M month.' });
+export type Timeframe = z.infer<typeof timeframeSchema>;
+
+/** Public market data a provider can serve and the stream can carry. */
+export const MARKET_DATA_TYPES = ['ticker', 'orderbook', 'trades', 'candles', 'futures_stats'] as const;
+export const marketDataTypeSchema = z.enum(MARKET_DATA_TYPES).meta({ id: 'MarketDataType' });
+export type MarketDataType = z.infer<typeof marketDataTypeSchema>;
+
+/** Private data of one exchange account. */
+export const ACCOUNT_DATA_TYPES = ['balances', 'orders', 'positions', 'my_trades'] as const;
+export const accountDataTypeSchema = z.enum(ACCOUNT_DATA_TYPES).meta({ id: 'AccountDataType' });
+export type AccountDataType = z.infer<typeof accountDataTypeSchema>;
+
+export const dataTypeSchema = z
+  .enum([...MARKET_DATA_TYPES, ...ACCOUNT_DATA_TYPES])
+  .meta({ id: 'DataType', description: 'Any data type of the contract: market data or account data.' });
+export type DataType = z.infer<typeof dataTypeSchema>;
+
+export const exchangeIdSchema = z.string().min(1).max(64).describe('Exchange id as ccxt names it, e.g. binance, bybit.');
+export const symbolSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .describe('Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures.');
+
+/** One tradable instrument: where it trades and what it is called there. */
+export const instrumentSchema = z
+  .object({
+    exchange: exchangeIdSchema,
+    market: marketSchema,
+    symbol: symbolSchema,
+  })
+  .meta({ id: 'Instrument' });
+export type Instrument = z.infer<typeof instrumentSchema>;
+
+export const sideSchema = z.enum(['buy', 'sell']).meta({ id: 'Side' });
+export type Side = z.infer<typeof sideSchema>;

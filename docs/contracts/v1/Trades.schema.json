@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Trades.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "trades": {
+      "type": "array",
+      "items": {
+        "$ref": "Trade.schema.json"
+      },
+      "description": "Trades, oldest first."
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "ts_precision",
+    "trades"
+  ],
+  "description": "Public trades of one instrument."
+}

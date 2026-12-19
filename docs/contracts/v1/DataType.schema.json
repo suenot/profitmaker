@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DataType.schema.json",
+  "type": "string",
+  "enum": [
+    "ticker",
+    "orderbook",
+    "trades",
+    "candles",
+    "futures_stats",
+    "balances",
+    "orders",
+    "positions",
+    "my_trades"
+  ],
+  "description": "Any data type of the contract: market data or account data."
+}

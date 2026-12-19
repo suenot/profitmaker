@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Candles.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "timeframe": {
+      "$ref": "Timeframe.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "candles": {
+      "type": "array",
+      "items": {
+        "$ref": "Candle.schema.json"
+      },
+      "description": "Candles, oldest first. The last one may still be open."
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "timeframe",
+    "ts_precision",
+    "candles"
+  ],
+  "description": "OHLCV candles of one instrument."
+}

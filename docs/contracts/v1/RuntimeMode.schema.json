@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "RuntimeMode.schema.json",
+  "type": "string",
+  "enum": [
+    "local",
+    "cloud",
+    "selfhost"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Trade.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Trade id from the exchange, or one the server built when the exchange gave none."
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "price": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Amount in the base currency, or contracts for a derivative."
+    },
+    "side": {
+      "description": "Side of the taker.",
+      "$ref": "Side.schema.json"
+    }
+  },
+  "required": [
+    "id",
+    "ts_us",
+    "price",
+    "amount",
+    "side"
+  ],
+  "description": "One public trade."
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OrderBook.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "bids": {
+      "type": "array",
+      "items": {
+        "$ref": "BookLevel.schema.json"
+      },
+      "description": "Bids, best (highest price) first."
+    },
+    "asks": {
+      "type": "array",
+      "items": {
+        "$ref": "BookLevel.schema.json"
+      },
+      "description": "Asks, best (lowest price) first."
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "ts_us",
+    "ts_precision",
+    "bids",
+    "asks"
+  ],
+  "description": "Full order book of one instrument down to the depth that was asked for."
+}

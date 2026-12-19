@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Ticker.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "bid": {
+      "anyOf": [
+        {
+          "type": "number",
+          "description": "Price in the quote currency."
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Best bid, null when the book side is empty or unknown."
+    },
+    "ask": {
+      "anyOf": [
+        {
+          "type": "number",
+          "description": "Price in the quote currency."
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Best ask, null when the book side is empty or unknown."
+    },
+    "last": {
+      "anyOf": [
+        {
+          "type": "number",
+          "description": "Price in the quote currency."
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Price of the last trade."
+    },
+    "bid_size": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ask_size": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "open_24h": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "high_24h": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "low_24h": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "volume_24h_base": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "volume_24h_quote": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "change_24h_pct": {
+      "description": "Change over 24 hours in percent (1.5 = +1.5%).",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "ts_us",
+    "ts_precision",
+    "bid",
+    "ask",
+    "last"
+  ],
+  "description": "Best prices and 24-hour statistics of one instrument."
+}

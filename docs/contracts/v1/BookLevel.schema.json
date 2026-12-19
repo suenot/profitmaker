@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "BookLevel.schema.json",
+  "type": "array",
+  "prefixItems": [
+    {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    {
+      "type": "number",
+      "minimum": 0,
+      "description": "Amount in the base currency, or contracts for a derivative."
+    }
+  ],
+  "items": false,
+  "minItems": 2,
+  "maxItems": 2,
+  "description": "[price, amount]. In an order book delta, amount 0 removes the level."
+}

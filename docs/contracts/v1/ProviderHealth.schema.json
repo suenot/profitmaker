@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ProviderHealth.schema.json",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "degraded",
+        "down"
+      ],
+      "description": "down: skipped until retry_at_ts_us."
+    },
+    "consecutive_failures": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "last_ok_ts_us": {
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "last_error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_error_ts_us": {
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "retry_at_ts_us": {
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "status",
+    "consecutive_failures",
+    "last_ok_ts_us",
+    "last_error",
+    "last_error_ts_us",
+    "retry_at_ts_us"
+  ]
+}

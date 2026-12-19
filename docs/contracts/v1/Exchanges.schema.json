@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Exchanges.schema.json",
+  "type": "object",
+  "properties": {
+    "exchanges": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+      },
+      "description": "Exchange ids, sorted."
+    }
+  },
+  "required": [
+    "exchanges"
+  ],
+  "description": "Exchanges the server can serve data for."
+}

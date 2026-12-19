@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MyTrade.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "order_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "side": {
+      "$ref": "Side.schema.json"
+    },
+    "price": {
+      "type": "number"
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0
+    },
+    "cost": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "fee": {
+      "anyOf": [
+        {
+          "$ref": "Fee.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "taker_or_maker": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "taker",
+            "maker"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "id",
+    "order_id",
+    "side",
+    "price",
+    "amount",
+    "cost",
+    "fee",
+    "taker_or_maker",
+    "ts_us",
+    "ts_precision"
+  ],
+  "description": "One fill of an own order."
+}

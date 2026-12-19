@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Transport.schema.json",
+  "type": "string",
+  "enum": [
+    "push",
+    "pull"
+  ]
+}

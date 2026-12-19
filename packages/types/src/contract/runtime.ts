@@ -1,0 +1,29 @@
+import { z } from 'zod';
+
+/**
+ * local: installed on the owner's machine (SQLite, own agent, keychain);
+ * cloud: the hosted terminal (SSO, Postgres, no local files);
+ * selfhost: an own server without the local agent.
+ */
+export const runtimeModeSchema = z.enum(['local', 'cloud', 'selfhost']).meta({ id: 'RuntimeMode' });
+export type RuntimeMode = z.infer<typeof runtimeModeSchema>;
+
+export const runtimeInfoSchema = z
+  .object({
+    mode: runtimeModeSchema,
+    version: z.string().describe('Server release, SemVer.'),
+    contract: z.object({
+      version: z.string(),
+      major: z.number().int().positive(),
+    }),
+    demo: z.boolean().describe('Invented market data and paper accounts only.'),
+    features: z.object({
+      agent_dock: z.boolean().describe('A local agent host is available for the agent column.'),
+      local_files: z.boolean(),
+      keychain: z.boolean().describe('Exchange keys live in the OS keychain.'),
+      sso: z.boolean().describe('Sign-in through auth.marketmaker.cc.'),
+      stream_v2: z.boolean().describe('WebSocket /api/v2/stream is served.'),
+    }),
+  })
+  .meta({ id: 'RuntimeInfo', description: 'Answer of GET /api/runtime.' });
+export type RuntimeInfo = z.infer<typeof runtimeInfoSchema>;

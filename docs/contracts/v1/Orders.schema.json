@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Orders.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account (central accounts credential id)."
+    },
+    "orders": {
+      "type": "array",
+      "items": {
+        "$ref": "Order.schema.json"
+      },
+      "description": "Orders, oldest first."
+    }
+  },
+  "required": [
+    "account_id",
+    "orders"
+  ]
+}

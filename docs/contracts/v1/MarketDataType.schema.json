@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MarketDataType.schema.json",
+  "type": "string",
+  "enum": [
+    "ticker",
+    "orderbook",
+    "trades",
+    "candles",
+    "futures_stats"
+  ]
+}

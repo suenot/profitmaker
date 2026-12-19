@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "TsPrecision.schema.json",
+  "type": "string",
+  "enum": [
+    "ms",
+    "us"
+  ],
+  "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "StreamChannel.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "type": {
+      "$ref": "StreamType.schema.json"
+    },
+    "timeframe": {
+      "description": "Required for candles.",
+      "$ref": "Timeframe.schema.json"
+    },
+    "provider": {
+      "description": "Pin a provider; omitted: the server picks and fails over.",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "type"
+  ]
+}
