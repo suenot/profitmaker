@@ -64,6 +64,14 @@ const account = z.object({
 const limit = z.number().int().positive().max(1000).optional();
 const sinceUs = z.number().int().nonnegative().optional().describe('Start time, µs since the epoch.');
 const jsonObject = z.record(z.string(), z.unknown());
+const settingKey = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/, 'letters, digits and _ . : -, starting with a letter or digit')
+  .describe('Setting key, e.g. builtinWidgets.disabled');
+const settingValue = z
+  .unknown()
+  .refine((v) => v !== undefined && v !== null, 'a JSON value other than null is required; settings.delete removes a setting')
+  .describe('Any JSON value except null.');
 
 /** Answer of a command the open terminal page carried out. */
 export const uiResultSchema = z
@@ -188,7 +196,7 @@ export const COMMANDS = {
   'widgets.update': spec({
     name: 'widgets.update',
     title: 'Update a widget',
-    description: 'Change the title, config, group, visibility or collapsed state of a widget. Only the fields given change.',
+    description: 'Change the title, config, group, visibility, frame or collapsed state of a widget. Only the fields given change.',
     input: z.object({
       widget_id: id('Widget'),
       user_title: z.string().nullable().optional().describe('null resets to the default title.'),
@@ -197,6 +205,11 @@ export const COMMANDS = {
       show_group_selector: z.boolean().optional(),
       is_visible: z.boolean().optional(),
       is_minimized: z.boolean().optional(),
+      position: widgetPositionSchema.optional().describe('New frame; widgets.move and widgets.resize change one part of it.'),
+      pre_collapse_position: widgetPositionSchema
+        .nullable()
+        .optional()
+        .describe('Frame to restore when the widget is expanded again; null clears it.'),
     }),
     output: widgetSchema,
     access: 'write',
@@ -217,6 +230,21 @@ export const COMMANDS = {
     description: 'Resize a widget to width, height in pixels, keeping its position.',
     input: z.object({ widget_id: id('Widget'), width: z.number().positive(), height: z.number().positive() }),
     output: widgetSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'widgets.setFrames': spec({
+    name: 'widgets.setFrames',
+    title: 'Set widget frames',
+    description:
+      'Set the frames (x, y, width, height, z_index) of several widgets in one write, e.g. to lay out a dashboard or raise a widget above the others. Widgets that are not yours are skipped. They move at once in every open page.',
+    input: z.object({
+      frames: z
+        .array(z.object({ widget_id: id('Widget'), position: widgetPositionSchema }))
+        .min(1)
+        .max(200),
+    }),
+    output: z.object({ widgets: z.array(widgetSchema).describe('The widgets that changed.') }),
     access: 'write',
     target: 'server',
   }),
@@ -252,6 +280,25 @@ export const COMMANDS = {
       market: z.string().optional(),
       account: z.string().optional().describe('Central account id'),
       description: z.string().optional(),
+    }),
+    output: groupSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'groups.update': spec({
+    name: 'groups.update',
+    title: 'Update a group',
+    description:
+      "Rename, recolor or describe a group, or change its instrument. Only the fields given change; null clears an optional field. Changing the instrument switches every widget bound to it, as groups.setContext does.",
+    input: z.object({
+      group_id: id('Group'),
+      name: z.string().min(1).optional(),
+      color: z.enum(GroupColors).optional().describe('transparent: no color label'),
+      description: z.string().nullable().optional(),
+      trading_pair: z.string().nullable().optional(),
+      exchange: z.string().nullable().optional(),
+      market: z.string().nullable().optional(),
+      account: z.string().nullable().optional(),
     }),
     output: groupSchema,
     access: 'write',
@@ -400,6 +447,44 @@ export const COMMANDS = {
     input: account.extend({ symbol: symbolSchema.optional(), since_us: sinceUs, limit }),
     output: myTradesSchema,
     access: 'read',
+    target: 'server',
+  }),
+
+  // --- user settings --------------------------------------------------------
+  'settings.list': spec({
+    name: 'settings.list',
+    title: 'List settings',
+    description: "List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store).",
+    input: empty,
+    output: z.object({ settings: z.record(z.string(), z.unknown()) }),
+    access: 'read',
+    target: 'server',
+  }),
+  'settings.get': spec({
+    name: 'settings.get',
+    title: 'Get a setting',
+    description: 'Get one terminal setting of the current user. value is null when it was never set and has no default.',
+    input: z.object({ key: settingKey }),
+    output: z.object({ key: z.string(), value: z.unknown() }),
+    access: 'read',
+    target: 'server',
+  }),
+  'settings.set': spec({
+    name: 'settings.set',
+    title: 'Set a setting',
+    description: 'Set one terminal setting of the current user to a JSON value. Open pages apply it at once.',
+    input: z.object({ key: settingKey, value: settingValue }),
+    output: z.object({ key: z.string(), value: z.unknown() }),
+    access: 'write',
+    target: 'server',
+  }),
+  'settings.delete': spec({
+    name: 'settings.delete',
+    title: 'Delete a setting',
+    description: 'Remove one terminal setting of the current user, so its default applies again.',
+    input: z.object({ key: settingKey }),
+    output: deleted,
+    access: 'write',
     target: 'server',
   }),
 

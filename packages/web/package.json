@@ -1,0 +1,32 @@
+{
+  "name": "@profitmaker/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Profitmaker terminal on SolidJS 2 (replaces packages/client after the cutover).",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4317 --strictPort",
+    "test": "vitest run",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@profitmaker/types": "workspace:*",
+    "@solidjs/router": "2.0.1",
+    "@solidjs/web": "2.0.5",
+    "idb": "8.0.4",
+    "solid-js": "2.0.5"
+  },
+  "devDependencies": {
+    "@solidjs/compiler": "2.0.4",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "4.3.5",
+    "fake-indexeddb": "6.2.9",
+    "jsdom": "31.3.0",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

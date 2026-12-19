@@ -89,6 +89,82 @@ describe('runCommand', () => {
     expect(seen[0]!.body).toEqual({ userTitle: null, groupId: null });
   });
 
+  it('widgets.update sends a frame and clears the restore frame with null', async () => {
+    routes['PUT /api/widgets/w1'] = (body) => ({ status: 200, body: { data: { ...widgetRow, ...(body as object) } } });
+    const out = await runCommand(
+      'widgets.update',
+      { widget_id: 'w1', is_minimized: false, position: { x: 1, y: 2, width: 300, height: 200, z_index: 7 }, pre_collapse_position: null },
+      req(),
+    );
+    expect(seen[0]!.body).toEqual({ isMinimized: false, position: { x: 1, y: 2, width: 300, height: 200, zIndex: 7 }, preCollapsePosition: null });
+    expect((out.value as { pre_collapse_position: unknown }).pre_collapse_position).toBeNull();
+  });
+
+  it('widgets.setFrames writes every frame in one batch', async () => {
+    routes['PUT /api/widgets/batch'] = (body) => ({
+      status: 200,
+      body: {
+        data: (body as { widgets: Array<{ id: string; position: object }> }).widgets.map((w) => ({ ...widgetRow, id: w.id, position: w.position })),
+      },
+    });
+    const out = await runCommand(
+      'widgets.setFrames',
+      {
+        frames: [
+          { widget_id: 'w1', position: { x: 0, y: 0, width: 250, height: 150, z_index: 2 } },
+          { widget_id: 'w2', position: { x: 300, y: 0, width: 250, height: 150 } },
+        ],
+      },
+      req(),
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      method: 'PUT',
+      path: '/api/widgets/batch',
+      body: {
+        widgets: [
+          { id: 'w1', position: { x: 0, y: 0, width: 250, height: 150, zIndex: 2 } },
+          { id: 'w2', position: { x: 300, y: 0, width: 250, height: 150 } },
+        ],
+      },
+    });
+    expect((out.value as { widgets: Array<{ id: string }> }).widgets.map((w) => w.id)).toEqual(['w1', 'w2']);
+    await expect(runCommand('widgets.setFrames', { frames: [] }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+  });
+
+  it('groups.update renames and clears fields with null', async () => {
+    const groupRow = { id: 'g1', name: 'Old', color: 'transparent', tradingPair: 'BTC/USDT', account: null, exchange: 'binance', market: 'spot', description: 'x', createdAt: ISO, updatedAt: ISO };
+    routes['PUT /api/groups/g1'] = (body) => ({ status: 200, body: { data: { ...groupRow, ...(body as object) } } });
+    const out = await runCommand('groups.update', { group_id: 'g1', name: 'Scalp', color: '#F44336', description: null }, req());
+    expect(seen[0]!.body).toEqual({ name: 'Scalp', color: '#F44336', description: null });
+    expect(out.value).toMatchObject({ id: 'g1', name: 'Scalp', color: '#F44336', description: null, trading_pair: 'BTC/USDT' });
+    await expect(runCommand('groups.update', { group_id: 'g1', color: 'plaid' }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+  });
+
+  it('settings commands read, write and delete one key', async () => {
+    const store: Record<string, unknown> = { theme: 'dark' };
+    routes['GET /api/settings'] = () => ({ status: 200, body: { success: true, data: store } });
+    routes['GET /api/settings/theme'] = () => ({ status: 200, body: { success: true, data: { key: 'theme', value: store.theme } } });
+    routes['GET /api/settings/missing'] = () => ({ status: 404, body: { error: 'Setting not found' } });
+    routes['PUT /api/settings/builtinWidgets.disabled'] = (body) => {
+      store['builtinWidgets.disabled'] = (body as { value: unknown }).value;
+      return { status: 200, body: { success: true, data: { key: 'builtinWidgets.disabled', value: store['builtinWidgets.disabled'] } } };
+    };
+    routes['DELETE /api/settings/theme'] = () => ({ status: 200, body: { success: true } });
+
+    expect((await runCommand('settings.get', { key: 'theme' }, req())).value).toEqual({ key: 'theme', value: 'dark' });
+    expect((await runCommand('settings.get', { key: 'missing' }, req())).value).toEqual({ key: 'missing', value: null });
+    const set = await runCommand('settings.set', { key: 'builtinWidgets.disabled', value: ['heatmap'] }, req());
+    expect(set.value).toEqual({ key: 'builtinWidgets.disabled', value: ['heatmap'] });
+    expect((await runCommand('settings.list', {}, req())).value).toEqual({ settings: { theme: 'dark', 'builtinWidgets.disabled': ['heatmap'] } });
+    expect((await runCommand('settings.delete', { key: 'theme' }, req())).value).toEqual({ deleted: 'theme' });
+    await expect(runCommand('settings.set', { key: 'theme' }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(runCommand('settings.set', { key: 'theme', value: null }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    for (const key of ['.', '..', '__proto__', 'a/b', '']) {
+      await expect(runCommand('settings.get', { key }, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    }
+  });
+
   it('the operator header goes only to operator commands', async () => {
     routes['POST /api/modules/m/enable'] = () => ({ status: 200, body: { module: { id: 'm' } } });
     routes['GET /api/modules/search'] = () => ({ status: 200, body: { results: [{ name: 'profitmaker-module-x', version: '1.0.0', keywords: ['profitmaker-module'] }] } });

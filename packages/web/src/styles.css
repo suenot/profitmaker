@@ -1,0 +1,29 @@
+@import 'tailwindcss';
+
+/*
+ * Terminal tokens. Phase 2 (3.23.0) points them at the themes catalog
+ * (themes.marketmaker.cc, data-theme and data-mode); until then they hold
+ * the React client's dark palette.
+ */
+@theme {
+  --color-terminal-bg: #0b0e11;
+  --color-terminal-widget: #12161c;
+  --color-terminal-accent: #1e2329;
+  --color-terminal-border: #2b3139;
+  --color-terminal-text: #eaecef;
+  --color-terminal-muted: #848e9c;
+  --color-terminal-positive: #0ecb81;
+  --color-terminal-negative: #f6465d;
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  @apply bg-terminal-bg text-terminal-text antialiased;
+  margin: 0;
+}

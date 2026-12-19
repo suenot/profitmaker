@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.1.0",
+  "contract_version": "1.2.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -1017,7 +1017,7 @@
     {
       "name": "widgets.update",
       "title": "Update a widget",
-      "description": "Change the title, config, group, visibility or collapsed state of a widget. Only the fields given change.",
+      "description": "Change the title, config, group, visibility, frame or collapsed state of a widget. Only the fields given change.",
       "access": "write",
       "target": "server",
       "destructive": false,
@@ -1060,11 +1060,59 @@
           },
           "is_minimized": {
             "type": "boolean"
+          },
+          "position": {
+            "description": "New frame; widgets.move and widgets.resize change one part of it.",
+            "$ref": "#/$defs/WidgetPosition"
+          },
+          "pre_collapse_position": {
+            "description": "Frame to restore when the widget is expanded again; null clears it.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "widget_id"
-        ]
+        ],
+        "$defs": {
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "description": "Frame of a widget in pixels of the work area."
+          }
+        }
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1513,6 +1561,219 @@
       }
     },
     {
+      "name": "widgets.setFrames",
+      "title": "Set widget frames",
+      "description": "Set the frames (x, y, width, height, z_index) of several widgets in one write, e.g. to lay out a dashboard or raise a widget above the others. Widgets that are not yours are skipped. They move at once in every open page.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "frames": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "widget_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Widget id"
+                },
+                "position": {
+                  "$ref": "#/$defs/WidgetPosition"
+                }
+              },
+              "required": [
+                "widget_id",
+                "position"
+              ]
+            }
+          }
+        },
+        "required": [
+          "frames"
+        ],
+        "$defs": {
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "description": "Frame of a widget in pixels of the work area."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Widget"
+            },
+            "description": "The widgets that changed."
+          }
+        },
+        "required": [
+          "widgets"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
       "name": "widgets.remove",
       "title": "Remove a widget",
       "description": "Remove a widget from its dashboard. It disappears at once.",
@@ -1702,6 +1963,154 @@
         },
         "required": [
           "name"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Group",
+        "$defs": {
+          "Group": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "trading_pair": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "account": {
+                "description": "Central account id the group trades from.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exchange": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "market": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "color",
+              "trading_pair",
+              "account",
+              "exchange",
+              "market",
+              "description",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "Instrument context shared by the widgets bound to it."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "groups.update",
+      "title": "Update a group",
+      "description": "Rename, recolor or describe a group, or change its instrument. Only the fields given change; null clears an optional field. Changing the instrument switches every widget bound to it, as groups.setContext does.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Group id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "color": {
+            "description": "transparent: no color label",
+            "type": "string",
+            "enum": [
+              "transparent",
+              "#00BCD4",
+              "#F44336",
+              "#9C27B0",
+              "#2196F3",
+              "#4CAF50",
+              "#FF9800",
+              "#E91E63"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trading_pair": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exchange": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "market": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "group_id"
         ]
       },
       "output": {
@@ -4317,6 +4726,154 @@
             "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
           }
         }
+      }
+    },
+    {
+      "name": "settings.list",
+      "title": "List settings",
+      "description": "List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store).",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "settings.get",
+      "title": "Get a setting",
+      "description": "Get one terminal setting of the current user. value is null when it was never set and has no default.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$",
+            "description": "Setting key, e.g. builtinWidgets.disabled"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "settings.set",
+      "title": "Set a setting",
+      "description": "Set one terminal setting of the current user to a JSON value. Open pages apply it at once.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$",
+            "description": "Setting key, e.g. builtinWidgets.disabled"
+          },
+          "value": {
+            "description": "Any JSON value except null."
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "settings.delete",
+      "title": "Delete a setting",
+      "description": "Remove one terminal setting of the current user, so its default applies again.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$",
+            "description": "Setting key, e.g. builtinWidgets.disabled"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "string",
+            "description": "Id of the removed item."
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "additionalProperties": false
       }
     },
     {

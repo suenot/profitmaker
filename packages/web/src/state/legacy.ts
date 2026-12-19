@@ -1,0 +1,245 @@
+import type { Deal } from '@profitmaker/types';
+import type { DashboardWithWidgets, Group } from '@profitmaker/types/contract';
+import { usFromLegacyTime } from '../lib/time';
+import { isTzValue } from '../lib/tz';
+import type { DocHost } from '../persist/host';
+import type { Stores } from './stores';
+import { DEFAULT_FETCH, normalizeServerUrl, sanitizeFetch } from './connection';
+import { pickSelected } from './groups';
+import { mergeBindings } from './hotkeys';
+import { sanitizeNotification, MAX_NOTIFICATIONS } from './notifications';
+import { initialPrefs, type PrefsDoc } from './prefs';
+import { isRow, sanitizeDashboard, sanitizeGroup } from './sanitize';
+import { pickActive } from './workspace';
+
+/**
+ * One-time move of the React client's localStorage state into IndexedDB. It
+ * runs once per browser profile (a flag in the backend's meta store) and
+ * leaves the old keys in place for one release, so a rollback to the React
+ * client finds them. Credentials never go to IndexedDB: a server token saved
+ * with the old data provider moves to the `profitmaker.apiToken` key the
+ * React client also reads.
+ */
+
+export const LEGACY_FLAG = 'legacy.localStorage.v1';
+export const SYNC_IMPORTED_FLAG = 'sync.imported';
+export const API_TOKEN_KEY = 'profitmaker.apiToken';
+
+export const LEGACY_KEYS = {
+  dashboards: 'dashboard-store',
+  groups: 'group-store',
+  deals: 'deals-store',
+  providers: 'data-provider-store',
+  hotkeys: 'profitmaker-hotkeys',
+  notifications: 'notification-store',
+  tz: 'tz',
+  timeUnit: 'profitmaker.timeUnit',
+  appearance: 'appearance.v2',
+  rightClickInfo: 'rightClickInfoDismissed',
+  cookieConsent: 'cookie-consent',
+  syncImported: 'profitmaker.sync.imported',
+} as const;
+
+export interface LegacyReport {
+  /** localStorage keys whose data was moved. */
+  moved: string[];
+  /** Saved dashboards or widgets that could not be read and were left behind. */
+  dropped: number;
+  /** A server token moved to profitmaker.apiToken. */
+  token_moved: boolean;
+}
+
+type Row = Record<string, unknown>;
+
+/** A zustand persist entry: { state, version }. */
+function readPersisted(storage: Storage, key: string): { state: Row; version: number } | undefined {
+  const raw = storage.getItem(key);
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRow(parsed) || !isRow(parsed.state)) return undefined;
+    return { state: parsed.state, version: typeof parsed.version === 'number' ? parsed.version : 0 };
+  } catch {
+    return undefined;
+  }
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+const us = (v: unknown): number => usFromLegacyTime(v) ?? 0;
+
+/** A React dashboard (camelCase, ISO times) in contract shape. */
+export function legacyDashboard(v: unknown): { dashboard?: DashboardWithWidgets; dropped: number } {
+  if (!isRow(v)) return { dropped: 1 };
+  const widgets = Array.isArray(v.widgets) ? v.widgets : [];
+  const mapped = widgets.map((w) =>
+    isRow(w)
+      ? {
+          id: w.id,
+          type: w.type,
+          default_title: w.defaultTitle ?? w.title,
+          user_title: str(w.userTitle),
+          position: w.position,
+          pre_collapse_position: w.preCollapsePosition,
+          config: w.config,
+          group_id: str(w.groupId),
+          show_group_selector: w.showGroupSelector,
+          is_visible: w.isVisible,
+          is_minimized: w.isMinimized,
+          created_ts_us: us(v.createdAt),
+          updated_ts_us: us(v.updatedAt),
+        }
+      : w,
+  );
+  const dashboard = sanitizeDashboard({
+    id: v.id,
+    title: v.title,
+    description: str(v.description),
+    is_default: v.isDefault === true,
+    layout: v.layout,
+    created_ts_us: us(v.createdAt),
+    updated_ts_us: us(v.updatedAt),
+    widgets: mapped,
+  });
+  if (!dashboard) return { dropped: 1 + widgets.length };
+  return { dashboard, dropped: widgets.length - dashboard.widgets.length };
+}
+
+/** A React group in contract shape. Before version 3 an old build seeded a placeholder account, so those accounts are dropped. */
+export function legacyGroup(v: unknown, version: number): Group | undefined {
+  if (!isRow(v)) return undefined;
+  return sanitizeGroup({
+    id: v.id,
+    name: v.name,
+    color: v.color,
+    trading_pair: str(v.tradingPair),
+    account: version >= 3 ? str(v.account) : null,
+    exchange: str(v.exchange),
+    market: str(v.market),
+    description: str(v.description),
+    created_ts_us: us(v.createdAt),
+    updated_ts_us: us(v.updatedAt),
+  });
+}
+
+export async function migrateLegacyStorage(host: DocHost, stores: Stores, storage: Storage): Promise<LegacyReport | null> {
+  if (await host.backend.getMeta(LEGACY_FLAG)) return null;
+  const report: LegacyReport = { moved: [], dropped: 0, token_moved: false };
+  // A document already saved by this client (an earlier start whose flag
+  // write failed) is newer than the React data: leave it as it is.
+  const saved = await host.backend.getDocs(['workspace', 'groups', 'deals', 'connection', 'hotkeys', 'notifications', 'prefs']);
+  const fresh = (name: string) => !saved.has(name);
+
+  const dash = fresh('workspace') ? readPersisted(storage, LEGACY_KEYS.dashboards) : undefined;
+  if (dash) {
+    const list = Array.isArray(dash.state.dashboards) ? dash.state.dashboards : [];
+    const dashboards: DashboardWithWidgets[] = [];
+    for (const d of list) {
+      const r = legacyDashboard(d);
+      report.dropped += r.dropped;
+      if (r.dashboard) dashboards.push(r.dashboard);
+    }
+    stores.workspace.doc.replace({ dashboards, active_dashboard_id: pickActive(dashboards, str(dash.state.activeDashboardId)) });
+    report.moved.push(LEGACY_KEYS.dashboards);
+  }
+
+  const groups = fresh('groups') ? readPersisted(storage, LEGACY_KEYS.groups) : undefined;
+  if (groups) {
+    const list = Array.isArray(groups.state.groups) ? groups.state.groups.flatMap((g) => legacyGroup(g, groups.version) ?? []) : [];
+    stores.groups.doc.replace({ groups: list, selected_group_id: pickSelected(list, str(groups.state.selectedGroupId)) });
+    report.moved.push(LEGACY_KEYS.groups);
+  }
+
+  const deals = fresh('deals') ? readPersisted(storage, LEGACY_KEYS.deals) : undefined;
+  if (deals && Array.isArray(deals.state.deals)) {
+    stores.deals.doc.replace({
+      deals: deals.state.deals.filter((d) => isRow(d) && typeof d.id === 'string' && Array.isArray(d.trades)) as Deal[],
+    });
+    report.moved.push(LEGACY_KEYS.deals);
+  }
+
+  const providers = fresh('connection') ? readPersisted(storage, LEGACY_KEYS.providers) : undefined;
+  if (providers) {
+    const all = isRow(providers.state.providers) ? Object.values(providers.state.providers) : [];
+    const servers = all.filter((p): p is Row => isRow(p) && p.type === 'ccxt-server' && isRow(p.config));
+    // The React client used the connected server first, then primary-server.
+    const primary = servers.find((p) => p.status === 'connected') ?? servers.find((p) => p.id === 'primary-server') ?? servers[0];
+    const config = (primary?.config ?? {}) as Row;
+    const legacyFetch = isRow(providers.state.dataFetchSettings) ? providers.state.dataFetchSettings : {};
+    stores.connection.doc.replace({
+      server_url: normalizeServerUrl(config.serverUrl),
+      fetch: sanitizeFetch({ method: legacyFetch.method, rest_intervals_ms: legacyFetch.restIntervals ?? DEFAULT_FETCH.rest_intervals_ms }),
+    });
+    const token = str(config.token);
+    if (token && !storage.getItem(API_TOKEN_KEY)) {
+      storage.setItem(API_TOKEN_KEY, token);
+      report.token_moved = true;
+    }
+    report.moved.push(LEGACY_KEYS.providers);
+  }
+
+  const hotkeys = fresh('hotkeys') ? readPersisted(storage, LEGACY_KEYS.hotkeys) : undefined;
+  if (hotkeys) {
+    stores.hotkeys.doc.replace({ bindings: mergeBindings(hotkeys.state.bindings) });
+    report.moved.push(LEGACY_KEYS.hotkeys);
+  }
+
+  const notifications = fresh('notifications') ? readPersisted(storage, LEGACY_KEYS.notifications) : undefined;
+  if (notifications && Array.isArray(notifications.state.notifications)) {
+    const items = notifications.state.notifications
+      .flatMap((n) => (isRow(n) ? (sanitizeNotification({ ...n, ts_us: us(n.timestamp) }) ?? []) : []))
+      .slice(0, MAX_NOTIFICATIONS);
+    stores.notifications.doc.replace({ items });
+    report.moved.push(LEGACY_KEYS.notifications);
+  }
+
+  // Plain keys of the viewer's choices.
+  const prefs: PrefsDoc = { ...initialPrefs() };
+  let prefsMoved = false;
+  const tz = storage.getItem(LEGACY_KEYS.tz);
+  if (isTzValue(tz)) {
+    prefs.tz = tz;
+    prefsMoved = true;
+    report.moved.push(LEGACY_KEYS.tz);
+  }
+  const unit = storage.getItem(LEGACY_KEYS.timeUnit);
+  if (unit === 'ms' || unit === 'us') {
+    prefs.time_unit = unit;
+    prefsMoved = true;
+    report.moved.push(LEGACY_KEYS.timeUnit);
+  }
+  const appearance = storage.getItem(LEGACY_KEYS.appearance);
+  if (appearance) {
+    try {
+      const parsed = JSON.parse(appearance) as unknown;
+      if (isRow(parsed)) {
+        prefs.appearance = parsed;
+        prefsMoved = true;
+        report.moved.push(LEGACY_KEYS.appearance);
+      }
+    } catch {
+      // unreadable: the shell starts from its defaults
+    }
+  }
+  if (storage.getItem(LEGACY_KEYS.rightClickInfo) === 'true') {
+    prefs.right_click_info_dismissed = true;
+    prefsMoved = true;
+    report.moved.push(LEGACY_KEYS.rightClickInfo);
+  }
+  const consent = storage.getItem(LEGACY_KEYS.cookieConsent);
+  if (consent) {
+    prefs.cookie_consent = consent;
+    prefsMoved = true;
+    report.moved.push(LEGACY_KEYS.cookieConsent);
+  }
+  if (prefsMoved && fresh('prefs')) stores.prefs.doc.replace(prefs);
+
+  if (storage.getItem(LEGACY_KEYS.syncImported)) {
+    await host.backend.setMeta(SYNC_IMPORTED_FLAG, true);
+    report.moved.push(LEGACY_KEYS.syncImported);
+  }
+
+  // flush rejects when the documents could not be saved: no flag then, and the next start moves them again.
+  await host.flush();
+  await host.backend.setMeta(LEGACY_FLAG, { at_ts_us: Date.now() * 1000, moved: report.moved, dropped: report.dropped });
+  return report;
+}

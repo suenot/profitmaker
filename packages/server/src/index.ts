@@ -10,6 +10,7 @@ import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
 import { v2Routes } from './routes/v2';
 import { commandRoutes } from './commands/routes';
 import { setInternalHandler } from './commands/internal';
+import { toContractEvent } from './commands/mappers';
 import { ContractError, StreamHub, loadRemoteProviders, marketRegistry, setRemoteProviders } from './market';
 import { apiErrorSchema } from '@profitmaker/types/contract';
 import { createStreamSocket, STREAM_PATH, userTopic, type StreamIdentity, type StreamSocketData } from './market/socket';
@@ -297,7 +298,7 @@ if (!ORIGINS_FROM_ENV) {
 setStateEventsIO(io);
 setUiCommandsIO(io);
 setStateEventsV2((userId, event) => {
-  bunServer?.publish(userTopic(userId), JSON.stringify({ op: 'state:changed', event }));
+  bunServer?.publish(userTopic(userId), JSON.stringify({ op: 'state:changed', event: toContractEvent(event) }));
 });
 setUiCommandsV2({
   count: (userId) => bunServer?.subscriberCount(userTopic(userId)) ?? 0,

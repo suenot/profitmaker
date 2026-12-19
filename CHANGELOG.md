@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.20.0] - 2026-12-19
+
+### Added
+- `packages/web` (#220): the start of the SolidJS 2 client that replaces the React client after the cutover (#196). It builds on Vite 8 with Solid 2 and Tailwind 4, reads `GET /api/runtime` first and asks for a reload when the server's contract major differs, shows the release in its footer, and imports contract types only, so zod stays out of its 33 kB (gzip) bundle. For now it is a preview page with the tabs and widget frames of the saved state; the terminal shell comes later in Phase 2.
+- Browser state in IndexedDB: dashboards with their widgets, groups, deals, the server connection, hotkeys, notifications, preferences and a copy of the user's server settings. Writes are debounced and batched into one transaction, the page writes at once when hidden, and open tabs follow each other through `BroadcastChannel`. On its first start the page moves the React client's localStorage state once and keeps the old keys for one release; credentials stay out of IndexedDB. `docs/port-solid/parity.md` lists where every key went.
+- Contract 1.2.0 commands, so the Solid client can make every change through the catalog: `widgets.setFrames` writes many widget frames in one database write, `widgets.update` takes a frame and the frame to restore after a collapse, `groups.update` renames, recolors and retargets a group, and `settings.list`, `settings.get`, `settings.set` and `settings.delete` read and change the user's settings. MCP 2.1 and CLI 2.1 have them as tools and subcommands.
+
+### Changed
+- `state:changed` on `/api/v2/stream` carries contract objects (`Dashboard`, `Widget`, `Group`, snake_case, µs times) instead of v1 rows; provider events carry only the provider id, not its config. Socket.IO (v1) is unchanged.
+- The Module Store off-lists are known from the saved copy before the server answers (first part of parity fix 1); the add menu reads them when the shell lands.
+
 ## [3.19.0] - 2026-12-19
 
 ### Added

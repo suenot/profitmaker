@@ -83,7 +83,11 @@ export const stateChangedEventSchema = z
     domain: z.enum(['dashboard', 'widget', 'group', 'settings', 'provider']),
     action: z.enum(['created', 'updated', 'deleted']),
     id: z.string(),
-    data: z.unknown().describe('Row after the change, or the identifying fields of a deleted one.'),
+    data: z
+      .unknown()
+      .describe(
+        'The item after the change, or as it was before a delete: a Dashboard, Widget or Group; { key, value } for a setting; { widget_id, settings } for widget settings; { id } for a provider.',
+      ),
     origin: z.string().optional().describe('X-Client-Id of the writer, so it can skip its own echo.'),
     rev: z.number().int().positive().describe('Per-user revision; drop events older than the last one seen.'),
   })

@@ -26,6 +26,15 @@ jobs:
         run: bun run test
         working-directory: packages/client
 
+      - name: Web tests
+        run: bun run test
+        working-directory: packages/web
+
+      # The SolidJS client (#220): it must build; its bundle is checked by size in review.
+      - name: Web build
+        run: bun run build
+        working-directory: packages/web
+
       - name: MCP tests
         run: bun run test
         working-directory: packages/mcp

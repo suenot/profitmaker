@@ -133,6 +133,9 @@ export const handlers: CommandHandlers = {
         showGroupSelector: i.show_group_selector,
         isVisible: i.is_visible,
         isMinimized: i.is_minimized,
+        position: i.position === undefined ? undefined : fromPosition(i.position),
+        preCollapsePosition:
+          i.pre_collapse_position === undefined ? undefined : i.pre_collapse_position === null ? null : fromPosition(i.pre_collapse_position),
       }),
     ),
   'widgets.move': async (ctx, i) => {
@@ -142,6 +145,11 @@ export const handlers: CommandHandlers = {
   'widgets.resize': async (ctx, i) => {
     const current = await findWidget(ctx, i.widget_id);
     return putWidget(ctx, i.widget_id, { position: fromPosition({ ...current.position, width: i.width, height: i.height }) });
+  },
+  'widgets.setFrames': async (ctx, i) => {
+    const widgets = i.frames.map((f) => ({ id: f.widget_id, position: fromPosition(f.position) }));
+    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'PUT', '/api/widgets/batch', { widgets });
+    return { value: { widgets: (r.data ?? []).map(toWidget) } };
   },
   'widgets.remove': async (ctx, i) => {
     await internalJson(ctx.caller, 'DELETE', `/api/widgets/${enc(i.widget_id)}`);
@@ -163,6 +171,19 @@ export const handlers: CommandHandlers = {
       description: i.description,
     });
     const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/groups', body);
+    return { value: toGroup(r.data) };
+  },
+  'groups.update': async (ctx, i) => {
+    const body = given({
+      name: i.name,
+      color: i.color,
+      description: i.description,
+      tradingPair: i.trading_pair,
+      exchange: i.exchange,
+      market: i.market,
+      account: i.account,
+    });
+    const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/groups/${enc(i.group_id)}`, body);
     return { value: toGroup(r.data) };
   },
   'groups.setContext': async (ctx, i) => {
@@ -189,6 +210,28 @@ export const handlers: CommandHandlers = {
   'account.orders': (ctx, i) => accountQueries.orders(ctx.request, i),
   'account.positions': (ctx, i) => accountQueries.positions(ctx.request, i),
   'account.myTrades': (ctx, i) => accountQueries.myTrades(ctx.request, i),
+
+  'settings.list': async (ctx) => {
+    const r = await internalJson<{ data?: Record<string, unknown> }>(ctx.caller, 'GET', '/api/settings');
+    return { value: { settings: r.data ?? {} } };
+  },
+  'settings.get': async (ctx, i) => {
+    try {
+      const r = await internalJson<{ data?: { value?: unknown } }>(ctx.caller, 'GET', `/api/settings/${enc(i.key)}`);
+      return { value: { key: i.key, value: r.data?.value ?? null } };
+    } catch (err) {
+      if (err instanceof ContractError && err.body.code === 'NOT_FOUND') return { value: { key: i.key, value: null } };
+      throw err;
+    }
+  },
+  'settings.set': async (ctx, i) => {
+    await internalJson(ctx.caller, 'PUT', `/api/settings/${enc(i.key)}`, { value: i.value });
+    return { value: { key: i.key, value: i.value } };
+  },
+  'settings.delete': async (ctx, i) => {
+    await internalJson(ctx.caller, 'DELETE', `/api/settings/${enc(i.key)}`);
+    return { value: { deleted: i.key } };
+  },
 
   'providers.list': async () => ({ value: { providers: marketRegistry.info() } }),
   'modules.search': async (ctx, i) => {
