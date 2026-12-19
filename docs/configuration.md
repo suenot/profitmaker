@@ -17,7 +17,7 @@ same variables with comments.
 | `MODULES_DIR` | `packages/server/.modules` | Where installed modules and `modules.json` live. |
 | `MODULES_ADMIN_TOKEN` | empty | Operator token for installing, updating and removing modules. The browser sends it from the **Operator token** field in the Module Store. With no token and no SSO admin, module management answers 503. |
 | `PROFITMAKER_DEV_MODULES` | empty | Absolute path to a module folder to load live in dev mode. See [Write your first module](guide-first-module.md). |
-| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market and paper accounts, and no request to a real exchange. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
+| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `providerId` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
 | `PROFITMAKER_DEMO_NOW` | empty (real clock) | Freezes the demo clock at an ISO 8601 time with a zone (`2026-06-01T12:00:00Z`) or an integer count of microseconds, so every answer repeats. For tests and screenshots. |
 | `PROFITMAKER_DEMO_SEED` | `42` | Picks another invented market: an integer from 0 to 4294967295. A bad value in any `PROFITMAKER_DEMO_*` setting stops the start. |
 

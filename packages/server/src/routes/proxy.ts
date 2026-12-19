@@ -443,10 +443,10 @@ export function performProxyRequest(
 
 export const proxyRoutes = new Elysia({ prefix: '/api/proxy' })
   .post('/request', async ({ body, set }) => {
-    // The demo answers from invented data only and makes no outside request (#201).
+    // Demo mode answers from invented data, so the proxy to outside sites is off (#201).
     if (isDemoMode()) {
       set.status = 403;
-      return { error: 'The CORS proxy is off in demo mode: the demo makes no outside requests.' };
+      return { error: 'The CORS proxy is off in demo mode.' };
     }
     const validation = await validateProxyRequest(body);
     if (!validation.ok) {

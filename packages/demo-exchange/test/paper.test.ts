@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { US_PER_DAY, US_PER_HOUR, US_PER_MINUTE, US_PER_SECOND, frozenClock } from '../src/clock';
 import { snap } from '../src/market-data';
+import { expiryCode, quarterlyExpiriesUs } from '../src/markets';
 import { ID_BASE, nextPosition, type PaperAccount } from '../src/paper';
 import { DemoVenue } from '../src/venue';
 import { NOW, expectError, near } from './helpers';
@@ -354,5 +355,52 @@ describe('resting order timing', () => {
     once.openOrders({}, NOW);
     expect(once.myTrades({ symbol: SPOT })[0]?.tsUs).toBe(lowAt);
     expect(often.myTrades({ symbol: SPOT })[0]?.tsUs).toBe(lowAt);
+  });
+
+  test('an order whose market expires frees its collateral before later fills', () => {
+    const expiry = quarterlyExpiriesUs(NOW)[0]!;
+    const DATED = `BTC/USDT:USDT-${expiryCode(expiry)}`;
+    const t0 = expiry - US_PER_HOUR;
+    const venue = new DemoVenue({ seed: 7, clock: frozenClock(expiry + US_PER_DAY), history: false });
+    const data = venue.marketData('binance');
+    const perp = data.market(PERP, t0);
+    let before = 0;
+    for (let t = t0; t <= expiry; t += US_PER_SECOND) before = Math.max(before, data.bestPrices(perp, t).bid);
+    let fillAt = expiry + US_PER_SECOND;
+    while (data.bestPrices(perp, fillAt).bid <= before) {
+      fillAt += US_PER_SECOND;
+      if (fillAt > expiry + 12 * US_PER_HOUR) throw new Error('the invented market never rose past the order');
+    }
+    const price = data.bestPrices(perp, fillAt).bid;
+    const dated = data.market(DATED, t0);
+    const low = snap(data.bestPrices(dated, t0).bid * 0.9, dated.priceDecimals, 'floor');
+    // A long, a sell that only reduces it when placed (so it locks nothing), the long
+    // closed, then a resting buy on the dated market that locks collateral until expiry.
+    const setup = (key: string, deposit: number) => {
+      const account = venue.account('binance', key);
+      account.deposit('future', 'USDT', deposit, t0);
+      account.createOrder({ symbol: PERP, type: 'market', side: 'buy', amount: 1 }, t0);
+      const sell = account.createOrder({ symbol: PERP, type: 'limit', side: 'sell', amount: 1, price }, t0);
+      account.createOrder({ symbol: PERP, type: 'market', side: 'sell', amount: 1 }, t0);
+      const free = account.available('future', 'USDT', t0);
+      const buy = account.createOrder({ symbol: DATED, type: 'limit', side: 'buy', amount: 1, price: low }, t0);
+      return { account, sell, buy, free, lock: free - account.available('future', 'USDT', t0) };
+    };
+    const probe = setup('probe', 1_000_000);
+    expect(probe.lock).toBeGreaterThan(0);
+    expect(probe.account.available('future', 'USDT', fillAt - US_PER_SECOND)).toBeCloseTo(probe.free, 6);
+    const need = probe.free - probe.account.available('future', 'USDT', fillAt);
+    // Enough for the sell once the dated order's lock is gone, not while it is held.
+    const deposit = need - (probe.free - 1_000_000) + probe.lock / 2;
+    const once = setup('once', deposit);
+    const often = setup('often', deposit);
+    often.account.openOrders({}, expiry);
+    for (const { account, sell, buy } of [once, often]) {
+      expect(account.order(sell.id, PERP, fillAt).status).toBe('closed');
+      expect(account.myTrades({ symbol: PERP }).at(-1)?.tsUs).toBe(fillAt);
+      const expired = account.order(buy.id, DATED, fillAt);
+      expect(expired.status).toBe('canceled');
+      expect(expired.lastUpdateTsUs).toBe(expiry);
+    }
   });
 });

@@ -576,23 +576,33 @@ export class PaperAccount {
     return t;
   }
 
-  /** Fills resting orders the market reached between two calls, in time order. */
+  /**
+   * Fills the resting orders the market reached between two calls and cancels those
+   * whose market expired, as one sequence in time order. An expiry goes before a fill
+   * at the same time, so an expired order's lock never weighs on a later fill and the
+   * outcome does not depend on how often the account is read.
+   */
   private advance(fromUs: number, toUs: number): void {
     if (this.resting.size === 0) return;
-    const hits: { tUs: number; state: OrderState }[] = [];
+    const events: { tUs: number; state: OrderState; expiry: boolean }[] = [];
     for (const state of this.resting) {
       const { order, market } = state;
+      const expiryUs = market.expiryUs ?? Number.POSITIVE_INFINITY;
+      if (expiryUs <= toUs) events.push({ tUs: expiryUs, state, expiry: true });
       if (order.price === undefined) continue;
       const startUs = Math.max(fromUs, order.tsUs, toUs - FILL_LOOKBACK_US);
-      const endUs = Math.min(toUs, (market.expiryUs ?? Number.POSITIVE_INFINITY) - 1);
+      const endUs = Math.min(toUs, expiryUs - 1);
       const tUs = endUs > startUs ? this.firstCross(order, market, startUs, endUs) : null;
-      if (tUs !== null) hits.push({ tUs, state });
+      if (tUs !== null) events.push({ tUs, state, expiry: false });
     }
-    hits.sort((a, b) => a.tUs - b.tUs || Number(a.state.order.id) - Number(b.state.order.id));
-    for (const { tUs, state } of hits) this.fillResting(state, tUs);
-    for (const state of [...this.resting]) {
-      const expiryUs = state.market.expiryUs;
-      if (expiryUs !== undefined && toUs >= expiryUs) this.close(state, 'canceled', expiryUs);
+    events.sort(
+      (a, b) =>
+        a.tUs - b.tUs || Number(b.expiry) - Number(a.expiry) || Number(a.state.order.id) - Number(b.state.order.id),
+    );
+    for (const { tUs, state, expiry } of events) {
+      if (state.order.status !== 'open') continue;
+      if (expiry) this.close(state, 'canceled', tUs);
+      else this.fillResting(state, tUs);
     }
   }
 
