@@ -24,6 +24,16 @@ export class FakeServer {
   refuse = false;
   /** Commands get no answer (a socket that hangs). */
   mute = false;
+  /** New sockets fail to open (the server is down). */
+  down = false;
+  subscribes: string[] = [];
+  unsubscribes: string[] = [];
+  resyncs: string[] = [];
+
+  /** Sends a market message to every socket subscribed to its topic. */
+  push(m: StreamServerMessage & { topic: string }) {
+    for (const s of this.sockets) if (s.topics.has(m.topic)) s.deliver(m);
+  }
 
   /** The WebSocket class the client under test gets: every socket talks to this server. */
   WebSocket: typeof WebSocket = socketClassFor(this);
@@ -165,6 +175,7 @@ export class FakeSocket {
   readyState = 0;
   userId: string | null = null;
   connectionId: string;
+  topics = new Set<string>();
   onmessage: ((e: MessageEvent) => void) | null = null;
   onclose: ((e: CloseEvent) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -211,6 +222,18 @@ export class FakeSocket {
       }
     } else if (m.op === 'ui:result') {
       this.server.uiResults.push({ command_id: m.command_id, ok: m.ok, ...(m.error ? { error: m.error } : {}), ...(m.data === undefined ? {} : { data: m.data }) });
+    } else if (m.op === 'subscribe') {
+      const c = m.channel;
+      const topic = [c.provider ?? 'auto', c.exchange, c.market ?? 'spot', c.symbol, c.type, c.type === 'candles' ? (c.timeframe ?? '') : ''].join(':');
+      this.topics.add(topic);
+      this.server.subscribes.push(topic);
+      this.deliver({ op: 'subscribed', id: m.id, topic, provider: 'demo', transport: 'push', interval_ms: null });
+    } else if (m.op === 'unsubscribe') {
+      this.topics.delete(m.topic);
+      this.server.unsubscribes.push(m.topic);
+      this.deliver({ op: 'unsubscribed', topic: m.topic });
+    } else if (m.op === 'resync') {
+      this.server.resyncs.push(m.topic);
     } else if (m.op === 'ping') {
       this.deliver({ op: 'pong' });
     }
@@ -229,6 +252,7 @@ export class FakeSocket {
 function socketClassFor(server: FakeServer): typeof WebSocket {
   return class extends FakeSocket {
     constructor(url: string) {
+      if (server.down) throw new Error('connection refused');
       super(url, server);
     }
   } as unknown as typeof WebSocket;
