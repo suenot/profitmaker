@@ -86,7 +86,9 @@ export function stopOnAbort<T extends Child>(child: T, signal?: AbortSignal): T 
 async function pidsNaming(path: string): Promise<number[]> {
   const ps = Bun.spawn(['ps', '-Ao', 'pid=,args='], { stdout: 'pipe', stderr: 'ignore' });
   const text = await new Response(ps.stdout).text();
-  await ps.exited;
+  const code = await ps.exited;
+  // A failed ps prints nothing, which would read as "nothing runs there".
+  if (code !== 0) throw new Error(`ps exited with ${code}`);
   return text.split('\n').flatMap((line) => {
     const match = /^\s*(\d+)\s+(.*)$/.exec(line);
     return match?.[2]?.includes(path) ? [Number(match[1])] : [];

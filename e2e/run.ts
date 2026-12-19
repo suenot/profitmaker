@@ -123,6 +123,7 @@ async function main(stop: AbortSignal) {
   // there: by then every step in flight has stopped or finished, so nothing
   // it started can miss the teardown.
   const cleanup: Array<() => unknown> = [];
+  let failed = false;
   try {
     const proxy = startBlockingProxy();
     cleanup.push(() => proxy.stop());
@@ -223,6 +224,9 @@ async function main(stop: AbortSignal) {
     if (browserCode !== 0) throw new Error(`browser scenarios failed (exit ${browserCode}); see ${outDir}`);
     if (compareCode !== 0) throw new Error(`screenshots or geometry differ from e2e/reference (exit ${compareCode}); see ${outDir}`);
     console.log(args.update ? 'e2e: reference updated' : 'e2e: all scenarios match the reference');
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
     let clean = true;
     for (const step of cleanup.reverse()) {
@@ -239,9 +243,13 @@ async function main(stop: AbortSignal) {
       try {
         rmSync(root, { recursive: true, force: true });
       } catch (error) {
+        clean = false;
         console.error(`e2e: cleanup: ${errorText(error)}`);
       }
     }
+    // A run that passed fails when its teardown did not finish. When the run
+    // already failed, its first error stays the one reported.
+    if (!clean && !failed) throw new Error('the teardown did not finish; see the "e2e: cleanup" lines above');
   }
 }
 
