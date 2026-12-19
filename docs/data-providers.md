@@ -62,11 +62,13 @@ The store's `persist` is at version 2 with a `migrate()` that drops any legacy
 `ccxt-browser` provider and ensures `primary-server` exists.
 
 **First-run UX.** The terminal is gated by `BackendGate` (around the `/` route):
-it health-checks the server, and if unreachable shows `ConnectionScreen` — inputs
-for the server URL + access token with a **Test connection** button — which
-persists into the `primary-server` config. Once connected it renders the
-terminal and runs a 30s health poll, showing a non-blocking banner if the backend
-drops.
+it health-checks the server and reads its mode (demo or live) from `/health`. If
+the server is unreachable or its `/health` cannot be read, it shows
+`ConnectionScreen` — inputs for the server URL + access token with a **Test
+connection** button — which persists into the `primary-server` config, and it
+checks again every 10s, so a server that comes back opens the terminal by
+itself. Once connected it renders the terminal and runs a 30s health poll,
+showing a non-blocking banner if the backend drops.
 
 **How a request flows:**
 1. The client sends an HTTP POST to `<serverUrl>/api/exchange/<method>` (or a
@@ -109,9 +111,10 @@ exchange. `/health` reports
   best price; limit orders that do not cross rest until the invented price
   reaches them, then fill at their price. The price is checked on every whole
   second, so a resting order fills on the same second however often the account
-  is read; between two reads at most the last 7 days are checked. Spot and
-  derivatives use separate wallets (`spot`, `funding`, `future`); `/transfer`
-  moves funds between them.
+  is read, as long as two reads are at most 7 days apart. A longer gap checks
+  only its last 7 days, so an order the price reached earlier in the gap stays
+  open. Spot and derivatives use separate wallets (`spot`, `funding`,
+  `future`); `/transfer` moves funds between them.
 - **Collateral.** A contract order that opens or grows a position must leave the
   free collateral of the `future` wallet at zero or more: the margin at the
   symbol's leverage, the fee and unrealized losses all count. A resting order
@@ -123,14 +126,22 @@ exchange. `/health` reports
   candles, balance), 0.5 s (trades) or 0.25 s (order book). A trade stream sends
   the last 100 trades, then only new ones; a balance stream sends only changes.
   With a frozen clock the snapshots repeat and the trade stream goes quiet.
+- **Mode switch.** The terminal's exchange calls carry the mode its page loaded
+  in (`X-Profitmaker-Expect-Mode`, read from `/health`). After a restart in the
+  other mode, either way, the server refuses that page's orders, cancels,
+  leverage changes and transfers (409) until the page is reloaded. This needs a
+  page that has read the server's mode: the terminal reads the mode of its main
+  server before it opens, and of every other server in the background, asking
+  again every 30 seconds while the read fails. Until then the page sends no
+  mode and the server checks nothing, as with the CLI, MCP and scripts. Servers
+  before 3.14.0 have no demo mode and ignore the header, so a demo server is
+  never rolled back past 3.14.0 ([Demo mode in Docker](docker.md#demo-mode)).
 
 What the demo does not do:
 
 - It never reaches a real exchange. A live server switched to demo mode can no
   longer see, cancel or close the orders and positions it placed live: cancel or
-  close them before the switch, or manage them on the exchange. A terminal page
-  left open across a switch, either way, gets its orders, cancels, leverage
-  changes and transfers refused (409) until it is reloaded.
+  close them before the switch, or manage them on the exchange.
 - No funding payments, liquidations, expiry settlement or partial fills. A
   losing position stays open and can always be closed, so the `future` wallet
   can go below zero.

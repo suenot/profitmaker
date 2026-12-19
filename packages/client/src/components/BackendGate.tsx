@@ -17,14 +17,18 @@ const profitmakerServers = (providers: Providers): string[] =>
   });
 
 const RUNTIME_POLL_MS = 30_000;
+// How often the connection screen checks again a server that was down or whose
+// /health could not be read.
+const UNREACHABLE_RETRY_MS = 10_000;
 
 /**
  * Gates the terminal behind a reachable ccxt-server backend.
  *
- * On mount it health-checks the primary-server provider:
+ * On mount it health-checks the primary-server provider and reads its mode:
  *   checking   → spinner
  *   connected  → render the terminal (children)
- *   unreachable→ ConnectionScreen (URL/token entry + test)
+ *   unreachable→ ConnectionScreen (URL/token entry + test), checking again
+ *                every 10s, so a server that comes back opens the terminal
  *
  * Once connected, a 30s runtime poll keeps watch; if the backend drops it shows
  * a non-blocking banner over the still-rendered terminal rather than ejecting
@@ -105,6 +109,29 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       cancelled = true;
     };
   }, [checkHealth, checkAuth, serverUrl, attempt]);
+
+  // While the connection screen shows, check again on a timer, so a server that
+  // comes back, or whose /health becomes readable, opens the terminal by itself.
+  // The screen stays until a check succeeds, so nothing typed into it is lost.
+  useEffect(() => {
+    if (status !== 'unreachable' || !serverUrl) return;
+    let cancelled = false;
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const ready = (await checkHealth()) && (await readServerMode(serverUrl));
+        if (ready && !cancelled) setAttempt((n) => n + 1);
+      } finally {
+        busy = false;
+      }
+    }, UNREACHABLE_RETRY_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [status, checkHealth, serverUrl]);
 
   // Runtime poll once connected.
   useEffect(() => {

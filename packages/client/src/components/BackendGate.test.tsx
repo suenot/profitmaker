@@ -26,6 +26,15 @@ function serve(health: () => Response): void {
 
 const json = (body: unknown) => (): Response => new Response(JSON.stringify(body), { status: 200 });
 
+/** Let pending health checks, mode reads, auth checks and renders finish. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
 /** Render the gate and let its health check, mode read and auth check finish. */
 async function renderGate(): Promise<void> {
   act(() =>
@@ -35,11 +44,15 @@ async function renderGate(): Promise<void> {
       </BackendGate>,
     ),
   );
-  for (let i = 0; i < 5; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
+  await settle();
+}
+
+/** Fire the connection screen's next re-check and let it finish. */
+async function nextRetry(): Promise<void> {
+  await act(async () => {
+    vi.advanceTimersByTime(10_000);
+  });
+  await settle();
 }
 
 const terminalShown = (): boolean => container.querySelector('[data-testid="terminal"]') !== null;
@@ -59,6 +72,7 @@ afterEach(() => {
   useDataProviderStore.setState(initial, true);
   forgetServerModes();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('BackendGate opens the terminal only once it has read the server mode (#201)', () => {
@@ -89,5 +103,42 @@ describe('BackendGate opens the terminal only once it has read the server mode (
     expect(terminalShown()).toBe(false);
     expect(container.textContent).toContain('Connect to the trading server');
     expect(container.textContent).not.toContain('could not be read');
+  });
+});
+
+describe('BackendGate checks a blocked server again until it can open (#201)', () => {
+  beforeEach(() => {
+    // Only the gate's timers are faked: fetches and renders still settle on real ones.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  });
+
+  it('opens the terminal by itself once a server that was down answers', async () => {
+    let up = false;
+    serve(() => (up ? json({ status: 'ok', demo: false })() : new Response('down', { status: 503 })));
+    await renderGate();
+    expect(terminalShown()).toBe(false);
+
+    await nextRetry();
+    expect(terminalShown()).toBe(false);
+    expect(container.textContent).toContain('Connect to the trading server');
+
+    up = true;
+    await nextRetry();
+    expect(terminalShown()).toBe(true);
+    expect(expectedServerMode(SERVER)).toBe('live');
+  });
+
+  it('opens the terminal by itself once an unreadable /health becomes readable', async () => {
+    let readable = false;
+    serve(() =>
+      readable ? json({ status: 'ok', demo: true })() : new Response('<!doctype html><title>app</title>', { status: 200 }),
+    );
+    await renderGate();
+    expect(container.textContent).toContain('could not be read');
+
+    readable = true;
+    await nextRetry();
+    expect(terminalShown()).toBe(true);
+    expect(expectedServerMode(SERVER)).toBe('demo');
   });
 });

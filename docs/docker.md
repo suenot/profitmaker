@@ -82,6 +82,14 @@ trade on paper through the REST API with inline keys: any non-empty
 `config.apiKey` and `config.secret` (`demo`/`demo`) open a paper account of
 their own.
 
+Roll a demo server back only to 3.14.0 or later, or stop it. Earlier releases
+have no demo mode: they ignore `PROFITMAKER_DEMO` and the terminal's mode
+header and trade live with every key they can reach, including the keys the
+auth service hands out for central accounts. A public demo is safest with its
+own database and either no `AUTH_INTERNAL_SECRET` (paper trading through inline
+keys only) or an auth service whose accounts hold no real exchange keys; then
+even a wrong image cannot place a real order.
+
 ## On a server with a domain
 
 Put a reverse proxy (Caddy, nginx, Traefik) in front and route both ports

@@ -610,7 +610,8 @@ export class PaperAccount {
    * Fills the resting orders the market reached between two calls and cancels those
    * whose market expired, as one sequence in time order. An expiry goes before a fill
    * at the same time, so an expired order's lock never weighs on a later fill and the
-   * outcome does not depend on how often the account is read.
+   * outcome does not depend on how often the account is read, as long as two reads are
+   * at most FILL_LOOKBACK_US apart: a longer gap checks only its last FILL_LOOKBACK_US.
    */
   private advance(fromUs: number, toUs: number): void {
     if (this.resting.size === 0) return;
