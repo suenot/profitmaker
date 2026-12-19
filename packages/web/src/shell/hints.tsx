@@ -20,7 +20,7 @@ export function RightClickHint(props: { prefs: Prefs }) {
   );
 }
 
-/** The cookie banner, a second after the first visit; the answer is kept in prefs. */
+/** The cookie banner, a second after the first visit. Accept and Decline are kept in prefs; the close button hides it for this visit. */
 export function CookieNotice(props: { prefs: Prefs }) {
   const [visible, setVisible] = createSignal(false);
   const [closed, setClosed] = createSignal(false);
@@ -46,7 +46,7 @@ export function CookieNotice(props: { prefs: Prefs }) {
                   <Icon icon={ExternalLink} size={12} class="ml-1" />
                 </a>
                 <div class="flex flex-1 justify-end gap-2">
-                  <button type="button" class="h-8 rounded-ui border border-terminal-border px-3 text-xs hover:bg-terminal-accent" onClick={() => setClosed(true)}>
+                  <button type="button" class="h-8 rounded-ui border border-terminal-border px-3 text-xs hover:bg-terminal-accent" onClick={() => props.prefs.set('cookie_consent', 'declined')}>
                     Decline
                   </button>
                   <button type="button" class="h-8 rounded-ui bg-brand px-3 text-xs text-brand-ink hover:opacity-90" onClick={() => props.prefs.set('cookie_consent', 'accepted')}>

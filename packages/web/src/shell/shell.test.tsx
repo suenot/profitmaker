@@ -65,6 +65,22 @@ describe('add-widget menu', () => {
     host.dispose();
   });
 
+  it('shows a hidden or collapsed Module Store again instead of adding a second one', () => {
+    const host = createDocHost({ backend: memoryBackend() });
+    const stores = createStores(host);
+    const pre = { x: 40, y: 60, width: 700, height: 550, z_index: 3 };
+    stores.workspace.setAll([{ id: 'd1', title: 'Main', description: null, is_default: true, layout: {}, created_ts_us: T, updated_ts_us: T, widgets: [
+      { id: 'ms', dashboard_id: 'd1', type: 'system.moduleStore', default_title: 'Module Store', user_title: null, position: { x: 10, y: 850, width: 200, height: 40, z_index: 3 }, pre_collapse_position: pre, config: {}, group_id: null, show_group_selector: false, is_visible: true, is_minimized: true, created_ts_us: T, updated_ts_us: T },
+    ] }]);
+    flush();
+    const log: unknown[] = [];
+    const bus = { widgets: { add: () => log.push('add'), update: (id: string, patch: unknown) => log.push(['update', id, patch]), bringToFront: (id: string) => log.push(['front', id]) } } as unknown as Bus;
+    render(() => <WidgetMenu x={10} y={10} onClose={() => undefined} workspace={stores.workspace} groups={stores.groups} bus={bus} off={() => []} dev={false} />);
+    fireEvent.click(document.querySelector('[data-pm-menu-item="system.moduleStore"]')!);
+    expect(log).toEqual([['update', 'ms', { is_visible: true, is_minimized: false, position: pre, pre_collapse_position: null }], ['front', 'ms']]);
+    host.dispose();
+  });
+
   it('lists dev-only diagnostics in dev builds only', () => {
     expect(offeredWidgets({ off: [], dev: false }).some((w) => w.type === 'pairs')).toBe(false);
     expect(offeredWidgets({ off: [], dev: true }).some((w) => w.type === 'pairs')).toBe(true);

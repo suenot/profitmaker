@@ -41,7 +41,7 @@ export function UserChip(props: { sso: Sso; sessions: Sessions }) {
   return (
     <Show when={!(props.sso.status() === 'unknown' && all().length === 0)}>
       <Show
-        when={props.sessions.user()}
+        when={props.sessions.active()}
         fallback={
           <button
             type="button"
@@ -55,7 +55,10 @@ export function UserChip(props: { sso: Sso; sessions: Sessions }) {
           </button>
         }
       >
-        {(user) => (
+        {(session) => {
+          // An expired active session keeps the chip, so the other identities stay one click away.
+          const user = () => session().user;
+          return (
           <div class="relative flex items-center" ref={(el) => (root = el)}>
             <button
               type="button"
@@ -123,7 +126,8 @@ export function UserChip(props: { sso: Sso; sessions: Sessions }) {
               </div>
             </Show>
           </div>
-        )}
+          );
+        }}
       </Show>
     </Show>
   );

@@ -1,4 +1,4 @@
-import { Show } from 'solid-js';
+import { Show, createEffect } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Dialog } from '@kobalte/core/dialog';
 import { X } from 'lucide';
@@ -19,6 +19,24 @@ export function Sheet(props: {
   children: JSX.Element;
   footer?: JSX.Element;
 }) {
+  // A modal sheet gets Kobalte's focus trap. The non-modal one moves focus in
+  // on open and gives it back on close, so keyboard users are not left on
+  // the page behind it.
+  let content: HTMLElement | undefined;
+  let restore: HTMLElement | null = null;
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (props.modal !== false) return;
+      if (open) {
+        restore = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+        requestAnimationFrame(() => content?.focus());
+      } else if (restore) {
+        if (restore.isConnected) restore.focus();
+        restore = null;
+      }
+    },
+  );
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange} modal={props.modal ?? true}>
       <Dialog.Portal>
@@ -26,6 +44,7 @@ export function Sheet(props: {
           <Dialog.Overlay class="fixed inset-0 z-[20000] bg-black/50" />
         </Show>
         <Dialog.Content
+          ref={(el) => (content = el)}
           class="fixed inset-y-0 right-0 z-[20001] flex flex-col border-l border-terminal-border bg-terminal-widget text-terminal-text shadow-2xl outline-none"
           style={{ width: props.width ?? '360px', 'max-width': '100vw' }}
           data-testid={props.testid}

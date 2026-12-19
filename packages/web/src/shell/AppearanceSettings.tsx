@@ -3,7 +3,7 @@ import { Check } from 'lucide';
 import { ACCENTS, FONTS, PRICE_COLORS, RADII, SCALES, type ThemeMode } from '../appearance/appearance';
 import type { CatalogTheme } from '../appearance/catalog';
 import { Icon } from '../ui/Icon';
-import { Section, Segmented, Switch } from '../ui/controls';
+import { Section, Segmented, Switch, onRadioKeys } from '../ui/controls';
 import { Sheet } from '../ui/Sheet';
 import { TERMINAL_THEMES, type AppearanceState } from './appearanceState';
 import { COLOR_MODES } from './colorModes';
@@ -21,6 +21,7 @@ function ThemeCard(props: { theme: CatalogTheme; mode: ThemeMode; active: boolea
       type="button"
       role="radio"
       aria-checked={props.active ? 'true' : 'false'}
+      tabindex={props.active ? 0 : -1}
       data-theme-card={props.theme.id}
       class={`overflow-hidden rounded-ui border text-left transition-colors ${props.active ? 'border-brand-text ring-1 ring-brand-text' : 'border-terminal-border hover:border-terminal-muted'}`}
       onClick={() => props.onPick()}
@@ -52,7 +53,7 @@ function ThemeCard(props: { theme: CatalogTheme; mode: ThemeMode; active: boolea
 
 function ThemePicker(props: { mode: ThemeMode; value: string; onChange: (id: string) => void }) {
   return (
-    <div role="radiogroup" aria-label={`${props.mode} theme`} class="grid grid-cols-2 gap-2">
+    <div role="radiogroup" aria-label={`${props.mode} theme`} class="grid grid-cols-2 gap-2" onKeyDown={onRadioKeys}>
       <For each={TERMINAL_THEMES}>{(t) => <ThemeCard theme={t} mode={props.mode} active={t.id === props.value} onPick={() => props.onChange(t.id)} />}</For>
     </div>
   );
@@ -91,7 +92,7 @@ export function AppearanceSettings(props: { open: boolean; onOpenChange: (v: boo
           <ThemePicker mode="light" value={a().lightTheme} onChange={(lightTheme) => update({ lightTheme })} />
         </Section>
         <Section title="Accent" hint="Buttons, active tab, focus and selection">
-          <div role="radiogroup" aria-label="Accent" class="flex flex-wrap items-center gap-2">
+          <div role="radiogroup" aria-label="Accent" class="flex flex-wrap items-center gap-2" onKeyDown={onRadioKeys}>
             <For each={ACCENTS}>
               {(acc) => {
                 const ring = () => (a().accent === acc.id ? 'ring-2 ring-brand-text ring-offset-2 ring-offset-terminal-widget' : '');
@@ -132,13 +133,14 @@ export function AppearanceSettings(props: { open: boolean; onOpenChange: (v: boo
           </div>
         </Section>
         <Section title="Price colours" hint={PRICE_COLORS.find((p) => p.id === a().priceColors)?.hint}>
-          <div role="radiogroup" aria-label="Price colours" class="grid grid-cols-3 gap-2">
+          <div role="radiogroup" aria-label="Price colours" class="grid grid-cols-3 gap-2" onKeyDown={onRadioKeys}>
             <For each={PRICE_COLORS}>
               {(p) => (
                 <button
                   type="button"
                   role="radio"
                   aria-checked={a().priceColors === p.id ? 'true' : 'false'}
+                  tabindex={a().priceColors === p.id ? 0 : -1}
                   class={`flex flex-col items-center gap-1.5 rounded-ui border px-2 py-2 text-xs transition-colors ${a().priceColors === p.id ? 'border-brand-text text-terminal-text' : 'border-terminal-border text-terminal-muted hover:text-terminal-text'}`}
                   onClick={() => update({ priceColors: p.id })}
                 >

@@ -16,6 +16,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 - Terminal themes come from the themes catalog (themes.marketmaker.cc 0.3.0, kind `terminal`): Graphite (the default), Onyx, Gold, Dusk and Ladder, with their extra colors and window chrome. The build bundles them, so the page paints without the catalog's origin. Gold and Dusk now have light palettes; a saved React palette maps to its catalog theme.
 - Parity fix 1 is complete: the add menu reads the Module Store off-lists from the saved copy of the user's settings on the first render, for the identity that saved them.
 - Panels load on first open, so the dialog library is not part of the first load (about 85 kB gzip of JavaScript).
+- The cookie banner remembers Decline too; the React client asked again on every load.
+- Works from the keyboard: dashboard tabs (arrows, Enter, F2 to rename), the Diagnostics submenu (Enter, arrows) and the appearance choices (arrow keys); the appearance panel takes focus when it opens and gives it back when it closes.
+- The add menu fits the window and scrolls; opening the Module Store or API & Agents shows a hidden or collapsed one again instead of only raising it.
+- Notification day headings use the time zone of the status bar clock and move on at midnight.
+- The connection form saves the values it tested, never sends the access token over plain HTTP to another host, and reconnects the live stream to the saved server.
+- A link to a dashboard (`#dashboard/<id>`) opened before the server's state loads waits for it instead of falling back to the last tab.
 
 ## [3.22.0] - 2026-12-19
 

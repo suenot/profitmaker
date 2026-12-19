@@ -50,7 +50,7 @@ export function App(props: AppProps) {
 
   return (
     <>
-      <BackendGate connection={stores.connection} token={props.token} hasSso={() => props.sessions.user() !== null} onRuntime={setRuntime}>
+      <BackendGate connection={stores.connection} token={props.token} hasSso={() => props.sessions.user() !== null} onRuntime={setRuntime} onServerChange={() => props.stream.retarget()}>
         <Terminal
           workspace={stores.workspace}
           groups={stores.groups}

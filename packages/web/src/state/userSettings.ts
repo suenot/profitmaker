@@ -68,6 +68,7 @@ export function createUserSettings(host: DocHost) {
       doc.update((d) => {
         if (d.owner !== owner) {
           d.owner = owner;
+          d.identity = null;
           d.values = {};
         }
         if (value === null || value === undefined) delete d.values[key];

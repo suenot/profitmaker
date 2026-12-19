@@ -49,6 +49,11 @@ export function TabNavigation(props: {
     if (link && props.bus.synced()) link = null;
     if (!link) writeHash(activeId());
   };
+  const select = (id: string) => {
+    link = null;
+    props.bus.dashboards.setActive(id);
+    writeHash(id);
+  };
   onSettled(() => {
     ready = true;
     follow();
@@ -92,11 +97,30 @@ export function TabNavigation(props: {
                 <div
                   role="tab"
                   aria-selected={activeId() === d.id ? 'true' : 'false'}
+                  tabindex={activeId() === d.id ? 0 : -1}
                   data-dashboard-tab={d.id}
                   class={`flex h-full cursor-pointer items-center whitespace-nowrap px-4 ${activeId() === d.id ? 'text-terminal-text' : 'text-terminal-muted hover:bg-terminal-accent/10'}`}
                   onClick={() => {
-                    link = null;
-                    if (editing() !== d.id) props.bus.dashboards.setActive(d.id);
+                    if (editing() !== d.id) select(d.id);
+                  }}
+                  onKeyDown={(e) => {
+                    // Keys on the close button or the rename field are theirs.
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      select(d.id);
+                    } else if (e.key === 'F2') {
+                      e.preventDefault();
+                      setEditing(d.id);
+                      setTitle(d.title);
+                    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      const tabs = [...(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])];
+                      const i = tabs.indexOf(e.currentTarget);
+                      const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+                      next?.focus();
+                      next?.click();
+                    }
                   }}
                 >
                   <Show
@@ -183,6 +207,7 @@ export function TabNavigation(props: {
 function AppearanceMenu(props: { appearance: AppearanceState; onCustomize: () => void; icon: import('lucide').IconNode }) {
   const [open, setOpen] = createSignal(false);
   let root: HTMLDivElement | undefined;
+  let trigger: HTMLButtonElement | undefined;
   onSettled(() => {
     const onDown = (e: MouseEvent) => {
       if (open() && root && !root.contains(e.target as Node)) setOpen(false);
@@ -199,7 +224,7 @@ function AppearanceMenu(props: { appearance: AppearanceState; onCustomize: () =>
   });
   return (
     <div class="relative" ref={(el) => (root = el)}>
-      <button type="button" class="rounded-full p-2 transition-colors hover:bg-terminal-accent/50" title="Appearance" aria-label="Appearance" aria-haspopup="menu" aria-expanded={open() ? 'true' : 'false'} onClick={() => setOpen((v) => !v)}>
+      <button type="button" ref={(el) => (trigger = el)} class="rounded-full p-2 transition-colors hover:bg-terminal-accent/50" title="Appearance" aria-label="Appearance" aria-haspopup="menu" aria-expanded={open() ? 'true' : 'false'} onClick={() => setOpen((v) => !v)}>
         <Icon icon={props.icon} size={18} class="text-terminal-muted" />
       </button>
       <Show when={open()}>
@@ -233,6 +258,7 @@ function AppearanceMenu(props: { appearance: AppearanceState; onCustomize: () =>
             class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-terminal-accent"
             onClick={() => {
               setOpen(false);
+              trigger?.focus(); // the panel gives focus back here when it closes
               props.onCustomize();
             }}
           >

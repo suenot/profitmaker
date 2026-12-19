@@ -193,6 +193,7 @@ describe('user settings (parity fix 1)', () => {
     const next = await initState({ backend, storage: null });
     expect(next.stores.userSettings.ownerAtStart('sso:user-1')).toBe('user-1');
     expect(next.stores.userSettings.ownerAtStart('sso:someone-else')).toBeNull();
+    expect(next.stores.userSettings.state.identity).toBe('sso:user-1');
     expect(next.stores.userSettings.builtinOff('user-1')).toEqual(['heatmap', 'footprint']);
     expect(next.stores.userSettings.modulesOff('user-1')).toEqual(['listing']);
     expect(next.stores.userSettings.builtinOff('user-2')).toEqual([]);
@@ -201,6 +202,8 @@ describe('user settings (parity fix 1)', () => {
     expect(next.stores.userSettings.ownerAtStart(null)).toBeNull();
 
     next.stores.userSettings.set('user-2', 'builtinWidgets.disabled', ['dom']);
+    flush();
+    expect(next.stores.userSettings.ownerAtStart('sso:user-1')).toBeNull();
     flush();
     expect(next.stores.userSettings.builtinOff('user-1')).toEqual([]);
     expect(next.stores.userSettings.builtinOff('user-2')).toEqual(['dom']);

@@ -153,8 +153,10 @@ export function createBus(deps: BusDeps) {
 
   async function load(): Promise<void> {
     const user = owner();
+    const identity = deps.identity?.() ?? null;
     const [dashList, groupList, settings] = await Promise.all([exec('dashboards.list', {}), exec('groups.list', {}), exec('settings.list', {})]);
-    if (user) userSettings.setAll(user, settings.settings, deps.identity?.() ?? null);
+    // A sign-in switch during the load: these settings belong to the old identity.
+    if (user && (deps.identity?.() ?? null) === identity) userSettings.setAll(user, settings.settings, identity);
     const serverHasData = dashList.dashboards.length > 0 || groupList.groups.length > 0;
     const localHasData = workspace.state.dashboards.length > 0 || groups.state.groups.length > 0;
     if (!serverHasData && localHasData && !(await backend.getMeta(SYNC_IMPORTED_FLAG))) {

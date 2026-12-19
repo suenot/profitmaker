@@ -1,6 +1,6 @@
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, Info, Trash2, X } from 'lucide';
-import { formatClock } from '../lib/time';
+import { formatClock, tzOffsetHours } from '../lib/time';
 import type { Notification, NotificationType, Notifications } from '../state/notifications';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
@@ -19,14 +19,18 @@ const BADGES: Record<NotificationType, string> = {
   info: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
 };
 
-function dayOf(tsUs: number): string {
-  const date = new Date(Math.floor(tsUs / 1000));
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString('en-US', { day: '2-digit', month: 'long' });
+/** The calendar date of an instant in the chosen zone, as a Date whose UTC fields hold it. */
+function inZone(ms: number, tz: string): Date {
+  return new Date(ms + tzOffsetHours(tz, new Date(ms)) * 3_600_000);
+}
+const dateKey = (d: Date) => `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+
+/** The day heading of a notification, in the zone the clocks use. */
+export function dayOf(tsUs: number, tz: string, nowMs: number): string {
+  const date = inZone(Math.floor(tsUs / 1000), tz);
+  if (dateKey(date) === dateKey(inZone(nowMs, tz))) return 'Today';
+  if (dateKey(date) === dateKey(inZone(nowMs - 86_400_000, tz))) return 'Yesterday';
+  return date.toLocaleDateString('en-US', { day: '2-digit', month: 'long', timeZone: 'UTC' });
 }
 
 function Item(props: { n: Notification; tz: string; onRead: () => void; onRemove: () => void }) {
@@ -69,10 +73,22 @@ function Item(props: { n: Notification; tz: string; onRead: () => void; onRemove
 }
 
 export function NotificationHistory(props: { open: boolean; onOpenChange: (v: boolean) => void; notifications: Notifications; tz: string }) {
+  // "Today" moves on at midnight: the clock is read on open and every minute while open.
+  const [now, setNow] = createSignal(Date.now());
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) return;
+      setNow(Date.now());
+      const id = setInterval(() => setNow(Date.now()), 60_000);
+      return () => clearInterval(id);
+    },
+  );
   const groups = createMemo(() => {
     const out: Array<{ day: string; items: Notification[] }> = [];
+    const at = now();
     for (const n of props.notifications.state.items) {
-      const day = dayOf(n.ts_us);
+      const day = dayOf(n.ts_us, props.tz, at);
       const last = out[out.length - 1];
       if (last && last.day === day) last.items.push(n);
       else out.push({ day, items: [n] });

@@ -235,6 +235,12 @@ export function createStream(opts: StreamOptions) {
     open();
   }
 
+  /** The server or its token changed (connection screen): forget the rejected token and connect again. */
+  function retarget() {
+    rejectedToken = undefined;
+    reconnect();
+  }
+
   function send(m: StreamClientMessage): boolean {
     if (!ws || cur.state !== 'open' || ws.readyState !== 1) return false;
     ws.send(JSON.stringify(m));
@@ -269,6 +275,7 @@ export function createStream(opts: StreamOptions) {
     },
     /** A new socket now (another identity, another server). */
     reconnect,
+    retarget,
     send,
     on<O extends ServerOp>(op: O, fn: (m: MessageOf<O>) => void): () => void {
       let set = listeners.get(op);

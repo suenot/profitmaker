@@ -1,8 +1,8 @@
-import { Match, Show, Switch, createSignal, onCleanup, onSettled } from 'solid-js';
+import { Match, Show, Switch, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { apiToken, setApiToken } from '../server/credentials';
-import { ApiError, request } from '../server/http';
+import { ApiError, canSendToken, request } from '../server/http';
 import { loadRuntime } from '../server/runtime';
 import type { Connection } from '../state/connection';
 
@@ -24,6 +24,8 @@ export function BackendGate(props: {
   token: () => string | undefined;
   hasSso: () => boolean;
   onRuntime: (info: RuntimeInfo) => void;
+  /** The connection screen saved another server or token. */
+  onServerChange: () => void;
   children: JSX.Element;
 }) {
   const [status, setStatus] = createSignal<GateStatus>('checking');
@@ -83,6 +85,14 @@ export function BackendGate(props: {
   onSettled(() => {
     void open();
   });
+  // A sign-in, a sign-out or another token: check again whether the server accepts us.
+  createEffect(
+    () => [props.hasSso(), props.token()] as const,
+    () => {
+      if (status() !== 'connected') return;
+      void authed().then((ok) => setUnauthorized(!ok));
+    },
+  );
 
   return (
     <Switch>
@@ -98,6 +108,7 @@ export function BackendGate(props: {
           onConnected={() => {
             setTokenForm(false);
             setUnauthorized(false);
+            props.onServerChange();
             void open();
           }}
         />
@@ -132,15 +143,20 @@ export function ConnectionScreen(props: { connection: Connection; reason?: strin
   const [state, setState] = createSignal<TestState>('idle');
   const [message, setMessage] = createSignal('');
 
-  const test = async (): Promise<boolean> => {
+  /** Tests one snapshot of the form, so what is saved is what was tested. */
+  const test = async (snap: { base: string; token: string }): Promise<boolean> => {
     setState('testing');
     setMessage('');
-    const base = url().replace(/\/+$/, '');
+    const { base, token: t } = snap;
     try {
+      if (t && !canSendToken(`${base}/api/v2/providers`)) {
+        setState('fail');
+        setMessage(`Refusing to send the access token over plain HTTP to ${new URL(base).host}: use https.`);
+        return false;
+      }
       const health = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) });
       if (!health.ok) throw new Error(`HTTP ${health.status}`);
       const data = (await health.json().catch(() => ({}))) as { version?: string; ccxtVersion?: string; db?: boolean };
-      const t = token();
       const auth = await fetch(`${base}/api/v2/providers`, { headers: t ? { authorization: `Bearer ${t}` } : {}, signal: AbortSignal.timeout(5000) });
       if (auth.status === 401 || auth.status === 403) {
         setState('fail');
@@ -156,10 +172,12 @@ export function ConnectionScreen(props: { connection: Connection; reason?: strin
       return false;
     }
   };
+  const snapshot = () => ({ base: url().trim().replace(/\/+$/, ''), token: token() });
   const save = async () => {
-    const ok = await test();
-    props.connection.setServerUrl(url());
-    setApiToken(token() || null);
+    const snap = snapshot();
+    const ok = await test(snap);
+    props.connection.setServerUrl(snap.base);
+    setApiToken(snap.token || null);
     if (ok) props.onConnected();
   };
 
@@ -184,7 +202,7 @@ export function ConnectionScreen(props: { connection: Connection; reason?: strin
             <p class={`text-sm ${state() === 'ok' ? 'text-green-500' : 'text-red-500'}`}>{message()}</p>
           </Show>
           <div class="flex gap-2">
-            <button type="button" class="rounded-ui border border-terminal-border px-3 py-2 text-sm hover:bg-terminal-accent disabled:opacity-50" disabled={state() === 'testing' || !url()} onClick={() => void test()}>
+            <button type="button" class="rounded-ui border border-terminal-border px-3 py-2 text-sm hover:bg-terminal-accent disabled:opacity-50" disabled={state() === 'testing' || !url()} onClick={() => void test(snapshot())}>
               {state() === 'testing' ? 'Testing…' : 'Test connection'}
             </button>
             <button type="button" class="rounded-ui bg-brand px-3 py-2 text-sm text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={state() === 'testing' || !url()} onClick={() => void save()}>

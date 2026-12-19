@@ -102,6 +102,20 @@ describe('stream client', () => {
     warn.mockRestore();
   });
 
+  it('tries a refused token again after retarget (the server changed)', async () => {
+    const { server, stream } = setup(() => 'bad');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    stream.start();
+    await tick(30);
+    flush();
+    expect(stream.state()).toBe('closed');
+    const attempts = server.seq;
+    stream.retarget();
+    await tick(30);
+    expect(server.seq).toBeGreaterThan(attempts);
+    warn.mockRestore();
+  });
+
   it('does not send the token over plain ws to another host', async () => {
     const { server, stream } = setup(() => 'good', { url: () => 'ws://10.0.0.5:3001/api/v2/stream' });
     stream.start();

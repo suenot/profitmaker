@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, flush, onCleanup, onSettled } from 'solid-js';
 import { BookOpen, Bug, ChevronRight, Package } from 'lucide';
 import { newWidgetPosition, nextZIndex } from '@profitmaker/wm-core';
 import type { Groups } from '../state/groups';
@@ -112,6 +112,14 @@ export function WidgetMenu(props: {
     const dash = props.workspace.active();
     const existing = dash?.widgets.find((w) => w.type === type);
     if (existing) {
+      // A hidden or collapsed one is shown again, at its place before collapsing.
+      if (!existing.is_visible || existing.is_minimized) {
+        void props.bus.widgets.update(existing.id, {
+          is_visible: true,
+          is_minimized: false,
+          ...(existing.is_minimized && existing.pre_collapse_position ? { position: { ...existing.pre_collapse_position }, pre_collapse_position: null } : {}),
+        });
+      }
       props.bus.widgets.bringToFront(existing.id);
       props.onClose();
       return;
@@ -151,17 +159,17 @@ export function WidgetMenu(props: {
         ref={(el) => (menu = el)}
         data-pm-widget-menu=""
         role="menu"
-        class="absolute z-[10002] overflow-hidden rounded-lg border border-terminal-border bg-terminal-widget/95 text-terminal-text shadow-lg backdrop-blur-md"
-        style={{ left: `${pos().x}px`, top: `${pos().y}px`, width: `${MENU_WIDTH}px` }}
+        class="absolute z-[10002] flex flex-col overflow-hidden rounded-lg border border-terminal-border bg-terminal-widget/95 text-terminal-text shadow-lg backdrop-blur-md"
+        style={{ left: `${pos().x}px`, top: `${pos().y}px`, width: `${MENU_WIDTH}px`, 'max-height': `${Math.max(200, window.innerHeight - pos().y - 10)}px` }}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
         }}
       >
-        <div class="border-b border-terminal-border/50 px-3 py-2">
+        <div class="shrink-0 border-b border-terminal-border/50 px-3 py-2">
           <h3 class="text-sm font-medium">Add Widget</h3>
         </div>
-        <div class="p-2">
+        <div class="min-h-0 flex-1 overflow-y-auto p-2">
           {section('Public Data', () => inCategory('public'))}
           {section('Private Data', () => inCategory('private'))}
           {section('Modules', () => inCategory('modules'))}
@@ -179,6 +187,20 @@ export function WidgetMenu(props: {
               onMouseLeave={() => {
                 if (hoverTimer) clearTimeout(hoverTimer);
                 hoverTimer = setTimeout(() => setShowDiag(false), 300);
+              }}
+              aria-haspopup="menu"
+              aria-expanded={showDiag() ? 'true' : 'false'}
+              onClick={() => {
+                if (hoverTimer) clearTimeout(hoverTimer);
+                setShowDiag(true);
+                placeSubmenu();
+                flush();
+                submenu?.querySelector<HTMLElement>('[data-pm-menu-item]')?.focus();
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight') return;
+                e.preventDefault();
+                e.currentTarget.click();
               }}
             >
               <span class="flex items-center space-x-3">
@@ -207,7 +229,7 @@ export function WidgetMenu(props: {
             </Show>
           </div>
         </div>
-        <div class="border-t border-terminal-border/50 p-2 px-3 text-xs text-terminal-muted">Select a widget to add to the workspace</div>
+        <div class="shrink-0 border-t border-terminal-border/50 p-2 px-3 text-xs text-terminal-muted">Select a widget to add to the workspace</div>
       </div>
       <Show when={showDiag()}>
         <div
@@ -220,6 +242,16 @@ export function WidgetMenu(props: {
             setShowDiag(true);
           }}
           onMouseLeave={() => setShowDiag(false)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft') return;
+            e.preventDefault();
+            setShowDiag(false);
+            diagButton?.focus();
+          }}
         >
           <div class="border-b border-terminal-border/50 px-3 py-2">
             <h3 class="text-sm font-medium">Diagnostics</h3>

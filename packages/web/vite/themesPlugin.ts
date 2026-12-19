@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -36,28 +36,45 @@ async function fetchText(url: string): Promise<string> {
 export function themesCatalog(opts: { root: string }): Plugin {
   const base = (process.env.PM_THEMES_URL || 'https://themes.marketmaker.cc').replace(/\/+$/, '');
   const cacheDir = path.join(opts.root, 'node_modules/.cache/pm-themes');
+  // One file, replaced atomically: the cache is either the last good catalog or absent.
+  const snapshot = path.join(cacheDir, 'snapshot.json');
   let loaded: Promise<{ themes: CatalogTheme[]; css: string }> | null = null;
 
-  async function load() {
+  async function fetchCatalog(): Promise<{ themes: CatalogTheme[]; css: string }> {
+    const all = JSON.parse(await fetchText(`${base}/index/themes.json`)) as CatalogTheme[];
+    const themes = all.filter((t) => t.kind === 'terminal');
+    if (!themes.length) throw new Error('the catalog has no terminal themes');
+    const css = (await Promise.all(themes.map((t) => fetchText(`${base}/css/${t.id}.css`)))).join('\n');
+    return { themes, css };
+  }
+
+  async function saveSnapshot(data: { themes: CatalogTheme[]; css: string }): Promise<void> {
     try {
-      const all = JSON.parse(await fetchText(`${base}/index/themes.json`)) as CatalogTheme[];
-      const themes = all.filter((t) => t.kind === 'terminal');
-      if (!themes.length) throw new Error('the catalog has no terminal themes');
-      const css = (await Promise.all(themes.map((t) => fetchText(`${base}/css/${t.id}.css`)))).join('\n');
       await mkdir(cacheDir, { recursive: true });
-      await writeFile(path.join(cacheDir, 'themes.json'), JSON.stringify(themes));
-      await writeFile(path.join(cacheDir, 'themes.css'), css);
-      return { themes, css };
+      const tmp = `${snapshot}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify(data));
+      await rename(tmp, snapshot);
+    } catch (err) {
+      console.warn(`[themes] could not cache the catalog: ${String(err)}`);
+    }
+  }
+
+  async function load() {
+    let fetched: { themes: CatalogTheme[]; css: string };
+    try {
+      fetched = await fetchCatalog();
     } catch (err) {
       try {
-        const themes = JSON.parse(await readFile(path.join(cacheDir, 'themes.json'), 'utf8')) as CatalogTheme[];
-        const css = await readFile(path.join(cacheDir, 'themes.css'), 'utf8');
+        const cached = JSON.parse(await readFile(snapshot, 'utf8')) as { themes: CatalogTheme[]; css: string };
+        if (!Array.isArray(cached.themes) || !cached.themes.length || typeof cached.css !== 'string') throw new Error('bad snapshot');
         console.warn(`[themes] ${String(err)}; using the cached catalog`);
-        return { themes, css };
+        return cached;
       } catch {
         throw new Error(`[themes] cannot read the themes catalog at ${base} and there is no cached copy: ${String(err)}`);
       }
     }
+    await saveSnapshot(fetched);
+    return fetched;
   }
 
   return {
