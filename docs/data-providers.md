@@ -10,6 +10,11 @@ in Stage 2. The client provider implements the `MarketDataProvider` contract
 pluggable **provider registry** (the built-in `ccxt`, the built-in `demo` in
 [demo mode](#demo-provider), or a module-supplied provider). See [architecture.md](./architecture.md#server-provider-registry).
 
+Since 3.17.0 the server also answers [API v2](./api-v2.md): the same providers
+behind a registry that picks by capabilities, health and priority, fails over
+between them and normalizes every answer to [contract v1](./contracts/README.md)
+on the server. Remote services that speak contract v1 plug in as providers.
+
 ## Two provider contracts
 
 The provider contract is **two separate interfaces** that meet across the HTTP

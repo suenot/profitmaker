@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.17.0] - 2026-12-19
+
+### Added
+- API v2 on the server (#214), the data path of the coming SolidJS client, described in `docs/api-v2.md`. `GET /api/runtime` (public) reports the mode (`PROFITMAKER_MODE`: local, cloud or selfhost), the release, the contract version and the features. `/api/v2/providers` lists providers with capabilities and health; `/api/v2/market/*` answers exchanges, symbols per market, trading rules, ticker, order book, trades, candles and futures stats; `/api/v2/account/*` reads balances, orders, positions and own trades of a central account. Every answer is contract v1, errors carry fixed codes, and the `X-Profitmaker-Provider` header names the provider that answered.
+- Stream v2: a WebSocket at `/api/v2/stream` on the API port, on Bun's own WebSocket server and pub/sub. One upstream source per topic however many pages read it, stopped when the last one leaves. Order books go out as a snapshot and numbered deltas, so a page that misses one asks for a resync instead of drifting; a page joining a live topic gets the current book at once. Pages sign in with an `auth` message and receive `state:changed` and `ui:command` there too, so MCP commands reach v2 pages.
+- Provider registry v2: providers state their capabilities (exchanges, markets, data types, push or pull, trading). Requests go to the best provider by capabilities, health and priority and fail over to the next one; three failures in a row take a provider out of rotation for 30 s, growing to 5 min. Streams fail over the same way and then retry with a growing pause.
+- Remote providers: any service that answers contract v1 (another Profitmaker server, later stream and warehouse) plugs in through the JSON file named by `PROFITMAKER_REMOTE_PROVIDERS`, with a token file and its capabilities. Its answers are checked against the contract.
+
+### Changed
+- Normalization of exchange data moves from the browser to the server for API v2: ccxt, demo and module answers become contract v1 there, with microsecond times, order book levels as `[price, amount]` and price and amount steps read by the exchange's precision mode (a digit count is no longer mistaken for a step). API v1 and Socket.IO answer as before for the React client.
+
 ## [3.16.0] - 2026-12-19
 
 ### Added
