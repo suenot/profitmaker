@@ -19,6 +19,12 @@ major asks the page to reload. Every state change is a command of the catalog
 (`@profitmaker/types/contract`, `POST /api/v2/commands/:name`). The page
 imports contract types only (`import type`), so zod is not in its bundle.
 
+## Shell
+
+`src/app/App.tsx` puts it together: the server gate (`shell/BackendGate.tsx`), the top bar with dashboard tabs, notifications, the appearance menu and the sign-in chip (`shell/TabNavigation.tsx`), the work area with the add-widget menu and the status bar (`shell/Terminal.tsx`), and two panels that load on first open (appearance, notification history). Widgets are frames until the window manager (Phase 3) and the widgets themselves (Phase 4) land.
+
+Themes come from the themes catalog (themes.marketmaker.cc, kind `terminal`): `vite/themesPlugin.ts` reads it at build time and bundles the terminal themes, so the page paints without a request to another origin and works offline in the local install. `src/styles.css` maps the catalog variables to the Tailwind tokens (`terminal-*`, `brand`), and the viewer's choices (accent, price colors, corners, font, size, texture) are data attributes on `<html>`.
+
 ## Live sync
 
 `src/server/stream.ts` keeps one WebSocket to `/api/v2/stream`; `src/sync/bus.ts` (the React client's SyncBridge) makes the page a live mirror of the user's state on the server:

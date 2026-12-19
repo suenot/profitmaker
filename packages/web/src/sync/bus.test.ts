@@ -15,7 +15,7 @@ afterEach(() => {
   for (const s of stops.splice(0)) s();
 });
 
-async function setup(seed?: (server: FakeServer) => void, opts: { token?: string } = {}) {
+async function setup(seed?: (server: FakeServer) => void, opts: { token?: string; identity?: (token: string | undefined) => string | null } = {}) {
   const server = new FakeServer();
   seed?.(server);
   const backend = memoryBackend();
@@ -31,6 +31,7 @@ async function setup(seed?: (server: FakeServer) => void, opts: { token?: string
     ownOrigins: () => [stream.connectionId() ?? ''],
     notify: (t) => notes.push(t),
     framesDelayMs: 5,
+    ...(opts.identity ? { identity: opts.identity } : {}),
   });
   bus.start();
   stops.push(() => { bus.stop(); stream.stop(); host.dispose(); });
@@ -50,16 +51,27 @@ function seedWorkspace(server: FakeServer) {
 
 describe('command bus', () => {
   it('loads the server state when the stream signs in (server wins)', async () => {
-    const { stores, start } = await setup(seedWorkspace);
+    const { stores, start, bus } = await setup(seedWorkspace);
     stores.workspace.setAll([{ id: 'old', title: 'Local', description: null, is_default: false, layout: {}, created_ts_us: T, updated_ts_us: T, widgets: [] }]);
+    expect(bus.synced()).toBe(false);
     await start();
     await tick(10);
     flush();
+    expect(bus.synced()).toBe(true);
     expect(stores.workspace.state.dashboards.map((d) => d.id)).toEqual(['d1']);
     expect(stores.workspace.state.active_dashboard_id).toBe('d1');
     expect(stores.workspace.widget('w1')?.type).toBe('chart');
     expect(stores.groups.state.selected_group_id).toBe('g1');
     expect(stores.userSettings.builtinOff('u1')).toEqual(['heatmap']);
+  });
+
+  it('saves the settings copy under the identity of the socket token', async () => {
+    const { stores, start } = await setup(seedWorkspace, { identity: (tok) => (tok === 'good' ? 'sso:A' : 'sso:other') });
+    await start();
+    await tick(10);
+    flush();
+    expect(stores.userSettings.state.identity).toBe('sso:A');
+    expect(stores.userSettings.ownerAtStart('sso:A')).toBe('u1');
   });
 
   it('imports the local workspace into an empty server once', async () => {

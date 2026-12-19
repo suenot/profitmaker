@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js';
 import type {
   CommandInput,
   CommandName,
@@ -45,6 +46,8 @@ export interface BusDeps {
   notify?: (title: string, message?: string) => void;
   /** Debounce of frame writes (drag end, resize end, raise), ms. */
   framesDelayMs?: number;
+  /** The local identity (SSO session id or "token") that holds a token, kept with the settings copy. */
+  identity?: (token: string | undefined) => string | null;
 }
 
 const LOCAL = 'local-';
@@ -60,6 +63,8 @@ export function createBus(deps: BusDeps) {
 
   let lastRev = 0;
   let hydrating: Promise<void> | null = null;
+  /** True once the first load from the server ended, with the server's state or (on failure) the saved copy. */
+  const [synced, setSynced] = createSignal(false);
   let buffered: StateChangedEvent[] = [];
   const chains = new Map<string, Promise<unknown>>();
   /** Optimistic id -> the server's id, once its create is answered. */
@@ -148,8 +153,11 @@ export function createBus(deps: BusDeps) {
 
   async function load(): Promise<void> {
     const user = owner();
+    // The identity of the socket's own token, not the one selected now: after a
+    // switch the old socket still answers for the old user until it reconnects.
+    const identity = deps.identity?.(stream.authToken()) ?? null;
     const [dashList, groupList, settings] = await Promise.all([exec('dashboards.list', {}), exec('groups.list', {}), exec('settings.list', {})]);
-    if (user) userSettings.setAll(user, settings.settings);
+    if (user) userSettings.setAll(user, settings.settings, identity);
     const serverHasData = dashList.dashboards.length > 0 || groupList.groups.length > 0;
     const localHasData = workspace.state.dashboards.length > 0 || groups.state.groups.length > 0;
     if (!serverHasData && localHasData && !(await backend.getMeta(SYNC_IMPORTED_FLAG))) {
@@ -173,11 +181,13 @@ export function createBus(deps: BusDeps) {
         buffered = [];
         hydrating = null;
         for (const e of replay) applyEvent(e);
+        setSynced(true);
       })
       .catch((err: unknown) => {
         hydrating = null;
         buffered = [];
         console.warn('[bus] could not load the state from the server; staying on the saved copy', err);
+        setSynced(true);
         throw err;
       });
     return hydrating;
@@ -479,6 +489,7 @@ export function createBus(deps: BusDeps) {
   return {
     ...api,
     hydrate,
+    synced,
     /** The answer to ui.getState, for tests and the agent column. */
     uiState,
     start() {
