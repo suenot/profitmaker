@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { EXPECT_MODE_HEADER } from '@profitmaker/types';
-import { expectedServerMode, expectModeHeaders, forgetServerModes, learnServerMode } from './serverMode';
+import {
+  expectedServerMode,
+  expectModeHeaders,
+  forgetServerModes,
+  learnServerMode,
+  learnServerModes,
+  readServerMode,
+  serverModeKnown,
+} from './serverMode';
 
 /** A fake fetch that answers /health with `body`. */
 const health = (body: unknown, status = 200) =>
@@ -30,6 +38,7 @@ describe('server mode (#201)', () => {
     expect(await learnServerMode('http://old', fetchImpl)).toBeNull();
     expect(await learnServerMode('http://old', fetchImpl)).toBeNull();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(serverModeKnown('http://old')).toBe(true);
     expect(expectModeHeaders('http://old')).toEqual({});
   });
 
@@ -39,8 +48,11 @@ describe('server mode (#201)', () => {
     });
     expect(await learnServerMode('http://s2', down)).toBeNull();
     expect(await learnServerMode('http://s2', health({ error: 'starting' }, 503))).toBeNull();
+    expect(await learnServerMode('http://s2', async () => new Response('<html>proxy error</html>', { status: 200 }))).toBeNull();
+    expect(serverModeKnown('http://s2')).toBe(false);
     expect(expectedServerMode('http://s2')).toBeNull();
     expect(await learnServerMode('http://s2', health({ demo: true }))).toBe('demo');
+    expect(serverModeKnown('http://s2')).toBe(true);
   });
 
   test('runs one probe at a time per server', async () => {
@@ -52,5 +64,29 @@ describe('server mode (#201)', () => {
     expect(await first).toBe('demo');
     expect(await second).toBe('demo');
     expect(slow).toHaveBeenCalledTimes(1);
+  });
+
+  test('opens the terminal only once the mode is read, from a server that reports it or not', async () => {
+    const down = async (): Promise<Response> => {
+      throw new TypeError('network down');
+    };
+    expect(await readServerMode('http://main', down)).toBe(false);
+    expect(await readServerMode('http://main', health({ status: 'ok' }))).toBe(true);
+    expect(await readServerMode('http://main2', health({ demo: false }))).toBe(true);
+  });
+
+  test('asks again only the servers whose read failed', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('http://bad')) throw new TypeError('network down');
+      return new Response(JSON.stringify({ demo: true }));
+    });
+    learnServerModes(['http://good', 'http://bad'], fetchImpl);
+    // learnServerMode hands back the read in flight; once it settles, a failed one is forgotten.
+    await Promise.all([learnServerMode('http://good', fetchImpl), learnServerMode('http://bad', fetchImpl)]);
+    expect(serverModeKnown('http://good')).toBe(true);
+    expect(serverModeKnown('http://bad')).toBe(false);
+    learnServerModes(['http://good', 'http://bad'], fetchImpl);
+    await learnServerMode('http://bad', fetchImpl);
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(['http://good/health', 'http://bad/health', 'http://bad/health']);
   });
 });

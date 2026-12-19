@@ -158,8 +158,7 @@ export interface ServerProviderTrading {
   /**
    * Pause in ms between two writes of one `/setLeverages` batch. An exchange
    * needs one to stay under its rate limit, so the server waits 100 ms when
-   * this is unset. The in-memory demo sets 0: its batch runs without a break,
-   * so no other request lands in the middle of it.
+   * this is unset. 0 means no pause; the in-memory demo uses it.
    */
   leverageWriteDelayMs?: number;
 }

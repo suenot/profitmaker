@@ -136,8 +136,9 @@ What the demo does not do:
   can go below zero.
 - Paper accounts live in memory, so a restart loses them. Past 1000 accounts
   the least recently used one is dropped; it comes back with fresh invented
-  history. A leverage batch runs without the pause between writes that an
-  exchange needs, so no other request can drop its account halfway.
+  history. A request whose account is dropped while it runs refuses the rest of
+  its work: the remaining symbols of a leverage batch answer "the paper account
+  was reset during this request; repeat the request".
 - Ids of orders, trades, ledger entries and transfers count up from the
   server's clock at start, so a restarted server does not repeat them unless
   its clock was set back. With `PROFITMAKER_DEMO_NOW` they start from a fixed

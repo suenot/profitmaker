@@ -3,9 +3,18 @@ import { useDataProviderStore } from '../store/dataProviderStore';
 import ConnectionScreen from './ConnectionScreen';
 import { resolveServerToken } from '../modules/api';
 import { getSsoToken } from '../services/ssoClient';
-import { learnServerMode } from '../services/serverMode';
+import { learnServerModes, readServerMode } from '../services/serverMode';
 
 type GateStatus = 'checking' | 'connected' | 'unreachable';
+
+type Providers = ReturnType<typeof useDataProviderStore.getState>['providers'];
+
+/** The urls of the Profitmaker servers the terminal talks to. */
+const profitmakerServers = (providers: Providers): string[] =>
+  Object.values(providers).flatMap((provider) => {
+    const url = (provider?.config as { serverUrl?: string } | undefined)?.serverUrl;
+    return provider?.type === 'ccxt-server' && url ? [url] : [];
+  });
 
 const RUNTIME_POLL_MS = 30_000;
 
@@ -30,6 +39,10 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [runtimeDisconnected, setRuntimeDisconnected] = useState(false);
   const [unauthorized, setUnauthorized] = useState(false);
   const [showTokenForm, setShowTokenForm] = useState(false);
+  // The server answered /health, but its body was not a status this page could read.
+  const [healthUnreadable, setHealthUnreadable] = useState(false);
+  // Bumped when the connection screen reports success: the gate checks again.
+  const [attempt, setAttempt] = useState(0);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const checkHealth = useCallback(async (): Promise<boolean> => {
@@ -63,25 +76,24 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     }
   }, [serverUrl]);
 
-  // Learn the mode (demo or live) of every server this page talks to, once
+  // Read the mode (demo or live) of every server this page talks to, once
   // each: requests carry it, and a server restarted in the other mode refuses
   // this page's trading until it is reloaded (#201).
   useEffect(() => {
-    for (const provider of Object.values(providers)) {
-      const url = (provider?.config as { serverUrl?: string } | undefined)?.serverUrl;
-      if (provider?.type === 'ccxt-server' && url) void learnServerMode(url);
-    }
+    learnServerModes(profitmakerServers(providers));
   }, [providers]);
 
   // Initial gate check (re-runs whenever the server URL changes).
   useEffect(() => {
     let cancelled = false;
     setStatus('checking');
-    checkHealth().then(async (ok) => {
+    checkHealth().then(async (healthy) => {
       if (cancelled) return;
-      // The terminal can trade as soon as it renders, so learn the mode first.
-      if (ok && serverUrl) await learnServerMode(serverUrl);
+      // The terminal can trade as soon as it opens, so it opens only once it has
+      // read the server's mode (#201). A /health it cannot read counts as down.
+      const ok = healthy && !!serverUrl && (await readServerMode(serverUrl));
       if (cancelled) return;
+      setHealthUnreadable(healthy && !ok);
       setStatus(ok ? 'connected' : 'unreachable');
       setRuntimeDisconnected(false);
       if (ok) {
@@ -92,7 +104,7 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [checkHealth, checkAuth, serverUrl]);
+  }, [checkHealth, checkAuth, serverUrl, attempt]);
 
   // Runtime poll once connected.
   useEffect(() => {
@@ -100,14 +112,14 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     pollRef.current = setInterval(async () => {
       const ok = await checkHealth();
       setRuntimeDisconnected(!ok);
-      // Retries a mode probe that failed; does nothing once the mode is known.
-      if (ok && serverUrl) void learnServerMode(serverUrl);
+      // Asks again every server whose mode could not be read; one read once is not asked again.
+      learnServerModes(profitmakerServers(useDataProviderStore.getState().providers));
     }, RUNTIME_POLL_MS);
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
       pollRef.current = null;
     };
-  }, [status, checkHealth, serverUrl]);
+  }, [status, checkHealth]);
 
   if (status === 'checking') {
     return (
@@ -118,7 +130,16 @@ const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   }
 
   if (status === 'unreachable') {
-    return <ConnectionScreen onConnected={() => setStatus('connected')} />;
+    return (
+      <ConnectionScreen
+        reason={
+          healthUnreadable
+            ? 'The server answered, but its status (/health) could not be read. Check the URL and try again.'
+            : undefined
+        }
+        onConnected={() => setAttempt((n) => n + 1)}
+      />
+    );
   }
 
   if (showTokenForm) {
