@@ -1,6 +1,5 @@
 import { Elysia } from 'elysia';
-import { sql } from 'drizzle-orm';
-import { db } from '../db';
+import { repos } from '../db';
 import { getEgressIp } from '../services/egressIp';
 import { isDemoMode } from '../providers';
 import { RELEASE_VERSION } from '../version';
@@ -11,14 +10,6 @@ const ccxtPkg = await Bun.file(Bun.resolveSync('ccxt/package.json', import.meta.
   version: string;
 };
 
-async function pingDb(): Promise<boolean> {
-  try {
-    await db.execute(sql`SELECT 1`);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export const healthRoutes = new Elysia({ prefix: '/health' })
   .get('/', async () => ({
@@ -31,7 +22,7 @@ export const healthRoutes = new Elysia({ prefix: '/health' })
     ccxtVersion: ccxtPkg.version,
     socketPort: PORT + 1,
     uptime: Math.floor((Date.now() - startedAt) / 1000),
-    db: await pingDb(),
+    db: await repos.ping(),
     // True when the server runs on invented data and paper accounts (PROFITMAKER_DEMO).
     demo: isDemoMode(),
   }))

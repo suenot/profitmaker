@@ -1,15 +1,16 @@
 import { Elysia, t } from 'elysia';
-import { eq } from 'drizzle-orm';
-import { db } from '../db';
-import { users } from '../db/schema/index';
+import { repos, UniqueViolation } from '../db';
 import {
   hashPassword,
   verifyPassword,
   createSession,
   validateSession,
   deleteSession,
+  generateToken,
+  hashSessionToken,
+  sessionExpiry,
 } from '../services/auth';
-import { createDefaultDashboard } from '../services/defaultDashboard';
+import { defaultWorkspace } from '../services/defaultDashboard';
 import {
   clientIp,
   loginRetryAfterMs,
@@ -40,12 +41,6 @@ function extractBearerToken(request: Request): string | null {
   return header?.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
-/** Postgres unique_violation, raw or wrapped by drizzle (DrizzleQueryError.cause). */
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === '23505' || e?.cause?.code === '23505';
-}
-
 export const authRoutes = new Elysia({ prefix: '/api/auth' })
   .post(
     '/register',
@@ -68,13 +63,9 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       }
 
       // Check if email is taken
-      const existing = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.email, email.toLowerCase()))
-        .limit(1);
+      const existing = await repos.users.findByEmail(email.toLowerCase());
 
-      if (existing.length > 0) {
+      if (existing) {
         set.status = 409;
         return { error: 'Email already registered' };
       }
@@ -84,27 +75,16 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       // User, session and the default workspace commit together or not at all,
       // so a failure part way leaves no half-provisioned account (#92).
       try {
-        return await db.transaction(async (tx) => {
-          const [user] = await tx
-            .insert(users)
-            .values({
-              email: email.toLowerCase(),
-              passwordHash,
-              name: name ?? null,
-            })
-            .returning({
-              id: users.id,
-              email: users.email,
-              name: users.name,
-            });
-
-          const token = await createSession(tx, user.id);
-          await createDefaultDashboard(user.id, tx);
-          return { user, token };
-        });
+        const token = generateToken();
+        const user = await repos.register(
+          { email: email.toLowerCase(), passwordHash, name: name ?? null },
+          { token: hashSessionToken(token), expiresAt: sessionExpiry() },
+          defaultWorkspace,
+        );
+        return { user, token };
       } catch (err) {
         // A concurrent registration of the same email loses the unique index race.
-        if (isUniqueViolation(err)) {
+        if (err instanceof UniqueViolation) {
           set.status = 409;
           return { error: 'Email already registered' };
         }
@@ -134,18 +114,9 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
         return { error: 'Too many failed login attempts. Try again later.' };
       }
 
-      const result = await db
-        .select({
-          id: users.id,
-          email: users.email,
-          name: users.name,
-          passwordHash: users.passwordHash,
-        })
-        .from(users)
-        .where(eq(users.email, emailKey))
-        .limit(1);
+      const user = await repos.users.findByEmail(emailKey);
 
-      if (result.length === 0) {
+      if (!user) {
         // Spend the same work as the found-user path before answering, so the
         // response time does not reveal whether this email is registered.
         await verifyPassword(password, DUMMY_PASSWORD_HASH);
@@ -154,7 +125,6 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
         return { error: 'Invalid email or password' };
       }
 
-      const user = result[0];
       const valid = await verifyPassword(password, user.passwordHash);
 
       if (!valid) {
@@ -164,7 +134,7 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       }
 
       recordLoginSuccess(emailKey);
-      const token = await createSession(db, user.id);
+      const token = await createSession(user.id);
 
       return {
         user: { id: user.id, email: user.email, name: user.name },
@@ -185,7 +155,7 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       return { error: 'Authorization token required' };
     }
 
-    await deleteSession(db, token);
+    await deleteSession(token);
     return { success: true };
   })
   .get('/me', async ({ request, set }) => {
@@ -195,7 +165,7 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       return { error: 'Authorization token required' };
     }
 
-    const user = await validateSession(db, token);
+    const user = await validateSession(token);
     if (!user) {
       set.status = 401;
       return { error: 'Invalid or expired session' };

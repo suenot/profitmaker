@@ -2,19 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * PUT /api/widgets/batch (#95): one ownership query and one UPDATE per batch,
- * a size cap, and no db work for ids that cannot match. The db is mocked; the
- * SQL itself is checked against Postgres in batch.pg.spec.ts.
+ * a size cap, and no db work for ids that cannot match. The repositories are
+ * mocked; the SQL itself is checked against both dialects in db/repositoryContract.ts.
  */
 
 const mocks = vi.hoisted(() => ({
-  select: vi.fn(),
-  from: vi.fn(),
-  innerJoin: vi.fn(),
-  where: vi.fn(),
-  update: vi.fn(),
-  set: vi.fn(),
-  updateWhere: vi.fn(),
-  returning: vi.fn(),
+  ownedIds: vi.fn(),
+  setPositions: vi.fn(),
   emit: vi.fn(),
 }));
 
@@ -23,9 +17,11 @@ vi.mock('../middleware/requireUser', () => ({
 }));
 
 vi.mock('../db', () => ({
-  db: {
-    select: (...args: unknown[]) => mocks.select(...args),
-    update: (...args: unknown[]) => mocks.update(...args),
+  repos: {
+    widgets: {
+      ownedIds: (...args: unknown[]) => mocks.ownedIds(...args),
+      setPositions: (...args: unknown[]) => mocks.setPositions(...args),
+    },
   },
 }));
 
@@ -53,14 +49,8 @@ async function putBatch(items: unknown[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.select.mockReturnValue({ from: mocks.from });
-  mocks.from.mockReturnValue({ innerJoin: mocks.innerJoin });
-  mocks.innerJoin.mockReturnValue({ where: mocks.where });
-  mocks.where.mockResolvedValue([{ id: A1 }, { id: A2 }]);
-  mocks.update.mockReturnValue({ set: mocks.set });
-  mocks.set.mockReturnValue({ where: mocks.updateWhere });
-  mocks.updateWhere.mockReturnValue({ returning: mocks.returning });
-  mocks.returning.mockResolvedValue([{ id: A1 }, { id: A2 }]);
+  mocks.ownedIds.mockResolvedValue([A1, A2]);
+  mocks.setPositions.mockResolvedValue([{ id: A1 }, { id: A2 }]);
 });
 
 describe('PUT /api/widgets/batch (#95)', () => {
@@ -72,8 +62,10 @@ describe('PUT /api/widgets/batch (#95)', () => {
     ]);
     expect(status).toBe(200);
     expect(body).toEqual({ success: true, data: [{ id: A1 }, { id: A2 }] });
-    expect(mocks.select).toHaveBeenCalledTimes(1);
-    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.ownedIds).toHaveBeenCalledTimes(1);
+    expect(mocks.ownedIds).toHaveBeenCalledWith('user-1', [A1, A2, B1]);
+    expect(mocks.setPositions).toHaveBeenCalledTimes(1);
+    expect(mocks.setPositions).toHaveBeenCalledWith({ [A1]: { x: 1 }, [A2]: { x: 2 } });
     expect(mocks.emit).toHaveBeenCalledTimes(2);
   });
 
@@ -81,15 +73,15 @@ describe('PUT /api/widgets/batch (#95)', () => {
     const { status, body } = await putBatch([{ id: 'not-a-uuid', position: { x: 1 } }, { id: A1 }]);
     expect(status).toBe(200);
     expect(body).toEqual({ success: true, data: [] });
-    expect(mocks.select).not.toHaveBeenCalled();
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.ownedIds).not.toHaveBeenCalled();
+    expect(mocks.setPositions).not.toHaveBeenCalled();
   });
 
   it('does not update when the caller owns none of the widgets', async () => {
-    mocks.where.mockResolvedValue([]);
+    mocks.ownedIds.mockResolvedValue([]);
     const { body } = await putBatch([{ id: B1, position: { x: 3 } }]);
     expect(body).toEqual({ success: true, data: [] });
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.setPositions).not.toHaveBeenCalled();
   });
 
   it(`refuses more than ${MAX_BATCH_WIDGETS} widgets before touching the db`, async () => {
@@ -97,6 +89,6 @@ describe('PUT /api/widgets/batch (#95)', () => {
     const { status } = await putBatch(items);
     expect(status).toBeGreaterThanOrEqual(400);
     expect(status).toBeLessThan(500);
-    expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.ownedIds).not.toHaveBeenCalled();
   });
 });

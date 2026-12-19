@@ -1,7 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
-import { eq, and, isNull } from 'drizzle-orm';
-import { db } from '../db';
-import { users } from '../db/schema/users';
+import { repos } from '../db';
 import { hashPassword } from './auth';
 
 /**
@@ -158,11 +156,7 @@ export async function resolveSsoUser(claims: SsoClaims): Promise<SsoUser | null>
   }
 
   // (a) Canonical lookup: already bound to this SSO identity.
-  const [bound] = await db
-    .select({ id: users.id, email: users.email, name: users.name })
-    .from(users)
-    .where(eq(users.ssoUserId, claims.userId))
-    .limit(1);
+  const bound = await repos.users.findBySsoUserId(claims.userId);
   if (bound) {
     ssoUserCache.set(claims.userId, bound.id);
     return {
@@ -175,11 +169,7 @@ export async function resolveSsoUser(claims: SsoClaims): Promise<SsoUser | null>
   }
 
   // Is there a local account holding this email?
-  const [byEmail] = await db
-    .select({ id: users.id, email: users.email, name: users.name, ssoUserId: users.ssoUserId })
-    .from(users)
-    .where(eq(users.email, claims.email))
-    .limit(1);
+  const byEmail = await repos.users.findByEmail(claims.email);
 
   if (byEmail) {
     if (byEmail.ssoUserId && byEmail.ssoUserId !== claims.userId) {
@@ -190,11 +180,7 @@ export async function resolveSsoUser(claims: SsoClaims): Promise<SsoUser | null>
     // (b) First-time bind of an existing, unbound local account. Guard the
     // UPDATE with sso_user_id IS NULL so a concurrent bind can't race us into
     // overwriting a binding that just landed.
-    const [adopted] = await db
-      .update(users)
-      .set({ ssoUserId: claims.userId, updatedAt: new Date() })
-      .where(and(eq(users.id, byEmail.id), isNull(users.ssoUserId)))
-      .returning({ id: users.id, email: users.email, name: users.name });
+    const adopted = await repos.users.bindSso(byEmail.id, claims.userId);
     if (adopted) {
       ssoUserCache.set(claims.userId, adopted.id);
       return {
@@ -213,16 +199,12 @@ export async function resolveSsoUser(claims: SsoClaims): Promise<SsoUser | null>
   // password hash is never used to log in (auth is delegated to SSO) but the
   // column is NOT NULL, so we store a hash of a random secret.
   const passwordHash = await hashPassword(crypto.randomUUID());
-  const [created] = await db
-    .insert(users)
-    .values({
-      email: claims.email,
-      passwordHash,
-      name: claims.username,
-      ssoUserId: claims.userId,
-    })
-    .onConflictDoNothing()
-    .returning({ id: users.id, email: users.email, name: users.name });
+  const created = await repos.users.createIfAbsent({
+    email: claims.email,
+    passwordHash,
+    name: claims.username,
+    ssoUserId: claims.userId,
+  });
 
   if (created) {
     ssoUserCache.set(claims.userId, created.id);
