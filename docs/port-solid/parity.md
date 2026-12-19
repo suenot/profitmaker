@@ -85,8 +85,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Film grain texture, reset to defaults | Appearance | `appearance.v2` | React |
 | Time zone | status bar | `tz` | React |
 | Time unit (µs or ms) | REST request log | `profitmaker.timeUnit` | React |
-| Built-in widgets switched off | Module Store | `builtinWidgets.disabled`, the user's server settings | React |
-| Modules switched off | Module Store | `modules.disabled`, the user's server settings | React |
+| Built-in widgets switched off | Module Store | server setting `builtinWidgets.disabled` (not browser storage) | React |
+| Modules switched off | Module Store | server setting `modules.disabled` (not browser storage) | React |
 | Admin token for installing modules | Module Store | `pm.modules-admin-token` | React |
 | AssetFeed API key and period in days | AssetFeed Mentions | `profitmaker.assetfeed.apiKey`, `profitmaker.assetfeed.days` | React |
 | Right-click hint, dismissed | first right click | `rightClickInfoDismissed` | React |
@@ -118,14 +118,17 @@ Phase 2 moves the persisted stores to IndexedDB once, keeps the old keys for one
 | `dashboard-store.backup` | dashboardSalvage | the raw saved workspace from before a salvage | decide |
 | `group-store` | groupStore | groups: color, account, exchange, market, pair (version 3, with migrations) | move to IndexedDB |
 | `deals-store` | dealsStore | deals | move to IndexedDB |
-| `data-provider-store` | dataProviderStore | providers, the active provider, fetch settings (version 2); a provider entry can hold a server URL and token | move to IndexedDB; decide where the token goes (Phase 1 leaves the client one server) |
+| `data-provider-store` | dataProviderStore | providers, the active provider, fetch settings (version 2); a provider entry can hold a server URL and token | move to IndexedDB without the provider token, which must stay out of IndexedDB; where the token goes is still open (Phase 1 leaves the client one server) |
 | `profitmaker-hotkeys` | hotkeysStore | hotkey bindings | move to IndexedDB |
 | `notification-store` | notificationStore | notifications and the unread count | move to IndexedDB |
 | `chart-indicators-store` | chartIndicatorsStore | indicators per chart widget | decide |
 | `user-trading-data-widget-store` | userTradingDataWidgetStore | settings per widget | decide |
-| `userBalances` | userBalancesWidgetStore | settings per widget | decide |
-| `orderForm` | orderFormWidgetStore | settings per widget | decide |
-| `user-store` | accountStore | legacy, read once for migration | decide |
+| `user-balances-widget-store` | userBalancesWidgetStore | settings per widget | decide |
+| `order-form-widget-store` | orderFormWidgetStore | settings per widget | decide |
+| `user-store` | accountStore | legacy accounts, read once for migration, then removed | decide |
+| `encryption-salt`, `encryption-hash` | accountStore | legacy, removed with `user-store` | drop |
+| `appearance` | themes | legacy, removed on load | drop |
+| `profitmaker.sync.imported` | syncBridge | flag: the local workspace was imported into an empty server once, so it is not imported again | keep the meaning; decide the place |
 | `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | keep out of IndexedDB caches |
 | `profitmaker.sso.token` | sessionManager | legacy single token, migrated on load | drop after migration |
 | `profitmaker.sso.loginIntent` | ssoClient | sessionStorage flag: a login was started in this tab | keep in sessionStorage |
@@ -136,7 +139,6 @@ Phase 2 moves the persisted stores to IndexedDB once, keeps the old keys for one
 | `appearance.v2`, `themeId`, `theme` | themes | appearance; the last two are legacy | decide |
 | `tz` | TradingTerminal | time zone | decide |
 | `profitmaker.timeUnit` | timeUnit | µs or ms | decide |
-| `modules.disabled`, `builtinWidgets.disabled` | userModules, builtinModules | off-lists, mirrored from server settings | decide |
 | `rightClickInfoDismissed` | useRightClickInfo | flag | decide |
 | `cookie-consent` | cookie notification | flag | decide |
 
