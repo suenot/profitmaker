@@ -19,7 +19,8 @@ import { uiRoutes } from './routes/ui';
 import { moduleManager } from './modules/manager';
 import { authGate } from './middleware/authGate';
 import { apiCors, browserOrigins } from './middleware/cors';
-import { registerBuiltinProviders } from './providers';
+import { isDemoMode, registerBuiltinProviders } from './providers';
+import { RELEASE_VERSION } from './version';
 import { cleanupCache } from './services/ccxtCache';
 import { sweepCredentialCache } from './services/authAccounts';
 import { sweepLoginThrottle } from './services/loginThrottle';
@@ -357,6 +358,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('private:subscribe', async (data) => {
+    // Demo mode has paper accounts only; private streams would need a real exchange.
+    if (isDemoMode()) {
+      socket.emit('private:error', { error: 'Private streams are not available in demo mode', fatal: true });
+      return;
+    }
     // Central-account credentials can only be resolved for an SSO identity.
     // The browser sends account/routing ids only; inline credentials are never
     // accepted on this event.
@@ -480,6 +486,7 @@ setInterval(() => sweepLoginThrottle(), 5 * 60 * 1000);
 // Cleanup expired sessions every hour
 setInterval(() => void sweepExpiredSessions(db), 60 * 60 * 1000);
 
-console.log(`Profitmaker API server running on port ${PORT} (Elysia/Bun)`);
+console.log(`Profitmaker API server v${RELEASE_VERSION} running on port ${PORT} (Elysia/Bun)`);
+if (isDemoMode()) console.log('Demo mode: invented market data and paper accounts only (PROFITMAKER_DEMO)');
 console.log(`WebSocket server running on port ${PORT + 1} (Socket.IO)`);
 console.log(`Health check: http://localhost:${PORT}/health`);

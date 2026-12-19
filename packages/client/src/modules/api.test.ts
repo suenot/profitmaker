@@ -31,6 +31,8 @@ vi.mock('@/services/ssoClient', () => ({
 }));
 
 import { moduleFetch, resolveServerBase } from './api';
+import { EXPECT_MODE_HEADER } from '@profitmaker/types';
+import { forgetServerModes, learnServerMode } from '@/services/serverMode';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -95,5 +97,24 @@ describe('moduleFetch — cross-origin requests are refused', () => {
     const result = moduleFetch('https://evil.example/collect');
     expect(result).toBeInstanceOf(Promise);
     return expect(result).rejects.toBeInstanceOf(Error);
+  });
+});
+
+describe('moduleFetch — the mode this page loaded in (#201)', () => {
+  afterEach(() => forgetServerModes());
+
+  it('tells the terminal server the mode the page loaded in', async () => {
+    await learnServerMode(SERVER_URL, async () => new Response(JSON.stringify({ demo: false })));
+    await moduleFetch('/api/exchange/createOrder', { method: 'POST', headers: { [EXPECT_MODE_HEADER]: 'demo' } });
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect((init.headers as Headers).get(EXPECT_MODE_HEADER)).toBe('live');
+  });
+
+  it('sends no mode while the server has not reported one', async () => {
+    await moduleFetch('/api/modules');
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect((init.headers as Headers).has(EXPECT_MODE_HEADER)).toBe(false);
   });
 });

@@ -60,6 +60,39 @@ docker compose logs -f profitmaker
 Open `http://localhost:3001`. The yellow banner asks for the access token:
 click **Enter token** and paste your `API_TOKEN`.
 
+## Demo mode
+
+To try the terminal without exchange keys, add `PROFITMAKER_DEMO: "1"` under
+the `profitmaker` service's `environment:` and run `docker compose up -d`.
+The server then answers from an invented market and paper accounts (see
+[Demo provider](data-providers.md#demo-provider)). A value that sits only in the
+`.env` file does not reach the container. Check that demo mode is on:
+
+```bash
+curl -s http://localhost:3001/health
+```
+
+The answer must contain `"demo":true`.
+
+Demo mode alone does not give the terminal paper trading. The terminal trades
+through central accounts (`accountId`): the server needs an SSO sign-in and
+fetches the account's keys from the auth service, so without
+`AUTH_INTERNAL_SECRET` those requests answer 503. Without the auth service,
+trade on paper through the REST API with inline keys: any non-empty
+`config.apiKey` and `config.secret` (`demo`/`demo`) open a paper account of
+their own.
+
+Roll a demo server back only to 3.14.0 or later, or stop it. Earlier releases
+have no demo mode: they ignore `PROFITMAKER_DEMO` and the terminal's mode
+header and trade live with every key they can reach, including the keys the
+auth service hands out for central accounts and real keys a caller sends
+inline. Give a public demo its own database and either no
+`AUTH_INTERNAL_SECRET` (paper trading through inline keys only) or an auth
+service whose accounts hold no real exchange keys, so a wrong image has no keys
+of its own to trade with. Only a block on the server's outbound access to
+exchange APIs, at the network or proxy layer, also stops real keys sent inline,
+whatever image runs.
+
 ## On a server with a domain
 
 Put a reverse proxy (Caddy, nginx, Traefik) in front and route both ports

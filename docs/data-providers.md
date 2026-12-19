@@ -7,8 +7,8 @@ Profitmaker is **backend-required**: all market data and trading go through a
 CCXT — the `window.ccxt` CDN bundle and the `ccxt-browser` provider were removed
 in Stage 2. The client provider implements the `MarketDataProvider` contract
 (`@profitmaker/types`); on the server, requests are dispatched through a
-pluggable **provider registry** (the built-in `ccxt`, or a module-supplied
-provider). See [architecture.md](./architecture.md#server-provider-registry).
+pluggable **provider registry** (the built-in `ccxt`, the built-in `demo` in
+[demo mode](#demo-provider), or a module-supplied provider). See [architecture.md](./architecture.md#server-provider-registry).
 
 ## Two provider contracts
 
@@ -62,11 +62,13 @@ The store's `persist` is at version 2 with a `migrate()` that drops any legacy
 `ccxt-browser` provider and ensures `primary-server` exists.
 
 **First-run UX.** The terminal is gated by `BackendGate` (around the `/` route):
-it health-checks the server, and if unreachable shows `ConnectionScreen` — inputs
-for the server URL + access token with a **Test connection** button — which
-persists into the `primary-server` config. Once connected it renders the
-terminal and runs a 30s health poll, showing a non-blocking banner if the backend
-drops.
+it health-checks the server and reads its mode (demo or live) from `/health`. If
+the server is unreachable or its `/health` cannot be read, it shows
+`ConnectionScreen` — inputs for the server URL + access token with a **Test
+connection** button — which persists into the `primary-server` config, and it
+checks again every 10s, so a server that comes back opens the terminal by
+itself. Once connected it renders the terminal and runs a 30s health poll,
+showing a non-blocking banner if the backend drops.
 
 **How a request flows:**
 1. The client sends an HTTP POST to `<serverUrl>/api/exchange/<method>` (or a
@@ -81,6 +83,105 @@ For **public** market data (candles, trades, order book, ticker) no credentials
 are involved. For **authenticated** calls (balances, trades, orders, positions,
 ledger) see [Authenticated calls](#authenticated-calls) below — the browser sends
 no keys; the server attaches them.
+
+## Demo provider
+
+`PROFITMAKER_DEMO=1` starts the server on the built-in `demo` provider instead of
+`ccxt` (#201). It serves an invented market and paper accounts from
+`@profitmaker/demo-exchange`, so the terminal, the tests and the public demo run
+without exchange keys, and the built-in providers make no request to a real
+exchange. `/health` reports
+`demo: true`. Settings: [configuration.md](configuration.md#server).
+
+- **Market.** Every exchange id gets an invented venue with 21 listed symbols:
+  spot pairs, USDT perpetuals and two dated BTC futures. Any other well-formed
+  linear symbol (`PEPE/USDT`, `PEPE/USDT:USDT`) gets an invented market on
+  request; inverse contracts (`BTC/USD:BTC`) are refused as `BadSymbol`.
+  Prices, books, trades and candles are pure functions of the seed and the time:
+  the same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same
+  answers on every run and every machine.
+- **Paper accounts.** A request with an `accountId` reaches the paper account
+  of that central account, whichever of its keys the auth service hands out for
+  reading or trading. Inline keys reach an account of their own, one per
+  exchange id, API key, secret and passphrase (`password`, when given): any
+  non-empty `apiKey` and `secret` work (`demo`/`demo`), and the same values
+  reach the same account from every request. The two kinds never share an
+  account, even with the same keys. A new account starts with two weeks of invented history: deposits,
+  trades, a long BTC and a short ETH perpetual. Market orders fill at once at the
+  best price; limit orders that do not cross rest until the invented price
+  reaches them, then fill at their price. The price is checked on every whole
+  second, so a resting order fills on the same second however often the account
+  is read, as long as two reads are at most 7 days apart. A longer gap checks
+  only its last 7 days: a crossing earlier in the gap is missed, and the order
+  fills only if the price reaches it again within those 7 days. Spot and
+  derivatives use separate wallets (`spot`, `funding`, `future`);
+  `/transfer` moves funds between them.
+- **Collateral.** A contract order that opens or grows a position must leave the
+  free collateral of the `future` wallet at zero or more: the margin at the
+  symbol's leverage, the fee and unrealized losses all count. A resting order
+  locks its margin and fee, a leverage change re-prices that lock, and a resting
+  order that no longer fits when the price reaches it is canceled instead of
+  filled. An order that only reduces a position always goes through.
+- **Streams.** Socket.IO `subscribe` for ticker, order book (100 levels), trades,
+  candles and balance. Each stream answers at once, then every 1 s (ticker,
+  candles, balance), 0.5 s (trades) or 0.25 s (order book). A trade stream sends
+  the last 100 trades, then only new ones; a balance stream sends only changes.
+  With a frozen clock the snapshots repeat and the trade stream goes quiet.
+- **Mode switch.** The terminal's exchange calls carry the mode its page loaded
+  in (`X-Profitmaker-Expect-Mode`, read from `/health`). After a restart in the
+  other mode, either way, the server refuses that page's orders, cancels,
+  leverage changes and transfers (409) until the page is reloaded. The terminal
+  reads the mode of its main server before it opens, and of every other server
+  before its first request or stream to it: until the read succeeds, that server
+  gets no exchange call and no market-data stream, and each new request reads
+  again. So the prices a page shows and the orders it sends belong to one mode.
+  The CLI, MCP and scripts send no mode, and the server does not check them. Servers
+  before 3.14.0 have no demo mode and ignore the header, so a demo server is
+  never rolled back past 3.14.0 ([Demo mode in Docker](docker.md#demo-mode)).
+  Their `/health` names no mode, and a page keeps that answer: after such a
+  server is upgraded, a page loaded before the upgrade sends no mode until it
+  is reloaded.
+
+What the demo does not do:
+
+- It never reaches a real exchange. A live server switched to demo mode can no
+  longer see, cancel or close the orders and positions it placed live: cancel or
+  close them before the switch, or manage them on the exchange.
+- No funding payments, liquidations, expiry settlement or partial fills. A
+  losing position stays open and can always be closed, so the `future` wallet
+  can go below zero.
+- Paper accounts live in memory, so a restart loses them. Past 1000 accounts
+  the least recently used one is dropped; it comes back with fresh invented
+  history. A request whose account is dropped while it runs refuses the rest of
+  its work: the remaining symbols of a leverage batch answer "the paper account
+  was reset during this request; repeat the request".
+- Ids of orders, trades, ledger entries and transfers count up from the
+  server's clock at start, so a restarted server does not repeat them unless
+  its clock was set back. With `PROFITMAKER_DEMO_NOW` they start from a fixed
+  number instead, so a run repeats exactly, ids included, and a restarted
+  server hands out the same ids again.
+- A paper account keeps the 500 orders that closed last and its last 500
+  trades, ledger entries and transfers; an order that closed earlier answers
+  `OrderNotFound`. It holds at most 200 open
+  orders (one more is refused as `InvalidOrder`) and uses at most 200 symbols
+  (an order or a leverage change on one more is refused as `BadRequest`).
+- No trigger orders: an order with stop, take-profit or trailing params is
+  refused as `NotSupported`.
+- Private streams (`private:subscribe`) are refused; balances still stream
+  through `subscribe`.
+- The CORS proxy (`POST /api/proxy/request`) answers 403, so widgets that read
+  outside sites through it (Asset Feed Mentions) show an error.
+- `GET /api/exchange/list` still lists the exchanges ccxt knows. It reads the
+  installed ccxt package and makes no request.
+- A request with an `accountId` still fetches the stored keys from the auth
+  service, so it needs `AUTH_INTERNAL_SECRET` and answers 503 without it. The
+  demo does not use those keys: the account id names the paper account.
+- `InsufficientFunds` and `InvalidOrder` answer HTTP 500 with a generic message,
+  as they do on ccxt.
+- Modules cannot register providers: `ctx.providers.register()` throws
+  `NotSupported`, so the demo provider answers every request and no module
+  receives the keys a request carries. `ctx.ccxt.getInstance` is refused too.
+  Module code can still make its own network requests.
 
 ## Provider Selection
 

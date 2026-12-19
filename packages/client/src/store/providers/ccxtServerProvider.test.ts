@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createCCXTServerProvider, deriveSocketUrl } from './ccxtServerProvider';
 import type { CCXTServerProvider } from '../../types/dataProviders';
 import type { CCXTInstanceConfig } from './ccxtServerProvider';
+import { forgetServerModes, learnServerMode } from '../../services/serverMode';
 
 // Socket.IO mock with a real listener registry (so `off` actually detaches) that
 // acks `subscribe` with a server-assigned id of the form
@@ -67,6 +68,13 @@ vi.mock('socket.io-client', () => ({
   },
 }));
 
+// The provider reads its server's mode before any request or stream (#201):
+// every test here talks to a live server whose mode the page has read.
+beforeEach(async () => {
+  await learnServerMode('http://localhost:3001', async () => new Response(JSON.stringify({ status: 'ok', demo: false })));
+});
+afterEach(() => forgetServerModes());
+
 describe('deriveSocketUrl', () => {
   test('uses the next port for explicit local server URLs', () => {
     expect(deriveSocketUrl('http://localhost:3001')).toBe('http://localhost:3002');
@@ -121,6 +129,22 @@ describe('createExchangeProxy watch* methods need a callback', () => {
     await expect(instance.watchOrderBook('BTC/USDT')).rejects.toThrow(/onData/);
     await expect(instance.watchOHLCV('BTC/USDT', '1m')).rejects.toThrow(/onData/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the server mode comes before any stream (#201)', () => {
+  beforeEach(() => {
+    resetSocket();
+    forgetServerModes();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('opens no socket before the page has read the server mode', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('unavailable', { status: 503 })) as unknown as typeof fetch);
+    const provider = createCCXTServerProvider(makeServerProvider());
+
+    await expect(provider.subscribeWebSocket('binance', 'BTC/USDT', 'trades', CONFIG, () => {}, () => {})).rejects.toThrow(/mode/);
+    expect(ioCalls).toBe(0);
   });
 });
 

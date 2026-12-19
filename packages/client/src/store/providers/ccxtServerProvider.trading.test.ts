@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { EXPECT_MODE_HEADER } from '@profitmaker/types';
+import { forgetServerModes, learnServerMode } from '../../services/serverMode';
 import { createCCXTServerProvider } from './ccxtServerProvider';
 import type { CCXTServerProvider } from '../../types/dataProviders';
 import type { AccountRef } from '@profitmaker/types';
@@ -70,16 +72,22 @@ const makeProvider = (): CCXTServerProvider => ({
   config: { serverUrl: 'http://localhost:3001' },
 });
 
+/** A live server's /health: what the stubbed server answers unless a test says otherwise. */
+const LIVE_HEALTH = () => new Response(JSON.stringify({ status: 'ok', demo: false }));
+
 /**
  * Stub fetch to capture the JSON body sent to the server and return a {success,
  * data} envelope so makeRequest resolves. Returns an accessor for the last body.
+ * /health answers with `health` and is not captured: the provider reads the
+ * server's mode before its first request (#201).
  */
-function stubFetchCapture() {
-  const calls: Array<{ url: string; body: any }> = [];
+function stubFetchCapture(health: () => Response = LIVE_HEALTH) {
+  const calls: Array<{ url: string; body: any; headers: Record<string, string> }> = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: any) => {
-      calls.push({ url, body: JSON.parse(init.body) });
+      if (url.endsWith('/health')) return health();
+      calls.push({ url, body: JSON.parse(init.body), headers: init.headers });
       return { ok: true, status: 200, json: async () => ({ success: true, data: { ok: true } }) };
     }) as unknown as typeof fetch,
   );
@@ -96,6 +104,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  forgetServerModes();
 });
 
 describe('trading.* sends an accountId reference, not secrets', () => {
@@ -167,6 +176,7 @@ describe('trading.* sends an accountId reference, not secrets', () => {
 
 describe('public market-data socket does NOT authenticate (freeze fix)', () => {
   test('connecting + subscribing never emits `authenticate`, even with an SSO token present', async () => {
+    stubFetchCapture(); // /health answers, so the provider can read the mode before it connects (#201)
     const provider = createCCXTServerProvider(makeProvider());
 
     // Drive the public WS subscribe path (this triggers connectWebSocket).
@@ -198,5 +208,49 @@ describe('proxy fetchTrades forwards the trades variant (#85)', () => {
     expect(tradeCalls).toHaveLength(2);
     expect(tradeCalls[0].body).toMatchObject({ symbol: 'BTC/USDT', limit: 50, params: { fetchTradesMethod: 'publicGetTrades' } });
     expect('params' in tradeCalls[1].body).toBe(false);
+  });
+});
+
+describe('the mode this page loaded in (#201)', () => {
+  const ref: AccountRef = { accountId: 'cred-1', want: 'trade' };
+  const order = { exchange: 'binance', symbol: 'BTC/USDT', type: 'limit', side: 'buy', amount: 1, price: 100, market: 'spot' } as const;
+  afterEach(() => forgetServerModes());
+
+  test('goes with every request once the server reported it', async () => {
+    await learnServerMode('http://localhost:3001/', async () => new Response(JSON.stringify({ status: 'ok', demo: true })));
+    const calls = stubFetchCapture();
+    const provider = createCCXTServerProvider(makeProvider());
+
+    await provider.trading.createOrder(ref, order);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers[EXPECT_MODE_HEADER]).toBe('demo');
+  });
+
+  test('is left out for a server that reports no mode', async () => {
+    const calls = stubFetchCapture(() => new Response(JSON.stringify({ status: 'ok' })));
+    const provider = createCCXTServerProvider(makeProvider());
+
+    await provider.trading.createOrder(ref, order);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers).not.toHaveProperty(EXPECT_MODE_HEADER);
+  });
+
+  test('no request goes to a server before the page has read its mode', async () => {
+    let health = () => new Response('unavailable', { status: 503 });
+    const calls = stubFetchCapture(() => health());
+    const provider = createCCXTServerProvider(makeProvider());
+
+    // Whatever the page showed before the read came from a mode it never kept,
+    // so nothing goes out until it reads one.
+    await expect(provider.trading.createOrder(ref, order)).rejects.toThrow(/mode/);
+    expect(calls).toHaveLength(0);
+
+    // The next request reads again and goes with the mode it found.
+    health = () => new Response(JSON.stringify({ status: 'ok', demo: true }));
+    await provider.trading.createOrder(ref, order);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers[EXPECT_MODE_HEADER]).toBe('demo');
   });
 });

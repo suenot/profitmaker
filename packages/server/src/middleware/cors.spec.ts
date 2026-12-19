@@ -49,4 +49,17 @@ describe('apiCors', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('ok');
   });
+
+  it('lets the terminal send X-Profitmaker-Expect-Mode cross-origin (#201)', async () => {
+    const res = await call(
+      {
+        Origin: 'https://terminal.example',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type, authorization, x-profitmaker-expect-mode',
+      },
+      'OPTIONS',
+    );
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://terminal.example');
+    expect(res.headers.get('access-control-allow-headers')?.toLowerCase()).toContain('x-profitmaker-expect-mode');
+  });
 });

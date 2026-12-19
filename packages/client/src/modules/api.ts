@@ -1,3 +1,4 @@
+import { expectModeHeaders } from '../services/serverMode';
 import { useDataProviderStore } from '@/store/dataProviderStore';
 import type { CCXTServerProvider, DataProvider } from '@/types/dataProviders';
 import { getSsoToken } from '@/services/ssoClient';
@@ -103,6 +104,8 @@ export function moduleFetch(path: string, init: RequestInit = {}): Promise<Respo
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
+  // Module trades are checked against the mode this page loaded in (#201).
+  for (const [name, value] of Object.entries(expectModeHeaders(base))) headers.set(name, value);
 
   return fetch(url, { ...init, headers });
 }

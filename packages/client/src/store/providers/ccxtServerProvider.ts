@@ -31,6 +31,7 @@ import type {
 import { isAccountRef } from '@profitmaker/types';
 import { io, Socket } from 'socket.io-client';
 import { getSsoToken } from '../../services/ssoClient';
+import { expectModeHeaders, readServerMode } from '../../services/serverMode';
 
 // Config describing a server-side CCXT instance. Kept here (rather than the
 // deleted ccxtProviderUtils) since the server provider is its only consumer.
@@ -190,13 +191,30 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
   }
 
   /**
+   * Read the server's mode (demo or live) before this page takes data from it
+   * or sends it anything (#201). The page keeps the mode of the first readable
+   * /health, so the prices it shows and the orders it sends belong to one mode:
+   * a draft formed on paper data cannot leave as a live order after the server
+   * restarts live. While /health cannot be read, requests and streams to this
+   * server fail, and each new one reads again.
+   */
+  private async ensureModeRead(): Promise<void> {
+    if (await readServerMode(this.baseUrl)) return;
+    throw new Error(`Cannot read the mode (demo or live) of ${this.baseUrl}: its /health is not readable`);
+  }
+
+  /**
    * Выполняет HTTP запрос к серверу
    */
   private async makeRequest<T = any>(endpoint: string, data: any): Promise<T> {
+    await this.ensureModeRead();
     const url = `${this.baseUrl}${endpoint}`;
     
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      // The mode this page loaded in: after a restart in the other mode the
+      // server refuses this page's trading (#201).
+      ...expectModeHeaders(this.baseUrl),
     };
 
     const token = this.authToken();
@@ -265,6 +283,9 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
    * reconnecting with its own handlers.
    */
   private async connectWebSocket(): Promise<Socket> {
+    if (this.socket?.connected) return this.socket;
+    // No stream before the page has read the server's mode (#201).
+    await this.ensureModeRead();
     if (this.socket?.connected) return this.socket;
     if (this.connecting) return this.connecting;
 
@@ -809,6 +830,7 @@ export class CCXTServerProviderImpl implements MarketDataProvider {
   }
 
   async listExchanges(): Promise<string[]> {
+    await this.ensureModeRead();
     const url = `${this.baseUrl}/api/exchange/list`;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     const token = this.authToken();

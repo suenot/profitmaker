@@ -7,6 +7,7 @@ vi.mock('../services/ccxtCache', () => ({
   getCCXTInstance: vi.fn(async (config: { exchangeId: string }) => ({ id: config.exchangeId })),
 }));
 vi.mock('../providers', () => ({
+  isDemoMode: vi.fn(() => false),
   providerRegistry: {
     register: vi.fn(),
     unregister: vi.fn(() => true),
@@ -17,7 +18,7 @@ vi.mock('../providers', () => ({
 import type { ModulePermission, ServerProviderFactory } from '@profitmaker/module-sdk';
 import { buildBackendModuleContext, ModulePermissionError } from './context';
 import { getCCXTInstance } from '../services/ccxtCache';
-import { providerRegistry } from '../providers';
+import { isDemoMode, providerRegistry } from '../providers';
 
 const fakeIo = { of: () => ({}) } as never;
 let dir: string;
@@ -61,12 +62,27 @@ describe('module context permissions (#101)', () => {
     await expect(build(['orders']).ctx.ccxt.getInstance(creds)).resolves.toEqual({ id: 'binance' });
   });
 
+  it('keeps real exchanges out of reach in demo mode (#201)', async () => {
+    vi.mocked(isDemoMode).mockReturnValueOnce(true);
+    await expect(build(['market-data']).ctx.ccxt.getInstance({ exchangeId: 'binance' })).rejects.toMatchObject({ name: 'NotSupported' });
+    expect(getCCXTInstance).not.toHaveBeenCalled();
+  });
+
   it('gates provider registration on provider', () => {
     const factory = { id: 'rust-feed' } as unknown as ServerProviderFactory;
     expect(() => build(['market-data']).ctx.providers.register(factory)).toThrow(/'provider'/);
     expect(providerRegistry.register).not.toHaveBeenCalled();
     build(['provider']).ctx.providers.register(factory);
     expect(providerRegistry.register).toHaveBeenCalledWith(factory, 'demo');
+  });
+
+  it('refuses provider registration in demo mode whatever the permissions, so no request keys reach a module (#201)', () => {
+    vi.mocked(isDemoMode).mockReturnValueOnce(true).mockReturnValueOnce(true);
+    const factory = { id: 'rust-feed' } as unknown as ServerProviderFactory;
+    expect(() => build(['provider']).ctx.providers.register(factory)).toThrow(/demo mode/);
+    // Without the permission it is the same refusal, not a permission error.
+    expect(() => build([]).ctx.providers.register(factory)).toThrow(/demo mode/);
+    expect(providerRegistry.register).not.toHaveBeenCalled();
   });
 
   it('leaves a denied api readable so passing ctx around does not throw', () => {

@@ -127,6 +127,13 @@
         "vitest": "^5.1.2",
       },
     },
+    "packages/demo-exchange": {
+      "name": "@profitmaker/demo-exchange",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+      },
+    },
     "packages/mcp": {
       "name": "@profitmaker/mcp",
       "version": "1.0.0",
@@ -160,6 +167,7 @@
       "dependencies": {
         "@elysiajs/cors": "^1.3.0",
         "@node-rs/bcrypt": "^1.10.7",
+        "@profitmaker/demo-exchange": "workspace:*",
         "@profitmaker/module-sdk": "workspace:*",
         "@profitmaker/types": "workspace:*",
         "ccxt": "4.5.97",
@@ -393,6 +401,8 @@
     "@profitmaker/cli": ["@profitmaker/cli@workspace:packages/cli"],
 
     "@profitmaker/client": ["@profitmaker/client@workspace:packages/client"],
+
+    "@profitmaker/demo-exchange": ["@profitmaker/demo-exchange@workspace:packages/demo-exchange"],
 
     "@profitmaker/mcp": ["@profitmaker/mcp@workspace:packages/mcp"],
 

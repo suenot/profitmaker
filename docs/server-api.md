@@ -20,6 +20,19 @@ bun server:dev
 curl http://localhost:3001/health
 ```
 
+`GET /health` needs no authentication and answers:
+
+| Field | Meaning |
+|-------|---------|
+| `status` | `ok` while the process serves requests |
+| `timestamp` | Server time, ISO 8601 |
+| `version` | The release from the root `package.json`: the same number as the CHANGELOG entry and the git tag |
+| `ccxtVersion` | The installed ccxt package |
+| `socketPort` | The Socket.IO port (`PORT + 1`) |
+| `uptime` | Seconds since the start |
+| `db` | `true` when the database answers |
+| `demo` | `true` when the server runs on the demo provider (`PROFITMAKER_DEMO`), see [Demo provider](data-providers.md#demo-provider) |
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -28,6 +41,7 @@ curl http://localhost:3001/health
 | `PORT` | `3001` | HTTP API port |
 | `API_TOKEN` | `your-secret-token` | Server-to-server auth token |
 | `MODULES_ADMIN_TOKEN` | _(unset)_ | Operator shared secret for the module lifecycle routes (sent as the `X-Modules-Admin-Token` header). Optional when SSO admins exist — a caller with an `admin`/`superuser` role for `MODULES_ADMIN_SERVICE` is authorized without it. With neither path available, module management fails closed (`503`). See [docs/modules.md](modules.md). |
+| `PROFITMAKER_DEMO` | _(unset)_ | `1` (or `true`, `yes`, `on`) runs the server on invented data and paper accounts. Unset, empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. With `PROFITMAKER_DEMO_NOW` and `PROFITMAKER_DEMO_SEED` in [configuration.md](configuration.md#server). |
 | `MODULES_ADMIN_SERVICE` | `profitmaker` | SSO service whose `admin`/`superuser` role authorizes the module lifecycle routes. Roles are granted in the auth-service admin UI. |
 
 ## Authentication
@@ -475,6 +489,14 @@ preferred body shape carries **no secrets**:
 - **Legacy inline path** (still supported transitionally): omit `accountId` and
   pass `config.apiKey`/`secret`/`password` inline. Without keys the call returns
   `400` (`"API credentials required"`).
+- **Mode check (#201).** The terminal sends `X-Profitmaker-Expect-Mode: demo` or
+  `live`, the mode its page loaded in (`demo` in `/health`). On `createOrder`,
+  `cancelOrder`, `setLeverages` and `transfer` the server answers `409` when it
+  now runs in the other mode, and `400` for any other value. A call without the
+  header (CLI, MCP, scripts) is not checked. The terminal makes no market-data or
+  trading call to a server before it has read that server's mode, so its orders,
+  cancels, leverage changes and transfers always carry the header, unless the
+  server is too old to report a mode.
 
 | Endpoint | Body | Description |
 |----------|------|-------------|
@@ -497,7 +519,7 @@ preferred body shape carries **no secrets**:
 | `POST /api/exchange/leverageMarkets` | `{ accountId, want?, exchange, market?, marketType?, providerId? }` | Derivative pairs + the leverage cap the exchange publishes |
 | `POST /api/exchange/fetchLeverages` | `{ accountId, want?, exchange, market?, symbols?, refresh?, providerId? }` | Leverage currently set on the account (max 50 symbols per call; served from a 5-minute per-account cache unless `refresh`) |
 | `POST /api/exchange/setLeverages` | `{ accountId, exchange, market?, symbols, leverage \| 'max', dryRun?, providerId? }` | Bulk-set leverage (forces `want: 'trade'`; max 20 symbols per call) |
-| `POST /api/proxy/request` | `{ url, method?, headers?, body?, timeout? }` | CORS proxy |
+| `POST /api/proxy/request` | `{ url, method?, headers?, body?, timeout? }` | CORS proxy. Answers 403 in demo mode |
 
 ### WebSocket (Socket.IO)
 
@@ -559,7 +581,7 @@ bun db:studio    # Open Drizzle Studio GUI
 | `403` | Invalid token / not your resource |
 | `404` | Resource not found |
 | `408` | Request timeout (proxy) |
-| `409` | Conflict (e.g. email already registered) |
+| `409` | Conflict (e.g. email already registered, or a trading call from a page loaded in the other server mode) |
 | `500` | Server error |
 | `503` | No UI client connected (ui:command) |
 | `504` | ui:command timed out waiting for a client ack |
