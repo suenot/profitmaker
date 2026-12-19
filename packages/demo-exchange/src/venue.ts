@@ -20,8 +20,9 @@ export interface DemoVenueOptions {
   /** Start new accounts with two weeks of invented history. Default true. */
   history?: boolean;
   /**
-   * The last id before the first one handed out. Default: the wall clock at start in µs, whatever
-   * the market clock says, so a restarted venue does not repeat ids. Tests pass ID_BASE for fixed ids.
+   * The last id before the first one handed out. Default: ID_BASE on a frozen clock, so a run repeats
+   * exactly, ids included; otherwise the wall clock at start in µs, so a restarted venue does not
+   * repeat ids unless the clock was set back.
    */
   idBase?: number;
 }
@@ -35,10 +36,13 @@ export class DemoVenue {
   private readonly history: boolean;
   private readonly feeds = new Map<string, MarketData>();
   private readonly accounts = new Map<string, PaperAccount>();
-  /** Last id handed out. One sequence serves every account, so a dropped account that comes back gets new ids. */
-  private lastId: number;
+  /**
+   * Last id handed out. One sequence serves every account, so a dropped account that comes back gets
+   * new ids. A bigint, so ids past 2^53 stay exact.
+   */
+  private lastId: bigint;
   private readonly nextId = (): string => {
-    this.lastId += 1;
+    this.lastId += 1n;
     return String(this.lastId);
   };
 
@@ -51,19 +55,21 @@ export class DemoVenue {
     if (!Number.isInteger(maxAccounts) || maxAccounts < 1) {
       throw new RangeError(`maxAccounts must be a whole number of at least 1, got ${maxAccounts}`);
     }
-    const idBase = options.idBase ?? Math.max(ID_BASE, realClock().nowUs());
+    const clock = options.clock ?? realClock();
+    const idBase = options.idBase ?? (clock.frozen ? ID_BASE : Math.max(ID_BASE, realClock().nowUs()));
     if (!Number.isSafeInteger(idBase) || idBase < 0) {
       throw new RangeError(`idBase must be a whole number of at least 0, got ${idBase}`);
     }
     this.seed = seed;
-    this.clock = options.clock ?? realClock();
+    this.clock = clock;
     this.prices = new PriceModel(seed);
     this.maxAccounts = maxAccounts;
     this.history = options.history ?? true;
-    // Paper accounts live in memory only, so a restart opens them afresh. Ids count up from the
-    // wall clock at start, so ids of an earlier run come back only if it handed out more ids than
-    // µs passed between the two starts.
-    this.lastId = idBase;
+    // Paper accounts live in memory only, so a restart opens them afresh. On a live clock ids count
+    // up from the wall clock at start, so ids of an earlier run come back only if the clock was set
+    // back or that run handed out more ids than µs passed between the two starts. On a frozen clock
+    // every run repeats, ids included.
+    this.lastId = BigInt(idBase);
   }
 
   nowUs(): number {

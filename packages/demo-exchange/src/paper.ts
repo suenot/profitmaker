@@ -169,6 +169,11 @@ export interface SetLeverageOutcome {
   unchanged: boolean;
 }
 
+/** Compares two ids by value: ids are decimal strings without leading zeros, so a shorter one is smaller. */
+function compareIds(a: string, b: string): number {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
 /** Drops float noise: 14 significant digits, and zero below 1e-12. */
 export function tidy(x: number): number {
   return Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(14));
@@ -622,7 +627,7 @@ export class PaperAccount {
     }
     events.sort(
       (a, b) =>
-        a.tUs - b.tUs || Number(b.expiry) - Number(a.expiry) || Number(a.state.order.id) - Number(b.state.order.id),
+        a.tUs - b.tUs || Number(b.expiry) - Number(a.expiry) || compareIds(a.state.order.id, b.state.order.id),
     );
     for (const { tUs, state, expiry } of events) {
       if (state.order.status !== 'open') continue;

@@ -160,8 +160,8 @@ describe('seeded history', () => {
     for (const days of [0, 1, 30]) {
       test('seed ' + seed + ', day +' + days, () => {
         const at = NOW + days * US_PER_DAY;
-        // Fixed ids: by default they count from the wall clock.
-        const open = () => new DemoVenue({ seed, clock: frozenClock(at), idBase: ID_BASE }).account('binance', 'k');
+        // A frozen clock repeats the history, ids included.
+        const open = () => new DemoVenue({ seed, clock: frozenClock(at) }).account('binance', 'k');
         const account = open();
         const ledger = account.ledger();
         expect(open().ledger()).toEqual(ledger);
@@ -237,7 +237,7 @@ describe('ids', () => {
   };
 
   test('accounts of one venue never share ids, and a dropped account comes back with new ones', () => {
-    const venue = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false, maxAccounts: 1, idBase: ID_BASE });
+    const venue = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false, maxAccounts: 1 });
     const a = venue.account('binance', 'a');
     const first = buy(a);
     expect(first).toBeGreaterThan(ID_BASE);
@@ -255,9 +255,32 @@ describe('ids', () => {
     expect(Number(account.deposit('spot', 'USDT', 1_000).id)).toBeGreaterThan(before);
   });
 
-  test('a frozen market clock still counts ids from the wall clock, so a restart never repeats them', async () => {
+  test('a frozen clock repeats ids on every run', () => {
     const run = () => {
       const account = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false }).account('binance', 'a');
+      return [buy(account), buy(account), buy(account)];
+    };
+    const first = run();
+    expect(Math.min(...first)).toBeGreaterThan(ID_BASE);
+    expect(Math.max(...first)).toBeLessThan(ID_BASE + 100);
+    expect(run()).toEqual(first);
+  });
+
+  test('ids past the largest safe integer stay exact and distinct', () => {
+    const venue = new DemoVenue({ seed: 7, clock: frozenClock(NOW), history: false, idBase: Number.MAX_SAFE_INTEGER });
+    const account = venue.account('binance', 'a');
+    account.deposit('spot', 'USDT', 1_000, NOW);
+    const ids = [0, 1, 2].map(() => account.createOrder({ symbol: SPOT, type: 'market', side: 'buy', amount: 0.001 }, NOW).id);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids.every((id) => BigInt(id) > BigInt(Number.MAX_SAFE_INTEGER))).toBe(true);
+    for (const id of ids) expect(account.order(id, SPOT, NOW).id).toBe(id);
+  });
+
+  test('a live clock counts ids from the wall clock at start, so a restart never repeats them', async () => {
+    // The market time stands still, but the clock is not frozen.
+    const clock = { frozen: false, nowUs: () => NOW };
+    const run = () => {
+      const account = new DemoVenue({ seed: 7, clock, history: false }).account('binance', 'a');
       return [buy(account), buy(account), buy(account)];
     };
     const before = run();

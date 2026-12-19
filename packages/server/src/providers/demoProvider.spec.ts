@@ -84,6 +84,17 @@ describe('demo market data', () => {
     expect(otherSeed.ticker).not.toEqual(first.ticker);
   });
 
+  it('repeats paper trading on a frozen clock, ids included', async () => {
+    const run = async () => {
+      const t = trading(frozenFactory(7).create(SPOT));
+      const order = await t.createOrder('BTC/USDT', 'market', 'buy', 0.01);
+      return { order, trades: await t.fetchMyTrades(), ledger: await t.fetchLedger('usdt') };
+    };
+    const first = await run();
+    expect((first.order as any).id).toMatch(/^\d+$/);
+    expect(JSON.stringify(await run())).toBe(JSON.stringify(first));
+  });
+
   it('uses ccxt shapes with ms timestamps and ISO datetimes', async () => {
     const instance = frozenFactory().create(SPOT);
     const ticker: any = await instance.fetchTicker('BTC/USDT');

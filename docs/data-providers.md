@@ -138,8 +138,10 @@ What the demo does not do:
   batch on a busy server) refuses the rest of its work: the remaining symbols
   answer "the paper account was reset during this request".
 - Ids of orders, trades, ledger entries and transfers count up from the
-  server's clock at start, so they differ on every run, even with
-  `PROFITMAKER_DEMO_NOW`, and a restarted server does not repeat them.
+  server's clock at start, so a restarted server does not repeat them unless
+  its clock was set back. With `PROFITMAKER_DEMO_NOW` they start from a fixed
+  number instead, so a run repeats exactly, ids included, and a restarted
+  server hands out the same ids again.
 - A paper account keeps the 500 orders that closed last and its last 500
   trades, ledger entries and transfers; an order that closed earlier answers
   `OrderNotFound`. It holds at most 200 open

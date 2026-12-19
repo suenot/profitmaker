@@ -16,7 +16,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 - `/health` says whether demo mode is on (`demo`), and the startup log names the release. `docker-compose.prod.yml` passes `PROFITMAKER_DEMO`, `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` into the container; a value only in Compose's `.env` would not reach it.
 - A paper account follows the account it stands for. A request with an `accountId` reaches the paper account of that central account, whichever of its keys the auth service hands out for reading or trading. Inline keys reach a paper account of their own, named by the API key, secret and passphrase together; the two never share one.
 - Paper accounts stay bounded in memory on a long-running demo server: each keeps the 500 orders that closed last and its last 500 trades, ledger entries and transfers, holds at most 200 open orders and uses at most 200 symbols. A leverage batch whose paper account is dropped while it runs refuses its remaining symbols instead of writing them to a fresh account.
-- Paper order, trade and transfer ids count up from the server clock at start, so a restarted demo server does not repeat an id the terminal may still show.
+- Paper order, trade and transfer ids count up from the server clock at start, so a restarted demo server does not repeat an id the terminal may still show. With `PROFITMAKER_DEMO_NOW` they start from a fixed number, so a run repeats exactly, ids included.
 - `docs/docker.md` says what paper trading from the terminal needs in demo mode: central accounts still go through the auth service (`AUTH_INTERNAL_SECRET`), while the REST API also takes inline keys.
 
 ### Fixed
