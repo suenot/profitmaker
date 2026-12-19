@@ -135,6 +135,11 @@ class ServerProviderRegistry {
     return { instance, providerId: factory.id };
   }
 
+  /** Every registered factory with the module that owns it, if any (for the v2 registry). */
+  entries(): Array<{ factory: ServerProviderFactory; moduleId?: string }> {
+    return Array.from(this.factories.values()).map((factory) => ({ factory, moduleId: this.moduleOwners.get(factory.id) }));
+  }
+
   /** Public listing for GET /api/providers/available. */
   list(): AvailableProvider[] {
     return Array.from(this.factories.values())

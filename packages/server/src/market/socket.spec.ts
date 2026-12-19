@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import type { ServerWebSocket } from 'bun';
+import { createStreamSocket, userTopic, type StreamSocketData } from './socket';
+import type { StreamHub } from './hub';
+
+function fakeWs() {
+  const ws = {
+    data: { id: 'w1', userId: null, billingUserId: null } as StreamSocketData,
+    sent: [] as any[],
+    topics: new Set<string>(),
+    closedWith: null as null | number,
+    send(text: string) {
+      this.sent.push(JSON.parse(text));
+    },
+    subscribe(t: string) {
+      this.topics.add(t);
+    },
+    unsubscribe(t: string) {
+      this.topics.delete(t);
+    },
+    close(code: number) {
+      this.closedWith = code;
+    },
+  };
+  return ws;
+}
+
+function setup(identity: { userId: string; billingUserId: string | null } | null = { userId: 'u1', billingUserId: 'b1' }) {
+  const calls: string[] = [];
+  const results: unknown[] = [];
+  const hub = {
+    subscribe: (c: { id: string; billingUserId?: string | null }, id: string) => calls.push(`sub:${c.id}:${id}:${c.billingUserId}`),
+    unsubscribe: (_c: unknown, topic: string) => calls.push(`unsub:${topic}`),
+    resync: (_c: unknown, topic: string) => calls.push(`resync:${topic}`),
+    drop: (c: { id: string }) => calls.push(`drop:${c.id}`),
+  } as unknown as StreamHub;
+  const socket = createStreamSocket({
+    hub,
+    serverVersion: '9.9.9',
+    allowedOrigins: ['https://terminal.example'],
+    authenticate: async (token) => (token === 'good' ? identity : null),
+    onUiResult: (r) => results.push(r),
+  });
+  return { socket, calls, results };
+}
+
+const msg = async (socket: ReturnType<typeof createStreamSocket>, ws: ReturnType<typeof fakeWs>, m: unknown) =>
+  socket.websocket.message!(ws as unknown as ServerWebSocket<StreamSocketData>, typeof m === 'string' ? m : JSON.stringify(m));
+
+describe('/api/v2/stream socket', () => {
+  it('says hello, answers ping, refuses junk without closing', async () => {
+    const { socket } = setup();
+    const ws = fakeWs();
+    socket.websocket.open!(ws as unknown as ServerWebSocket<StreamSocketData>);
+    await msg(socket, ws, 'not json');
+    await msg(socket, ws, { op: 'launch' });
+    await msg(socket, ws, { op: 'ping', id: 'p' });
+    expect(ws.sent.map((m) => m.op)).toEqual(['hello', 'error', 'error', 'pong']);
+    expect(ws.sent[0]).toMatchObject({ server_version: '9.9.9', contract_version: '1.0.0' });
+    expect(ws.sent[1]).toMatchObject({ fatal: false, error: { code: 'BAD_REQUEST' } });
+    expect(ws.closedWith).toBeNull();
+  });
+
+  it('auth joins the user topic and carries the billing identity to the hub', async () => {
+    const { socket, calls } = setup();
+    const ws = fakeWs();
+    await msg(socket, ws, { op: 'auth', token: 'good' });
+    await msg(socket, ws, { op: 'subscribe', id: 's1', channel: { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', type: 'trades' } });
+    await msg(socket, ws, { op: 'auth', token: 'good' });
+    expect(ws.topics.has(userTopic('u1'))).toBe(true);
+    expect(ws.sent.map((m) => m.op)).toEqual(['authenticated', 'error']);
+    expect(calls).toEqual(['sub:w1:s1:b1']);
+  });
+
+  it('a bad token closes the socket', async () => {
+    const { socket } = setup();
+    const ws = fakeWs();
+    await msg(socket, ws, { op: 'auth', token: 'bad' });
+    expect(ws.sent[0]).toMatchObject({ op: 'error', fatal: true, error: { code: 'UNAUTHORIZED' } });
+    expect(ws.closedWith).toBe(4401);
+  });
+
+  it('ui:result counts only from a signed-in page; close drops the client', async () => {
+    const { socket, results, calls } = setup();
+    const ws = fakeWs();
+    await msg(socket, ws, { op: 'ui:result', command_id: 'c1', ok: true });
+    await msg(socket, ws, { op: 'auth', token: 'good' });
+    await msg(socket, ws, { op: 'ui:result', command_id: 'c2', ok: false, error: 'no' });
+    socket.websocket.close!(ws as unknown as ServerWebSocket<StreamSocketData>, 1000, '');
+    expect(results).toEqual([{ id: 'c2', ok: false, error: 'no', data: undefined }]);
+    expect(calls).toEqual(['drop:w1']);
+  });
+
+  it('refuses a foreign browser origin before the upgrade', () => {
+    const { socket } = setup();
+    let upgraded = 0;
+    const server = { upgrade: () => (upgraded++, true) } as never;
+    const evil = socket.upgrade(new Request('http://x/api/v2/stream', { headers: { origin: 'https://evil.example' } }), server);
+    expect(evil?.status).toBe(403);
+    expect(socket.upgrade(new Request('http://x/api/v2/stream', { headers: { origin: 'https://terminal.example' } }), server)).toBeUndefined();
+    expect(socket.upgrade(new Request('http://x/api/v2/stream'), server)).toBeUndefined();
+    expect(upgraded).toBe(2);
+  });
+});

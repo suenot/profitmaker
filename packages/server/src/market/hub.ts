@@ -1,0 +1,452 @@
+import {
+  topicOf,
+  type Candle,
+  type ErrorBody,
+  type StreamChannel,
+  type StreamServerMessage,
+  type StreamType,
+  type Ticker,
+  type Transport,
+} from '@profitmaker/types/contract';
+import { BookState } from './book';
+import { allowsFailover, ContractError, countsAgainstHealth, toContractError } from './errors';
+import type { MarketProvider, StreamRequest, StreamUpdate } from './provider';
+import type { MarketRegistry } from './registry';
+
+/** Poll intervals for pull providers: the client's old REST cadence. */
+export const PULL_INTERVAL_MS: Readonly<Record<StreamType, number>> = Object.freeze({
+  trades: 1_000,
+  candles: 5_000,
+  orderbook: 500,
+  ticker: 600_000,
+});
+export const RETRY_BASE_MS = 1_000;
+export const RETRY_MAX_MS = 60_000;
+export const MAX_TOPICS_PER_CLIENT = 50;
+/** Trade ids remembered per topic to drop repeats (pull windows overlap). */
+const SEEN_TRADES = 5_000;
+/** Candles remembered per topic to send only changed ones. */
+const KEPT_CANDLES = 10;
+/** Candles asked for per poll: the open one and the one before it. */
+const POLLED_CANDLES = 2;
+
+/** One connected client, as the hub needs it. */
+export interface HubClient {
+  readonly id: string;
+  /** Auth-service identity for metering paid streams; null or absent when signed out. */
+  readonly billingUserId?: string | null;
+  send(message: StreamServerMessage): void;
+  /** Receive what is published on the topic (Bun: ws.subscribe). */
+  join(topic: string): void;
+  leave(topic: string): void;
+}
+
+/** Usage metering of one subscriber of one topic (see services/usageMeter). */
+export interface UsageHandle {
+  publication(bytes?: number): void;
+  pause(): void;
+  resume(): void;
+  close(): void;
+}
+
+export interface HubOptions {
+  registry: MarketRegistry;
+  /** Send a serialized message to every client joined to the topic. */
+  publish: (topic: string, text: string) => void;
+  /**
+   * Start metering a subscription. Throw a ContractError to refuse it (a paid
+   * stream without a billing identity). Omitted: no metering.
+   */
+  usage?: (client: HubClient, channel: StreamChannel) => UsageHandle | undefined;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  intervals?: Partial<Record<StreamType, number>>;
+  maxTopicsPerClient?: number;
+}
+
+interface Subscriber {
+  client: HubClient;
+  usage?: UsageHandle;
+}
+
+interface Topic {
+  key: string;
+  channel: StreamChannel;
+  req: StreamRequest;
+  subscribers: Map<string, Subscriber>;
+  /** Subscribers still waiting for their `subscribed` answer, with their request ids. */
+  waiting: Map<string, string>;
+  abort: AbortController;
+  provider: string | null;
+  transport: Transport | null;
+  retrying: boolean;
+  attempt: number;
+  book: BookState | null;
+  bookStale: boolean;
+  ticker: Ticker | null;
+  candles: Map<number, Candle>;
+  seenTrades: Set<string>;
+}
+
+export function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+const sameCandle = (a: Candle, b: Candle) =>
+  a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume;
+
+/**
+ * Fan-out of market streams to WebSocket clients. One upstream source per
+ * topic, however many clients read it; the source stops when the last one
+ * leaves. Push providers stream, pull providers are polled. A failing source
+ * fails over to the next provider the registry offers, then retries with a
+ * growing pause. Order books go out as a snapshot and numbered deltas.
+ */
+export class StreamHub {
+  private topics = new Map<string, Topic>();
+  private clientTopics = new Map<string, Set<string>>();
+  private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly intervals: Record<StreamType, number>;
+  private readonly maxTopics: number;
+
+  constructor(private readonly options: HubOptions) {
+    this.sleep = options.sleep ?? abortableSleep;
+    this.intervals = { ...PULL_INTERVAL_MS, ...options.intervals };
+    this.maxTopics = options.maxTopicsPerClient ?? MAX_TOPICS_PER_CLIENT;
+  }
+
+  stats(): { topics: number; clients: number } {
+    return { topics: this.topics.size, clients: this.clientTopics.size };
+  }
+
+  subscribe(client: HubClient, id: string, channel: StreamChannel): void {
+    const key = topicOf(channel);
+    const mine = this.clientTopics.get(client.id) ?? new Set<string>();
+    const refuse = (error: ErrorBody) => client.send({ op: 'error', id, topic: key, error, fatal: true });
+
+    if (mine.has(key)) return refuse(ContractError.of('CONFLICT', 'already subscribed to this topic').body);
+    if (mine.size >= this.maxTopics) {
+      return refuse(ContractError.of('RATE_LIMITED', `subscription limit reached (max ${this.maxTopics} per connection)`).body);
+    }
+    const req: StreamRequest = {
+      exchange: channel.exchange,
+      market: channel.market,
+      symbol: channel.symbol,
+      type: channel.type,
+      ...(channel.type === 'candles' && channel.timeframe ? { timeframe: channel.timeframe } : {}),
+    };
+    try {
+      const found = this.options.registry.candidates({ exchange: req.exchange, market: req.market, dataType: req.type, provider: channel.provider });
+      if (found.length === 0) throw ContractError.of('NO_PROVIDER', `no provider streams ${req.type} for ${req.exchange} ${req.market}`);
+    } catch (error) {
+      return refuse(toContractError(error).body);
+    }
+    let usage: UsageHandle | undefined;
+    try {
+      usage = this.options.usage?.(client, channel);
+    } catch (error) {
+      return refuse(toContractError(error).body);
+    }
+    usage?.pause();
+
+    let topic = this.topics.get(key);
+    const created = !topic;
+    if (!topic) {
+      topic = {
+        key,
+        channel,
+        req,
+        subscribers: new Map(),
+        waiting: new Map(),
+        abort: new AbortController(),
+        provider: null,
+        transport: null,
+        retrying: false,
+        attempt: 0,
+        book: null,
+        bookStale: true,
+        ticker: null,
+        candles: new Map(),
+        seenTrades: new Set(),
+      };
+      this.topics.set(key, topic);
+    }
+    topic.subscribers.set(client.id, { client, usage });
+    mine.add(key);
+    this.clientTopics.set(client.id, mine);
+    client.join(key);
+
+    if (topic.provider === null) topic.waiting.set(client.id, id);
+    else {
+      this.sendSubscribed(topic, client, id);
+      this.sendLatest(topic, client);
+    }
+    if (created) void this.run(topic);
+  }
+
+  unsubscribe(client: HubClient, key: string): void {
+    const topic = this.topics.get(key);
+    if (!topic || !topic.subscribers.has(client.id)) {
+      client.send({ op: 'error', topic: key, error: ContractError.of('NOT_FOUND', 'not subscribed to this topic').body, fatal: false });
+      return;
+    }
+    this.remove(topic, client.id);
+    client.send({ op: 'unsubscribed', topic: key });
+  }
+
+  /** A fresh order book snapshot for a client that saw a seq gap. */
+  resync(client: HubClient, key: string): void {
+    const topic = this.topics.get(key);
+    const book = topic?.book?.snapshot();
+    if (!topic || !topic.subscribers.has(client.id) || !topic.book || !book) {
+      client.send({ op: 'error', topic: key, error: ContractError.of('BAD_REQUEST', 'no order book on this topic yet').body, fatal: false });
+      return;
+    }
+    client.send({ op: 'book_snapshot', topic: key, seq: topic.book.seq, data: book });
+  }
+
+  /** The client disconnected: leave every topic without answering. */
+  drop(client: HubClient): void {
+    for (const key of this.clientTopics.get(client.id) ?? []) {
+      const topic = this.topics.get(key);
+      if (topic) this.remove(topic, client.id, false);
+    }
+    this.clientTopics.delete(client.id);
+  }
+
+  /** Stop every source (server shutdown, tests). */
+  close(): void {
+    for (const topic of this.topics.values()) topic.abort.abort();
+    this.topics.clear();
+    this.clientTopics.clear();
+  }
+
+  private remove(topic: Topic, clientId: string, leave = true): void {
+    const sub = topic.subscribers.get(clientId);
+    if (!sub) return;
+    topic.subscribers.delete(clientId);
+    topic.waiting.delete(clientId);
+    sub.usage?.close();
+    if (leave) sub.client.leave(topic.key);
+    const mine = this.clientTopics.get(clientId);
+    mine?.delete(topic.key);
+    if (mine && mine.size === 0) this.clientTopics.delete(clientId);
+    if (topic.subscribers.size === 0) {
+      topic.abort.abort();
+      this.topics.delete(topic.key);
+    }
+  }
+
+  private publish(topic: Topic, message: StreamServerMessage): void {
+    const text = JSON.stringify(message);
+    this.options.publish(topic.key, text);
+    for (const sub of topic.subscribers.values()) {
+      if (!sub.usage) continue;
+      sub.usage.resume();
+      sub.usage.publication(text.length);
+    }
+  }
+
+  private sendSubscribed(topic: Topic, client: HubClient, id: string): void {
+    client.send({
+      op: 'subscribed',
+      id,
+      topic: topic.key,
+      provider: topic.provider!,
+      transport: topic.transport!,
+      interval_ms: topic.transport === 'pull' ? this.intervals[topic.req.type] : null,
+    });
+  }
+
+  /** What a client joining a live topic needs at once. Trades start with the next print. */
+  private sendLatest(topic: Topic, client: HubClient): void {
+    const book = topic.book?.snapshot();
+    if (topic.req.type === 'orderbook' && topic.book && book && !topic.bookStale) {
+      client.send({ op: 'book_snapshot', topic: topic.key, seq: topic.book.seq, data: book });
+    } else if (topic.req.type === 'ticker' && topic.ticker) {
+      client.send({ op: 'ticker', topic: topic.key, data: topic.ticker });
+    } else if (topic.req.type === 'candles' && topic.candles.size > 0) {
+      const { exchange, market, symbol, timeframe } = topic.req;
+      const candles = [...topic.candles.values()].sort((a, b) => a.ts_us - b.ts_us);
+      client.send({
+        op: 'candles',
+        topic: topic.key,
+        data: { exchange, market, symbol, timeframe: timeframe!, ts_precision: 'ms', candles },
+      });
+    }
+  }
+
+  private fatal(topic: Topic, error: ContractError): void {
+    if (topic.abort.signal.aborted) return;
+    this.publish(topic, { op: 'error', topic: topic.key, error: error.body, fatal: true });
+    // A copy: remove() deletes from the map being walked.
+    for (const id of Array.from(topic.subscribers.keys())) this.remove(topic, id);
+  }
+
+  private async run(topic: Topic): Promise<void> {
+    const signal = topic.abort.signal;
+    const { registry } = this.options;
+    const req = topic.req;
+    while (!signal.aborted) {
+      let candidates: MarketProvider[];
+      try {
+        candidates = registry.candidates({ exchange: req.exchange, market: req.market, dataType: req.type, provider: topic.channel.provider });
+      } catch (error) {
+        return this.fatal(topic, toContractError(error));
+      }
+      if (candidates.length === 0) {
+        return this.fatal(topic, ContractError.of('NO_PROVIDER', `no provider streams ${req.type} for ${req.exchange} ${req.market}`));
+      }
+      let last: ContractError | null = null;
+      for (const provider of candidates) {
+        if (signal.aborted) return;
+        try {
+          await this.serve(topic, provider, signal);
+          if (signal.aborted) return;
+          throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the stream ended');
+        } catch (error) {
+          if (signal.aborted) return;
+          last = toContractError(error, provider.id);
+          if (countsAgainstHealth(last.body.code)) registry.health.failure(provider.id, req.exchange, last.body.code);
+          if (!allowsFailover(last.body.code)) return this.fatal(topic, last);
+        }
+      }
+      // Every candidate failed. A symbol nobody lists or a type nobody streams will not heal.
+      if (last && !countsAgainstHealth(last.body.code)) return this.fatal(topic, last);
+      const delay = Math.min(RETRY_BASE_MS * 2 ** topic.attempt, RETRY_MAX_MS);
+      topic.attempt += 1;
+      topic.retrying = true;
+      for (const sub of topic.subscribers.values()) sub.usage?.pause();
+      this.publish(topic, {
+        op: 'status',
+        topic: topic.key,
+        state: 'retrying',
+        provider: null,
+        retry_in_ms: delay,
+        ...(last ? { error: last.body } : {}),
+      });
+      await this.sleep(delay, signal);
+    }
+  }
+
+  /** Feed the topic from one provider until it fails or the topic stops. */
+  private async serve(topic: Topic, provider: MarketProvider, signal: AbortSignal): Promise<void> {
+    const support = provider.capabilities().data[topic.req.type];
+    if (support?.stream === 'push' && provider.stream) {
+      let delivered = false;
+      try {
+        for await (const update of provider.stream(topic.req, signal)) {
+          if (signal.aborted) return;
+          this.deliver(topic, provider, 'push', update);
+          delivered = true;
+        }
+        return;
+      } catch (error) {
+        if (signal.aborted) return;
+        const failure = toContractError(error, provider.id);
+        // The exchange cannot stream this: poll it instead, as the client used to.
+        if (delivered || failure.body.code !== 'NOT_SUPPORTED' || !support.fetch) throw failure;
+      }
+    }
+    await this.poll(topic, provider, signal);
+  }
+
+  private async poll(topic: Topic, provider: MarketProvider, signal: AbortSignal): Promise<void> {
+    const req = topic.req;
+    const interval = this.intervals[req.type];
+    while (!signal.aborted) {
+      let update: StreamUpdate;
+      switch (req.type) {
+        case 'ticker':
+          update = { type: 'ticker', data: await provider.ticker(req) };
+          break;
+        case 'orderbook':
+          update = { type: 'orderbook', data: await provider.orderBook(req) };
+          break;
+        case 'trades':
+          update = { type: 'trades', data: await provider.trades(req) };
+          break;
+        case 'candles':
+          update = { type: 'candles', data: await provider.candles({ ...req, timeframe: req.timeframe!, limit: POLLED_CANDLES }) };
+          break;
+      }
+      if (signal.aborted) return;
+      this.deliver(topic, provider, 'pull', update);
+      await this.sleep(interval, signal);
+    }
+  }
+
+  private deliver(topic: Topic, provider: MarketProvider, transport: Transport, update: StreamUpdate): void {
+    if (topic.provider !== provider.id || topic.transport !== transport || topic.retrying) {
+      const announce = topic.provider !== null || topic.retrying;
+      topic.provider = provider.id;
+      topic.transport = transport;
+      topic.retrying = false;
+      topic.bookStale = true;
+      for (const [clientId, id] of topic.waiting) {
+        const sub = topic.subscribers.get(clientId);
+        if (sub) this.sendSubscribed(topic, sub.client, id);
+      }
+      topic.waiting.clear();
+      if (announce) this.publish(topic, { op: 'status', topic: topic.key, state: 'live', provider: provider.id });
+    }
+    topic.attempt = 0;
+    this.options.registry.health.success(provider.id, topic.req.exchange);
+
+    switch (update.type) {
+      case 'ticker':
+        topic.ticker = update.data;
+        this.publish(topic, { op: 'ticker', topic: topic.key, data: update.data });
+        return;
+      case 'trades': {
+        const fresh = update.data.trades.filter((t) => !topic.seenTrades.has(t.id));
+        if (fresh.length === 0) return;
+        for (const t of fresh) topic.seenTrades.add(t.id);
+        if (topic.seenTrades.size > SEEN_TRADES) {
+          const extra = topic.seenTrades.size - SEEN_TRADES;
+          let i = 0;
+          for (const id of topic.seenTrades) {
+            if (i++ >= extra) break;
+            topic.seenTrades.delete(id);
+          }
+        }
+        this.publish(topic, { op: 'trades', topic: topic.key, data: { ...update.data, trades: fresh } });
+        return;
+      }
+      case 'candles': {
+        const changed = update.data.candles.filter((c) => {
+          const known = topic.candles.get(c.ts_us);
+          return !known || !sameCandle(known, c);
+        });
+        if (changed.length === 0) return;
+        for (const c of changed) topic.candles.set(c.ts_us, c);
+        if (topic.candles.size > KEPT_CANDLES) {
+          const keep = [...topic.candles.keys()].sort((a, b) => a - b).slice(-KEPT_CANDLES);
+          topic.candles = new Map(keep.map((ts) => [ts, topic.candles.get(ts)!]));
+        }
+        this.publish(topic, { op: 'candles', topic: topic.key, data: { ...update.data, candles: changed } });
+        return;
+      }
+      case 'orderbook': {
+        if (topic.book === null || topic.bookStale) {
+          topic.book ??= new BookState();
+          const seq = topic.book.reset(update.data);
+          topic.bookStale = false;
+          this.publish(topic, { op: 'book_snapshot', topic: topic.key, seq, data: topic.book.snapshot()! });
+          return;
+        }
+        const delta = topic.book.apply(update.data);
+        if (delta) this.publish(topic, { op: 'book_delta', topic: topic.key, data: delta });
+        return;
+      }
+    }
+  }
+}

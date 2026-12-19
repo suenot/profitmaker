@@ -6,6 +6,10 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
 import { healthRoutes } from './routes/health';
+import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
+import { v2Routes } from './routes/v2';
+import { ContractError, StreamHub, loadRemoteProviders, marketRegistry, setRemoteProviders } from './market';
+import { createStreamSocket, STREAM_PATH, userTopic, type StreamIdentity, type StreamSocketData } from './market/socket';
 import { authRoutes } from './routes/auth';
 import { dashboardRoutes } from './routes/dashboards';
 import { widgetRoutes } from './routes/widgets';
@@ -30,8 +34,8 @@ import { validateSession, sweepExpiredSessions } from './services/auth';
 import { matchesApiToken } from './services/apiToken';
 import { getBootstrapUser } from './services/bootstrapUser';
 import { getSsoUserFromToken } from './services/ssoAuth';
-import { setStateEventsIO, userRoom } from './services/stateEvents';
-import { setUiCommandsIO, registerUiCommandSocket } from './services/uiCommands';
+import { setStateEventsIO, setStateEventsV2, userRoom } from './services/stateEvents';
+import { setUiCommandsIO, setUiCommandsV2, registerUiCommandSocket, resolveUiCommand } from './services/uiCommands';
 import { db } from './db';
 import {
   createSubscriptionKey,
@@ -52,6 +56,8 @@ import {
 } from './services/privateWsSubscriptions';
 
 const PORT = Number(process.env.PORT) || 3001;
+// local | cloud | selfhost (GET /api/runtime). Read now so a typo stops the start.
+const RUNTIME_MODE = readRuntimeMode();
 // The address the API and Socket.IO listen on. Unset: every interface, as
 // before (Docker publishes the ports). 127.0.0.1 keeps the server off the
 // network, for a reverse proxy on the same host or the browser tests.
@@ -101,8 +107,13 @@ async function sanitizeServerError(res: Response, req: Request): Promise<Respons
   // presented credential before it reaches the log, and cap the length.
   const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '').trim();
   if (bearer) detail = detail.split(bearer).join('<redacted-token>');
-  console.error(`[error] ${req.method} ${new URL(req.url).pathname}: ${detail.slice(0, 2000)}`);
-  return new Response(JSON.stringify({ error: 'Internal server error' }), {
+  const pathname = new URL(req.url).pathname;
+  console.error(`[error] ${req.method} ${pathname}: ${detail.slice(0, 2000)}`);
+  // v2 answers keep the contract shape (ApiError) even when sanitized.
+  const body = pathname.startsWith('/api/v2/')
+    ? { error: { code: 'INTERNAL', message: 'Internal server error.', retryable: false } }
+    : { error: 'Internal server error' };
+  return new Response(JSON.stringify(body), {
     status: 500,
     headers: { ...Object.fromEntries(res.headers), 'content-type': 'application/json' },
   });
@@ -127,6 +138,7 @@ const MIME_TYPES: Record<string, string> = {
 const app = new Elysia()
   .use(apiCors(BROWSER_ORIGINS))
   .use(healthRoutes)
+  .use(runtimeRoutes)
   .use(authRoutes)
   .onBeforeHandle(authGate)
   .use(dashboardRoutes)
@@ -136,6 +148,7 @@ const app = new Elysia()
   .use(settingsRoutes)
   .use(providerRoutes)
   .use(exchangeRoutes)
+  .use(v2Routes)
   .use(proxyRoutes)
   .use(uiRoutes)
   .use(moduleRoutes)
@@ -163,12 +176,60 @@ function serveIndex(): Response {
   return new Response('Not Found', { status: 404 });
 }
 
+/**
+ * Who a token belongs to, in the HTTP gate's order: a bare API_TOKEN is the
+ * bootstrap user; else a valid local session; else a valid SSO JWT. Shared by
+ * the Socket.IO `authenticate` event and the v2 stream's `auth` message.
+ */
+async function resolveSocketIdentity(token: string): Promise<StreamIdentity | null> {
+  if (matchesApiToken(token)) return { userId: (await getBootstrapUser()).id, billingUserId: null };
+  const session = await validateSession(db, token);
+  if (session) return { userId: session.id, billingUserId: null };
+  const ssoUser = await getSsoUserFromToken(token);
+  return ssoUser ? { userId: ssoUser.id, billingUserId: ssoUser.authUserId ?? null } : null;
+}
+
+// Stream v2 (/api/v2/stream): one upstream source per topic, fanned out with
+// Bun's pub/sub. The Bun server exists only after Bun.serve returns.
+let bunServer: Bun.Server<StreamSocketData> | null = null;
+const STREAM_CANDLES_OPERATION = 'ohlcv';
+const streamHub = new StreamHub({
+  registry: marketRegistry,
+  publish: (topic, text) => {
+    bunServer?.publish(topic, text);
+  },
+  usage: (client, channel) => {
+    // Same pricing operations as the Socket.IO stream (candles are 'ohlcv' there).
+    const dataType = channel.type === 'candles' ? STREAM_CANDLES_OPERATION : channel.type;
+    const operation = usageMeter.describe(streamOperationCode(dataType));
+    if (operation.billing_model !== 'free' && /[1-9]/.test(operation.unit_price_mm) && !client.billingUserId) {
+      throw ContractError.of('FORBIDDEN', 'Central billing identity required for this paid subscription');
+    }
+    return usageMeter.beginStream({
+      userId: client.billingUserId ?? undefined,
+      operationCode: operation.operation_code,
+      canonicalChannelHash: streamChannelHash(channel.exchange, channel.symbol, dataType, channel.timeframe),
+      connectionId: client.id,
+    });
+  },
+});
+const streamSocket = createStreamSocket({
+  hub: streamHub,
+  serverVersion: RELEASE_VERSION,
+  allowedOrigins: BROWSER_ORIGINS,
+  authenticate: resolveSocketIdentity,
+  onUiResult: resolveUiCommand,
+});
+
 // Use Bun.serve to wrap Elysia with static file fallback
-Bun.serve({
+bunServer = Bun.serve({
   port: PORT,
   hostname: LISTEN_HOST,
-  async fetch(req) {
+  websocket: streamSocket.websocket,
+  async fetch(req, server) {
     const pathname = new URL(req.url).pathname;
+
+    if (pathname === STREAM_PATH) return streamSocket.upgrade(req, server);
 
     // API routes and module bundle/asset routes go to Elysia.
     // /modules/ is outside /api/ and intentionally bypasses Bearer auth.
@@ -209,10 +270,30 @@ if (!ORIGINS_FROM_ENV) {
 // REST mutations can broadcast to a user's room and commands can round-trip.
 setStateEventsIO(io);
 setUiCommandsIO(io);
+setStateEventsV2((userId, event) => {
+  bunServer?.publish(userTopic(userId), JSON.stringify({ op: 'state:changed', event }));
+});
+setUiCommandsV2({
+  count: (userId) => bunServer?.subscriberCount(userTopic(userId)) ?? 0,
+  send: (userId, command) => {
+    bunServer?.publish(
+      userTopic(userId),
+      JSON.stringify({ op: 'ui:command', command_id: command.id, type: command.type, payload: command.payload }),
+    );
+  },
+});
 
 // Register the built-in 'ccxt' provider before serving any /api/exchange request
 // (modules register additional providers during moduleManager.init).
 registerBuiltinProviders();
+
+// Remote contract-v1 providers (PROFITMAKER_REMOTE_PROVIDERS). Demo mode serves
+// invented data only, so it never mixes in a remote source.
+if (isDemoMode()) {
+  if (process.env.PROFITMAKER_REMOTE_PROVIDERS) console.warn('[providers] demo mode: PROFITMAKER_REMOTE_PROVIDERS is ignored');
+} else {
+  setRemoteProviders(loadRemoteProviders());
+}
 
 // Boot the module system once Socket.IO is available. A broken module records
 // its error and is skipped — it must never abort server boot.
@@ -248,17 +329,10 @@ io.on('connection', (socket) => {
     let userId: string | null = null;
     let billingUserId: string | null = null;
     try {
-      if (typeof data?.token === 'string' && matchesApiToken(data.token)) {
-        userId = (await getBootstrapUser()).id;
-      } else if (typeof data?.token === 'string') {
-        const session = await validateSession(db, data.token);
-        if (session) {
-          userId = session.id;
-        } else {
-          const ssoUser = await getSsoUserFromToken(data.token);
-          userId = ssoUser?.id ?? null;
-          billingUserId = ssoUser?.authUserId ?? null;
-        }
+      if (typeof data?.token === 'string') {
+        const identity = await resolveSocketIdentity(data.token);
+        userId = identity?.userId ?? null;
+        billingUserId = identity?.billingUserId ?? null;
       }
     } catch (err) {
       console.error('[socket] authenticate failed:', err);
@@ -501,4 +575,5 @@ setInterval(() => void sweepExpiredSessions(db), 60 * 60 * 1000);
 console.log(`Profitmaker API server v${RELEASE_VERSION} running on port ${PORT} (Elysia/Bun)`);
 if (isDemoMode()) console.log('Demo mode: invented market data and paper accounts only (PROFITMAKER_DEMO)');
 console.log(`WebSocket server running on port ${PORT + 1} (Socket.IO)`);
+console.log(`Stream v2: ws://localhost:${PORT}${STREAM_PATH} (mode ${RUNTIME_MODE})`);
 console.log(`Health check: http://localhost:${PORT}/health`);

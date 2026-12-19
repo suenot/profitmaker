@@ -186,6 +186,7 @@ export function createDemoProviderFactory(options: DemoProviderOptions = {}): De
     displayName: 'Demo (invented data)',
     supportedExchanges: '*',
     priority: BUILTIN_PROVIDER_PRIORITY,
+    capabilities: { markets: ['spot', 'futures'], trading: true },
     create: (config) => createDemoInstance(venue, sleep, config),
   };
 }
@@ -405,6 +406,13 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
           ? { trading: { tierBased: false, percentage: true, maker: sample.maker, taker: sample.taker } }
           : {},
       };
+    },
+    async listMarkets() {
+      return data.markets().map(toMarket);
+    },
+    async precisionMode() {
+      // The venue reports steps, as ccxt does in TICK_SIZE mode.
+      return 'tick' as const;
     },
     async getMarket(symbol) {
       try {

@@ -30,7 +30,7 @@ export async function authGate({
   const pathname = new URL(request.url).pathname;
 
   // Skip auth for health, auth routes, and static files
-  if (pathname === '/health' || pathname.startsWith('/api/auth')) return;
+  if (pathname === '/health' || pathname === '/api/runtime' || pathname.startsWith('/api/auth')) return;
   if (!pathname.startsWith('/api/') && !pathname.startsWith('/ws')) return;
 
   const authHeader = request.headers.get('authorization');
