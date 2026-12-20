@@ -6,6 +6,25 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.30.0] - 2026-12-20
+
+### Added
+- Footprint in the SolidJS client (#241): the cluster chart built from the live trade tape, with candles of 5 s to 5 min, a price step read off the traded range (×1 to ×10), bid and ask volume per level or a volume profile, diagonal imbalances, the point of control and a delta row. With the React numbers and colors its canvas matched the React reference pixel for pixel in E2E.
+- Heatmap in the SolidJS client: the order book sampled every 250 ms to 2 s into the widget's own history (240 slices of the top 40 levels per side), drawn with the mid price, trades on top and an optional live depth histogram; side, heat or mono colors.
+- E2E: the footprint canvas is a documented region (`footprint-canvas`); its toolbar and footer are still compared.
+
+### Changed
+- The footprint prints volumes with the digits they carry; the React chart printed every volume with no decimals, so a crypto tape read 0 everywhere (parity fix 24).
+- Footprint and Heatmap draw in the terminal's price colors, so "Red up" and the colorblind colors apply (parity fix 25); the footprint time axis follows the terminal's zone (parity fix 26).
+- Their toolbar settings live in the widget config instead of memory (parity fix 27), and with no instrument in the group they ask for one instead of showing binance BTC/USDT (parity fix 28).
+- The DataClient reads 500 trades of history when a tape starts, as the React client does (it read 100), so the footprint opens with the same tape.
+
+### Fixed
+- The NightVision chart stops updating once it is closed: a late update could throw "this.comp.getChart is not a function" (seen once in E2E).
+- The DataClient merges trade history that answers after live prints in time order and keeps the newest prints; before, late history went after them and could push them out.
+- The footprint step of a flat sub-cent tape is 0.05% of its price, not at least 0.0005, which turned every level into 0 (parity fix 29); imbalances are found on float steps too (parity fix 30).
+- The heatmap keeps every print of the tape, also when more than the shared tape holds arrive between two slow samples (parity fix 31).
+
 ## [3.29.0] - 2026-12-20
 
 ### Added

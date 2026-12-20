@@ -74,6 +74,17 @@ describe('data structures', () => {
     ring.push([trade('t1'), trade('t2'), trade('t1')]);
     ring.push([trade('t3'), trade('t4')]);
     expect(ring.toArray().map((t) => t.id)).toEqual(['t2', 't3', 't4']);
+    // History answered after live prints goes in by time, and never pushes the newer prints out.
+    const late = new TradeRing(4);
+    late.push([trade('t10'), trade('t11'), trade('t12')]);
+    expect(late.push([trade('t1'), trade('t2'), trade('t3'), trade('t4'), trade('t5')])).toBe(1);
+    expect(late.toArray().map((t) => t.id)).toEqual(['t5', 't10', 't11', 't12']);
+    const roomy = new TradeRing(6);
+    roomy.push([trade('t10'), trade('t11')]);
+    expect(roomy.push([trade('t1'), trade('t2'), trade('t3')])).toBe(3);
+    expect(roomy.toArray().map((t) => t.id)).toEqual(['t1', 't2', 't3', 't10', 't11']);
+    roomy.push([trade('t12')]);
+    expect(roomy.last()?.id).toBe('t12');
     const c = (t: number, close: number) => ({ ts_us: t as never, open: 1, high: 1, low: 1, close, volume: 1 });
     const list = [c(1, 1), c(3, 3)];
     mergeCandles(list, [c(3, 30), c(2, 2), c(4, 4)], 3);
@@ -142,7 +153,7 @@ describe('data client', () => {
     const t = data.market({ ...inst, type: 'trades' });
     const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
     await tick(10);
-    expect(calls.some((x) => x.startsWith('/api/v2/market/trades') && x.includes('limit=100'))).toBe(true);
+    expect(calls.some((x) => x.startsWith('/api/v2/market/trades') && x.includes('limit=500'))).toBe(true);
     expect(calls.some((x) => x.startsWith('/api/v2/market/candles') && x.includes('timeframe=5m') && x.includes('limit=500'))).toBe(true);
     const tradesTopic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
     const candlesTopic = server.subscribes.find((s) => s.endsWith(':candles:5m'))!;

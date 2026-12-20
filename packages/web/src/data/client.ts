@@ -194,7 +194,7 @@ export function createDataClient(opts: DataClientOptions) {
   };
   const candlesMax = opts.candlesMax ?? 2000;
   const candlesHistoryMax = Math.max(candlesMax, opts.candlesHistoryMax ?? 10_000);
-  const history = opts.historyLimits ?? { candles: 500, trades: 100 };
+  const history = opts.historyLimits ?? { candles: 500, trades: 500 };
 
   const entries = new Map<string, MarketEntry>();
   const byRequest = new Map<string, MarketEntry>();
