@@ -36,16 +36,19 @@ async function settle() {
   flush();
 }
 
+/** A portfolio of user u1, whose accounts the bus loaded (the owner can be switched). */
+function mk(query: ReturnType<typeof fakeBus> | ((...a: never[]) => unknown), accounts: () => readonly ExchangeAccount[], o: { signedIn?: boolean; owner?: () => string | null } = {}) {
+  return createPortfolio({ bus: { query, accounts, accountsOwner: () => 'u1' } as never, owner: o.owner ?? (() => 'u1'), signedIn: () => o.signedIn ?? true });
+}
+
 function setup(o: { accounts?: ExchangeAccount[]; signedIn?: boolean; config?: Record<string, unknown>; bus?: ReturnType<typeof fakeBus> } = {}) {
   const query = o.bus ?? fakeBus();
   const f = fakeData();
   const { env, writes } = envFor('portfolio', o.config ?? {}, f.data);
   const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>(o.accounts ?? [A1]);
-  render(() => {
-    const portfolio = createPortfolio({ bus: { query } as never, accounts, signedIn: () => o.signedIn ?? true });
-    return <PortfolioBody {...env} portfolio={portfolio} />;
-  });
-  return { query, writes, setAccounts };
+  const [owner, setOwner] = createSignal<string | null>('u1');
+  render(() => <PortfolioBody {...env} portfolio={mk(query, accounts, { signedIn: o.signedIn, owner })} />);
+  return { query, writes, setAccounts, setOwner };
 }
 
 const reads = (q: ReturnType<typeof fakeBus>) => q.mock.calls.filter(([n]) => n === 'account.balances').map(([, i]) => (i as { market: string }).market);
@@ -98,6 +101,31 @@ describe('Balance body', () => {
     expect(reads(query)).toHaveLength(4);
   });
 
+  it('shows no accounts of another identity after a switch', async () => {
+    const { setOwner } = setup();
+    await settle();
+    expect(document.querySelector('[data-pm-portfolio-total]')).toBeTruthy();
+    setOwner('u2');
+    flush();
+    expect(screen.getByText('No exchange accounts')).toBeTruthy();
+  });
+
+  it('says when a refresh failed and keeps the last balances', async () => {
+    let fail = false;
+    const base = fakeBus();
+    const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+      if (fail && name === 'account.balances' && input.market === 'spot') throw new Error('rate limited');
+      return base(name, input);
+    });
+    setup({ bus: query as never });
+    await settle();
+    fail = true;
+    fireEvent.click(screen.getByLabelText('Refresh balances'));
+    await settle();
+    expect(screen.getByText('Refresh failed for Paper Binance (spot): rate limited. Showing the last balances.')).toBeTruthy();
+    expect(document.querySelector('[data-pm-portfolio-total]')!.textContent).toBe('$350.50');
+  });
+
   it('saves the dust threshold in the config', () => {
     const f = fakeData();
     const { env, writes } = envFor('portfolio', {}, f.data);
@@ -117,10 +145,7 @@ describe('Balance footer', () => {
     day.setHours(0, 0, 0, 0);
     await store.add('u1', { ts_us: (day.getTime() - 3_600_000) * 1000, total_usd: 300 });
     const query = fakeBus();
-    render(() => {
-      const portfolio = createPortfolio({ bus: { query } as never, accounts: () => [A1], signedIn: () => true });
-      return <BalanceFooter portfolio={portfolio} userId={() => 'u1'} store={store} />;
-    });
+    render(() => <BalanceFooter portfolio={mk(query, () => [A1])} store={store} />);
     await settle();
     await settle();
     const foot = document.querySelector('[data-pm-balance-footer]')!;
@@ -132,11 +157,28 @@ describe('Balance footer', () => {
   });
 
   it('stays hidden until a total is known', () => {
-    render(() => {
-      const portfolio = createPortfolio({ bus: { query: vi.fn(() => new Promise(() => {})) } as never, accounts: () => [A1], signedIn: () => true });
-      return <BalanceFooter portfolio={portfolio} userId={() => 'u1'} store={createMemorySnapshotStore()} />;
-    });
+    render(() => <BalanceFooter portfolio={mk(vi.fn(() => new Promise(() => {})), () => [A1])} store={createMemorySnapshotStore()} />);
     expect(document.querySelector('[data-pm-balance-footer]')).toBeNull();
+  });
+
+  it('stores no snapshot while a price could not be read or a wallet is still out', async () => {
+    const base = fakeBus();
+    let futures: (() => void) | null = null;
+    const query = vi.fn((name: string, input: Record<string, unknown>) => {
+      if (name === 'market.ticker' && input.symbol === 'DUST/USDT') return Promise.reject(new Error('timeout'));
+      if (name === 'account.balances' && input.market === 'futures') return new Promise((r) => (futures = () => r(base(name, input))));
+      return base(name, input);
+    });
+    const store = createMemorySnapshotStore();
+    render(() => <BalanceFooter portfolio={mk(query as never, () => [A1])} store={store} />);
+    await settle();
+    expect(await store.list('u1', 0)).toEqual([]);
+    futures!();
+    await settle();
+    await settle();
+    // Every wallet is in, but DUST has no price: still no baseline.
+    expect(document.querySelector('[data-pm-balance-footer]')!.textContent).toContain('350.00 USD');
+    expect(await store.list('u1', 0)).toEqual([]);
   });
 });
 
@@ -149,6 +191,9 @@ describe('donut', () => {
     expect(s[0]!.a1 - s[0]!.a0).toBeCloseTo(((2 * Math.PI - 2 * gap) * 3) / 4);
     expect(s[1]!.a0 - s[0]!.a1).toBeCloseTo(gap);
     expect(slices([0], (x) => x)).toEqual([]);
+    // Many assets: the gaps never take more than half the circle.
+    const many = slices(Array.from({ length: 400 }, () => 1), (x) => x);
+    expect(many.every((p) => p.a1 > p.a0)).toBe(true);
     expect(sectorPath(80, 80, 42, 72, 0, Math.PI / 2)).toMatch(/^M152\.000 80\.000 A72 72 0 0 1 /);
   });
 });

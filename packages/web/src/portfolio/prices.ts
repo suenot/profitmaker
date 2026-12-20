@@ -11,19 +11,12 @@ import { createStore } from 'solid-js';
 /** Quotes tried in this order for a coin's USD price. */
 export const USD_QUOTES = ['USDT', 'USDC', 'USD', 'BUSD'] as const;
 
-/** Coins valued 1:1 (the React client's list). */
-export const USD_EQUIVALENTS: ReadonlySet<string> = new Set([
-  'USDT', 'USDC', 'DAI', 'USDP', 'TUSD', 'PYUSD', 'BUSD', 'SUSD',
-  'EURC', 'EURS', 'EURT', 'AEUR', 'EURCV', 'VEUR',
-  'GBPT', 'TGBP', 'POUNDTOKEN',
-  'GYEN', 'JPYC', 'CJPY',
-  'CNHT', 'CNHC', 'TCNH',
-  'VCHF', 'CCHF',
-  'TAUD', 'AUDN',
-  'QCAD', 'ECAD', 'TRUECAD',
-  'BRL1', 'BBRL',
-  'USD',
-]);
+/**
+ * Coins valued 1:1 in USD: the USD-pegged ones only. The React list also held
+ * EUR, GBP, JPY, CNH, CHF, AUD, CAD and BRL pegs, valued a yen coin at a
+ * dollar; those are priced through their USD market like any other coin.
+ */
+export const USD_EQUIVALENTS: ReadonlySet<string> = new Set(['USDT', 'USDC', 'DAI', 'USDP', 'TUSD', 'PYUSD', 'BUSD', 'SUSD', 'USD']);
 
 /** A price older than this is taken again. */
 export const USD_PRICE_TTL_MS = 60_000;
@@ -42,6 +35,8 @@ export interface UsdUnitPrice {
   rate?: string;
   /** The last update failed and `price` is the one before. */
   stale?: boolean;
+  /** The first price could not be taken (the read failed); unlike a coin with no USD market, it may come later. */
+  failed?: boolean;
   /** The first price is still being taken. */
   loading: boolean;
   /** Date.now() when it was taken. */
@@ -52,6 +47,8 @@ export interface UsdUnitPrice {
 export interface UsdValue {
   value?: number;
   stale?: boolean;
+  /** No price yet because reading it failed. */
+  failed?: boolean;
   loading: boolean;
 }
 
@@ -105,6 +102,8 @@ export function createUsdPrices(src: PriceSource, opts: { now?: () => number } =
       try {
         const bid = await src.bid(exchange, symbol);
         if (bid !== null && Number.isFinite(bid) && bid > 0) return { price: bid, rate: `${bid} ${quote}`, failed: false };
+        // A listed market without a bid now: a failed update, not a coin without a market.
+        failed = true;
       } catch {
         // Delisted since the list was read, or the read failed: try the next quote.
         failed = true;
@@ -131,7 +130,7 @@ export function createUsdPrices(src: PriceSource, opts: { now?: () => number } =
           s[key] =
             r.price === undefined && r.failed && prev?.price !== undefined
               ? { price: prev.price, rate: prev.rate, stale: true, loading: false, pricedAt: now() }
-              : { price: r.price, rate: r.rate, loading: false, pricedAt: now() };
+              : { price: r.price, rate: r.rate, ...(r.price === undefined && r.failed ? { failed: true } : {}), loading: false, pricedAt: now() };
         });
       });
     }
@@ -142,7 +141,7 @@ export function createUsdPrices(src: PriceSource, opts: { now?: () => number } =
     if (isUsdEquivalent(currency)) return { value: amount, loading: false };
     const p = prices[priceKey(exchange, currency)];
     if (!p || p.loading) return { loading: true };
-    return { ...(p.price !== undefined ? { value: amount * p.price } : {}), ...(p.stale ? { stale: true } : {}), loading: false };
+    return { ...(p.price !== undefined ? { value: amount * p.price } : {}), ...(p.stale ? { stale: true } : {}), ...(p.failed ? { failed: true } : {}), loading: false };
   }
 
   return { want, valueOf, price: (exchange: string, currency: string): UsdUnitPrice | undefined => prices[priceKey(exchange, currency)] };

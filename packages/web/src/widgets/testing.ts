@@ -163,16 +163,18 @@ export function envFor(
 
 /** A portfolio with no accounts, for widgets that do not use it. */
 export function emptyPortfolio(): Portfolio {
-  const none = { total: 0, loading: false, stale: false, unpriced: 0 };
+  const none = { total: 0, loading: false, stale: false, unpriced: 0, failed: 0 };
   return {
     signedIn: () => false,
+    owner: () => null,
     accounts: () => [],
+    failures: () => [],
+    readyAt: () => false,
     refresh: async () => undefined,
     refreshing: () => false,
     rows: () => [],
     total: () => none,
     missing: () => [],
-    oldestReadAt: () => Infinity,
     holdings: () => [],
     prices: { want: () => undefined, valueOf: () => ({ loading: true }), price: () => undefined },
   } as unknown as Portfolio;

@@ -50,7 +50,7 @@ export const BUILTIN_WIDGETS: readonly WidgetInfo[] = [
   w({ type: 'dataProviderSetup', title: 'Data Provider Setup', description: 'Initial data-provider setup', icon: Settings, category: 'diagnostics', defaultSize: { width: 500, height: 400 }, showGroupSelector: false }),
   w({ type: 'portfolio', hasSettings: true, title: 'Balance', description: 'Cross-account allocation overview', icon: ChartPie, category: 'system', defaultSize: { width: 800, height: 350 }, showGroupSelector: false }),
   w({ type: 'transactionHistory', title: 'Transaction History', description: 'Exchange ledger grouped by date', icon: FileText, category: 'system', defaultSize: { width: 400, height: 330 }, showGroupSelector: false }),
-  w({ type: 'custom', title: 'Custom', hiddenFromStore: true, icon: ChartPie, category: 'system', defaultSize: { width: 800, height: 350 }, showGroupSelector: false }),
+  w({ type: 'custom', hasSettings: true, title: 'Custom', hiddenFromStore: true, icon: ChartPie, category: 'system', defaultSize: { width: 800, height: 350 }, showGroupSelector: false }),
   w({ type: 'system.moduleStore', title: 'Module Store', description: 'Browse, install and toggle modules', locked: true, icon: Package, category: 'system', defaultSize: { width: 700, height: 550 }, showGroupSelector: false }),
   w({ type: 'system.docs', title: 'API & Agents', description: 'Driving the terminal via REST, CLI and MCP', icon: BookOpen, category: 'system', defaultSize: { width: 760, height: 600 }, showGroupSelector: false }),
   w({ type: 'exchanges', title: 'Exchanges Diagnostic', description: 'Exchange diagnostics', icon: Globe, category: 'diagnostics', defaultSize: { width: 600, height: 500 }, showGroupSelector: false, dev: true }),

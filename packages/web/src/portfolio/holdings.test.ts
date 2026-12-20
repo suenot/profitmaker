@@ -25,6 +25,8 @@ describe('holdings', () => {
     const same = bal([['USDT', 100], ['BTC', 1]]);
     expect(sameWallet(same, bal([['BTC', 1], ['USDT', 100]]))).toBe(true);
     expect(sameWallet(same, bal([['USDT', 100]]))).toBe(false);
+    // Equal totals with other amounts in use are two wallets.
+    expect(sameWallet(same, bal([['BTC', 1], ['USDT', 100, 30]]))).toBe(false);
     const reads: WalletRead[] = [
       { account: acc('a1'), wallet: 'spot', balances: same },
       { account: acc('a1'), wallet: 'derivatives', balances: bal([['BTC', 1], ['USDT', 100]]) },
@@ -39,7 +41,7 @@ describe('holdings', () => {
     ];
     const price: Record<string, number | undefined> = { BTC: 1000, USDT: 1 };
     const { rows, total } = assetRows(holdingsOf(reads), (h) => (price[h.currency] === undefined ? { loading: false } : { value: h.total * price[h.currency]!, loading: false }));
-    expect(total).toEqual({ total: 600, loading: false, stale: false, unpriced: 2 });
+    expect(total).toEqual({ total: 600, loading: false, stale: false, unpriced: 2, failed: 0 });
     expect(rows.map((r) => [r.currency, r.total, r.usdValue, r.pct.toFixed(1), r.color])).toEqual([
       ['USDT', 400, 400, '66.7', '#10B981'],
       ['BTC', 0.2, 200, '33.3', '#3B82F6'],

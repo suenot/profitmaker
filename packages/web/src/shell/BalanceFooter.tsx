@@ -8,10 +8,11 @@ const CLOCK_MS = 60_000;
 /**
  * Balance footer (React: BottomLeftInfo, #39): the user's portfolio in USD
  * across every account and today's change. While the page is open it reads
- * stale balances once an hour and stores a snapshot of the total; the change
- * is measured from yesterday's last snapshot. Hidden until a total is known.
+ * stale balances once an hour and stores a snapshot of the total under the
+ * portfolio's owner; the change is measured from yesterday's last snapshot.
+ * Hidden until a total is known.
  */
-export function BalanceFooter(props: { portfolio: Portfolio; userId: () => string | null; store?: SnapshotStore }) {
+export function BalanceFooter(props: { portfolio: Portfolio; store?: SnapshotStore }) {
   const store = props.store ?? snapshotStore();
   const p = props.portfolio;
   const [clockMs, setClockMs] = createSignal(Date.now());
@@ -33,32 +34,36 @@ export function BalanceFooter(props: { portfolio: Portfolio; userId: () => strin
     },
   );
 
-  // Snapshots of this user from yesterday on; read again for another user or day.
-  const sinceUs = createMemo(() => previousDayStartUs(nowUs(clockMs())));
-  const [snapshots, setSnapshots] = createSignal<PortfolioSnapshot[]>([]);
-  createEffect(
-    () => [props.userId(), sinceUs()] as const,
-    ([user, since]) => {
-      setSnapshots([]);
-      if (!user) return;
-      let current = true;
-      store.list(user, since).then(
-        (rows) => current && setSnapshots(rows),
-        () => undefined,
-      );
-      return () => {
-        current = false;
-      };
-    },
-  );
+  // Snapshots of the owner from yesterday on, read again for another owner or day.
+  // Until they are in, nothing counts as due: a write must not race the history.
+  const historyKey = createMemo(() => {
+    const who = p.owner();
+    return who ? JSON.stringify([who, previousDayStartUs(nowUs(clockMs()))]) : '';
+  });
+  const [history, setHistory] = createSignal<{ key: string; rows: PortfolioSnapshot[] } | null>(null);
+  createEffect(historyKey, (key) => {
+    if (!key) return;
+    const [who, since] = JSON.parse(key) as [string, number];
+    let current = true;
+    store.list(who, since).then(
+      (rows) => current && setHistory({ key, rows }),
+      () => current && setHistory({ key, rows: [] }),
+    );
+    return () => {
+      current = false;
+    };
+  });
+  const snapshots = () => {
+    const h = history();
+    return h && h.key === historyKey() ? h.rows : null;
+  };
 
   const total = () => p.total();
   const accounts = () => p.accounts().length;
   const due = createMemo(() => {
     const list = snapshots();
-    return accounts() > 0 && isSnapshotDue(list[list.length - 1]?.ts_us, nowUs(clockMs()));
+    return list !== null && accounts() > 0 && isSnapshotDue(list[list.length - 1]?.ts_us, nowUs(clockMs()));
   });
-  const complete = () => accounts() > 0 && p.missing().length === 0 && !total().loading;
 
   // Once due, read again the balances older than BALANCE_MAX_AGE_MS (at most that often while a read keeps failing).
   let lastRefreshMs = -Infinity;
@@ -71,17 +76,24 @@ export function BalanceFooter(props: { portfolio: Portfolio; userId: () => strin
     },
   );
 
-  // The hourly snapshot, once every account was read recently and priced.
+  // The hourly snapshot, once every wallet was read recently and every price taken
+  // (a price that failed would make a low baseline and a false gain later).
   let writing = false;
   createEffect(
-    () => [due() && complete(), props.userId(), p.oldestReadAt(), total().total] as const,
-    ([ready, user, oldest, sum]) => {
-      if (!ready || !user || writing || Date.now() - oldest > BALANCE_MAX_AGE_MS) return;
+    () => {
+      const t = total();
+      const ready = due() && !t.loading && t.failed === 0 && p.readyAt(Date.now(), BALANCE_MAX_AGE_MS);
+      return [ready, historyKey(), t.total] as const;
+    },
+    ([ready, key, sum]) => {
+      if (!ready || !key || writing) return;
+      const [who] = JSON.parse(key) as [string];
       const snapshot: PortfolioSnapshot = { ts_us: nowUs(), total_usd: sum };
       writing = true;
       store
-        .add(user, snapshot)
-        .then(() => setSnapshots((prev) => [...prev, snapshot]))
+        .add(who, snapshot)
+        // Into the history shown only if it is still this owner's and day's.
+        .then(() => setHistory((h) => (h && h.key === key ? { key, rows: [...h.rows, snapshot] } : h)))
         .catch(() => undefined)
         .finally(() => {
           writing = false;
@@ -91,7 +103,10 @@ export function BalanceFooter(props: { portfolio: Portfolio; userId: () => strin
 
   const missing = () => p.missing().length;
   // A change is shown only for a complete total: a partial one would read as a loss.
-  const change = createMemo(() => (missing() === 0 ? todayChange(snapshots(), total().total, nowUs(clockMs())) : null));
+  const change = createMemo(() => {
+    const list = snapshots();
+    return list && missing() === 0 ? todayChange(list, total().total, nowUs(clockMs())) : null;
+  });
   const notes = () =>
     [
       missing() > 0 ? `${missing()} of ${accounts()} accounts not loaded` : '',

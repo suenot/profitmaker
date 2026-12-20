@@ -51,7 +51,7 @@ export function App(props: AppProps) {
   const owner = () => props.stream.userId() ?? stores.userSettings.ownerAtStart(props.identity());
   const offWidgets = () => stores.userSettings.builtinOff(owner());
   // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
-  const portfolio = createPortfolio({ bus: props.bus, accounts: props.bus.accounts, signedIn: () => props.sessions.user() !== null });
+  const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => props.sessions.user() !== null });
 
   return (
     <>
@@ -91,7 +91,7 @@ export function App(props: AppProps) {
         <CookieNotice prefs={stores.prefs} />
         {/* The bottom-left corner: the balance footer and the version of the client and the server. */}
         <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2" data-pm-differs="balance-footer">
-          <BalanceFooter portfolio={portfolio} userId={() => props.sessions.active()?.id ?? null} />
+          <BalanceFooter portfolio={portfolio} />
           <div class="pointer-events-none text-[10px] text-terminal-muted/60" data-testid="app-version">
             Profitmaker {APP_VERSION}
             <Show when={runtime()}>{(r) => <> · server {r().version}{r().demo ? ' · demo' : ''}</>}</Show>

@@ -56,6 +56,7 @@ export default function PortfolioBody(props: WidgetEnv) {
     const out: string[] = [];
     const missing = p.missing();
     if (missing.length > 0) out.push(`${missing.length} of ${p.accounts().length} accounts not loaded${missing[0]?.error ? `: ${missing[0].error}` : ''}`);
+    for (const f of p.failures().filter((x) => x.cached)) out.push(`Refresh failed for ${f.account.label || f.account.exchange} (${f.wallet}): ${f.error}. Showing the last balances.`);
     if (total().unpriced > 0) out.push(`${total().unpriced} holdings without a USD price are not counted`);
     const hidden = rows().length - shown().length;
     if (hidden > 0) out.push(`${hidden} assets under $${cfg().minUsd} hidden`);

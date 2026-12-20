@@ -78,7 +78,7 @@
     },
     {
       "id": "portfolio",
-      "reason": "Balance (parity fixes 66 to 71): the SolidJS client reads each account's spot and derivatives wallets and counts a unified account once, so the demo total is $54,063.10 (spot $49,216.90 at the bid plus $4,846.19 USDT in the futures wallet); the React widget reads 'trading' and 'funding', which both return the spot wallet, and shows $98,433.81, twice the spot value, without the futures wallet. The donut is drawn in SVG (React: recharts) and sits next to the table once the widget is wide enough, coin logos come from logos.marketmaker.cc. The body is painted over in both images; the window frame and title bar are compared."
+      "reason": "Balance (parity fixes 66 to 72): the SolidJS client reads each account's spot and derivatives wallets and counts a unified account once, so the demo total is $54,063.10 (spot $49,216.90 at the bid plus $4,846.19 USDT in the futures wallet); the React widget reads 'trading' and 'funding', which both return the spot wallet, and shows $98,433.81, twice the spot value, without the futures wallet. The donut is drawn in SVG (React: recharts) and sits next to the table once the widget is wide enough, coin logos come from logos.marketmaker.cc. The body is painted over in both images; the window frame and title bar are compared."
     },
     {
       "id": "balance-footer",

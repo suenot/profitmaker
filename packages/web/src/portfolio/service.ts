@@ -15,22 +15,34 @@ interface ReadEntry {
 }
 
 export interface PortfolioDeps {
-  bus: Pick<Bus, 'query'>;
-  /** The user's exchange accounts. */
-  accounts: () => readonly ExchangeAccount[];
+  /** Read commands, and the user's exchange accounts with the identity they were loaded for. */
+  bus: Pick<Bus, 'query' | 'accounts' | 'accountsOwner'>;
+  /** The active identity ("sso:<session id>"); null when signed out. */
+  owner: () => string | null;
   signedIn: () => boolean;
   now?: () => number;
 }
 
+/** A wallet whose last read failed. */
+export interface ReadFailure {
+  account: ExchangeAccount;
+  wallet: WalletKind;
+  error: string;
+  /** Balances from an earlier read are still shown. */
+  cached: boolean;
+}
+
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const readKey = (accountId: string, wallet: WalletKind) => `${accountId}|${wallet}`;
 
 /**
  * The user's portfolio across every exchange account, shared by the Balance
- * widget and the balance footer. Balances are read through API v2 on demand
- * (`refresh`), never polled: an open Balance widget reads on open and on its
- * refresh button, the footer before its hourly snapshot. Values come from
- * `prices.ts`, re-priced every minute while the page is visible.
+ * widget and the balance footer. It belongs to one identity: the accounts
+ * show only once the bus loaded them for the active identity, and every read
+ * is kept under its identity, so a switch never mixes two users. Balances are
+ * read through API v2 on demand (`refresh`), never polled: an open Balance
+ * widget reads on open and on its refresh button, the footer before its hourly
+ * snapshot. Values come from `prices.ts`, re-priced every minute while the
+ * page is visible.
  */
 export function createPortfolio(deps: PortfolioDeps) {
   const now = deps.now ?? Date.now;
@@ -41,11 +53,22 @@ export function createPortfolio(deps: PortfolioDeps) {
     },
     { now },
   );
+  /** The identity the shown data belongs to: the active one, once its accounts are loaded. */
+  const owner = createMemo(() => {
+    const o = deps.owner();
+    return o !== null && deps.bus.accountsOwner() === o ? o : null;
+  });
+  const accounts = createMemo((): readonly ExchangeAccount[] => (owner() ? deps.bus.accounts() : []));
   const [reads, setReads] = createStore<Record<string, ReadEntry>>({});
   const inFlight = new Map<string, Promise<void>>();
+  const keyOf = (who: string, accountId: string, wallet: WalletKind) => JSON.stringify([who, accountId, wallet]);
+  const entry = (accountId: string, wallet: WalletKind): ReadEntry | undefined => {
+    const who = owner();
+    return who ? reads[keyOf(who, accountId, wallet)] : undefined;
+  };
 
-  function readOne(account: ExchangeAccount, wallet: (typeof WALLETS)[number]): Promise<void> {
-    const key = readKey(account.id, wallet.kind);
+  function readOne(who: string, account: ExchangeAccount, wallet: (typeof WALLETS)[number]): Promise<void> {
+    const key = keyOf(who, account.id, wallet.kind);
     const running = inFlight.get(key);
     if (running) return running;
     const startedAt = now();
@@ -60,7 +83,7 @@ export function createPortfolio(deps: PortfolioDeps) {
         (err: unknown) =>
           setReads((s) => {
             const prev = s[key];
-            // A failed read keeps the last good one: an exchange with no derivatives wallet fails that read every time.
+            // A failed read keeps the last good one (shown, with the error); an exchange with no derivatives wallet fails that read every time.
             s[key] = { balances: prev?.balances ?? null, error: message(err), readAt: prev?.readAt ?? null, triedAt: startedAt, loading: false };
           }),
       )
@@ -71,22 +94,24 @@ export function createPortfolio(deps: PortfolioDeps) {
 
   /** Reads every wallet not read (or tried) within maxAgeMs; resolves when those reads are in. 0 reads them all again. */
   async function refresh(maxAgeMs = 0): Promise<void> {
+    const who = owner();
+    if (!who) return;
     const t = now();
     const jobs: Promise<void>[] = [];
-    for (const account of deps.accounts()) {
+    for (const account of accounts()) {
       for (const wallet of WALLETS) {
-        const e = reads[readKey(account.id, wallet.kind)];
+        const e = reads[keyOf(who, account.id, wallet.kind)];
         if (e?.triedAt != null && t - e.triedAt < maxAgeMs) continue;
-        jobs.push(readOne(account, wallet));
+        jobs.push(readOne(who, account, wallet));
       }
     }
     await Promise.all(jobs);
   }
 
   const walletReads = createMemo((): WalletRead[] =>
-    deps.accounts().flatMap((account) =>
+    accounts().flatMap((account) =>
       WALLETS.flatMap((w) => {
-        const b = reads[readKey(account.id, w.kind)]?.balances;
+        const b = entry(account.id, w.kind)?.balances;
         return b ? [{ account, wallet: w.kind, balances: b }] : [];
       }),
     ),
@@ -95,21 +120,40 @@ export function createPortfolio(deps: PortfolioDeps) {
   const view = createMemo(() => assetRows(holdings(), (h) => prices.valueOf(h.exchange, h.currency, h.total)));
   /** Accounts whose spot wallet has not been read yet, with the error of the last try. */
   const missing = createMemo(() =>
-    deps
-      .accounts()
-      .filter((a) => !reads[readKey(a.id, 'spot')]?.balances)
-      .map((a) => ({ account: a, error: reads[readKey(a.id, 'spot')]?.error ?? null })),
+    accounts()
+      .filter((a) => !entry(a.id, 'spot')?.balances)
+      .map((a) => ({ account: a, error: entry(a.id, 'spot')?.error ?? null })),
   );
-  const refreshing = createMemo(() => deps.accounts().some((a) => WALLETS.some((w) => reads[readKey(a.id, w.kind)]?.loading)));
-  /** The oldest successful spot read across the accounts (Date.now() ms); Infinity before any. */
-  const oldestReadAt = createMemo(() => {
-    let oldest = Infinity;
-    for (const a of deps.accounts()) {
-      const at = reads[readKey(a.id, 'spot')]?.readAt;
-      oldest = Math.min(oldest, at ?? -Infinity);
+  /** Wallets whose last read failed: spot always, derivatives only after a success (a spot-only exchange fails that read every time). */
+  const failures = createMemo((): ReadFailure[] =>
+    accounts().flatMap((account) =>
+      WALLETS.flatMap((w) => {
+        const e = entry(account.id, w.kind);
+        if (!e?.error || (w.kind === 'derivatives' && e.readAt === null)) return [];
+        return [{ account, wallet: w.kind, error: e.error, cached: e.balances !== null }];
+      }),
+    ),
+  );
+  const refreshing = createMemo(() => accounts().some((a) => WALLETS.some((w) => entry(a.id, w.kind)?.loading)));
+
+  /**
+   * Every wallet a snapshot must count was read successfully within maxAgeMs
+   * of `at`: each spot wallet, and each derivatives wallet that has ever been
+   * read (one that only ever failed is taken as missing on that exchange).
+   */
+  function readyAt(at: number, maxAgeMs: number): boolean {
+    const list = accounts();
+    if (list.length === 0) return false;
+    for (const a of list) {
+      for (const w of WALLETS) {
+        const e = entry(a.id, w.kind);
+        if (!e || e.loading) return false;
+        if (w.kind === 'derivatives' && e.readAt === null && e.error) continue;
+        if (e.error || e.readAt === null || at - e.readAt > maxAgeMs) return false;
+      }
     }
-    return oldest;
-  });
+    return true;
+  }
 
   // Prices of the coins held: taken when a coin appears and again every TTL while the page is visible.
   const [clock, setClock] = createSignal(0);
@@ -126,13 +170,15 @@ export function createPortfolio(deps: PortfolioDeps) {
 
   return {
     signedIn: deps.signedIn,
-    accounts: deps.accounts,
+    owner,
+    accounts,
     refresh,
     refreshing,
     rows: () => view().rows,
     total: () => view().total,
     missing,
-    oldestReadAt,
+    failures,
+    readyAt,
     holdings,
     prices,
   };

@@ -13,13 +13,14 @@ export interface Slice<T> {
 
 /**
  * Slices of a donut for positive values, from the top clockwise, with a gap of
- * `padDeg` between slices (none for a single slice). Empty without a positive value.
+ * `padDeg` between slices (none for a single slice; smaller when there are
+ * many, so the gaps never take more than half the circle). Empty without a positive value.
  */
 export function slices<T>(items: readonly T[], value: (t: T) => number, padDeg = 1): Slice<T>[] {
   const kept = items.filter((t) => value(t) > 0);
   const sum = kept.reduce((s, t) => s + value(t), 0);
   if (!(sum > 0)) return [];
-  const pad = kept.length > 1 ? (padDeg * Math.PI) / 180 : 0;
+  const pad = kept.length > 1 ? Math.min((padDeg * Math.PI) / 180, Math.PI / kept.length) : 0;
   const sweep = 2 * Math.PI - pad * kept.length;
   let a = -Math.PI / 2;
   return kept.map((item) => {

@@ -81,8 +81,8 @@ Sign-ins (`src/session`) are the React client's: several identities, one active,
 
 `src/portfolio` is the user's portfolio across exchange accounts, created once by the app and shared by the Balance widget and the balance footer (`WidgetEnv.portfolio`).
 
-- Each account from `accounts.list` is read in two wallets through `account.balances`: spot (`market: 'spot'`) and derivatives (`market: 'futures'`); a unified account, whose two reads return the same wallet, is counted once (`holdings.ts`). Reads happen on demand (`refresh(maxAgeMs)`), never on a poll.
-- Values (`prices.ts`): USD stablecoins 1:1, other coins at the bid of the first listed `<coin>/USDT`, `/USDC`, `/USD` or `/BUSD` spot market of the account's exchange (`market.symbols`, `market.ticker`), taken again after 60 s while the page is visible; a failed update keeps the previous price and marks it stale.
+- Each account from `accounts.list` is read in two wallets through `account.balances`: spot (`market: 'spot'`) and derivatives (`market: 'futures'`); a unified account, whose two reads return the same wallet, is counted once (`holdings.ts`; API v2 does not name the wallet, so two wallets holding exactly the same amounts count once too). Reads happen on demand (`refresh(maxAgeMs)`), never on a poll. The portfolio belongs to one identity: it shows the accounts only once the bus loaded them for the active identity (`bus.accountsOwner`), and keeps every read under its identity.
+- Values (`prices.ts`): USD-pegged stablecoins 1:1, other coins at the bid of the first listed `<coin>/USDT`, `/USDC`, `/USD` or `/BUSD` spot market of the account's exchange (`market.symbols`, `market.ticker`), taken again after 60 s while the page is visible; a failed update keeps the previous price and marks it stale.
 - The balance footer (`shell/BalanceFooter.tsx`) in the bottom-left corner, next to the version label: the total and today's change against yesterday's last hourly snapshot, kept per user in IndexedDB `profitmaker-portfolio-v2` (`snapshots.ts`, µs times, 90 days).
 
 ## Market and account data

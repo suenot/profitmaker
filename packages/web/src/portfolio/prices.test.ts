@@ -82,6 +82,26 @@ describe('USD prices', () => {
     expect(p.valueOf('binance', 'BTC', 1)).toEqual({ value: 100, stale: true, loading: false });
   });
 
+  it('prices a non-USD stablecoin through its market, not 1:1', async () => {
+    const { p } = setup({ symbols: ['JPYC/USDT'], bids: { 'JPYC/USDT': 0.007 } });
+    p.want([{ exchange: 'binance', currency: 'JPYC' }]);
+    await settle();
+    expect(p.valueOf('binance', 'JPYC', 1000).value).toBeCloseTo(7);
+  });
+
+  it('keeps the previous price when the market has no bid now, and marks a first failure', async () => {
+    const { p, bids, advance } = setup();
+    p.want([{ exchange: 'binance', currency: 'BTC' }, { exchange: 'binance', currency: 'ETH' }]);
+    bids['ETH/USDC'] = new Error('down');
+    await settle();
+    expect(p.valueOf('binance', 'ETH', 1)).toEqual({ failed: true, loading: false });
+    bids['BTC/USDT'] = null as never;
+    advance(USD_PRICE_TTL_MS);
+    p.want([{ exchange: 'binance', currency: 'BTC' }]);
+    await settle();
+    expect(p.valueOf('binance', 'BTC', 1)).toEqual({ value: 100, stale: true, loading: false });
+  });
+
   it('does not keep a failed symbol list', async () => {
     const { p, spotSymbols, advance } = setup({ listFails: 1 });
     p.want([{ exchange: 'binance', currency: 'BTC' }]);

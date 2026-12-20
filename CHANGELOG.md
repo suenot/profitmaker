@@ -20,6 +20,8 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
   - Today's change starts from the SolidJS client's own snapshots, since the React snapshots hold the doubled total.
   - The settings placeholder ("coming soon") is replaced by the dust threshold.
   - At the default size the table shows next to the donut; React's donut filled the widget.
+  - Stablecoins pegged to the euro, pound, yen and other currencies are priced through their USD market instead of 1:1 (parity fix 72).
+  - The portfolio belongs to one identity: after a switch it shows no accounts or balances of the previous user, and the footer stores snapshots only under the owner of the data. A snapshot waits until every wallet is read and every price is taken, and until the day's history is loaded. A failed refresh keeps the last balances and says so.
 
 ## [3.36.0] - 2026-12-21
 

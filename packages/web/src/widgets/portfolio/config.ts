@@ -8,7 +8,7 @@ export interface PortfolioConfig {
 
 export const PORTFOLIO_DEFAULTS: PortfolioConfig = { minUsd: 0 };
 
-const SCHEMA: Schema<PortfolioConfig> = { minUsd: number(0, 1e12) };
+const SCHEMA: Schema<PortfolioConfig> = { minUsd: number(0) };
 
 export function readPortfolioConfig(raw: Readonly<Record<string, unknown>> | null | undefined): PortfolioConfig {
   return readConfig(raw, PORTFOLIO_DEFAULTS, SCHEMA);

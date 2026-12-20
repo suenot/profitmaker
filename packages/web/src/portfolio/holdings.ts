@@ -38,12 +38,17 @@ export interface Holding {
 
 const totalOf = (b: Balance): number => b.total ?? (b.free ?? 0) + (b.used ?? 0);
 
-/** Two reads of the same wallet: the same coins with the same totals. */
+/**
+ * Two reads of the same wallet: the same coins with the same total, free and
+ * used amounts. API v2 does not say which wallet answered, so two wallets that
+ * hold exactly the same are taken for one (a unified account); the server
+ * naming the wallet will settle it.
+ */
 export function sameWallet(a: Balances, b: Balances): boolean {
   const list = (x: Balances) =>
     x.balances
       .filter((r) => totalOf(r) > 0)
-      .map((r) => `${r.currency}:${totalOf(r)}`)
+      .map((r) => `${r.currency}:${totalOf(r)}:${r.free ?? ''}:${r.used ?? ''}`)
       .sort()
       .join('|');
   return list(a) === list(b);
@@ -106,11 +111,13 @@ export interface PortfolioTotal {
   stale: boolean;
   /** Holdings with no USD price; they count as 0. */
   unpriced: number;
+  /** Of those, the ones whose price could not be read (it may come later). */
+  failed: number;
 }
 
 /** Holdings by asset, valued, largest first, with the portfolio total. */
 export function assetRows(holdings: readonly Holding[], value: (h: Holding) => UsdValue): { rows: AssetRow[]; total: PortfolioTotal } {
-  const total: PortfolioTotal = { total: 0, loading: false, stale: false, unpriced: 0 };
+  const total: PortfolioTotal = { total: 0, loading: false, stale: false, unpriced: 0, failed: 0 };
   const byAsset = new Map<string, { currency: string; total: number; usdValue: number; stale: boolean; loading: boolean; unpriced: boolean; sources: { h: Holding; usd: UsdValue }[] }>();
   for (const h of holdings) {
     const usd = value(h);
@@ -122,6 +129,7 @@ export function assetRows(holdings: readonly Holding[], value: (h: Holding) => U
     } else if (usd.value === undefined || !Number.isFinite(usd.value)) {
       e.unpriced = true;
       total.unpriced += 1;
+      if (usd.failed) total.failed += 1;
     } else {
       e.usdValue += usd.value;
       total.total += usd.value;
