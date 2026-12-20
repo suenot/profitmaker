@@ -275,12 +275,14 @@ export default function OrderForm(props: WidgetEnv) {
         setOutcome({ ok: true, title: 'Order partly filled', detail: `${summary}: ${fmt(o.filled)} of ${fmt(o.amount)} filled, the rest ${o.status}. Order ${o.id}.` });
         clearOwnEntry();
       } else if (NOT_TAKEN.has(o.status)) {
+        // A rejection is the exchange's refusal, whatever the order asked for; only a cancellation is explained.
+        const canceled = o.status === 'canceled' || o.status === 'expired';
         const why =
           o.status === 'canceled' && input.post_only
             ? ' (a post-only order that would have taken liquidity)'
-            : input.time_in_force === 'IOC'
+            : canceled && input.time_in_force === 'IOC'
               ? ' (nothing could be filled at once)'
-              : input.time_in_force === 'FOK'
+              : canceled && input.time_in_force === 'FOK'
                 ? ' (the whole amount could not be filled at once)'
                 : '';
         setOutcome({ ok: false, title: 'Order not taken', detail: `${summary}: the exchange answered ${o.status}${why}. Order ${o.id}.` });

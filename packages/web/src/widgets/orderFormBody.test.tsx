@@ -145,6 +145,18 @@ describe('Place Order body', () => {
     expect(placed(query)[1]).not.toHaveProperty('time_in_force');
   });
 
+  it('does not explain a rejected IOC order as missing liquidity', async () => {
+    setup({ config: { timeInForce: 'IOC', defaultType: 'limit' }, status: 'rejected' });
+    await ready();
+    type('100', 'price');
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    const text = document.querySelector('[data-pm-order-outcome="failed"]')!.textContent;
+    expect(text).toContain('the exchange answered rejected');
+    expect(text).not.toContain('filled at once');
+  });
+
   it('turns post only off when an order must fill at once', async () => {
     setup({ config: { postOnly: true, defaultType: 'limit' } });
     await ready();

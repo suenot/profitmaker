@@ -40,7 +40,7 @@ export default function TransactionHistoryBody(props: WidgetEnv) {
       out.push(
         f.cached
           ? `Refresh failed for ${f.account.label || f.account.exchange} (${f.wallet}): ${f.error}. Showing the last movements.`
-          : `Could not read ${f.account.label || f.account.exchange}: ${f.error}`,
+          : `Could not read ${f.account.label || f.account.exchange}${f.wallet === 'spot' ? '' : ` (${f.wallet})`}: ${f.error}`,
       );
     }
     if (ledger.truncated()) out.push(`The latest ${LEDGER_LIMIT} movements of each wallet are shown`);

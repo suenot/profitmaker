@@ -1,6 +1,6 @@
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Percent, Receipt, Wallet, type IconNode } from 'lucide';
 import type { LedgerEntry } from '@profitmaker/types/contract';
-import { formatDay } from '../../lib/time';
+import { formatDay, formatDayBefore } from '../../lib/time';
 import type { LedgerRow } from './ledger';
 
 export interface TypeMeta {
@@ -47,13 +47,11 @@ export function signedAmount(e: Pick<LedgerEntry, 'direction' | 'amount' | 'curr
   return `${sign}${fmtQty(e.amount)} ${e.currency}`;
 }
 
-const DAY_US = 86_400_000_000;
-
 /** Today, Yesterday or the day (Dec 20, 2026) of a movement in the terminal's time zone. */
 export function dayLabel(tsUs: number, nowUs: number, tz: string): string {
   const day = formatDay(tsUs, tz);
   if (day === formatDay(nowUs, tz)) return 'Today';
-  if (day === formatDay(nowUs - DAY_US, tz)) return 'Yesterday';
+  if (day === formatDayBefore(nowUs, tz)) return 'Yesterday';
   return day;
 }
 

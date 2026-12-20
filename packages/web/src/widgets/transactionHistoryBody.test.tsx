@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import type { ExchangeAccount, LedgerEntry } from '@profitmaker/types/contract';
 import TransactionHistoryBody from './transactions/TransactionHistory';
+import { ApiError } from '../server/http';
 import { LEDGER_LIMIT } from './transactions/ledger';
 import { envFor, fakeData, tick } from './testing';
 
@@ -17,6 +18,8 @@ const mov = (id: string, o: Partial<LedgerEntry> = {}): LedgerEntry => ({
   reference_id: null, wallet: null, ts_us: (nowUs() - HOUR_US) as never, ts_precision: 'ms', ...o,
 });
 const ledger = (entries: LedgerEntry[]) => ({ account_id: 'x', exchange: 'binance', entries });
+/** The exchange has no such ledger for the account: a lasting refusal. */
+const absent = () => new ApiError('NOT_SUPPORTED', 'no such wallet', 400, false);
 
 type Wallets = Partial<Record<'spot' | 'futures' | 'funding', LedgerEntry[] | Error>>;
 function fakeBus(by: Record<string, Wallets>) {
@@ -91,18 +94,33 @@ describe('Transaction History body', () => {
   });
 
   it('says which account could not be read, and shows the error with a retry when none could', async () => {
-    setup({ accounts: [A1, A2], by: { 'acc-7f3a': { spot: [mov('a')] }, 'acc-9c1d': { spot: new Error('keys revoked'), futures: new Error('no futures') } } });
+    setup({
+      accounts: [A1, A2],
+      by: {
+        'acc-7f3a': { spot: [mov('a')], funding: new ApiError('TIMEOUT', 'the exchange did not answer', 504, true) },
+        'acc-9c1d': { spot: new Error('keys revoked'), futures: absent() },
+      },
+    });
     await settle();
     expect(screen.getByText('Could not read bybit: keys revoked')).toBeTruthy();
-    // A wallet that never answered (no futures on that exchange) is not reported.
-    expect(screen.queryByText(/no futures/)).toBeNull();
+    // A timeout may hide movements: said. A wallet the exchange does not have is not.
+    expect(screen.getByText('Could not read Paper Binance (funding): the exchange did not answer')).toBeTruthy();
+    expect(screen.queryByText(/no such wallet/)).toBeNull();
     cleanup();
-    const { query } = setup({ by: { 'acc-7f3a': { spot: new Error('keys revoked') } } });
+    const { query } = setup({ by: { 'acc-7f3a': { spot: new Error('keys revoked'), futures: absent(), funding: absent() } } });
     await settle();
     expect(screen.getByText('Error: keys revoked')).toBeTruthy();
     fireEvent.click(screen.getByText('Retry'));
     await settle();
     expect(query.mock.calls).toHaveLength(6);
+  });
+
+  it('lists what other wallets read when the spot one fails, with the failure noted', async () => {
+    setup({ by: { 'acc-7f3a': { spot: new Error('keys revoked'), futures: absent(), funding: [mov('f1', { type: 'transfer', direction: 'in' })] } } });
+    await settle();
+    expect(shown()).toHaveLength(1);
+    expect(screen.getByText('Could not read Paper Binance: keys revoked')).toBeTruthy();
+    expect(screen.queryByText('Retry')).toBeNull();
   });
 
   it('says when a wallet answered the full count', async () => {

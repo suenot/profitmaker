@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import type { ExchangeAccount } from '@profitmaker/types/contract';
 import { createPortfolio } from '../portfolio/service';
+import { ApiError } from '../server/http';
 import { createMemorySnapshotStore } from '../portfolio/snapshots';
 import { BalanceFooter } from '../shell/BalanceFooter';
 import PortfolioBody from './portfolio/Portfolio';
@@ -106,6 +107,26 @@ describe('Balance body', () => {
     fireEvent.click(screen.getByLabelText('Refresh balances'));
     await settle();
     expect(reads(query)).toHaveLength(6);
+  });
+
+  it('waits for a wallet whose first read timed out, and skips one the exchange does not have', async () => {
+    const timeout = new ApiError('TIMEOUT', 'the exchange did not answer', 504, true);
+    const absentWallet = new ApiError('NOT_SUPPORTED', 'no funding wallet', 400, false);
+    const late = mk(fakeBus({ funding: timeout }), () => [A1]);
+    await late.refresh(Infinity);
+    flush();
+    expect(late.complete()).toBe(false);
+    expect(late.readyAt(Date.now(), 60_000)).toBe(false);
+    expect(late.failures().map((f) => [f.wallet, f.cached])).toEqual([['funding', false]]);
+    const none = mk(fakeBus({ funding: absentWallet }), () => [A1]);
+    await none.refresh(Infinity);
+    flush();
+    expect(none.complete()).toBe(true);
+    expect(none.readyAt(Date.now(), 60_000)).toBe(true);
+    expect(none.failures()).toEqual([]);
+    setup({ bus: fakeBus({ funding: timeout }) });
+    await settle();
+    expect(screen.getByText('Could not read Paper Binance (funding): the exchange did not answer. The total leaves it out.')).toBeTruthy();
   });
 
   it('counts a funding wallet of its own and names it', async () => {

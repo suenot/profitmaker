@@ -1,4 +1,5 @@
 import type { Balance, Balances, ExchangeAccount, Market } from '@profitmaker/types/contract';
+import { ApiError } from '../server/http';
 import type { UsdValue } from './prices';
 
 /**
@@ -26,6 +27,16 @@ export const WALLETS: readonly WalletSpec[] = [
   { kind: 'derivatives', market: 'futures' },
   { kind: 'funding', market: 'spot', wallet: 'funding' },
 ];
+
+/**
+ * A failed wallet read that a retry will not mend: the exchange has no such
+ * wallet for this account, or refuses to read it. A timeout, a rate limit or a
+ * lost connection (retryable) is not that: the wallet may exist, so its read
+ * stays due.
+ */
+export function walletAbsent(err: unknown): boolean {
+  return err instanceof ApiError && !err.retryable;
+}
 
 /** The query of one wallet read. */
 export const walletQuery = (w: WalletSpec) => ({ market: w.market, ...(w.wallet ? { wallet: w.wallet } : {}) });

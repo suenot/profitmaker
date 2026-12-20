@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, createStore, onCleanup } from 'solid-js';
 import type { Balances, ExchangeAccount } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
-import { WALLETS, assetRows, holdingsOf, walletQuery, type WalletKind, type WalletRead } from './holdings';
+import { WALLETS, assetRows, holdingsOf, walletAbsent, walletQuery, type WalletKind, type WalletRead } from './holdings';
 import { USD_PRICE_TTL_MS, createUsdPrices, priceKey } from './prices';
 
 interface ReadEntry {
@@ -12,6 +12,8 @@ interface ReadEntry {
   /** When the last read was started, successful or not. */
   triedAt: number | null;
   loading: boolean;
+  /** The last read failed for good: the exchange has no such wallet for the account (`walletAbsent`). */
+  absent: boolean;
 }
 
 export interface PortfolioDeps {
@@ -74,17 +76,17 @@ export function createPortfolio(deps: PortfolioDeps) {
     const startedAt = now();
     setReads((s) => {
       const prev = s[key];
-      s[key] = { balances: prev?.balances ?? null, error: prev?.error ?? null, readAt: prev?.readAt ?? null, triedAt: startedAt, loading: true };
+      s[key] = { balances: prev?.balances ?? null, error: prev?.error ?? null, readAt: prev?.readAt ?? null, triedAt: startedAt, loading: true, absent: prev?.absent ?? false };
     });
     const job = deps.bus
       .query('account.balances', { account_id: account.id, exchange: account.exchange, ...walletQuery(wallet) })
       .then(
-        (balances) => setReads((s) => void (s[key] = { balances, error: null, readAt: now(), triedAt: startedAt, loading: false })),
+        (balances) => setReads((s) => void (s[key] = { balances, error: null, readAt: now(), triedAt: startedAt, loading: false, absent: false })),
         (err: unknown) =>
           setReads((s) => {
             const prev = s[key];
             // A failed read keeps the last good one (shown, with the error); an exchange with no derivatives or funding wallet fails that read every time.
-            s[key] = { balances: prev?.balances ?? null, error: message(err), readAt: prev?.readAt ?? null, triedAt: startedAt, loading: false };
+            s[key] = { balances: prev?.balances ?? null, error: message(err), readAt: prev?.readAt ?? null, triedAt: startedAt, loading: false, absent: walletAbsent(err) };
           }),
       )
       .finally(() => inFlight.delete(key));
@@ -124,18 +126,18 @@ export function createPortfolio(deps: PortfolioDeps) {
       .filter((a) => !entry(a.id, 'spot')?.balances)
       .map((a) => ({ account: a, error: entry(a.id, 'spot')?.error ?? null })),
   );
-  /** Wallets whose last read failed: spot always, the others only after a success (an exchange without such a wallet fails that read every time). */
+  /** Wallets whose last read failed: spot always, the others unless the exchange has no such wallet (a lasting failure before any success). */
   const failures = createMemo((): ReadFailure[] =>
     accounts().flatMap((account) =>
       WALLETS.flatMap((w) => {
         const e = entry(account.id, w.kind);
-        if (!e?.error || (w.kind !== 'spot' && e.readAt === null)) return [];
+        if (!e?.error || (w.kind !== 'spot' && e.readAt === null && e.absent)) return [];
         return [{ account, wallet: w.kind, error: e.error, cached: e.balances !== null }];
       }),
     ),
   );
   const refreshing = createMemo(() => accounts().some((a) => WALLETS.some((w) => entry(a.id, w.kind)?.loading)));
-  /** Every wallet has had its first read: each spot wallet read, each other wallet read or found missing (failed without a success). */
+  /** Every wallet has had its first read: each spot wallet read, each other wallet read or found missing (a lasting failure without a success). */
   const complete = createMemo(() => {
     const list = accounts();
     return (
@@ -146,7 +148,7 @@ export function createPortfolio(deps: PortfolioDeps) {
           WALLETS.every((w) => {
             if (w.kind === 'spot') return true;
             const d = entry(a.id, w.kind);
-            return !!d && (d.readAt !== null || (d.error !== null && !d.loading));
+            return !!d && (d.readAt !== null || (d.error !== null && d.absent && !d.loading));
           }),
       )
     );
@@ -155,7 +157,8 @@ export function createPortfolio(deps: PortfolioDeps) {
   /**
    * Every wallet a snapshot must count was read successfully within maxAgeMs
    * of `at`: each spot wallet, and each other wallet that has ever been read
-   * (one that only ever failed is taken as missing on that exchange).
+   * (one that only ever failed for good is taken as missing on that exchange;
+   * a timeout or a rate limit keeps the snapshot waiting).
    */
   function readyAt(at: number, maxAgeMs: number): boolean {
     const list = accounts();
@@ -164,7 +167,7 @@ export function createPortfolio(deps: PortfolioDeps) {
       for (const w of WALLETS) {
         const e = entry(a.id, w.kind);
         if (!e || e.loading) return false;
-        if (w.kind !== 'spot' && e.readAt === null && e.error) continue;
+        if (w.kind !== 'spot' && e.readAt === null && e.error && e.absent) continue;
         if (e.error || e.readAt === null || at - e.readAt > maxAgeMs) return false;
       }
     }

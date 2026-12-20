@@ -65,6 +65,17 @@ export function formatDay(tsUs: number, tz: string): string {
   return wallClock(tsUs, tz).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** The calendar day before the day of a timestamp in a time zone (Dec 25, 2026), whatever the length of that day. */
+export function formatDayBefore(tsUs: number, tz: string): string {
+  const d = wallClock(tsUs, tz);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - 1)).toLocaleDateString('en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 /**
  * Wall time of a timestamp in a time zone: HH:MM:SS with the fraction the
  * source measured: six digits for µs, three for ms, none when asked. A time
