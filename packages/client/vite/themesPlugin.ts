@@ -99,7 +99,12 @@ export function accentInk(css: string, id: string, mode: Mode): string | undefin
   }
 }
 
-/** The React palette variables of one catalog theme in one mode. */
+/**
+ * The React palette variables of one catalog theme in one mode. Each block
+ * declares every variable: one the catalog leaves out is `initial`, so the
+ * fallback in index.css applies. Without it a value would leak in: Graphite's
+ * block also styles :root, and a preview card inherits the page's theme.
+ */
 export function paletteVars(t: TerminalTheme, mode: Mode, ink: string | undefined): [string, string][] {
   const [bg, surface, accent, text] = t[mode] as [string, string, string, string];
   const c = t.terminal[mode];
@@ -139,7 +144,7 @@ export function paletteVars(t: TerminalTheme, mode: Mode, ink: string | undefine
     ['--palette-book-ask-text', c.bookAskText],
     ['--palette-book-bid-text', c.bookBidText],
   ];
-  return vars.filter((v): v is [string, string] => typeof v[1] === 'string' && v[1] !== '');
+  return vars.map(([k, v]) => [k, typeof v === 'string' && v !== '' ? v : 'initial']);
 }
 
 /** The React presets and palette blocks for the catalog's terminal themes. */

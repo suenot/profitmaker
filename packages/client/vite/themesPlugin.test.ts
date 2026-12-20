@@ -55,8 +55,13 @@ describe('React themes from the catalog', () => {
     expect(out.css).toContain('--terminal-bg: 217.5 14.29% 10.98%;');
     expect(out.css).toContain('--palette-window: #1e2230f2;');
     expect(out.css).toContain('--terminal-brand-ink: 0 0% 4.31%;');
-    // Border and shadow stay on: the React defaults apply.
-    expect(out.css).not.toContain('--palette-shadow');
+    // Border and shadow stay on: the React defaults apply, and a value the
+    // catalog leaves out is reset, so no other theme's value leaks in.
+    expect(out.css).toContain('--palette-shadow: initial;');
+    const goldDark = out.css.slice(out.css.indexOf('[data-theme="gold"] {'), out.css.indexOf('}', out.css.indexOf('[data-theme="gold"] {')));
+    expect(goldDark).toContain('--palette-window: #1e2230f2;');
+    const graphiteLight = out.css.slice(out.css.indexOf('[data-theme="light"] {'), out.css.indexOf('}', out.css.indexOf('[data-theme="light"] {')));
+    expect(graphiteLight).toContain('--palette-window: initial;');
   });
 
   it('refuses a catalog without the default theme', () => {
