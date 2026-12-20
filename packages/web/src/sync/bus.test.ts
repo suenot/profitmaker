@@ -74,6 +74,22 @@ describe('command bus', () => {
     expect(stores.userSettings.ownerAtStart('sso:A')).toBe('u1');
   });
 
+  it('loads the exchange accounts with the identity they belong to', async () => {
+    const { bus, start } = await setup(
+      (s) => {
+        seedWorkspace(s);
+        s.accounts.push({ id: 'acc-1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false });
+      },
+      { identity: (tok) => (tok === 'good' ? 'sso:A' : null) },
+    );
+    expect(bus.accountsOwner()).toBeNull();
+    await start();
+    await tick(20);
+    flush();
+    expect(bus.accounts().map((a) => a.id)).toEqual(['acc-1']);
+    expect(bus.accountsOwner()).toBe('sso:A');
+  });
+
   it('imports the local workspace into an empty server once', async () => {
     const { server, stores, backend, start } = await setup();
     stores.groups.setAll([{ id: 'lg', name: 'Red', color: '#F44336', trading_pair: null, account: null, exchange: null, market: null, description: null, created_ts_us: T, updated_ts_us: T }]);

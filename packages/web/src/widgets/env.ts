@@ -1,6 +1,7 @@
 import { createMemo } from 'solid-js';
 import type { Group, Market, Widget } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
+import type { Portfolio } from '../portfolio/service';
 import type { Groups } from '../state/groups';
 import type { Hotkeys } from '../state/hotkeys';
 import type { NotificationType } from '../state/notifications';
@@ -34,6 +35,8 @@ export interface WidgetEnv {
   hotkeys: Hotkeys;
   /** Adds a notice to the terminal's notifications (a toast and the list). */
   notify: (n: { type: NotificationType; title: string; message?: string }) => void;
+  /** The user's portfolio across exchange accounts (the Balance widget, the balance footer). */
+  portfolio: Portfolio;
 }
 
 export interface WidgetEnvDeps {
@@ -44,6 +47,7 @@ export interface WidgetEnvDeps {
   look: () => WidgetLook;
   hotkeys: Hotkeys;
   notify: WidgetEnv['notify'];
+  portfolio: Portfolio;
 }
 
 export function instrumentOf(g: Group | undefined): MarketInstrument | null {
@@ -77,6 +81,7 @@ export function createWidgetEnv(widget: () => Widget, deps: WidgetEnvDeps): Widg
     prefs: deps.prefs,
     hotkeys: deps.hotkeys,
     notify: deps.notify,
+    portfolio: deps.portfolio,
     setConfig(patch) {
       const w = widget();
       deps.bus.widgets.update(w.id, { config: { ...plain(w.config), ...plain(patch) } });

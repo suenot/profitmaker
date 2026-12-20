@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.37.0] - 2026-12-21
+
+### Added
+- SolidJS client: the Balance widget (#255). It shows the total USD value of every exchange account, the number of assets and accounts, an allocation donut and a table whose rows open into the accounts and wallets that hold each asset. Coins are valued at the bid of a listed USD market of their exchange, stablecoins 1:1, and priced again every minute. Coin logos come from logos.marketmaker.cc. A setting hides assets worth less than a threshold.
+- SolidJS client: the balance footer in the bottom-left corner, next to the version label. It shows the total and today's change against yesterday's last hourly snapshot.
+- SolidJS client: one portfolio for the whole app (`src/portfolio`), shared by the widget and the footer. Balances are read on demand, never polled.
+
+### Fixed
+- Balance and the balance footer, against the React client (parity fixes 66 to 71):
+  - The total no longer counts the spot wallet twice. React read the "trading" and "funding" wallets, and both reads returned the spot wallet, so on the demo stack it showed $98,433.81 for a spot wallet worth $49,216.90.
+  - The derivatives wallet is counted. A unified account, whose spot and derivatives reads return the same wallet, is counted once.
+  - Today's change starts from the SolidJS client's own snapshots, since the React snapshots hold the doubled total.
+  - The settings placeholder ("coming soon") is replaced by the dust threshold.
+  - At the default size the table shows next to the donut; React's donut filled the widget.
+  - Stablecoins pegged to the euro, pound, yen and other currencies are priced through their USD market instead of 1:1 (parity fix 72).
+  - The portfolio belongs to one identity: after a switch it shows no accounts or balances of the previous user, and the footer stores snapshots only under the owner of the data. A snapshot waits until every wallet is read and every price is taken, and until the day's history is loaded. A failed refresh keeps the last balances and says so.
+
 ## [3.36.0] - 2026-12-21
 
 ### Added

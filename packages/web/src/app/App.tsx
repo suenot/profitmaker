@@ -2,12 +2,14 @@ import { Loading, Show, createSignal, lazy, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
+import { createPortfolio } from '../portfolio/service';
 import { needsReload } from '../server/runtime';
 import type { Stream } from '../server/stream';
 import type { Sessions } from '../session/sessions';
 import type { Sso } from '../session/sso';
 import { createAppearance, TERMINAL_THEMES } from '../shell/appearanceState';
 import { BackendGate } from '../shell/BackendGate';
+import { BalanceFooter } from '../shell/BalanceFooter';
 import { createServerHealth } from '../shell/health';
 import { CookieNotice, RightClickHint } from '../shell/hints';
 import { NotificationToasts } from '../shell/Notifications';
@@ -48,6 +50,8 @@ export function App(props: AppProps) {
   // saved copy counts when this browser has the identity that saved it.
   const owner = () => props.stream.userId() ?? stores.userSettings.ownerAtStart(props.identity());
   const offWidgets = () => stores.userSettings.builtinOff(owner());
+  // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
+  const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => props.sessions.user() !== null });
 
   return (
     <>
@@ -62,6 +66,7 @@ export function App(props: AppProps) {
           data={props.data}
           hotkeys={stores.hotkeys}
           notifications={stores.notifications}
+          portfolio={portfolio}
           look={() => themeLook(TERMINAL_THEMES.find((t) => t.id === appearance.active().id))}
           header={
             <TabNavigation
@@ -84,9 +89,10 @@ export function App(props: AppProps) {
         />
         <RightClickHint prefs={stores.prefs} />
         <CookieNotice prefs={stores.prefs} />
-        {/* The balance footer's corner: the footer comes with the account widgets (Phase 4); until then it shows the version. */}
-        <div class="pointer-events-none fixed bottom-0 left-0 z-[4000] h-10 w-80" data-pm-pending="port">
-          <div class="absolute bottom-2 left-2 text-[10px] text-terminal-muted/60" data-testid="app-version">
+        {/* The bottom-left corner: the balance footer and the version of the client and the server. */}
+        <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2" data-pm-differs="balance-footer">
+          <BalanceFooter portfolio={portfolio} />
+          <div class="pointer-events-none text-[10px] text-terminal-muted/60" data-testid="app-version">
             Profitmaker {APP_VERSION}
             <Show when={runtime()}>{(r) => <> · server {r().version}{r().demo ? ' · demo' : ''}</>}</Show>
           </div>

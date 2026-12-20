@@ -10,6 +10,11 @@ export interface WidgetModule {
   HeaderActions?: Component<WidgetEnv>;
 }
 
+const PORTFOLIO: WidgetModule = {
+  Body: lazy(() => import('./portfolio/Portfolio')),
+  Settings: lazy(() => import('./portfolio/PortfolioSettings')),
+};
+
 /**
  * The widgets ported so far. Bodies and settings load on first use, one build
  * chunk each; header actions are a few buttons and come with the shell.
@@ -42,6 +47,9 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     Body: lazy(() => import('./orderform/OrderForm')),
     Settings: lazy(() => import('./orderform/OrderFormSettings')),
   },
+  portfolio: PORTFOLIO,
+  // The React client draws the legacy "custom" type as the Balance widget.
+  custom: PORTFOLIO,
   footprint: { Body: lazy(() => import('./footprint/Footprint')) },
   heatmap: { Body: lazy(() => import('./heatmap/Heatmap')) },
   assetfeedMentions: { Body: lazy(() => import('./assetfeed/AssetFeedMentions')) },

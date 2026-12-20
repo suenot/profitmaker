@@ -102,7 +102,9 @@ already, while a change of which window covers which still fails.
   the footprint canvas and the DOM Ladder, Scalper and Place Order bodies as
   documented regions; the heatmap plot is live content, painted over as in
   React). The scenario picks an instrument for Place Order on both clients, as
-  both show "No Trading Instrument Selected" without one.
+  both show "No Trading Instrument Selected" without one. On the default dashboard the
+  Balance body and the bottom-left corner (balance footer and version label)
+  are documented regions as of 3.37.0.
 
 ## Updating the reference
 
