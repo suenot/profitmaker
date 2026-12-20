@@ -1,0 +1,602 @@
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { CircleAlert, CircleCheck, Minus, Plus, RotateCw, TriangleAlert, X } from 'lucide';
+import type { CommandInput, Market, OrderStatus } from '@profitmaker/types/contract';
+import { ASSUMED_TAKER_FEE, clientOrderId, decimalPlaces, formatDecimal, isDecimalDraft, isStep, parseDecimalDraft, roundToStep } from '../../trading/orderMath';
+import { placeOrder, tradeTarget } from '../../trading/orders';
+import { Icon } from '../../ui/Icon';
+import { Segmented, Switch } from '../../ui/controls';
+import { useAccountHandle } from '../account';
+import type { WidgetEnv } from '../env';
+import { formatGrouped } from '../format';
+import { useMarketHandle } from '../market';
+import { ORDER_TYPES, readOrderFormConfig, type OrderType } from './config';
+import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
+
+/** Statuses with which the exchange answers an order it did not take. */
+const NOT_TAKEN: ReadonlySet<OrderStatus> = new Set(['canceled', 'expired', 'rejected']);
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+interface Outcome {
+  ok: boolean;
+  title: string;
+  detail: string;
+}
+
+/**
+ * Place Order (React: OrderForm): a market or limit order for the group's own
+ * account and instrument. The trading rules come from `market.info`; the
+ * amount and price go out on the exchange's grid and are checked again after
+ * rounding. A field shows its error once it was edited, Buy and Sell show every
+ * error of the form (parity fix 3). One submit at a time, each with its own
+ * idempotency key; the exchange's answer stays on screen.
+ */
+export default function OrderForm(props: WidgetEnv) {
+  const cfg = createMemo(() => readOrderFormConfig(props.widget().config));
+  const trade = createMemo(() => tradeTarget(props.group()));
+  const target = () => {
+    const t = trade();
+    return 'target' in t ? t.target : null;
+  };
+  // The instrument the form trades: the group's, once the group also names an
+  // account. The same object while the instrument stays, so a renamed group
+  // does not resubscribe.
+  const inst = createMemo(() => (target() ? props.instrument() : null));
+  const instKey = createMemo(() => {
+    const i = inst();
+    return i ? JSON.stringify([i.exchange, i.market, i.symbol]) : '';
+  });
+
+  const tickerH = useMarketHandle(props.data, inst, 'ticker');
+  const live = createMemo(() => livePrice(tickerH()?.ticker() ?? null));
+  const balancesH = useAccountHandle(props.data, () => {
+    const t = target();
+    return t ? { account_id: t.account_id, exchange: t.exchange, market: t.market, type: 'balances' as const } : null;
+  });
+
+  // ---- trading rules ---------------------------------------------------------
+
+  const [retry, setRetry] = createSignal(0);
+  const [loaded, setLoaded] = createSignal<{ key: string; rules: Rules | null; error: string | null } | null>(null);
+  createEffect(
+    () => [instKey(), retry()] as const,
+    ([k]) => {
+      if (!k) return;
+      const [exchange, market, symbol] = JSON.parse(k) as [string, Market, string];
+      let current = true;
+      props.bus.query('market.info', { exchange, market, symbol }).then(
+        (info) => current && setLoaded({ key: k, rules: rulesOf(info), error: null }),
+        (err: unknown) => current && setLoaded({ key: k, rules: null, error: message(err) }),
+      );
+      return () => {
+        current = false;
+      };
+    },
+  );
+  const rules = createMemo(() => {
+    const l = loaded();
+    return l && l.key === instKey() ? l.rules : null;
+  });
+  const rulesError = () => {
+    const l = loaded();
+    return l && l.key === instKey() ? l.error : null;
+  };
+  const funds = createMemo(() => {
+    const r = rules();
+    return r ? fundsOf(balancesH()?.balances() ?? null, r) : null;
+  });
+  const priceDecimals = () => {
+    const s = rules()?.priceStep;
+    return isStep(s) ? Math.min(decimalPlaces(s), 12) : 2;
+  };
+  const amountDecimals = () => {
+    const s = rules()?.amountStep;
+    return isStep(s) ? Math.min(decimalPlaces(s), 12) : 8;
+  };
+  const showPrice = (p: number) => formatGrouped(p, priceDecimals());
+  const showAmount = (a: number) => formatGrouped(a, 0, amountDecimals());
+  const showMoney = (v: number) => formatGrouped(v, 2, Math.max(2, priceDecimals()));
+
+  // ---- form ------------------------------------------------------------------
+
+  const defaultType = createMemo(() => cfg().defaultType);
+  const defaultPostOnly = createMemo(() => cfg().postOnly);
+  const defaultReduceOnly = createMemo(() => cfg().reduceOnly);
+  const [type, setType] = createSignal<OrderType>(() => defaultType());
+  const [postOnly, setPostOnly] = createSignal(() => defaultPostOnly());
+  const [reduceOnly, setReduceOnly] = createSignal(() => defaultReduceOnly());
+  const [amountText, setAmountText] = createSignal('');
+  const [priceText, setPriceText] = createSignal('');
+  const draft = createMemo((): OrderDraft => ({ type: type(), amount: parseDecimalDraft(amountText()), price: parseDecimalDraft(priceText()) }));
+
+  // A field shows its error once it was edited and left; Buy or Sell shows them all.
+  const NONE = { amount: false, price: false, all: false };
+  const [touched, setTouched] = createSignal(NONE);
+  const edited = { amount: false, price: false };
+  const leave = (f: Field) => {
+    if (edited[f]) setTouched((t) => ({ ...t, [f]: true }));
+  };
+  const errors = createMemo(() => {
+    const r = rules();
+    return r ? validate(draft(), r, live()) : [];
+  });
+  const fieldError = (f: Field) => {
+    const t = touched();
+    return t.all || t[f] ? errors().find((e) => e.field === f)?.message : undefined;
+  };
+  const formErrors = () => (touched().all ? errors().filter((e) => e.field === 'form') : []);
+  // What stops one side, as the order would go out for it (rounded price, minimum value, funds); only once the form itself is valid.
+  const check = (side: Side) => {
+    const r = rules();
+    const f = funds();
+    return r && f && errors().length === 0 ? sideCheck(side, draft(), r, live(), f) : null;
+  };
+  const showChecks = () => touched().all || touched().amount;
+  const est = createMemo(() => {
+    const r = rules();
+    const f = funds();
+    return r && f ? estimate(draft(), r, live(), f) : null;
+  });
+
+  const [notice, setNotice] = createSignal<string | null>(null);
+  const [outcome, setOutcome] = createSignal<Outcome | null>(null);
+  const [pending, setPending] = createSignal<{ side: Side; input: CommandInput<'orders.place'>; summary: string } | null>(null);
+  const [busy, setBusy] = createSignal<Side | null>(null);
+
+  const clearEntry = () => {
+    setAmountText('');
+    setPriceText('');
+    edited.amount = edited.price = false;
+    setTouched(NONE);
+  };
+
+  // The instrument changed under a filled form (the group was retargeted from
+  // the UI or by an agent): the amount and price were meant for the old one, so
+  // they are cleared and the user is told, instead of going out on the new one.
+  let shownKey = '';
+  createEffect(instKey, (k) => {
+    const before = shownKey;
+    shownKey = k;
+    if (!before || before === k) return;
+    const had = amountText() !== '' || priceText() !== '';
+    clearEntry();
+    setPending(null);
+    setOutcome(null);
+    const symbol = (key: string) => (JSON.parse(key) as string[])[2];
+    setNotice(had && k ? `Instrument changed from ${symbol(before)} to ${symbol(k)}. Amount and price were cleared.` : null);
+  });
+  // A confirmation is for the order as it was when asked: an edit, a switch or another account or instrument withdraws it.
+  const targetKey = createMemo(() => {
+    const t = target();
+    return t ? JSON.stringify([t.account_id, t.exchange, t.market, t.symbol]) : '';
+  });
+  createEffect(
+    () => [draft(), postOnly(), reduceOnly(), targetKey()] as const,
+    () => {
+      setPending(null);
+    },
+  );
+
+  const stepAmount = (dir: 1 | -1) => {
+    const r = rules();
+    if (!r) return;
+    const step = isStep(r.amountStep) ? r.amountStep : 10 ** -amountDecimals();
+    const now = draft().amount;
+    let next: number;
+    try {
+      next = now === undefined || now <= 0 ? (dir > 0 ? (r.minAmount ?? step) : 0) : roundToStep(Math.max(0, now + dir * step), step, 'nearest');
+    } catch {
+      return;
+    }
+    setAmountText(formatDecimal(next));
+    edited.amount = true;
+    setTouched((t) => ({ ...t, amount: true }));
+    setNotice(null);
+  };
+  const fillAmount = (a: number) => {
+    setAmountText(formatDecimal(a));
+    edited.amount = true;
+    setTouched((t) => ({ ...t, amount: true }));
+    setNotice(null);
+  };
+  const fillLivePrice = () => {
+    const p = live();
+    const r = rules();
+    if (p === null || !r) return;
+    let at = p;
+    try {
+      if (isStep(r.priceStep)) at = roundToStep(p, r.priceStep, 'nearest');
+    } catch {
+      // Keep the price as the ticker gave it.
+    }
+    setPriceText(formatDecimal(at));
+    edited.price = true;
+  };
+
+  // ---- submit ----------------------------------------------------------------
+
+  const trader = { bus: props.bus, data: props.data };
+  let lock = false;
+
+  function attempt(side: Side) {
+    const t = target();
+    const r = rules();
+    if (!t || !r || lock) return;
+    setTouched({ amount: true, price: true, all: true });
+    const d = draft();
+    if (errors().length > 0 || check(side)?.level === 'block') return;
+    const p = prepare(side, d, r, live());
+    if ('error' in p) return setOutcome({ ok: false, title: 'Not sent', detail: p.error });
+    const input: CommandInput<'orders.place'> = {
+      ...t,
+      side,
+      type: d.type,
+      amount: p.amount,
+      ...(p.price !== undefined ? { price: p.price } : {}),
+      ...(d.type === 'limit' && postOnly() ? { post_only: true } : {}),
+      ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
+      client_order_id: clientOrderId(),
+    };
+    const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
+    const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}`;
+    if (cfg().confirm) {
+      setOutcome(null);
+      return setPending({ side, input, summary });
+    }
+    void send(side, input, summary);
+  }
+
+  async function send(side: Side, input: CommandInput<'orders.place'>, summary: string) {
+    if (lock) return;
+    lock = true;
+    // The entry this order was made from; a newer one typed while it is in flight stays.
+    const entry = [amountText(), priceText()].join('|');
+    const clearOwnEntry = () => {
+      if ([amountText(), priceText()].join('|') === entry) clearEntry();
+    };
+    setBusy(side);
+    setPending(null);
+    setOutcome(null);
+    try {
+      const o = await placeOrder(trader, input);
+      if (NOT_TAKEN.has(o.status) && o.filled > 0) {
+        // Part of it traded before the rest was canceled or expired.
+        setOutcome({ ok: true, title: 'Order partly filled', detail: `${summary}: ${fmt(o.filled)} of ${fmt(o.amount)} filled, the rest ${o.status}. Order ${o.id}.` });
+        clearOwnEntry();
+      } else if (NOT_TAKEN.has(o.status)) {
+        const why = o.status === 'canceled' && input.post_only ? ' (a post-only order that would have taken liquidity)' : '';
+        setOutcome({ ok: false, title: 'Order not taken', detail: `${summary}: the exchange answered ${o.status}${why}. Order ${o.id}.` });
+      } else {
+        const filled = o.status === 'closed' ? 'filled' : o.filled > 0 ? `open, ${fmt(o.filled)} filled` : 'open';
+        setOutcome({ ok: true, title: o.status === 'closed' ? 'Order filled' : 'Order placed', detail: `${summary}: ${filled}. Order ${o.id}.` });
+        clearOwnEntry();
+      }
+    } catch (err) {
+      setOutcome({ ok: false, title: 'Order failed', detail: message(err) });
+    } finally {
+      lock = false;
+      setBusy(null);
+    }
+  }
+
+  // ---- view ------------------------------------------------------------------
+
+  // The group as the React form lists it, so the user sees which part is missing.
+  const selection = () => {
+    const g = props.group();
+    if (!g) return 'No group selected';
+    const parts = { account: g.account, exchange: g.exchange, market: g.market, pair: g.trading_pair };
+    return Object.entries(parts)
+      .map(([k, v]) => `${k}: ${v || 'Not set'}`)
+      .join(', ');
+  };
+
+  return (
+    <Show
+      when={inst()}
+      fallback={
+        <div class="flex h-full flex-col items-center justify-center p-6" data-pm-order-form="blocked">
+          <div class="max-w-md text-center">
+            <Icon icon={CircleAlert} size={48} class="mx-auto mb-4 text-terminal-muted" />
+            <h3 class="mb-2 text-lg font-medium text-terminal-text">No Trading Instrument Selected</h3>
+            <p class="mb-4 text-sm text-terminal-muted">Please select an account, exchange, market, and trading pair using the group selector in the widget header.</p>
+            <div class="rounded-md bg-terminal-accent/20 p-3 text-xs text-terminal-muted">Current selection: {selection()}</div>
+          </div>
+        </div>
+      }
+    >
+      {(i) => (
+        <div class="flex h-full min-h-0 flex-col gap-3 text-sm" data-pm-order-form="ready" data-pm-differs="order-form">
+          <div class="-mx-1 min-h-0 flex-1 space-y-3 overflow-y-auto px-1" data-pm-order-fields="">
+          <div class="flex items-center justify-between gap-3 rounded-md bg-terminal-accent/30 px-3 py-2">
+            <div class="min-w-0">
+              <div class="truncate font-medium text-terminal-text">{i().symbol}</div>
+              <div class="truncate text-xs text-terminal-muted">
+                {i().exchange} · {i().market}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="text-right disabled:cursor-default"
+              disabled={type() !== 'limit' || live() === null}
+              title={type() === 'limit' ? 'Use as the limit price' : undefined}
+              onClick={fillLivePrice}
+            >
+              <div class="text-xs text-terminal-muted">Last price</div>
+              <div class="font-mono font-medium tabular-nums text-terminal-text" data-pm-last-price="">
+                {live() !== null ? `${showPrice(live()!)} ${rules()?.quote ?? ''}` : '—'}
+              </div>
+            </button>
+          </div>
+
+          <Show when={rulesError()}>
+            {(err) => (
+              <div class="flex items-start gap-2 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400" role="alert">
+                <span class="flex-1">Trading rules did not load: {err()}</span>
+                <button type="button" class="flex items-center gap-1 text-terminal-text hover:underline" onClick={() => setRetry((n) => n + 1)}>
+                  <Icon icon={RotateCw} size={12} /> Retry
+                </button>
+              </div>
+            )}
+          </Show>
+          <Show when={!rules() && !rulesError()}>
+            <div class="rounded-md bg-terminal-accent/20 p-3 text-xs text-terminal-muted">Loading trading rules…</div>
+          </Show>
+          <Show when={rules() && type() === 'market' && live() === null}>
+            <div class="rounded-md bg-terminal-accent/20 p-3 text-xs text-terminal-muted">Waiting for a live price to value a market order…</div>
+          </Show>
+          <Show when={notice()}>
+            {(n) => (
+              <div role="status" class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/15 p-3 text-xs text-amber-500">
+                <Icon icon={TriangleAlert} size={14} class="mt-0.5 shrink-0" />
+                <span class="flex-1">{n()}</span>
+                <button type="button" aria-label="Dismiss" class="text-terminal-muted hover:text-terminal-text" onClick={() => setNotice(null)}>
+                  <Icon icon={X} size={14} />
+                </button>
+              </div>
+            )}
+          </Show>
+
+          <Segmented label="Order type" value={type()} options={ORDER_TYPES} onChange={setType} />
+
+          <Show
+            when={type() === 'limit'}
+            fallback={
+              <div class="space-y-1">
+                <div class="text-xs text-terminal-muted">Price</div>
+                <div class="rounded-md border border-terminal-border bg-terminal-accent/20 px-3 py-2 text-terminal-muted">Market price</div>
+              </div>
+            }
+          >
+            <DecimalField
+              label="Limit price"
+              unit={rules()?.quote}
+              text={priceText()}
+              placeholder="Enter a price"
+              error={fieldError('price')}
+              hint={isStep(rules()?.priceStep) ? `Tick ${fmt(rules()!.priceStep)}` : undefined}
+              field="price"
+              onText={(s) => {
+                setPriceText(s);
+                edited.price = true;
+              }}
+              onLeave={() => leave('price')}
+            />
+          </Show>
+
+          <DecimalField
+            label="Amount"
+            unit={rules() ? amountUnit(rules()!) : undefined}
+            text={amountText()}
+            placeholder={rules()?.minAmount ? `Min ${fmt(rules()!.minAmount)}` : '0'}
+            error={fieldError('amount')}
+            hint={isStep(rules()?.amountStep) ? `Lot ${fmt(rules()!.amountStep)}` : undefined}
+            field="amount"
+            onText={(s) => {
+              setAmountText(s);
+              edited.amount = true;
+              setNotice(null);
+            }}
+            onLeave={() => leave('amount')}
+            stepper={{ down: () => stepAmount(-1), up: () => stepAmount(1) }}
+          />
+
+          <Show when={type() === 'limit' || rules()?.contract}>
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-terminal-text">
+              <Show when={type() === 'limit'}>
+                <span class="flex items-center gap-2" title="Rest on the book or be canceled, never take">
+                  <Switch label="Post only" checked={postOnly()} onChange={setPostOnly} />
+                  Post only
+                </span>
+              </Show>
+              <Show when={rules()?.contract}>
+                <span class="flex items-center gap-2" title="Only reduce an open position">
+                  <Switch label="Reduce only" checked={reduceOnly()} onChange={setReduceOnly} />
+                  Reduce only
+                </span>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={rules()}>
+            {(r) => (
+              <dl class="grid grid-cols-2 gap-x-3 gap-y-1 rounded-md bg-terminal-accent/10 p-3 text-xs" data-pm-order-estimate="">
+                <Row label="Order value" value={est()?.value != null ? `${showMoney(est()!.value!)} ${r().quote}` : '—'} />
+                <Row label={`Fee (${fmt(ASSUMED_TAKER_FEE * 100)}% est.)`} value={est()?.fee != null ? `~${showMoney(est()!.fee!)} ${r().quote}` : '—'} />
+                <Row label="Available" value={funds()?.quote != null ? `${showMoney(funds()!.quote!)} ${funds()!.quoteCurrency}` : '—'} />
+                <Show when={!r().contract}>
+                  <Row label="Holdings" value={funds()?.base != null ? `${showAmount(funds()!.base!)} ${r().base}` : '—'} pick={est()?.maxSell ? () => fillAmount(est()!.maxSell!) : undefined} />
+                  <Row label="Max buy" value={est()?.maxBuy != null ? `${showAmount(est()!.maxBuy!)} ${r().base}` : '—'} pick={est()?.maxBuy ? () => fillAmount(est()!.maxBuy!) : undefined} />
+                </Show>
+              </dl>
+            )}
+          </Show>
+
+          <For each={formErrors()}>{(e) => <p class="text-xs text-red-500">{e.message}</p>}</For>
+
+          </div>
+
+          <div class="shrink-0 space-y-2">
+          <Show when={outcome()}>
+            {(o) => (
+              <div
+                class={['flex items-start gap-2 rounded-md border p-3 text-xs', o().ok ? 'border-green-500/30 bg-green-500/10' : 'border-red-500/30 bg-red-500/10']}
+                role={o().ok ? 'status' : 'alert'}
+                data-pm-order-outcome={o().ok ? 'ok' : 'failed'}
+              >
+                <Icon icon={o().ok ? CircleCheck : CircleAlert} size={14} class={`mt-0.5 shrink-0 ${o().ok ? 'text-green-500' : 'text-red-500'}`} />
+                <div class="min-w-0 flex-1">
+                  <div class={['font-medium', o().ok ? 'text-green-500' : 'text-red-500']}>{o().title}</div>
+                  <div class="break-words text-terminal-muted">{o().detail}</div>
+                </div>
+                <button type="button" aria-label="Dismiss" class="text-terminal-muted hover:text-terminal-text" onClick={() => setOutcome(null)}>
+                  <Icon icon={X} size={14} />
+                </button>
+              </div>
+            )}
+          </Show>
+
+          <div class="space-y-2">
+            <Show
+              when={pending()}
+              fallback={
+                <div class="grid grid-cols-2 gap-3">
+                  <For each={['buy', 'sell'] as const}>
+                    {(side) => (
+                      <div class="space-y-1">
+                        <button
+                          type="button"
+                          class={[
+                            'w-full rounded-md py-2.5 font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50',
+                            side === 'buy' ? 'bg-terminal-positive' : 'bg-terminal-negative',
+                          ]}
+                          disabled={!rules() || busy() !== null}
+                          data-pm-order-side={side}
+                          onClick={() => attempt(side)}
+                        >
+                          {busy() === side ? 'Placing…' : `${side === 'buy' ? 'Buy' : 'Sell'} ${rules()?.base ?? ''}`}
+                        </button>
+                        <Show when={showChecks() && check(side)}>
+                          {(c) => <p class={['text-xs', c().level === 'block' ? 'text-red-500' : 'text-amber-500']}>{c().message}</p>}
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              }
+            >
+              {(p) => (
+                <div class="space-y-2 rounded-md border border-terminal-border p-3" data-pm-order-confirm="">
+                  <div class="text-xs text-terminal-text">{p().summary}?</div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <button type="button" class="rounded-md border border-terminal-border py-2 text-terminal-text hover:bg-terminal-accent/30" onClick={() => setPending(null)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      class={['rounded-md py-2 font-medium text-white hover:opacity-90', p().side === 'buy' ? 'bg-terminal-positive' : 'bg-terminal-negative']}
+                      onClick={() => {
+                        const q = pending();
+                        if (!q) return;
+                        // Sent only to the account and instrument it was asked for.
+                        if (targetKey() !== JSON.stringify([q.input.account_id, q.input.exchange, q.input.market, q.input.symbol])) {
+                          setPending(null);
+                          return setOutcome({ ok: false, title: 'Not sent', detail: 'The group changed after the question. Check the order and press Buy or Sell again.' });
+                        }
+                        void send(q.side, q.input, q.summary);
+                      }}
+                    >
+                      Confirm
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Show>
+          </div>
+          </div>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+/** A line of the estimate; with `pick`, its value is a button that puts it in the amount. */
+function Row(props: { label: string; value: string; pick?: (() => void) | undefined }) {
+  return (
+    <>
+      <dt class="text-terminal-muted">{props.label}</dt>
+      <dd class="text-right font-mono tabular-nums text-terminal-text">
+        <Show when={props.pick} fallback={props.value}>
+          {(pick) => (
+            <button type="button" class="underline decoration-dotted underline-offset-2 hover:text-brand" title="Use as the amount" onClick={() => pick()()}>
+              {props.value}
+            </button>
+          )}
+        </Show>
+      </dd>
+    </>
+  );
+}
+
+/**
+ * A decimal input that keeps the typed text ("0.", "0,5") and rejects
+ * anything that is not a decimal, writing the last good text back.
+ */
+function DecimalField(props: {
+  label: string;
+  field: Field;
+  text: string;
+  unit?: string | undefined;
+  placeholder?: string;
+  error?: string | undefined;
+  hint?: string | undefined;
+  onText: (text: string) => void;
+  onLeave: () => void;
+  stepper?: { down: () => void; up: () => void };
+}): JSX.Element {
+  const id = `pm-order-${props.field}-${Math.random().toString(36).slice(2, 8)}`;
+  return (
+    <div class="space-y-1">
+      <div class="flex items-baseline justify-between text-xs text-terminal-muted">
+        <label for={id}>{props.label}</label>
+        <Show when={props.hint}><span>{props.hint}</span></Show>
+      </div>
+      <div class={['flex items-stretch overflow-hidden rounded-md border bg-terminal-accent/30', props.error ? 'border-red-500' : 'border-terminal-border']}>
+        <input
+          id={id}
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          class="min-w-0 flex-1 bg-transparent px-3 py-2 text-terminal-text outline-none placeholder:text-terminal-muted"
+          value={props.text}
+          placeholder={props.placeholder}
+          aria-invalid={props.error ? 'true' : 'false'}
+          data-pm-order-field={props.field}
+          onInput={(e) => {
+            const v = e.currentTarget.value;
+            if (isDecimalDraft(v)) props.onText(v);
+            else e.currentTarget.value = props.text;
+          }}
+          onBlur={() => props.onLeave()}
+        />
+        <Show when={props.unit}>
+          <span class="flex items-center pr-3 text-xs text-terminal-muted">{props.unit}</span>
+        </Show>
+        <Show when={props.stepper}>
+          {(s) => (
+            <>
+              <button type="button" aria-label={`Less ${props.label.toLowerCase()}`} class="border-l border-terminal-border px-3 text-terminal-muted hover:bg-terminal-accent/40" onClick={() => s().down()}>
+                <Icon icon={Minus} size={14} />
+              </button>
+              <button type="button" aria-label={`More ${props.label.toLowerCase()}`} class="border-l border-terminal-border px-3 text-terminal-muted hover:bg-terminal-accent/40" onClick={() => s().up()}>
+                <Icon icon={Plus} size={14} />
+              </button>
+            </>
+          )}
+        </Show>
+      </div>
+      <Show when={props.error}>{(e) => <p class="text-xs text-red-500">{e()}</p>}</Show>
+    </div>
+  );
+}

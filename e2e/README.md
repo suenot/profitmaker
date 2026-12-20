@@ -95,14 +95,14 @@ already, while a change of which window covers which still fails.
   redrew: `lucide-icon`). Its box is painted over like a pending one, but only when
   `regions` in `e2e/web-differences.json` documents the id; an undocumented
   id is compared and named in the report.
-- As of 3.31.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
-  `collapse`, `rename`, `groups`, `settings` and `context-menu`. In
-  `widgets` the Chart, Order Book, Trades, Futures Stats, Footprint, Heatmap
-  and AssetFeed Mentions are ported (Trades with a documented difference; the chart canvas,
-  the signed values of Futures Stats and the footprint canvas as documented
-  regions; the heatmap plot is live content, painted over as in React); only Place Order still differs: its placeholder body does not
-  ask for an instrument, so the scenario does not pick one and the title stays
-  (until Place Order is ported, Phase 4 batch B).
+- As of 3.36.0 the SolidJS client passes every scenario. In `widgets` the
+  Chart, Order Book, Trades, Futures Stats, Footprint, Heatmap, AssetFeed
+  Mentions, DOM Ladder, Scalper and Place Order are ported (Trades with a
+  documented difference; the chart canvas, the signed values of Futures Stats,
+  the footprint canvas and the DOM Ladder, Scalper and Place Order bodies as
+  documented regions; the heatmap plot is live content, painted over as in
+  React). The scenario picks an instrument for Place Order on both clients, as
+  both show "No Trading Instrument Selected" without one.
 
 ## Updating the reference
 

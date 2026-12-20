@@ -28,6 +28,7 @@ function reactStorage(): Storage {
         widgets: [
           { id: 'w1', type: 'chart', title: 'Chart', defaultTitle: 'Chart', userTitle: 'BTC', position: { x: 10, y: 20, width: 650, height: 330, zIndex: 3 }, config: { timeframe: '1m' }, groupId: 'g1', showGroupSelector: true, isVisible: true, isMinimized: false },
           { id: 'w2', type: 'trades', title: 'Trades', defaultTitle: 'Trades', position: { x: 0, y: 0, width: 200, height: 40, zIndex: 1 }, preCollapsePosition: { x: 5, y: 6, width: 600, height: 550, zIndex: 2 }, config: {}, isVisible: true, isMinimized: true },
+          { id: 'w3', type: 'orderForm', title: 'Place Order', defaultTitle: 'Place Order', position: { x: 840, y: 80, width: 350, height: 550, zIndex: 4 }, config: {}, isVisible: true, isMinimized: false },
           { id: 'broken', type: 'orderbook', position: { x: 'left' } },
         ],
       },
@@ -55,6 +56,12 @@ function reactStorage(): Storage {
       ['w2', { widgetId: 'w2', settings: { sma: true } }],
       ['gone', { widgetId: 'gone', settings: { macd: true } }],
       ['bad'],
+    ],
+  }, 1);
+  put(LEGACY_KEYS.orderForm, {
+    widgets: [
+      ['w3', { widgetId: 'w3', settings: { defaultOrderType: 'stop_loss', defaultTimeInForce: 'IOC', confirmBeforeSubmit: true, postOnly: true, reduceOnly: false } }],
+      ['bad', 'x'],
     ],
   }, 1);
   put(LEGACY_KEYS.notifications, {
@@ -86,6 +93,8 @@ describe('moving the React client state', () => {
     expect(ws.dashboards[0]!.widgets).toEqual([
       expect.objectContaining({ id: 'w1', dashboard_id: 'd1', user_title: 'BTC', group_id: 'g1', position: { x: 10, y: 20, width: 650, height: 330, z_index: 3 }, config: { timeframe: '1m', indicators: ['sma', 'rsi'] } }),
       expect.objectContaining({ id: 'w2', config: {}, is_minimized: true, user_title: null, pre_collapse_position: { x: 5, y: 6, width: 600, height: 550, z_index: 2 } }),
+      // A Stop default opens on Market; the time in force is not carried.
+      expect.objectContaining({ id: 'w3', type: 'orderForm', config: { defaultType: 'market', confirm: true, postOnly: true, reduceOnly: false } }),
     ]);
 
     expect(stores.groups.state.selected_group_id).toBe('g1');

@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import type { Balances, MarketInfo } from '@profitmaker/types/contract';
+import { legacyOrderFormConfig, readOrderFormConfig } from './config';
+import { estimate, fundsCheck, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, valueOf, type OrderDraft } from './model';
+
+const SPOT: MarketInfo = {
+  exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', settle: null, active: true, contract: false, linear: null,
+  contract_size: null, expiry_ts_us: null, price_step: 0.01, amount_step: 0.00001, min_amount: 0.00001, max_amount: 9000, min_cost: 5, min_price: 0.01, max_price: 1_000_000,
+};
+const spot = rulesOf(SPOT);
+const swap = rulesOf({ ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null });
+const d = (o: Partial<OrderDraft>): OrderDraft => ({ type: 'market', amount: undefined, price: undefined, ...o });
+const funds = (quote: number | null, base: number | null) => ({ quote, base, quoteCurrency: 'USDT' });
+
+describe('rules', () => {
+  it('reads market.info with unusable values as null and finds inverse contracts', () => {
+    expect(rulesOf({ ...SPOT, min_cost: 0, max_amount: null })).toMatchObject({ minCost: null, maxAmount: null, contract: false, inverse: false });
+    expect(rulesOf({ ...SPOT, contract: true, settle: 'BTC', linear: false }).inverse).toBe(true);
+    expect(swap).toMatchObject({ contract: true, inverse: false, contractSize: 0.001, settle: 'USDT' });
+  });
+
+  it('takes the last trade for the live price, else the middle of the book', () => {
+    const t = { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', ts_us: 1, ts_precision: 'ms', bid: 99, ask: 101, last: null } as never;
+    expect(livePrice(t)).toBe(100);
+    expect(livePrice({ ...(t as object), last: 100.5 } as never)).toBe(100.5);
+    expect(livePrice({ ...(t as object), bid: null } as never)).toBeNull();
+    expect(livePrice(null)).toBeNull();
+  });
+
+  it('values spot, linear and inverse orders in quote', () => {
+    expect(valueOf(0.5, 100, spot)).toBe(50);
+    expect(valueOf(10, 100, swap)).toBe(1);
+    // One rounding of the whole product.
+    expect(valueOf(0.123456, 100_000, swap)).toBe(12.3456);
+    expect(valueOf(10, 100, { ...swap, inverse: true, contractSize: 100 })).toBe(1000);
+    expect(valueOf(10, 100, { ...swap, contractSize: null })).toBeNull();
+  });
+
+  it('reads free balances: a currency left out is zero, derivatives use the margin currency', () => {
+    const b = { balances: [{ currency: 'USDT', free: 250, used: 0, total: 250 }] } as unknown as Balances;
+    expect(fundsOf(b, spot)).toEqual({ quote: 250, base: 0, quoteCurrency: 'USDT' });
+    expect(fundsOf(b, swap)).toEqual({ quote: 250, base: null, quoteCurrency: 'USDT' });
+    expect(fundsOf(null, spot)).toEqual({ quote: null, base: null, quoteCurrency: 'USDT' });
+  });
+});
+
+describe('validate', () => {
+  const msgs = (draft: OrderDraft, live: number | null = 100, r = spot) => validate(draft, r, live).map((e) => `${e.field}: ${e.message}`);
+
+  it('asks for an amount and a limit price', () => {
+    expect(msgs(d({}))).toEqual(['amount: Enter an amount']);
+    expect(msgs(d({ type: 'limit', amount: 0.1 }))).toEqual(['price: Enter a limit price']);
+  });
+
+  it('checks the amount as it will be sent, floored onto the lot grid', () => {
+    expect(msgs(d({ amount: 0.000005 }))).toEqual(['amount: Less than one lot (0.00001 BTC)']);
+    // 0.000019 goes out as 0.00001: at the minimum amount, but worth 0.001 USDT.
+    expect(msgs(d({ amount: 0.000019 }))).toEqual(['amount: Order value 0.001 USDT is below the 5 USDT minimum']);
+    expect(msgs(d({ amount: 9001 }))).toEqual(['amount: Maximum amount is 9000 BTC']);
+    expect(msgs(d({ amount: 0.1 }))).toEqual([]);
+  });
+
+  it('needs a live price only for a market order, and checks limit prices', () => {
+    expect(msgs(d({ amount: 0.1 }), null)).toEqual(['form: No live price yet: a market order cannot be valued']);
+    expect(msgs(d({ type: 'limit', amount: 0.1, price: 90 }), null)).toEqual([]);
+    // Price limits apply to the price each side sends, so the typed one passes here.
+    expect(msgs(d({ type: 'limit', amount: 0.1, price: 2_000_000 }))).toEqual([]);
+  });
+
+  it('counts contracts on a derivatives market and says when a market is not trading', () => {
+    expect(msgs(d({ amount: 0.5 }), 100, swap)).toEqual(['amount: Less than one lot (1 contracts)']);
+    expect(msgs(d({ amount: 3 }), 100, { ...swap, active: false })).toEqual(['form: The exchange does not trade this market now']);
+  });
+});
+
+describe('funds', () => {
+  it('blocks a spot order the balance cannot cover and warns when only the fee is short', () => {
+    expect(sideCheck('buy', d({ amount: 0.1 }), spot, 100, funds(9, 1))).toEqual({ level: 'block', message: 'Not enough USDT: the buy needs 10, 9 available' });
+    expect(sideCheck('buy', d({ amount: 0.1 }), spot, 100, funds(10, 1))).toEqual({ level: 'warn', message: 'With a 0.1% fee the buy needs 10.01 USDT, 10 available' });
+    expect(sideCheck('sell', d({ amount: 0.1 }), spot, 100, funds(0, 0.05))).toEqual({ level: 'block', message: 'Not enough BTC: the sell needs 0.1, 0.05 available' });
+    expect(sideCheck('sell', d({ amount: 0.05 }), spot, 100, funds(0, 0.05))).toBeNull();
+  });
+
+  it('leaves derivatives margin and unknown balances to the exchange', () => {
+    expect(sideCheck('sell', d({ amount: 3 }), swap, 100, funds(0, null))).toBeNull();
+    expect(sideCheck('buy', d({ amount: 0.1 }), spot, 100, funds(null, null))).toBeNull();
+    expect(fundsCheck('buy', { amount: 1, price: 100 }, swap, 100, funds(0, null))).toBeNull();
+  });
+
+  it('checks each side as it will be sent: the rounded price and the minimum value there', () => {
+    const tick5 = { ...spot, priceStep: 5, minCost: 100 };
+    // A buy typed at 104 goes out at 100, which 100 USDT covers; only the fee is short.
+    expect(sideCheck('buy', d({ type: 'limit', amount: 1, price: 104 }), tick5, null, funds(100, 0))).toEqual({ level: 'warn', message: 'With a 0.1% fee the buy needs 100.1 USDT, 100 available' });
+    // At 99.9 with a tick of 1 a sell goes out at 100 and meets the minimum; a buy at 99 does not.
+    const tick1 = { ...spot, priceStep: 1, minCost: 100 };
+    const draft = d({ type: 'limit', amount: 1, price: 99.9 });
+    expect(validate(draft, tick1, null)).toEqual([]);
+    expect(sideCheck('sell', draft, tick1, null, funds(0, 1))).toBeNull();
+    expect(sideCheck('buy', draft, tick1, null, funds(1000, 0))).toEqual({ level: 'block', message: 'Order value 99 USDT is below the 100 USDT minimum' });
+  });
+
+  it('estimates value, fee and the largest buy and sell', () => {
+    expect(estimate(d({ amount: 0.1 }), spot, 100, funds(1000, 0.123456))).toEqual({ value: 10, fee: 0.01, maxBuy: 9.99, maxSell: 0.12345 });
+    expect(estimate(d({ type: 'limit', amount: 0.1 }), spot, 100, funds(1000, 0))).toMatchObject({ value: null, maxBuy: 9.99, maxSell: 0 });
+    expect(estimate(d({ type: 'limit', amount: 0.1 }), spot, null, funds(1000, 0))).toMatchObject({ maxBuy: null });
+    expect(estimate(d({ amount: 10 }), swap, 100, funds(50, null))).toEqual({ value: 1, fee: 0.001, maxBuy: null, maxSell: null });
+    // Valued as it will be sent: 19 on a lot of 10 goes out as 10.
+    expect(estimate(d({ amount: 19 }), { ...swap, contractSize: 1 , amountStep: 10 }, 100, funds(5000, null))).toMatchObject({ value: 1000, fee: 1 });
+  });
+});
+
+describe('prepare', () => {
+  it('floors the amount and rounds a limit price the way that cannot worsen the fill', () => {
+    const draft = d({ type: 'limit', amount: 0.123456, price: 100.019 });
+    expect(prepare('buy', draft, spot, null)).toEqual({ amount: 0.12345, price: 100.01 });
+    expect(prepare('sell', draft, spot, null)).toEqual({ amount: 0.12345, price: 100.02 });
+    expect(prepare('buy', d({ amount: 0.1 }), spot, 100)).toEqual({ amount: 0.1 });
+  });
+
+  it('checks the minimums again after rounding and turns a grid error into a reason', () => {
+    expect(prepare('buy', d({ type: 'limit', amount: 0.05, price: 100 }), spot, null)).toEqual({ amount: 0.05, price: 100 });
+    expect(prepare('sell', d({ type: 'limit', amount: 0.05, price: 100.001 }), spot, null)).toEqual({ amount: 0.05, price: 100.01 });
+    // 0.0499999 goes out as 0.04999: under the 5 USDT minimum at 100 only after rounding.
+    expect(prepare('buy', d({ type: 'limit', amount: 0.0499999, price: 100 }), spot, null)).toEqual({ error: 'Order value 4.999 USDT is below the 5 USDT minimum' });
+    expect(prepare('buy', d({ type: 'limit', amount: 0.04, price: 100 }), { ...spot, minCost: 5 }, null)).toEqual({ error: 'Order value 4 USDT is below the 5 USDT minimum' });
+    expect(prepare('buy', d({ amount: 1 }), { ...spot, amountStep: 5e-13 }, 100)).toMatchObject({ error: expect.stringContaining('step size 5e-13') });
+  });
+
+  it('applies the price limits to the price each side sends', () => {
+    const half = { ...spot, priceStep: 0.5, minPrice: 10, maxPrice: 10, minCost: null };
+    // A sell typed at 9.8 goes out at 10; a buy typed at 10.2 goes out at 10.
+    expect(validate(d({ type: 'limit', amount: 1, price: 9.8 }), half, null)).toEqual([]);
+    expect(prepare('sell', d({ type: 'limit', amount: 1, price: 9.8 }), half, null)).toEqual({ amount: 1, price: 10 });
+    expect(prepare('buy', d({ type: 'limit', amount: 1, price: 10.2 }), half, null)).toEqual({ amount: 1, price: 10 });
+    expect(sideCheck('buy', d({ type: 'limit', amount: 1, price: 9.8 }), half, null, funds(1000, 1))).toEqual({ level: 'block', message: 'The buy price 9.5 USDT is below the 10 minimum' });
+  });
+
+  it('refuses a limit price that rounds to 0 or past a price limit', () => {
+    const tick5 = { ...spot, priceStep: 5, minPrice: 1, minCost: 5 };
+    expect(prepare('buy', d({ type: 'limit', amount: 10, price: 1 }), tick5, null)).toEqual({ error: '1 USDT rounds to 0 at the tick 5' });
+    expect(prepare('buy', d({ type: 'limit', amount: 10, price: 7 }), { ...tick5, minPrice: 6 }, null)).toEqual({ error: 'The buy price 5 USDT is below the 6 minimum' });
+    expect(prepare('sell', d({ type: 'limit', amount: 10, price: 7 }), { ...tick5, maxPrice: 8 }, null)).toEqual({ error: 'The sell price 10 USDT is above the 8 maximum' });
+  });
+});
+
+describe('config', () => {
+  it('reads the saved settings field by field over the defaults', () => {
+    expect(readOrderFormConfig(undefined)).toEqual({ defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false });
+    expect(readOrderFormConfig({ defaultType: 'stop_loss', confirm: 'yes', postOnly: true })).toEqual({ defaultType: 'market', confirm: false, postOnly: true, reduceOnly: false });
+    expect(readOrderFormConfig({ defaultType: 'limit' }).defaultType).toBe('limit');
+  });
+
+  it('turns the React settings into a config patch', () => {
+    expect(legacyOrderFormConfig({ defaultOrderType: 'limit', defaultTimeInForce: 'FOK', confirmBeforeSubmit: true, postOnly: false, reduceOnly: true })).toEqual({
+      defaultType: 'limit', confirm: true, postOnly: false, reduceOnly: true,
+    });
+    expect(legacyOrderFormConfig({ defaultOrderType: 'stop_loss' })).toEqual({ defaultType: 'market' });
+    expect(legacyOrderFormConfig('x')).toEqual({});
+  });
+});

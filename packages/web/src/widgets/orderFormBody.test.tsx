@@ -1,0 +1,281 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
+import { createMemo, createSignal, flush } from 'solid-js';
+import type { MarketInfo } from '@profitmaker/types/contract';
+import OrderForm from './orderform/OrderForm';
+import OrderFormSettings from './orderform/OrderFormSettings';
+import { envFor, fakeData, tick } from './testing';
+
+afterEach(cleanup);
+
+const SPOT: MarketInfo = {
+  exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', settle: null, active: true, contract: false, linear: null,
+  contract_size: null, expiry_ts_us: null, price_step: 0.01, amount_step: 0.00001, min_amount: 0.00001, max_amount: 9000, min_cost: 5, min_price: null, max_price: null,
+};
+const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
+
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown> } = {}) {
+  const f = fakeData();
+  let info = opts.info ?? (opts.futures ? SWAP : SPOT);
+  const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+    if (name === 'market.info') {
+      if (info instanceof Error) throw info;
+      return info;
+    }
+    if (name === 'orders.place') {
+      if (opts.place) return opts.place();
+      const status = opts.status ?? 'closed';
+      return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), ...input };
+    }
+    throw new Error(name);
+  });
+  const group = { account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
+  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query } as never, group });
+  render(() => <OrderForm {...env} />);
+  f.setTicker({ last: 100 });
+  f.setBalances([
+    { currency: 'USDT', free: 1000 },
+    { currency: 'BTC', free: 0.5 },
+  ]);
+  return { f, query, writes, setInfo: (i: MarketInfo | Error) => void (info = i) };
+}
+
+const field = (name: string) => document.querySelector(`[data-pm-order-field="${name}"]`) as HTMLInputElement;
+const side = (s: 'buy' | 'sell') => document.querySelector(`[data-pm-order-side="${s}"]`) as HTMLButtonElement;
+const type = (value: string, name = 'amount') => {
+  fireEvent.input(field(name), { target: { value } });
+  flush();
+};
+const placed = (q: ReturnType<typeof vi.fn>) => q.mock.calls.filter(([n]) => n === 'orders.place').map(([, i]) => i as Record<string, unknown>);
+async function ready() {
+  await tick();
+  flush();
+}
+
+describe('Place Order body', () => {
+  it('says what the group lacks and reads nothing without an account', async () => {
+    const { query } = setup({ account: null });
+    await ready();
+    expect(screen.getByText('No Trading Instrument Selected')).toBeTruthy();
+    expect(screen.getByText('Current selection: account: Not set, exchange: binance, market: spot, pair: BTC/USDT')).toBeTruthy();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('opens without errors and shows them all on Buy (parity fix 3)', async () => {
+    const { query } = setup();
+    await ready();
+    expect(query).toHaveBeenCalledWith('market.info', { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' });
+    expect(document.body.textContent).not.toContain('Enter an amount');
+    expect(document.querySelector('[data-pm-last-price]')!.textContent).toBe('100.00 USDT');
+    fireEvent.click(side('buy'));
+    flush();
+    expect(screen.getByText('Enter an amount')).toBeTruthy();
+    expect(placed(query)).toEqual([]);
+  });
+
+  it('shows a field error once the field was edited and left', async () => {
+    setup();
+    await ready();
+    type('0.000001');
+    expect(document.body.textContent).not.toContain('Less than one lot');
+    fireEvent.blur(field('amount'));
+    flush();
+    expect(screen.getByText('Less than one lot (0.00001 BTC)')).toBeTruthy();
+    type('0.1');
+    expect(document.body.textContent).not.toContain('Less than one lot');
+  });
+
+  it('sends a market buy on the lot grid with an idempotency key, then clears the amount', async () => {
+    const { f, query } = setup();
+    await ready();
+    type('0.123456');
+    expect(document.querySelector('[data-pm-order-estimate]')!.textContent).toContain('12.35 USDT');
+    fireEvent.click(side('buy'));
+    await ready();
+    const [order] = placed(query);
+    expect(order).toEqual({ account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.12345, client_order_id: expect.stringMatching(/^[a-f0-9]{32}$/) });
+    expect(f.refreshed).toContain('a1');
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')!.textContent).toContain('Order filled');
+    expect(field('amount').value).toBe('');
+    // A second submit gets its own key.
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)[1]!.client_order_id).not.toBe(order!.client_order_id);
+  });
+
+  it('rounds a limit sell price up, sends post only, and never reduce only on spot', async () => {
+    const { query } = setup({ config: { reduceOnly: true }, status: 'open' });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: 'Limit' }));
+    flush();
+    type('100.019', 'price');
+    type('0.1');
+    fireEvent.click(screen.getByLabelText('Post only'));
+    flush();
+    fireEvent.click(side('sell'));
+    await ready();
+    expect(placed(query)[0]).toMatchObject({ side: 'sell', type: 'limit', amount: 0.1, price: 100.02, post_only: true });
+    expect(placed(query)[0]).not.toHaveProperty('reduce_only');
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')!.textContent).toContain('Order placed');
+  });
+
+  it('puts the largest buy or the holdings into the amount with a click', async () => {
+    setup();
+    await ready();
+    // 1000 USDT at 100 with the 0.1% fee: 9.99 BTC on the lot grid.
+    const [holdings, maxBuy] = screen.getAllByTitle('Use as the amount');
+    expect(maxBuy!.textContent).toBe('9.99 BTC');
+    fireEvent.click(maxBuy!);
+    flush();
+    expect(field('amount').value).toBe('9.99');
+    fireEvent.click(holdings!);
+    flush();
+    expect(field('amount').value).toBe('0.5');
+  });
+
+  it('blocks a sell the holdings cannot cover and keeps the buy side open', async () => {
+    const { query } = setup();
+    await ready();
+    type('1');
+    fireEvent.click(side('sell'));
+    await ready();
+    expect(screen.getByText('Not enough BTC: the sell needs 1, 0.5 available')).toBeTruthy();
+    expect(placed(query)).toEqual([]);
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)[0]).toMatchObject({ side: 'buy', amount: 1 });
+  });
+
+  it('does not block a derivatives sell by spot holdings and sends reduce only when set', async () => {
+    const { query } = setup({ futures: true, config: { reduceOnly: true } });
+    await ready();
+    expect(document.body.textContent).not.toContain('Holdings');
+    type('3');
+    fireEvent.click(side('sell'));
+    await ready();
+    expect(placed(query)[0]).toMatchObject({ market: 'futures', symbol: 'BTC/USDT:USDT', side: 'sell', amount: 3, reduce_only: true });
+  });
+
+  it('asks once more when confirmation is on, and an edit withdraws the question', async () => {
+    const { query } = setup({ config: { confirm: true } });
+    await ready();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')!.textContent).toContain('Buy 0.1 BTC at market?');
+    expect(placed(query)).toEqual([]);
+    type('0.2');
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeNull();
+    fireEvent.click(side('buy'));
+    flush();
+    fireEvent.click(screen.getByText('Confirm'));
+    await ready();
+    expect(placed(query)).toEqual([expect.objectContaining({ side: 'buy', amount: 0.2 })]);
+  });
+
+  it('reports an order the exchange did not take and keeps the entry', async () => {
+    setup({ status: 'rejected' });
+    await ready();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(document.querySelector('[data-pm-order-outcome="failed"]')!.textContent).toContain('the exchange answered rejected');
+    expect(field('amount').value).toBe('0.1');
+  });
+
+  it('reports the part that traded when the rest was canceled', async () => {
+    setup({ status: 'canceled', filled: 0.04 });
+    await ready();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')!.textContent).toContain('Order partly filled');
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')!.textContent).toContain('0.04 of 0.1 filled, the rest canceled');
+  });
+
+  it('keeps an entry typed while an order is in flight', async () => {
+    let done: (v: unknown) => void = () => {};
+    setup({ place: () => new Promise((r) => (done = r)) });
+    await ready();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    type('0.3');
+    done({ id: 'n1', status: 'closed', filled: 0.1, amount: 0.1 });
+    await ready();
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')).toBeTruthy();
+    expect(field('amount').value).toBe('0.3');
+  });
+
+  it('withdraws a confirmation when a switch or the account changes', async () => {
+    const f = fakeData();
+    const query = vi.fn(async (name: string) => (name === 'market.info' ? SPOT : { id: 'n1', status: 'open', filled: 0, amount: 0.1 }));
+    const { env } = envFor('orderForm', { confirm: true, defaultType: 'limit' }, f.data, { bus: { query } as never, group: { account: 'a1' } });
+    const [account, setAccount] = createSignal('a1');
+    render(() => <OrderForm {...env} group={() => ({ ...env.group()!, account: account() })} />);
+    f.setTicker({ last: 100 });
+    await ready();
+    type('99', 'price');
+    type('0.1');
+    fireEvent.click(side('buy'));
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Post only'));
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeNull();
+    fireEvent.click(side('buy'));
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeTruthy();
+    setAccount('a2');
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeNull();
+    expect(placed(query)).toEqual([]);
+  });
+
+  it('keeps Buy and Sell off while the trading rules fail, and retries', async () => {
+    const { query, setInfo } = setup({ info: new Error('boom') });
+    await ready();
+    expect(screen.getByText(/Trading rules did not load: boom/)).toBeTruthy();
+    expect(side('buy').disabled).toBe(true);
+    setInfo(SPOT);
+    fireEvent.click(screen.getByText('Retry'));
+    await ready();
+    expect(query.mock.calls.filter(([n]) => n === 'market.info')).toHaveLength(2);
+    expect(side('buy').disabled).toBe(false);
+  });
+
+  it('clears the entry and says so when the group moves to another instrument', async () => {
+    const f = fakeData();
+    const query = vi.fn(async (name: string, input: Record<string, unknown>) => (name === 'market.info' ? { ...SPOT, symbol: input.symbol, base: String(input.symbol).split('/')[0] } : null));
+    const { env } = envFor('orderForm', {}, f.data, { bus: { query } as never, group: { account: 'a1' } });
+    const [pair, setPair] = createSignal('BTC/USDT');
+    render(() => {
+      const instrument = createMemo(() => ({ exchange: 'binance', market: 'spot' as never, symbol: pair() }));
+      return <OrderForm {...env} group={() => ({ ...env.group()!, trading_pair: pair() })} instrument={instrument} />;
+    });
+    await ready();
+    type('0.5');
+    setPair('ETH/USDT');
+    await ready();
+    expect(screen.getByText('Instrument changed from BTC/USDT to ETH/USDT. Amount and price were cleared.')).toBeTruthy();
+    expect(field('amount').value).toBe('');
+    expect(side('buy').textContent).toBe('Buy ETH');
+  });
+});
+
+describe('Place Order settings', () => {
+  it('saves the defaults in the widget config', async () => {
+    const f = fakeData();
+    const { env, writes } = envFor('orderForm', {}, f.data);
+    render(() => <OrderFormSettings {...env} />);
+    flush();
+    const select = screen.getByLabelText('Order type the form opens on') as HTMLSelectElement;
+    select.selectedIndex = 1;
+    fireEvent.change(select);
+    fireEvent.click(screen.getByRole('switch', { name: 'Confirm before sending' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Post only' }));
+    flush();
+    expect(writes).toEqual([{ defaultType: 'limit' }, { confirm: true }, { postOnly: true }]);
+  });
+});
