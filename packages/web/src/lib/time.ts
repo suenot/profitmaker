@@ -46,6 +46,25 @@ export function tzOffsetHours(tz: string, at: Date = new Date()): number {
   return m ? Number(m[1]) : 0;
 }
 
+const p2 = (n: number) => String(n).padStart(2, '0');
+
+/** A Date whose UTC fields read the wall clock of a time zone choice at that moment. */
+function wallClock(tsUs: number, tz: string): Date {
+  const ms = Math.floor(tsUs / US_PER_MS);
+  return new Date(ms + tzOffsetHours(tz, new Date(ms)) * 3_600_000);
+}
+
+/** HH:MM of a timestamp in a time zone. */
+export function formatHourMinute(tsUs: number, tz: string): string {
+  const d = wallClock(tsUs, tz);
+  return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+}
+
+/** The day of a timestamp in a time zone: Dec 26, 2026. */
+export function formatDay(tsUs: number, tz: string): string {
+  return wallClock(tsUs, tz).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /**
  * Wall time of a timestamp in a time zone: HH:MM:SS with the fraction the
  * source measured: six digits for µs, three for ms, none when asked. A time
@@ -54,9 +73,7 @@ export function tzOffsetHours(tz: string, at: Date = new Date()): number {
 export function formatClock(tsUs: number, opts: { tz?: string; precision?: 'us' | 'ms' | 's'; unit?: TimeUnit } = {}): string {
   const precision = opts.precision ?? 'us';
   const shownUs = precision === 'us' && opts.unit !== 'ms';
-  const ms = Math.floor(tsUs / US_PER_MS);
-  const shifted = new Date(ms + tzOffsetHours(opts.tz ?? 'utc', new Date(ms)) * 3_600_000);
-  const p2 = (n: number) => String(n).padStart(2, '0');
+  const shifted = wallClock(tsUs, opts.tz ?? 'utc');
   const hms = `${p2(shifted.getUTCHours())}:${p2(shifted.getUTCMinutes())}:${p2(shifted.getUTCSeconds())}`;
   if (precision === 's') return hms;
   const subUs = ((tsUs % 1_000_000) + 1_000_000) % 1_000_000;

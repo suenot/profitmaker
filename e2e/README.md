@@ -90,13 +90,15 @@ already, while a change of which window covers which still fails.
   geometry values named there are reported, not failed.
 - Content that differs on purpose inside a shot carries
   `data-pm-differs="<id>"` (the chart canvas, drawn in the theme's colors:
-  `chart-canvas`). Its box is painted over like a pending one, but only when
+  `chart-canvas`; the signed values of Futures Stats, in the price colors:
+  `price-colors`). Its box is painted over like a pending one, but only when
   `regions` in `e2e/web-differences.json` documents the id; an undocumented
   id is compared and named in the report.
-- As of 3.28.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
+- As of 3.29.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
   `collapse`, `rename`, `groups`, `settings` and `context-menu`. In
-  `widgets` the Chart, Order Book and Trades are ported (Trades with a
-  documented difference, the chart canvas as a documented region); only Place Order still differs: its placeholder body does not
+  `widgets` the Chart, Order Book, Trades and Futures Stats are ported
+  (Trades with a documented difference, the chart canvas and the signed
+  values of Futures Stats as documented regions); only Place Order still differs: its placeholder body does not
   ask for an instrument, so the scenario does not pick one and the title stays
   (until Place Order is ported, Phase 4 batch B).
 
