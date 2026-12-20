@@ -22,7 +22,7 @@ The window rules live in `@profitmaker/wm-core` (table tests) and in the E2E sce
 | Collapse to 200×40 in the bottom strip, restore, maximize (z-index 10001) | wm-core tests, `collapse` on both clients | Solid (3.25.0) |
 | Rename on double click: Enter or blur saves, empty resets, Esc cancels | `rename` on both clients (with the reload from the server) | Solid (3.25.0) |
 | Group colors and the group selector in the header; the group menu and the instrument picker | `groups` on both clients, `instruments.test.ts`, `headerMenus.test.tsx` | Solid (3.26.0), with fixes 2 and 8 below |
-| Settings drawer per widget | `settings` | React (the settings button in 3.25.0; the drawer comes with the widgets, Phase 4) |
+| Settings drawer per widget | `settings`; `bodies.test.tsx` | Solid (3.27.0) for the ported widgets; a widget not ported yet opens the drawer with its content marked pending |
 | Context menu on right click, on the work area and on a widget | `context-menu` on both clients | Solid (3.25.0); the menu fits the window (row 6 below) |
 | Bring to front = max z-index + 1 | wm-core tests, z compared as stacking order in E2E | Changed (3.21.0): a widget already on top keeps its z-index, so a click on it writes nothing |
 | Error boundary per widget; a placeholder for an unknown type | `WidgetFrame.test.tsx` | Solid (3.25.0) |
@@ -37,8 +37,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Type | Title | Category | Default size | Group selector | Settings | Header actions | Shot | Notes | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `chart` | Chart | public | 650×330 | yes | yes | no | widgets/chart.png |  | React |
-| `orderbook` | Order Book | public | 500×650 | yes | yes | yes | widgets/orderbook.png |  | React |
-| `trades` | Trades | public | 600×550 | yes | yes | no | widgets/trades.png |  | React |
+| `orderbook` | Order Book | public | 500×650 | yes | yes | yes | widgets/orderbook.png | depth chart in SVG (React: recharts); fixes 9, 11, 12, 13 and 14 | Solid (3.27.0) |
+| `trades` | Trades | public | 600×550 | yes | yes | no | widgets/trades.png | fixes 9, 10 and 11 | Changed (3.27.0) |
 | `footprint` | Footprint | public | 820×560 | yes | no | no | widgets/footprint.png |  | React |
 | `heatmap` | Heatmap | public | 760×520 | yes | no | no | widgets/heatmap.png |  | React |
 | `assetfeedMentions` | AssetFeed Mentions | public | 420×300 | yes | no | no | widgets/assetfeedMentions.png |  | React |
@@ -62,7 +62,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `markets` | Markets Diagnostic | diagnostics | 500×450 | no | no | no | — | dev builds only | React |
 | `pairs` | Pairs Diagnostic | diagnostics | 650×550 | no | no | no | — | dev builds only | React |
 | `dataProviderDebug` | Data Provider Debug | diagnostics | 700×500 | no | no | no | — | dev builds only | React |
-| `orderBook` | Order Book | system | 500×650 | yes | yes | yes | — | legacy camelCase alias of `orderbook`, registered after the built-ins, not in the add menu | React |
+| `orderBook` | Order Book | system | 500×650 | yes | yes | yes | — | legacy camelCase alias of `orderbook`, registered after the built-ins, not in the add menu | Solid (3.27.0): the same module |
 
 ## Shell
 
@@ -83,8 +83,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Widget | Settings | Status |
 |---|---|---|
 | Chart | Exchange, market, symbol, timeframe; data connection and its status; indicators: SMA 20, EMA 50, Bollinger 20/2, RSI 14, MACD 12/26/9 (`chart-indicators-store`) | React |
-| Order Book | Data connection; depth; minimum price decimals; volume decimals; cumulative volume; style: rows, row height | React |
-| Trades | Aggregate trades; show table header; show statistics; highlight large trades and the threshold (quote value); sound on large trades; merge same price; trades limit; data connection; filters: side, min and max price, min and max volume; sort by; auto-scroll to new trades; style: rows, row height | React |
+| Order Book | Data connection; depth; minimum price decimals; volume decimals; cumulative volume; style: rows, row height | Changed (3.27.0): kept in the widget config (fix 9); the data block shows instrument, method and provider instead of Connect/Disconnect, since the subscription follows the widget |
+| Trades | Aggregate trades; show table header; show statistics; highlight large trades and the threshold (quote value); sound on large trades; merge same price; trades limit; data connection; filters: side, min and max price, min and max volume; sort by; auto-scroll to new trades; style: rows, row height | Changed (3.27.0): kept in the widget config (fix 9); no aggregation switch (the server decides raw or aggregated prints) and no Connect/Disconnect (the subscription follows the widget) |
 | User Balances | Group by account; display type (table or pie); show total; hide small amounts and the threshold in USD | React |
 | User Trading Data | Account (data source); show zero positions; show closed orders; trades limit; active tab | React |
 | Place Order | Default order type; time in force; confirm before submit; post only; reduce only | React |
@@ -173,6 +173,12 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 6 | The add menu runs past the bottom of the window and scrolls the page up by 1 px; opened near the bottom-right corner it ends 391 px below the window. | The menu fits the window and scrolls. | `e2e/web-differences.json` (`context-menu`) | Changed (3.23.0) |
 | 7 | Collapsing a maximized widget keeps it maximized: an empty frame without a restore button covers the dashboard until the widget is expanded and restored. | Collapsing leaves full screen first. | `WidgetFrame.test.tsx`, "collapsing a maximized widget leaves full screen" | Changed (3.25.0) |
 | 8 | The instrument picker takes the exchange's market types and the symbols of each from the data provider; on the demo data the spot list holds the perpetual (BTC/USDT:USDT) and dated futures symbols too, so they show and can be picked as market spot. | The picker reads the symbols of spot, margin and futures from API v2, each under its own market. | `instruments.test.ts`, E2E `groups` (`e2e/web-differences.json`) | Changed (3.26.0) |
+| 9 | The Order Book and Trades settings live in memory (`orderBookWidgetStore`, `tradesWidgetStore`): they reset on reload and do not reach other tabs or MCP. | Settings live in the widget's `config`, saved on the server and synced like any widget change. | `bodies.test.tsx` (the header select and the Book/Depth switch write the config) | Changed (3.27.0) |
+| 10 | The trade tape prints sizes with two decimals, so a size under 0.005 shows as 0.00, and times in the browser's 12-hour local time with whole seconds, whatever the terminal's time zone. | Sizes keep two significant digits under 1 (0.0026, 0.00028); times follow the terminal's zone and show the precision the source measured (ms on the demo). | `widgets.test.ts`, `bodies.test.tsx`; E2E `widgets/trades.png` (`e2e/web-differences.json`) | Changed (3.27.0) |
+| 11 | The classic book and tape always draw buys and bids green, sells and asks red: the "Red up" and colorblind price colors do not reach them. | The classic look follows the price colors setting; with the default it draws the same colors. | `styles.css` (`[data-price]` rules); E2E `widgets/orderbook.png` unchanged | Changed (3.27.0) |
+| 12 | The order book takes its price decimals from the smallest gap between levels without rounding it: 88393.33 − 88393.32 is 0.0099999999948 in floating point, which asks for a third decimal (88393.330). | The gap is rounded to 8 significant digits first. | `widgets.test.ts`, "keeps small prices and adjacent levels distinct" | Changed (3.27.0) |
+| 13 | The depth chart's amount axis strips trailing zeros from whole numbers too: 120 is printed as 12. | Only zeros after the decimal point go. | `widgets.test.ts`, "keeps integer zeros in compact amounts" | Changed (3.27.0) |
+| 14 | An order book whose group names no instrument shows binance BTC/USDT anyway. | It asks for an instrument, like the trade tape. | `bodies.test.tsx`, "asks for an instrument when the group has none" | Changed (3.27.0) |
 
 ## Third-party modules
 

@@ -88,9 +88,12 @@ already, while a change of which window covers which still fails.
 - `e2e/web-differences.json` lists the deliberate differences (each with a
   row in `docs/port-solid/parity.md` and a CHANGELOG line): the shots and
   geometry values named there are reported, not failed.
-- As of 3.26.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
-  `collapse`, `rename`, `groups` and `context-menu`. `settings` and `widgets`
-  need the widgets (Phase 4).
+- As of 3.27.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
+  `collapse`, `rename`, `groups`, `settings` and `context-menu`. In
+  `widgets` the Order Book and Trades are ported (Trades with a documented
+  difference); only Place Order still differs: its placeholder body does not
+  ask for an instrument, so the scenario does not pick one and the title stays
+  (until Place Order is ported, Phase 4 batch B).
 
 ## Updating the reference
 

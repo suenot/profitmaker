@@ -1,0 +1,35 @@
+import { lazy, type Component } from 'solid-js';
+import { ALIASES } from './catalog';
+import type { WidgetEnv } from './env';
+import { OrderBookHeaderActions } from './orderbook/HeaderActions';
+
+/** A ported widget: its body, its settings panel and extra header buttons. */
+export interface WidgetModule {
+  Body: Component<WidgetEnv>;
+  Settings?: Component<WidgetEnv>;
+  HeaderActions?: Component<WidgetEnv>;
+}
+
+/**
+ * The widgets ported so far. Bodies and settings load on first use, one build
+ * chunk each; header actions are a few buttons and come with the shell.
+ * A catalog type without an entry here is still a placeholder (Phase 4).
+ */
+const MODULES: Readonly<Record<string, WidgetModule>> = {
+  orderbook: {
+    Body: lazy(() => import('./orderbook/OrderBook')),
+    Settings: lazy(() => import('./orderbook/OrderBookSettings')),
+    HeaderActions: OrderBookHeaderActions,
+  },
+  trades: {
+    Body: lazy(() => import('./trades/Trades')),
+    Settings: lazy(() => import('./trades/TradesSettings')),
+  },
+};
+
+export function widgetModule(type: string): WidgetModule | undefined {
+  return MODULES[ALIASES[type] ?? type];
+}
+
+/** Types with a ported body (tests, diagnostics). */
+export const PORTED_TYPES: readonly string[] = Object.keys(MODULES);

@@ -6,6 +6,26 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.27.0] - 2026-12-20
+
+### Added
+- SolidJS client, Phase 4 begins (#235): widget bodies load on first use, one build chunk per widget; a widget's settings live in its `config` (saved on the server, live in other tabs and for MCP `set_widget_settings`) and open in the settings drawer; books and tapes take their look (classic rows, depth bars or ladder; row height) from the terminal theme, with a per-widget override.
+- Order Book in the SolidJS client: asks above the spread and bids below, total or cumulative column, price grouping by the instrument's tick, the depth chart view (SVG) and the Book/Depth switch in the header. E2E `widgets/orderbook.png` matches the React reference.
+- Trades in the SolidJS client: the public tape with filters, sort, merge of prints that follow each other at one price and side, a row cap, large prints emphasized (and a blip for a large print that just arrived, when asked), auto-scroll, optional header and statistics. Only the visible rows are drawn.
+- E2E `settings` passes on the SolidJS client: the drawer matches the React one; the content of widgets not ported yet is painted over on both sides.
+
+### Changed
+- Order Book and Trades settings are kept: they live in the widget config instead of memory, where the React client lost them on reload (parity fix 9).
+- The trade tape shows times in the terminal's time zone with the precision the source measured, and sizes with two significant digits under 1; the React tape showed the browser's 12-hour local time and printed sizes under 0.005 as 0.00 (parity fix 10).
+- The classic order book and tape follow the price colors setting ("Red up", colorblind); with the default setting they draw the same colors as before (parity fix 11).
+- An order book whose group names no instrument asks for one; the React book showed binance BTC/USDT anyway (parity fix 14).
+- The settings drawers say where the data comes from (instrument, stream or REST, provider) instead of a Connect button: the subscription opens and closes with the widget.
+
+### Fixed
+- Order book prices no longer gain a third decimal from floating point noise in the gap between two levels (88393.330; parity fix 12).
+- The depth chart's amount axis prints 120 as 120, not 12 (parity fix 13).
+- Two widget settings changed in a row both stay: an older server answer no longer puts back the first config while the second is on its way (the bus keeps the config this page wrote until the server answers it, as it already did for frames).
+
 ## [3.26.0] - 2026-12-20
 
 ### Added

@@ -6,7 +6,7 @@ import { needsReload } from '../server/runtime';
 import type { Stream } from '../server/stream';
 import type { Sessions } from '../session/sessions';
 import type { Sso } from '../session/sso';
-import { createAppearance } from '../shell/appearanceState';
+import { createAppearance, TERMINAL_THEMES } from '../shell/appearanceState';
 import { BackendGate } from '../shell/BackendGate';
 import { createServerHealth } from '../shell/health';
 import { CookieNotice, RightClickHint } from '../shell/hints';
@@ -19,6 +19,7 @@ import { TabNavigation } from '../shell/TabNavigation';
 import { Terminal } from '../shell/Terminal';
 import type { AppState } from '../state';
 import type { Bus } from '../sync/bus';
+import { themeLook } from '../widgets/look';
 
 export interface AppProps {
   app: AppState;
@@ -58,7 +59,8 @@ export function App(props: AppProps) {
           prefs={stores.prefs}
           health={health}
           offWidgets={offWidgets}
-          onWidgetSettings={(w) => stores.notifications.add({ type: 'info', title: `${w.user_title || w.default_title}: settings`, message: 'Widget settings come with the widget itself (Phase 4 of the port).' })}
+          data={props.data}
+          look={() => themeLook(TERMINAL_THEMES.find((t) => t.id === appearance.active().id))}
           header={
             <TabNavigation
               workspace={stores.workspace}

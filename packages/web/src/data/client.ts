@@ -77,6 +77,8 @@ export interface MarketHandle {
   bookRaw: () => { bids: readonly BookLevel[]; asks: readonly BookLevel[] };
   /** Oldest first, a copy made at most once per version. */
   trades: Accessor<Trade[]>;
+  /** How precisely the source measured this trade's time (a batch says it; providers can differ). */
+  tradePrecision: (t: Trade) => TsPrecision | undefined;
   /** Oldest first; the last one may still be open. */
   candles: Accessor<Candle[]>;
   release(): void;
@@ -171,6 +173,11 @@ export function createDataClient(opts: DataClientOptions) {
   const { stream, target } = opts;
   const frame = opts.frame ?? ((fn: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => fn()) : setTimeout(fn, 16)));
   const tradesCapacity = opts.tradesCapacity ?? 1000;
+  /** The precision of each kept trade, by object: a batch says it, and a failover can change it. */
+  const tradePrecisions = new WeakMap<Trade, TsPrecision>();
+  const markPrecision = (trades: readonly Trade[], p: TsPrecision) => {
+    for (const t of trades) tradePrecisions.set(t, p);
+  };
   const candlesMax = opts.candlesMax ?? 2000;
   const history = opts.historyLimits ?? { candles: 500, trades: 100 };
 
@@ -275,7 +282,9 @@ export function createDataClient(opts: DataClientOptions) {
       }
       case 'trades': {
         const e = byTopic.get(m.topic);
-        if (e && e.ring.push(m.data.trades) > 0) touch(e);
+        if (!e) return;
+        markPrecision(m.data.trades, m.data.ts_precision);
+        if (e.ring.push(m.data.trades) > 0) touch(e);
         return;
       }
       case 'candles': {
@@ -358,6 +367,7 @@ export function createDataClient(opts: DataClientOptions) {
       }
       case 'trades': {
         const t = await request<Trades>(target, 'GET', '/api/v2/market/trades', undefined, { query: query(e, { limit: history.trades }) });
+        markPrecision(t.trades, t.ts_precision);
         e.ring.push(t.trades);
         break;
       }
@@ -497,6 +507,7 @@ export function createDataClient(opts: DataClientOptions) {
         return entry.cache.book;
       },
       bookRaw: () => ({ bids: entry.bids.levels, asks: entry.asks.levels }),
+      tradePrecision: (t) => tradePrecisions.get(t),
       trades: () => {
         const v = entry.get.version();
         if (entry.cache.tradesAt !== v) {

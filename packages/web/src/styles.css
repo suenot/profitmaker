@@ -212,3 +212,125 @@ html.light[data-grain='on'] body::after {
 .hide-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* ---- Books and tapes (widgets/orderbook, widgets/trades) --------------------
+   Bars, ladder and plain or tinted looks take the theme's book colors (the
+   catalog's --book-* and --row-font), falling back to the price colors. */
+:root {
+  --pm-row-font: var(--row-font, 0.75rem);
+  --pm-book-ask-text: var(--book-ask-text, var(--price-down));
+  --pm-book-bid-text: var(--book-bid-text, var(--price-up));
+  --pm-book-ask-bar: var(--book-ask, color-mix(in srgb, var(--price-down) 18%, transparent));
+  --pm-book-bid-bar: var(--book-bid, color-mix(in srgb, var(--price-up) 18%, transparent));
+  --pm-book-ask-zone: var(--book-ask, color-mix(in srgb, var(--price-down) 12%, transparent));
+  --pm-book-bid-zone: var(--book-bid, color-mix(in srgb, var(--price-up) 12%, transparent));
+  --pm-book-volume-bar: var(--book-volume, color-mix(in srgb, var(--muted) 35%, transparent));
+}
+
+/* The classic look keeps the React client's colors (Tailwind 3 green and red,
+   600 on light, 400 on dark) and follows the price colors setting, which the
+   React classic book and tape ignored. */
+:root {
+  --pm-up-text: #16a34a;
+  --pm-down-text: #dc2626;
+  --pm-up-row: rgb(240 253 244 / 0.2);
+  --pm-down-row: rgb(254 242 242 / 0.2);
+  --pm-up-row-hover: rgb(240 253 244 / 0.3);
+  --pm-down-row-hover: rgb(254 242 242 / 0.3);
+  --pm-up-edge: #22c55e;
+  --pm-down-edge: #ef4444;
+  --pm-tape-up: 134 61% 41%;
+  --pm-tape-down: 0 84% 60%;
+  --pm-tape-up-edge: hsl(134 61% 55%);
+  --pm-tape-down-edge: hsl(0 84% 65%);
+  --pm-tape-time: #4b5563;
+  --pm-tape-strong: #111827;
+  --pm-tape-head: #374151;
+  --pm-tape-muted: #4b5563;
+}
+.dark {
+  --pm-up-text: #4ade80;
+  --pm-down-text: #f87171;
+  --pm-up-row: rgb(20 83 45 / 0.2);
+  --pm-down-row: rgb(127 29 29 / 0.2);
+  --pm-up-row-hover: rgb(20 83 45 / 0.3);
+  --pm-down-row-hover: rgb(127 29 29 / 0.3);
+  --pm-up-edge: #4ade80;
+  --pm-down-edge: #f87171;
+  --pm-tape-time: #9ca3af;
+  --pm-tape-strong: #f3f4f6;
+  --pm-tape-head: #d1d5db;
+  --pm-tape-muted: #9ca3af;
+}
+[data-price='inverted'] {
+  --pm-up-text: #dc2626;
+  --pm-down-text: #16a34a;
+  --pm-up-row: rgb(254 242 242 / 0.2);
+  --pm-down-row: rgb(240 253 244 / 0.2);
+  --pm-up-row-hover: rgb(254 242 242 / 0.3);
+  --pm-down-row-hover: rgb(240 253 244 / 0.3);
+  --pm-up-edge: #ef4444;
+  --pm-down-edge: #22c55e;
+  --pm-tape-up: 0 84% 60%;
+  --pm-tape-down: 134 61% 41%;
+  --pm-tape-up-edge: hsl(0 84% 65%);
+  --pm-tape-down-edge: hsl(134 61% 55%);
+}
+.dark[data-price='inverted'] {
+  --pm-up-text: #f87171;
+  --pm-down-text: #4ade80;
+  --pm-up-row: rgb(127 29 29 / 0.2);
+  --pm-down-row: rgb(20 83 45 / 0.2);
+  --pm-up-row-hover: rgb(127 29 29 / 0.3);
+  --pm-down-row-hover: rgb(20 83 45 / 0.3);
+  --pm-up-edge: #f87171;
+  --pm-down-edge: #4ade80;
+}
+[data-price='colorblind'] {
+  --pm-up-text: var(--price-up);
+  --pm-down-text: var(--price-down);
+  --pm-up-row: color-mix(in srgb, var(--price-up) 20%, transparent);
+  --pm-down-row: color-mix(in srgb, var(--price-down) 20%, transparent);
+  --pm-up-row-hover: color-mix(in srgb, var(--price-up) 30%, transparent);
+  --pm-down-row-hover: color-mix(in srgb, var(--price-down) 30%, transparent);
+  --pm-up-edge: var(--price-up);
+  --pm-down-edge: var(--price-down);
+  --pm-tape-up: 211 90% 56%;
+  --pm-tape-down: 30 95% 55%;
+  --pm-tape-up-edge: var(--price-up);
+  --pm-tape-down-edge: var(--price-down);
+}
+.light[data-price='colorblind'] {
+  --pm-tape-up: 214 85% 44%;
+  --pm-tape-down: 26 95% 42%;
+}
+.pm-up-text { color: var(--pm-up-text); }
+.pm-down-text { color: var(--pm-down-text); }
+.pm-tape-time { color: var(--pm-tape-time); }
+.pm-tape-strong { color: var(--pm-tape-strong); }
+.pm-tape-head { color: var(--pm-tape-head); }
+.pm-tape-muted { color: var(--pm-tape-muted); }
+.pm-book-row.is-ask { background-color: var(--pm-down-row); border-color: var(--pm-down-edge); }
+.pm-book-row.is-ask:hover { background-color: var(--pm-down-row-hover); }
+.pm-book-row.is-ask .pm-book-price { color: var(--pm-down-text); }
+.pm-book-row.is-bid { background-color: var(--pm-up-row); border-color: var(--pm-up-edge); }
+.pm-book-row.is-bid:hover { background-color: var(--pm-up-row-hover); }
+.pm-book-row.is-bid .pm-book-price { color: var(--pm-up-text); }
+
+/* The settings drawer slides in from the right (React: the Radix sheet). */
+@keyframes pm-drawer-in {
+  from { transform: translateX(100%); }
+}
+@keyframes pm-drawer-out {
+  to { transform: translateX(100%); }
+}
+@keyframes pm-overlay-in {
+  from { opacity: 0; }
+}
+@keyframes pm-overlay-out {
+  to { opacity: 0; }
+}
+.pm-drawer[data-expanded] { animation: pm-drawer-in 500ms ease-in-out; }
+.pm-drawer[data-closed] { animation: pm-drawer-out 300ms ease-in-out; }
+.pm-drawer-overlay[data-expanded] { animation: pm-overlay-in 500ms ease-in-out; }
+.pm-drawer-overlay[data-closed] { animation: pm-overlay-out 300ms ease-in-out; }

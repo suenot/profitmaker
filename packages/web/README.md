@@ -35,10 +35,25 @@ A browser with no saved dashboards or groups starts with the React client's defa
 - The title hides when the widget's group has an account, exchange, market and pair. Header buttons: group selector, instrument, settings, collapse, maximize, close. A click raises the widget; right click opens the add-widget menu.
 - The group selector opens the group menu (`windows/GroupMenu.tsx`): pick a group, clear a configured one; accounts show by name. The instrument button opens the picker (`windows/InstrumentPicker.tsx`, rules in `windows/instruments.ts`): the symbols of spot, margin and futures of the user's account exchanges, the group's exchange and public exchanges a query names, from API v2 (`market.exchanges`, `market.symbols`), loaded once per page; the choice goes to the widget's group. The user's accounts come from `accounts.list` when the stream signs in (`bus.accounts()`).
 - Each body has its own error boundary; a type no build provides shows a placeholder with a remove button.
+- The settings button opens the settings drawer (`widgets/SettingsDrawer.tsx`, loaded on the first open).
 
 Speed: `src/windows/pointer.ts` follows the pointer from its pointerdown (moves read on the window, the pointer captured on its first move, at most one update per animation frame). During a drag only the frame's `transform` changes; during a resize its rect. The store, and through the bus the server, get the frame once, when the pointer goes up, and the body does not re-render. The backdrop blur is off while a window moves. `bun run e2e -- perf` measures it against the React client (`docs/port-solid/perf.md`).
 
 Themes come from the themes catalog (themes.marketmaker.cc, kind `terminal`): `vite/themesPlugin.ts` reads it at build time and bundles the terminal themes, so the page paints without a request to another origin and works offline in the local install. `src/styles.css` maps the catalog variables to the Tailwind tokens (`terminal-*`, `brand`), and the viewer's choices (accent, price colors, corners, font, size, texture) are data attributes on `<html>`.
+
+## Widgets
+
+`src/widgets/catalog.ts` lists the built-in types (the add menu, the Module Store); `src/widgets/registry.ts` holds the ported ones. A ported widget has a body, optionally a settings panel and header buttons; body and settings load on first use, one build chunk each. A type that is not ported yet draws a placeholder marked `data-pm-pending` (Phase 4 ports the rest).
+
+- A body gets a `WidgetEnv` (`widgets/env.ts`): the widget, its group (its own, else the selected one, else the transparent one), the group's instrument (a memo that changes only when exchange, market or pair do), the theme's look, the DataClient, the bus, the prefs and `setConfig`.
+- Settings live in the widget's `config` (contract `Widget.config`), so they are saved on the server and reach other tabs and MCP (`set_widget_settings`) like any widget change. Each widget reads its config field by field over its defaults (`widgets/config.ts`); an unknown or foreign value falls back to the default.
+- `useMarketHandle` (`widgets/market.ts`) takes a DataClient handle for the instrument and releases it when the instrument changes or the widget closes.
+- The look of books and tapes (classic rows, depth bars or ladder; soft tint, coloured text or tinted rows; row height) comes from the terminal theme (`terminal.style` of the catalog); a widget can override it in its Style settings. The classic look keeps the React colors and follows the price colors setting.
+
+Ported (3.27.0):
+
+- **Order Book** (`widgets/orderbook`): asks above the spread, bids below; total or cumulative column; price grouping by the instrument tick read off the book (it only shrinks); a depth chart view in SVG; the Book/Depth switch in the header. Rows are positional, so a new book updates them in place.
+- **Trades** (`widgets/trades`): the public tape, newest first; filters, sort, merge of consecutive prints at one price and side, a cap; large prints emphasized and, when asked, a blip; auto-scroll; header and statistics on request. Only the visible rows are in the DOM. Times follow the terminal's zone and show the precision the source measured (per trade); prices print with the digits they carry, sizes keep two significant digits under 1. A blip sounds for a large print that just arrived, never for the ones on screen when the tape opened or the sound was switched on.
 
 ## Live sync
 
@@ -56,7 +71,7 @@ Sign-ins (`src/session`) are the React client's: several identities, one active,
 
 `src/data/client.ts` serves the widgets; it talks only to the server, which picks the providers.
 
-- `data.market({ exchange, market, symbol, type, timeframe? })` returns a handle with accessors (`ticker`, `book`, `trades`, `candles`, `status`, `provider`, `isFallback`); call `release()` when done. One entry per key is shared and counted; the last release unsubscribes.
+- `data.market({ exchange, market, symbol, type, timeframe? })` returns a handle with accessors (`ticker`, `book`, `trades`, `tradesPrecision`, `candles`, `status`, `provider`, `transport`, `isFallback`); call `release()` when done. One entry per key is shared and counted; the last release unsubscribes.
 - Messages change raw data in place (sorted book sides, a ring of trades, merged candles); `version` moves at most once per animation frame. `book()`, `trades()` and `candles()` copy at most once per version; `bookRaw()` gives the live sides for a widget that draws them itself.
 - Book deltas are checked by `seq`; a gap asks for a fresh snapshot.
 - When the stream is down past its quick retries (1, 2, 4 s), entries poll REST v2 at the intervals of the `connection` document and say `isFallback`; the stream retries every 60 s and every entry subscribes again when it is back. Trade and candle history comes over REST when an entry starts.
