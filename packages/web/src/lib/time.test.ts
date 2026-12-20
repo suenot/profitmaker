@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, formatDurationUs, tzOffsetHours, usFromLegacyTime, usFromMs } from './time';
+import { formatClock, formatDay, formatDurationUs, formatHourMinute, tzOffsetHours, usFromLegacyTime, usFromMs } from './time';
 
 describe('time', () => {
   const ts = Date.UTC(2026, 11, 19, 10, 5, 7, 123) * 1000 + 456; // .123456
@@ -22,6 +22,15 @@ describe('time', () => {
     expect(formatDurationUs(12345, 'us')).toBe('12,345 µs');
     expect(formatDurationUs(12345, 'ms')).toBe('12.3 ms');
     expect(formatDurationUs(250_000, 'ms')).toBe('250 ms');
+  });
+
+  it('gives the hour, minute and day in the terminal zone', () => {
+    const late = Date.UTC(2026, 11, 26, 22, 30) * 1000;
+    expect(formatHourMinute(late, 'utc')).toBe('22:30');
+    expect(formatHourMinute(late, 'utc+3')).toBe('01:30');
+    expect(formatDay(late, 'utc')).toBe('Dec 26, 2026');
+    expect(formatDay(late, 'utc+3')).toBe('Dec 27, 2026');
+    expect(formatDay(late, 'utc-8')).toBe('Dec 26, 2026');
   });
 
   it('reads legacy times as whole ms', () => {

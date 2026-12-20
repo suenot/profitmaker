@@ -42,7 +42,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `footprint` | Footprint | public | 820×560 | yes | no | no | widgets/footprint.png |  | React |
 | `heatmap` | Heatmap | public | 760×520 | yes | no | no | widgets/heatmap.png |  | React |
 | `assetfeedMentions` | AssetFeed Mentions | public | 420×300 | yes | no | no | widgets/assetfeedMentions.png |  | React |
-| `futuresStats` | Futures Stats | public | 440×400 | yes | no | no | widgets/futuresStats.png |  | React |
+| `futuresStats` | Futures Stats | public | 440×400 | yes | no | no | widgets/futuresStats.png | read through the `market.futuresStats` command every 15 s, as in React; fixes 18 and 19 | Changed (3.29.0) |
 | `userBalances` | User Balances | private | 700×600 | no | yes | yes | widgets/userBalances.png |  | React |
 | `userTradingData` | User Trading Data | private | 800×650 | no | yes | yes | widgets/userTradingData.png |  | React |
 | `dom` | DOM Ladder | private | 560×700 | yes | yes | no | widgets/dom.png |  | React |
@@ -58,9 +58,9 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `custom` | Custom | system | 800×350 | no | no | no | — | alias of portfolio, hidden from Module Store | React |
 | `system.moduleStore` | Module Store | system | 700×550 | no | no | no | widgets/system-moduleStore.png | locked: cannot be switched off | React |
 | `system.docs` | API & Agents | system | 760×600 | no | no | no | widgets/system-docs.png |  | React |
-| `exchanges` | Exchanges Diagnostic | diagnostics | 600×500 | no | no | no | — | dev builds only | React |
-| `markets` | Markets Diagnostic | diagnostics | 500×450 | no | no | no | — | dev builds only | React |
-| `pairs` | Pairs Diagnostic | diagnostics | 650×550 | no | no | no | — | dev builds only | React |
+| `exchanges` | Exchanges Diagnostic | diagnostics | 600×500 | no | no | no | — | dev builds only; the server's providers (`providers.list`) and exchanges (`market.exchanges`); fix 20 | Changed (3.29.0) |
+| `markets` | Markets Diagnostic | diagnostics | 500×450 | no | no | no | — | dev builds only; the markets of the providers serving the exchange; fix 20 | Changed (3.29.0) |
+| `pairs` | Pairs Diagnostic | diagnostics | 650×550 | no | no | no | — | dev builds only; symbols through `market.symbols`; fixes 20 and 21 | Changed (3.29.0) |
 | `dataProviderDebug` | Data Provider Debug | diagnostics | 700×500 | no | no | no | — | dev builds only | React |
 | `orderBook` | Order Book | system | 500×650 | yes | yes | yes | — | legacy camelCase alias of `orderbook`, registered after the built-ins, not in the add menu | Solid (3.27.0): the same module |
 
@@ -181,6 +181,10 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 14 | An order book whose group names no instrument shows binance BTC/USDT anyway. | It asks for an instrument, like the trade tape. | `bodies.test.tsx`, "asks for an instrument when the group has none" | Changed (3.27.0) |
 | 15 | The chart ignores the terminal theme and the price colors setting: a black background and fixed green and red candles on every theme, with "Red up" and the colorblind colors too. | The chart takes its background, grid, text and candle colors from the theme and the price colors setting, and redraws when they change. | E2E: with the React colors the NightVision chart matched `widgets/chart.png` and `default/dashboard.png` pixel for pixel; with the theme colors its box is the documented region `chart-canvas` of `e2e/web-differences.json` | Changed (3.28.0) |
 | 16 | The chart timeframe lives in memory and resets to 1h on reload; the indicators live in this browser's localStorage only. | Timeframe, engine and indicators live in the widget's `config`; the indicators saved by the React client move into it with the dashboards. | `chartBody.test.tsx`, `legacy.test.ts` | Changed (3.28.0) |
+| 18 | Futures Stats colors its signed values (basis, funding rate, next rate, 24h change) with fixed green and red, ignoring the price colors setting ("Red up", colorblind). | They take the terminal's price colors. With the React colors the widget matched the React reference pixel for pixel in E2E; the signed values are a documented region (`price-colors`). | `futures/stats.test.ts`, "colors signs with the terminal price colors"; `futuresStats.test.tsx` | Changed (3.29.0) |
+| 19 | Futures Stats gives the next funding time and the expiry date in the browser's zone (and its 12-hour clock). | They follow the terminal's time zone, on a 24-hour clock. | `futuresStats.test.tsx`, "shows expiry in the terminal zone…" and "gives the next funding time in the terminal zone…"; `time.test.ts` | Changed (3.29.0) |
+| 20 | The Exchanges diagnostic shows a fixed list of six exchanges for a provider that serves any exchange; Markets and Pairs then offer a fixed list of 16, and the markets of some provider types are invented in the client. | The lists come from the server: its providers (`providers.list`), the exchanges it serves (`market.exchanges`), the markets of the providers serving an exchange, the symbols of a market (`market.symbols`). | `diagnostics.test.tsx` | Changed (3.29.0) |
+| 21 | Pairs has no guard against a slow answer: after a quick switch of market or exchange, the pairs of the previous one can replace the list. | Only the newest load writes the list (as Markets does since #117). | `diagnostics.test.tsx`, "keeps the pairs of the market picked last when an older answer comes late" (fails without the guard) | Changed (3.29.0) |
 | 17 | The chart's time axis is always UTC, whatever the terminal's time zone. | The time axis follows the terminal's time zone (one offset for the whole chart). | `chartBody.test.tsx` (the engine gets `prefs.tz`) | Changed (3.28.0) |
 
 ## Third-party modules

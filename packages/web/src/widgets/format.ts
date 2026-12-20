@@ -20,6 +20,20 @@ export function adaptivePriceDecimals(prices: readonly number[], minimumDecimals
   return Math.min(maximum, Math.max(minimum, magnitude, gapDecimals));
 }
 
+const priceFormats = [
+  [1000, new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })],
+  [1, new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })],
+  [0.01, new Intl.NumberFormat('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 6 })],
+  [0, new Intl.NumberFormat('en-US', { minimumFractionDigits: 6, maximumFractionDigits: 8 })],
+] as const;
+
+/** A price with grouping and decimals by its size (React: formatPrice): 88,379.32, 1.2345, 0.012345. */
+export function formatPrice(price: number): string {
+  if (price === 0) return '0.00';
+  const f = priceFormats.find(([from]) => price >= from) ?? priceFormats[3];
+  return f[1].format(price);
+}
+
 /** 1.23K, 4.56M, or two decimals below a thousand. */
 export function formatCompact(value: number): string {
   if (value >= 1_000_000) return (value / 1_000_000).toFixed(2) + 'M';

@@ -6,6 +6,21 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.29.0] - 2026-12-20
+
+### Added
+- Futures Stats in the SolidJS client (#239): mark and index price with the basis, the funding rate with its yearly rate, the countdown to the next funding, open interest and 24h volume of the pair's perpetual or dated future, read through the `market.futuresStats` command every 15 s. With the React colors it matched the React reference pixel for pixel in E2E.
+- Exchanges, Markets and Pairs diagnostics in the SolidJS client (dev builds only, as in React): the server's providers, the exchanges it serves, their markets and symbols, with search over the pairs. A click writes the exchange, market or pair into the active group.
+- E2E: the signed values of Futures Stats are a documented region (`price-colors`), so the rest of its shot is still compared.
+
+### Changed
+- Futures Stats colors its signed values with the terminal's price colors, so "Red up" and the colorblind colors apply; the React widget used fixed green and red (parity fix 18).
+- Futures Stats gives the next funding time and the expiry date in the terminal's time zone on a 24-hour clock; the React widget used the browser's zone (parity fix 19).
+- The diagnostics list what the server serves; the React ones showed fixed lists of 6 or 16 exchanges for a provider of any exchange (parity fix 20).
+
+### Fixed
+- Pairs keeps the list of the market picked last when an older answer comes late (parity fix 21).
+
 ## [3.28.0] - 2026-12-20
 
 ### Added

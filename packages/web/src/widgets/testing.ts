@@ -68,7 +68,7 @@ const group: Group = {
   id: 'gT', name: 'Transparent', color: 'transparent', trading_pair: 'BTC/USDT', account: null, exchange: 'binance', market: 'spot', description: null, created_ts_us: T, updated_ts_us: T,
 };
 
-export function envFor(type: string, config: Record<string, unknown>, data: DataClient, opts: { instrument?: boolean } = {}) {
+export function envFor(type: string, config: Record<string, unknown>, data: DataClient, opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string } = {}) {
   const [cfg, setCfg] = createSignal(config);
   const writes: Record<string, unknown>[] = [];
   const widget = (): Widget => ({
@@ -82,8 +82,8 @@ export function envFor(type: string, config: Record<string, unknown>, data: Data
     instrument: () => (opts.instrument === false ? null : { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }),
     look: () => DEFAULT_LOOK,
     data,
-    bus: {} as Bus,
-    prefs: { state: { tz: 'utc', time_unit: 'us' } } as unknown as Prefs,
+    bus: (opts.bus ?? {}) as Bus,
+    prefs: { state: { tz: opts.tz ?? 'utc', time_unit: 'us' } } as unknown as Prefs,
     setConfig: (patch) => {
       writes.push(patch);
       setCfg((c) => ({ ...c, ...patch }));
