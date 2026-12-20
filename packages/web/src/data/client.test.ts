@@ -315,6 +315,34 @@ describe('data client', () => {
     }
   });
 
+  it('reads own fills from the session start, then only new ones, paging through a full page at once', async () => {
+    const calls: string[] = [];
+    const fill = (n: number) => ({ id: `f${n}`, exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', order_id: null, side: 'buy', price: 100, amount: 1, cost: 100, fee: null, taker_or_maker: null, ts_us: TS + n, ts_precision: 'ms' });
+    let fills = Array.from({ length: 1001 }, (_, n) => fill(n));
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = new URL(url);
+      calls.push(u.pathname + u.search);
+      const since = Number(u.searchParams.get('since_us'));
+      return Response.json({ account_id: 'a1', trades: fills.filter((f) => f.ts_us >= since).slice(0, Number(u.searchParams.get('limit'))) });
+    });
+    const { data } = setup();
+    const h = data.account({ account_id: 'a1', exchange: 'binance', market: 'spot', type: 'myTrades', symbol: 'BTC/USDT', since_us: TS });
+    await tick(20);
+    flush();
+    expect(calls[0]).toBe(`/api/v2/account/my-trades?account_id=a1&exchange=binance&market=spot&symbol=BTC%2FUSDT&since_us=${TS}&limit=1000`);
+    // A full page is followed at once by the next one, from the newest fill held.
+    expect(calls[1]).toContain(`since_us=${TS + 999}`);
+    expect(calls).toHaveLength(2);
+    expect(h.myTrades()?.trades).toHaveLength(1001);
+    fills = [...fills, fill(1001)];
+    h.refresh();
+    await tick(10);
+    flush();
+    expect(calls[2]).toContain(`since_us=${TS + 1000}`);
+    expect(h.myTrades()?.trades.slice(-2).map((f) => f.id)).toEqual(['f1000', 'f1001']);
+    h.release();
+  });
+
   it('polls own orders and positions of one symbol, and reads an account again on demand', async () => {
     const calls = restStub();
     const { data } = setup();

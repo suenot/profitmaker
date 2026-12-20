@@ -1,6 +1,6 @@
 // Test helpers for widget bodies: a DataClient that serves set data, and a WidgetEnv around one widget.
 import { createSignal } from 'solid-js';
-import type { BookLevel, Candle, Group, Order, Position, Trade, Widget } from '@profitmaker/types/contract';
+import type { BookLevel, Candle, Group, MyTrade, Order, Position, Trade, Widget } from '@profitmaker/types/contract';
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
@@ -21,6 +21,7 @@ export function fakeData() {
   let earlierCalls = 0;
   let orders: Order[] = [];
   let positions: Position[] = [];
+  let myTrades: MyTrade[] = [];
   const accountKeys: AccountKey[] = [];
   const refreshed: string[] = [];
   const keys: MarketKey[] = [];
@@ -61,6 +62,7 @@ export function fakeData() {
         balances: () => null,
         orders: () => (version(), { account_id: k.account_id, orders }),
         positions: () => (version(), { account_id: k.account_id, positions }),
+        myTrades: () => (version(), { account_id: k.account_id, trades: myTrades }),
         refresh: () => void refreshed.push(key),
         release: () => void released.push(key),
       } as unknown as AccountHandle;
@@ -79,6 +81,10 @@ export function fakeData() {
     },
     setPositions(p: Position[]) {
       positions = p;
+      setVersion((v) => v + 1);
+    },
+    setMyTrades(t: MyTrade[]) {
+      myTrades = t;
       setVersion((v) => v + 1);
     },
     setBook(b: { bids: BookLevel[]; asks: BookLevel[] }) {
