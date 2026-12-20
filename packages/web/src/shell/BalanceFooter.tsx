@@ -41,18 +41,27 @@ export function BalanceFooter(props: { portfolio: Portfolio; store?: SnapshotSto
     return who ? JSON.stringify([who, previousDayStartUs(nowUs(clockMs()))]) : '';
   });
   const [history, setHistory] = createSignal<{ key: string; rows: PortfolioSnapshot[] } | null>(null);
-  createEffect(historyKey, (key) => {
-    if (!key) return;
-    const [who, since] = JSON.parse(key) as [string, number];
-    let current = true;
-    store.list(who, since).then(
-      (rows) => current && setHistory({ key, rows }),
-      () => current && setHistory({ key, rows: [] }),
-    );
-    return () => {
-      current = false;
-    };
-  });
+  // A failed read is not an empty history: it stays unknown (no snapshot) and is read again a minute later.
+  const [historyTry, setHistoryTry] = createSignal(0);
+  createEffect(
+    () => [historyKey(), historyTry()] as const,
+    ([key]) => {
+      if (!key) return;
+      const [who, since] = JSON.parse(key) as [string, number];
+      let current = true;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      store.list(who, since).then(
+        (rows) => current && setHistory({ key, rows }),
+        () => {
+          if (current) retry = setTimeout(() => setHistoryTry((n) => n + 1), CLOCK_MS);
+        },
+      );
+      return () => {
+        current = false;
+        clearTimeout(retry);
+      };
+    },
+  );
   const snapshots = () => {
     const h = history();
     return h && h.key === historyKey() ? h.rows : null;
@@ -76,13 +85,13 @@ export function BalanceFooter(props: { portfolio: Portfolio; store?: SnapshotSto
     },
   );
 
-  // The hourly snapshot, once every wallet was read recently and every price taken
-  // (a price that failed would make a low baseline and a false gain later).
+  // The hourly snapshot, once every wallet was read recently and every price taken fresh
+  // (a price that failed or is stale would make a wrong baseline and a false change later).
   let writing = false;
   createEffect(
     () => {
       const t = total();
-      const ready = due() && !t.loading && t.failed === 0 && p.readyAt(Date.now(), BALANCE_MAX_AGE_MS);
+      const ready = due() && !t.loading && !t.stale && t.failed === 0 && p.readyAt(Date.now(), BALANCE_MAX_AGE_MS);
       return [ready, historyKey(), t.total] as const;
     },
     ([ready, key, sum]) => {
@@ -102,10 +111,12 @@ export function BalanceFooter(props: { portfolio: Portfolio; store?: SnapshotSto
   );
 
   const missing = () => p.missing().length;
-  // A change is shown only for a complete total: a partial one would read as a loss.
+  // A change is shown only for a complete valuation: every wallet read once, no price
+  // still loading or failed (a coin with no USD market stays out of both totals alike).
   const change = createMemo(() => {
     const list = snapshots();
-    return list && missing() === 0 ? todayChange(list, total().total, nowUs(clockMs())) : null;
+    const t = total();
+    return list && p.complete() && !t.loading && t.failed === 0 ? todayChange(list, t.total, nowUs(clockMs())) : null;
   });
   const notes = () =>
     [

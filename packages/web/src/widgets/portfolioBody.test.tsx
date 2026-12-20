@@ -156,6 +156,17 @@ describe('Balance footer', () => {
     expect(today.map((s) => s.total_usd)).toEqual([350.5]);
   });
 
+  it('writes nothing while the history could not be read', async () => {
+    const store = createMemorySnapshotStore();
+    const add = vi.spyOn(store, 'add');
+    vi.spyOn(store, 'list').mockRejectedValue(new Error('idb blocked'));
+    render(() => <BalanceFooter portfolio={mk(fakeBus(), () => [A1])} store={store} />);
+    await settle();
+    await settle();
+    expect(document.querySelector('[data-pm-balance-footer]')!.textContent).toContain('350.50 USD');
+    expect(add).not.toHaveBeenCalled();
+  });
+
   it('stays hidden until a total is known', () => {
     render(() => <BalanceFooter portfolio={mk(vi.fn(() => new Promise(() => {})), () => [A1])} store={createMemorySnapshotStore()} />);
     expect(document.querySelector('[data-pm-balance-footer]')).toBeNull();
@@ -173,6 +184,8 @@ describe('Balance footer', () => {
     render(() => <BalanceFooter portfolio={mk(query as never, () => [A1])} store={store} />);
     await settle();
     expect(await store.list('u1', 0)).toEqual([]);
+    // The derivatives wallet is still out: a total, but no change for the day.
+    expect(document.querySelector('[data-pm-balance-footer]')!.textContent).not.toContain('Today');
     futures!();
     await settle();
     await settle();

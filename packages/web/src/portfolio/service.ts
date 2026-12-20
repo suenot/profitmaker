@@ -135,6 +135,17 @@ export function createPortfolio(deps: PortfolioDeps) {
     ),
   );
   const refreshing = createMemo(() => accounts().some((a) => WALLETS.some((w) => entry(a.id, w.kind)?.loading)));
+  /** Every wallet has had its first read: each spot wallet read, each derivatives wallet read or found missing (failed without a success). */
+  const complete = createMemo(() => {
+    const list = accounts();
+    return (
+      list.length > 0 &&
+      list.every((a) => {
+        const d = entry(a.id, 'derivatives');
+        return !!entry(a.id, 'spot')?.balances && !!d && (d.readAt !== null || (d.error !== null && !d.loading));
+      })
+    );
+  });
 
   /**
    * Every wallet a snapshot must count was read successfully within maxAgeMs
@@ -178,6 +189,7 @@ export function createPortfolio(deps: PortfolioDeps) {
     total: () => view().total,
     missing,
     failures,
+    complete,
     readyAt,
     holdings,
     prices,

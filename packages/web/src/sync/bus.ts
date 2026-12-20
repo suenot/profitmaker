@@ -230,7 +230,8 @@ export function createBus(deps: BusDeps) {
     buffered = [];
     hydrating = load()
       .then(() => {
-        const owner = deps.identity?.(target.token()) ?? null;
+        // The identity of the transport exec is about to use: the socket's token while it is ready, else the HTTP one.
+        const owner = deps.identity?.(stream.ready() ? stream.authToken() : target.token()) ?? null;
         void exec('accounts.list', {})
           .then((r) => {
             setAccounts(r.accounts);

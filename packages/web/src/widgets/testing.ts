@@ -169,6 +169,7 @@ export function emptyPortfolio(): Portfolio {
     owner: () => null,
     accounts: () => [],
     failures: () => [],
+    complete: () => false,
     readyAt: () => false,
     refresh: async () => undefined,
     refreshing: () => false,
