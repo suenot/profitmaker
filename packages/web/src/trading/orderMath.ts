@@ -60,7 +60,12 @@ export function roundToStep(value: number, step: number, mode: RoundingMode = 'f
   if (decimals < stepDecimals || value * scale > Number.MAX_SAFE_INTEGER) {
     throw new RangeError(`Cannot snap ${value} to step size ${step}: the value is too large for ${stepDecimals}-decimal precision.`);
   }
-  const scaledValue = Math.round(value * scale);
+  // A product within float noise of an integer is that integer (0.07 * 100 is
+  // 7.000000000000001); anything further off is a real remainder below the
+  // scale (0.0000000199999 at 1e12), which floor and ceil must not round away.
+  const raw = value * scale;
+  const near = Math.round(raw);
+  const scaledValue = Math.abs(raw - near) <= 1e-9 * Math.max(1, Math.abs(raw)) ? near : mode === 'floor' ? Math.floor(raw) : mode === 'ceil' ? Math.ceil(raw) : near;
   const scaledStep = Math.round(step * scale);
   if (scaledStep <= 0) return value;
   const remainder = scaledValue % scaledStep;

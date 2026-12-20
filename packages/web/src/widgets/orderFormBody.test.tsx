@@ -14,7 +14,7 @@ const SPOT: MarketInfo = {
 };
 const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; futures?: boolean } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown> } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -22,7 +22,11 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
       if (info instanceof Error) throw info;
       return info;
     }
-    if (name === 'orders.place') return { id: 'n1', status: opts.status ?? 'closed', filled: input.amount, ...input };
+    if (name === 'orders.place') {
+      if (opts.place) return opts.place();
+      const status = opts.status ?? 'closed';
+      return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), ...input };
+    }
     throw new Error(name);
   });
   const group = { account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
@@ -178,6 +182,55 @@ describe('Place Order body', () => {
     await ready();
     expect(document.querySelector('[data-pm-order-outcome="failed"]')!.textContent).toContain('the exchange answered rejected');
     expect(field('amount').value).toBe('0.1');
+  });
+
+  it('reports the part that traded when the rest was canceled', async () => {
+    setup({ status: 'canceled', filled: 0.04 });
+    await ready();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')!.textContent).toContain('Order partly filled');
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')!.textContent).toContain('0.04 of 0.1 filled, the rest canceled');
+  });
+
+  it('keeps an entry typed while an order is in flight', async () => {
+    let done: (v: unknown) => void = () => {};
+    setup({ place: () => new Promise((r) => (done = r)) });
+    await ready();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    type('0.3');
+    done({ id: 'n1', status: 'closed', filled: 0.1, amount: 0.1 });
+    await ready();
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')).toBeTruthy();
+    expect(field('amount').value).toBe('0.3');
+  });
+
+  it('withdraws a confirmation when a switch or the account changes', async () => {
+    const f = fakeData();
+    const query = vi.fn(async (name: string) => (name === 'market.info' ? SPOT : { id: 'n1', status: 'open', filled: 0, amount: 0.1 }));
+    const { env } = envFor('orderForm', { confirm: true, defaultType: 'limit' }, f.data, { bus: { query } as never, group: { account: 'a1' } });
+    const [account, setAccount] = createSignal('a1');
+    render(() => <OrderForm {...env} group={() => ({ ...env.group()!, account: account() })} />);
+    f.setTicker({ last: 100 });
+    await ready();
+    type('99', 'price');
+    type('0.1');
+    fireEvent.click(side('buy'));
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Post only'));
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeNull();
+    fireEvent.click(side('buy'));
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeTruthy();
+    setAccount('a2');
+    flush();
+    expect(document.querySelector('[data-pm-order-confirm]')).toBeNull();
+    expect(placed(query)).toEqual([]);
   });
 
   it('keeps Buy and Sell off while the trading rules fail, and retries', async () => {

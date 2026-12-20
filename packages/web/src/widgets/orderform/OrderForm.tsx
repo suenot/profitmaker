@@ -11,7 +11,7 @@ import type { WidgetEnv } from '../env';
 import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { ORDER_TYPES, readOrderFormConfig, type OrderType } from './config';
-import { amountUnit, estimate, fmt, fundsCheck, fundsOf, livePrice, prepare, rulesOf, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
+import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
 
 /** Statuses with which the exchange answers an order it did not take. */
 const NOT_TAKEN: ReadonlySet<OrderStatus> = new Set(['canceled', 'expired', 'rejected']);
@@ -126,10 +126,11 @@ export default function OrderForm(props: WidgetEnv) {
     return t.all || t[f] ? errors().find((e) => e.field === f)?.message : undefined;
   };
   const formErrors = () => (touched().all ? errors().filter((e) => e.field === 'form') : []);
+  // What stops one side, as the order would go out for it (rounded price, minimum value, funds); only once the form itself is valid.
   const check = (side: Side) => {
     const r = rules();
     const f = funds();
-    return r && f ? fundsCheck(side, draft(), r, live(), f) : null;
+    return r && f && errors().length === 0 ? sideCheck(side, draft(), r, live(), f) : null;
   };
   const showChecks = () => touched().all || touched().amount;
   const est = createMemo(() => {
@@ -165,10 +166,17 @@ export default function OrderForm(props: WidgetEnv) {
     const symbol = (key: string) => (JSON.parse(key) as string[])[2];
     setNotice(had && k ? `Instrument changed from ${symbol(before)} to ${symbol(k)}. Amount and price were cleared.` : null);
   });
-  // A confirmation is for the order as it was when asked; an edit withdraws it.
-  createEffect(draft, () => {
-    setPending(null);
+  // A confirmation is for the order as it was when asked: an edit, a switch or another account or instrument withdraws it.
+  const targetKey = createMemo(() => {
+    const t = target();
+    return t ? JSON.stringify([t.account_id, t.exchange, t.market, t.symbol]) : '';
   });
+  createEffect(
+    () => [draft(), postOnly(), reduceOnly(), targetKey()] as const,
+    () => {
+      setPending(null);
+    },
+  );
 
   const stepAmount = (dir: 1 | -1) => {
     const r = rules();
@@ -242,18 +250,27 @@ export default function OrderForm(props: WidgetEnv) {
   async function send(side: Side, input: CommandInput<'orders.place'>, summary: string) {
     if (lock) return;
     lock = true;
+    // The entry this order was made from; a newer one typed while it is in flight stays.
+    const entry = [amountText(), priceText()].join('|');
+    const clearOwnEntry = () => {
+      if ([amountText(), priceText()].join('|') === entry) clearEntry();
+    };
     setBusy(side);
     setPending(null);
     setOutcome(null);
     try {
       const o = await placeOrder(trader, input);
-      if (NOT_TAKEN.has(o.status)) {
+      if (NOT_TAKEN.has(o.status) && o.filled > 0) {
+        // Part of it traded before the rest was canceled or expired.
+        setOutcome({ ok: true, title: 'Order partly filled', detail: `${summary}: ${fmt(o.filled)} of ${fmt(o.amount)} filled, the rest ${o.status}. Order ${o.id}.` });
+        clearOwnEntry();
+      } else if (NOT_TAKEN.has(o.status)) {
         const why = o.status === 'canceled' && input.post_only ? ' (a post-only order that would have taken liquidity)' : '';
         setOutcome({ ok: false, title: 'Order not taken', detail: `${summary}: the exchange answered ${o.status}${why}. Order ${o.id}.` });
       } else {
         const filled = o.status === 'closed' ? 'filled' : o.filled > 0 ? `open, ${fmt(o.filled)} filled` : 'open';
         setOutcome({ ok: true, title: o.status === 'closed' ? 'Order filled' : 'Order placed', detail: `${summary}: ${filled}. Order ${o.id}.` });
-        clearEntry();
+        clearOwnEntry();
       }
     } catch (err) {
       setOutcome({ ok: false, title: 'Order failed', detail: message(err) });
@@ -481,7 +498,13 @@ export default function OrderForm(props: WidgetEnv) {
                       class={['rounded-md py-2 font-medium text-white hover:opacity-90', p().side === 'buy' ? 'bg-terminal-positive' : 'bg-terminal-negative']}
                       onClick={() => {
                         const q = pending();
-                        if (q) void send(q.side, q.input, q.summary);
+                        if (!q) return;
+                        // Sent only to the account and instrument it was asked for.
+                        if (targetKey() !== JSON.stringify([q.input.account_id, q.input.exchange, q.input.market, q.input.symbol])) {
+                          setPending(null);
+                          return setOutcome({ ok: false, title: 'Not sent', detail: 'The group changed after the question. Check the order and press Buy or Sell again.' });
+                        }
+                        void send(q.side, q.input, q.summary);
                       }}
                     >
                       Confirm

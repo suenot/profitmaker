@@ -108,7 +108,10 @@ export function priceOf(d: OrderDraft, live: number | null): number | null {
 export function valueOf(amount: number, price: number, r: Rules): number | null {
   if (!r.contract) return product(amount, price);
   if (r.contractSize === null) return null;
-  return r.inverse ? product(amount, r.contractSize) : product(product(amount, r.contractSize), price);
+  if (r.inverse) return product(amount, r.contractSize);
+  // One rounding of the whole product: rounding amount times size first loses digits (0.123456 × 0.001).
+  const v = amount * r.contractSize * price;
+  return Number.isFinite(v) && v > 0 ? Number(v.toFixed(8)) : 0;
 }
 
 /** The amount as it will be sent: floored onto the lot grid. Throws a RangeError when it cannot be. */
@@ -116,10 +119,18 @@ export function sentAmount(amount: number, r: Rules): number {
   return isStep(r.amountStep) ? roundToStep(amount, r.amountStep, 'floor') : amount;
 }
 
+/** A limit price as it will be sent for a side: a buy down, a sell up onto the tick grid (never bid higher or ask lower than typed). Throws a RangeError when it cannot be. */
+export function sentPrice(price: number, side: Side, r: Rules): number {
+  return isStep(r.priceStep) ? roundToStep(price, r.priceStep, side === 'buy' ? 'floor' : 'ceil') : price;
+}
+
 /**
  * Errors of the form that do not depend on the side. The amount is checked as
  * it will be sent (floored onto the lot grid), so an amount that rounds under
- * the minimum is caught here and not by the exchange.
+ * the minimum is caught here and not by the exchange. The minimum value is
+ * checked at the highest price either side can go out at (a sell's, rounded
+ * up): what fails there fails both ways; a buy that rounds under it is caught
+ * by `sideCheck`.
  */
 export function validate(d: OrderDraft, r: Rules, live: number | null): FormError[] {
   const errors: FormError[] = [];
@@ -142,7 +153,14 @@ export function validate(d: OrderDraft, r: Rules, live: number | null): FormErro
     else if (r.minPrice !== null && d.price < r.minPrice) errors.push({ field: 'price', message: `Minimum price is ${fmt(r.minPrice)} ${r.quote}` });
     else if (r.maxPrice !== null && d.price > r.maxPrice) errors.push({ field: 'price', message: `Maximum price is ${fmt(r.maxPrice)} ${r.quote}` });
   } else if (live === null) errors.push({ field: 'form', message: 'No live price yet: a market order cannot be valued' });
-  const price = priceOf(d, live);
+  let price = priceOf(d, live);
+  if (price !== null && d.type === 'limit') {
+    try {
+      price = sentPrice(price, 'sell', r);
+    } catch {
+      // Keep the typed price: the grid error shows when the order is prepared.
+    }
+  }
   if (amount && price && r.minCost !== null && !errors.some((e) => e.field === 'amount')) {
     const value = valueOf(amount, price, r);
     if (value !== null && value < r.minCost) errors.push({ field: 'amount', message: `Order value ${fmt(value)} ${r.quote} is below the ${fmt(r.minCost)} ${r.quote} minimum` });
@@ -150,22 +168,22 @@ export function validate(d: OrderDraft, r: Rules, live: number | null): FormErro
   return errors;
 }
 
+export interface SideIssue {
+  level: 'block' | 'warn';
+  message: string;
+}
+
 /**
- * Whether the account can pay for one side, on spot (derivatives margin is
- * the exchange's to check). `block`: the balance does not cover the order
- * itself, so the exchange would refuse it. `warn`: it covers the order but
- * not the fee at the assumed rate, which the venue's real rate (or a fee
- * taken in another currency) may still cover.
+ * Whether the account can pay for one side of an order as it will be sent, on
+ * spot (derivatives margin is the exchange's to check). `block`: the balance
+ * does not cover the order itself, so the exchange would refuse it. `warn`:
+ * it covers the order but not the fee at the assumed rate, which the venue's
+ * real rate (or a fee taken in another currency) may still cover.
  */
-export function fundsCheck(side: Side, d: OrderDraft, r: Rules, live: number | null, funds: Funds, feeRate = ASSUMED_TAKER_FEE): { level: 'block' | 'warn'; message: string } | null {
-  if (r.contract || d.amount === undefined || !(d.amount > 0)) return null;
-  let amount: number;
-  try {
-    amount = sentAmount(d.amount, r);
-  } catch {
-    return null;
-  }
-  const price = priceOf(d, live);
+export function fundsCheck(side: Side, order: { amount: number; price?: number }, r: Rules, live: number | null, funds: Funds, feeRate = ASSUMED_TAKER_FEE): SideIssue | null {
+  if (r.contract) return null;
+  const amount = order.amount;
+  const price = order.price ?? live;
   if (side === 'sell') {
     if (funds.base === null || amount <= funds.base) return null;
     return { level: 'block', message: `Not enough ${r.base}: the sell needs ${fmt(amount)}, ${fmt(funds.base)} available` };
@@ -190,7 +208,14 @@ export interface Estimate {
 
 export function estimate(d: OrderDraft, r: Rules, live: number | null, funds: Funds, feeRate = ASSUMED_TAKER_FEE): Estimate {
   const price = priceOf(d, live);
-  const value = d.amount !== undefined && d.amount > 0 && price ? valueOf(d.amount, price, r) : null;
+  // Valued as it will be sent: the amount floored onto the lot grid.
+  let amount: number | null = null;
+  try {
+    amount = d.amount !== undefined && d.amount > 0 ? sentAmount(d.amount, r) : null;
+  } catch {
+    amount = null;
+  }
+  const value = amount && price ? valueOf(amount, price, r) : null;
   const cap = (x: number) => (r.maxAmount !== null ? Math.min(x, r.maxAmount) : x);
   let maxBuy: number | null = null;
   let maxSell: number | null = null;
@@ -216,11 +241,15 @@ export function prepare(side: Side, d: OrderDraft, r: Rules, live: number | null
     let price: number | undefined;
     if (d.type === 'limit') {
       if (d.price === undefined || !(d.price > 0)) return { error: 'Enter a limit price' };
-      // Never bid higher or ask lower than typed.
-      price = isStep(r.priceStep) ? roundToStep(d.price, r.priceStep, side === 'buy' ? 'floor' : 'ceil') : d.price;
+      price = sentPrice(d.price, side, r);
+      // Rounding can leave no price at all, or move it past a limit the typed one met.
+      if (!(price > 0)) return { error: `${fmt(d.price)} ${r.quote} rounds to 0 at the tick ${fmt(r.priceStep)}` };
+      const as = side === 'buy' ? 'The buy price' : 'The sell price';
+      if (r.minPrice !== null && price < r.minPrice) return { error: `${as} ${fmt(price)} ${r.quote} on the tick grid is below the ${fmt(r.minPrice)} minimum` };
+      if (r.maxPrice !== null && price > r.maxPrice) return { error: `${as} ${fmt(price)} ${r.quote} on the tick grid is above the ${fmt(r.maxPrice)} maximum` };
     }
     const at = price ?? live;
-    if (at && r.minCost !== null) {
+    if (at !== null && r.minCost !== null) {
       const value = valueOf(amount, at, r);
       if (value !== null && value < r.minCost) return { error: `Order value ${fmt(value)} ${r.quote} is below the ${fmt(r.minCost)} ${r.quote} minimum` };
     }
@@ -228,4 +257,11 @@ export function prepare(side: Side, d: OrderDraft, r: Rules, live: number | null
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/** Whether one side can go out as the form stands: the order as it will be sent, then the funds for it. */
+export function sideCheck(side: Side, d: OrderDraft, r: Rules, live: number | null, funds: Funds, feeRate = ASSUMED_TAKER_FEE): SideIssue | null {
+  const p = prepare(side, d, r, live);
+  if ('error' in p) return { level: 'block', message: p.error };
+  return fundsCheck(side, p, r, live, funds, feeRate);
 }

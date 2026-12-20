@@ -65,6 +65,12 @@ describe('roundToStep', () => {
     expect(() => roundToStep(1e12, 1e-8, 'floor')).toThrow(RangeError);
   });
 
+  it('keeps a remainder finer than its scale for floor and ceil', () => {
+    expect(roundToStep(0.0000000199999, 1e-8, 'floor')).toBe(1e-8);
+    expect(roundToStep(0.0000000199999, 1e-8, 'ceil')).toBe(2e-8);
+    expect(roundToStep(0.0000000199999, 1e-8, 'nearest')).toBe(2e-8);
+  });
+
   it('snaps a large noisy price instead of passing it raw', () => {
     const clicked = 100000.1 + 0.1;
     expect(roundToStep(clicked, 0.01, 'floor')).toBe(100000.2);
