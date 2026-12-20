@@ -241,10 +241,10 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       if (!ex.has?.fetchPositions) return [];
       return ex.fetchPositions(symbols);
     },
-    async fetchLedger(code, since, limit) {
+    async fetchLedger(code, since, limit, params) {
       const ex = await instanceP;
       if (!ex.has?.fetchLedger) return [];
-      return ex.fetchLedger(code, since, limit);
+      return ex.fetchLedger(code, since, limit, params ?? {});
     },
 
     async leverageMarkets(marketType) {
@@ -395,8 +395,8 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchOHLCV(symbol, timeframe, since, limit) {
       return (await instanceP).fetchOHLCV(symbol, timeframe, since, limit);
     },
-    async fetchBalance() {
-      return (await instanceP).fetchBalance();
+    async fetchBalance(params) {
+      return (await instanceP).fetchBalance(params ?? {});
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
       const ex = await instanceP;

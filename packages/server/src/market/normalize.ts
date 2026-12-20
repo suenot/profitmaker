@@ -8,6 +8,7 @@ import {
   type Candles,
   type Fee,
   type FuturesStats,
+  type LedgerEntry,
   type Market,
   type MarketInfo,
   type MyTrade,
@@ -319,6 +320,33 @@ export function toMyTrade(raw: Raw, req: { exchange: string; market: Market }): 
     fee: toFee(raw.fee),
     taker_or_maker: tm,
     ts_us: base.ts_us,
+    ts_precision: 'ms',
+  };
+}
+
+/**
+ * A ccxt ledger entry as a contract one; null without a currency. The amount
+ * is unsigned: ccxt gives the sign in `direction` (some exchanges sign the
+ * amount instead, and the sign then gives the direction).
+ */
+export function toLedgerEntry(raw: Raw, now: TsUs): LedgerEntry | null {
+  if (typeof raw.currency !== 'string' || !raw.currency) return null;
+  const amount = num(raw.amount) ?? 0;
+  const direction = raw.direction === 'in' || raw.direction === 'out' ? raw.direction : amount < 0 ? 'out' : amount > 0 ? 'in' : null;
+  const ts = time(raw.timestamp, now);
+  const text = (v: unknown) => (v === undefined || v === null || v === '' ? null : String(v));
+  return {
+    id: text(raw.id) ?? `${ts}-${raw.currency}-${text(raw.referenceId) ?? amount}`,
+    type: typeof raw.type === 'string' && raw.type ? raw.type.toLowerCase() : 'transaction',
+    direction,
+    currency: raw.currency,
+    amount: Math.abs(amount),
+    balance_after: num(raw.after),
+    fee: toFee(raw.fee),
+    status: text(raw.status),
+    reference_id: text(raw.referenceId),
+    wallet: text(raw.account),
+    ts_us: ts,
     ts_precision: 'ms',
   };
 }

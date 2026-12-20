@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.4.0",
+  "contract_version": "1.5.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountScope.schema.json",
@@ -26,6 +26,9 @@
     "FuturesStatsSection.schema.json",
     "Group.schema.json",
     "Instrument.schema.json",
+    "Ledger.schema.json",
+    "LedgerDirection.schema.json",
+    "LedgerEntry.schema.json",
     "Market.schema.json",
     "MarketDataType.schema.json",
     "MarketInfo.schema.json",

@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.38.0] - 2026-12-21
+
+Contract 1.5.0; server 0.12.0, types 0.11.0, MCP 2.4.0, CLI 2.3.0.
+
+### Added
+- API v2: `account.ledger` (`GET /api/v2/account/ledger`, MCP tool `account_ledger`, CLI `account ledger`) lists the balance movements of a central account, oldest first: deposits, withdrawals, transfers, trades, fees and funding, with the balance after each where the exchange reports it. It filters by wallet, currency, start time and count. Transaction History in the SolidJS client will read it.
+- `orders.place` takes a `time_in_force`: GTC (the default), IOC or FOK.
+
+### Fixed
+- `account.balances` reads the wallet it is asked for. Until now the server called the exchange without it, so `wallet=funding` returned the spot wallet labelled funding. The wallet goes to the exchange as ccxt's `type`. The demo paper account answers its spot, funding and futures wallets and refuses others.
+
 ## [3.37.0] - 2026-12-21
 
 ### Added

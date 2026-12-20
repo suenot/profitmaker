@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BUILTIN_WIDGET_TYPES } from '../dashboard';
 import { GroupColors } from '../groups';
-import { balancesSchema, exchangeAccountsSchema, myTradesSchema, orderSchema, ordersSchema, positionsSchema } from './account';
+import { balancesSchema, exchangeAccountsSchema, ledgerSchema, myTradesSchema, orderSchema, ordersSchema, positionsSchema } from './account';
 import { exchangeIdSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
 import {
   candlesSchema,
@@ -426,7 +426,9 @@ export const COMMANDS = {
     name: 'account.balances',
     title: 'Balances',
     description: 'Get the balances of a central exchange account. Needs an SSO sign-in.',
-    input: account.extend({ wallet: z.string().min(1).optional() }),
+    input: account.extend({
+      wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future, swap...); by default the wallet of the market.'),
+    }),
     output: balancesSchema,
     access: 'read',
     target: 'server',
@@ -459,6 +461,22 @@ export const COMMANDS = {
     target: 'server',
   }),
 
+  'account.ledger': spec({
+    name: 'account.ledger',
+    title: 'Ledger',
+    description:
+      'Get the balance movements of a central exchange account (deposits, withdrawals, transfers, trades, fees), oldest first. Needs an SSO sign-in.',
+    input: account.extend({
+      wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future...); by default the wallet of the market.'),
+      currency: z.string().min(1).max(32).optional().describe('One currency only.'),
+      since_us: sinceUs,
+      limit,
+    }),
+    output: ledgerSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
   // --- trading ----------------------------------------------------------------
   // Trade access belongs to a signed-in terminal page (an SSO session): API
   // tokens (CLI, MCP, an agent) cannot trade. The server never retries an
@@ -478,6 +496,10 @@ export const COMMANDS = {
         price: z.number().positive().optional().describe('Limit price; required for a limit order, ignored for a market one.'),
         reduce_only: z.boolean().optional().describe('Only reduce an open position (derivatives).'),
         post_only: z.boolean().optional().describe('Rest on the book or be canceled, never take (limit orders).'),
+        time_in_force: z
+          .enum(['GTC', 'IOC', 'FOK'])
+          .optional()
+          .describe('GTC: rest until canceled (the default); IOC: fill what can be filled at once, cancel the rest; FOK: fill all at once or cancel. Limit orders.'),
         client_order_id: z.string().min(1).max(64).optional(),
       })
       .refine((o) => o.type === 'market' || o.price !== undefined, { message: 'a limit order needs a price', path: ['price'] }),

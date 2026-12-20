@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "LedgerEntry.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "description": "Kind of movement as the exchange names it: deposit, withdrawal, transfer, trade, fee, rebate, funding..."
+    },
+    "direction": {
+      "anyOf": [
+        {
+          "$ref": "LedgerDirection.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "in: credited, out: debited; null when the exchange did not say."
+    },
+    "currency": {
+      "type": "string",
+      "minLength": 1
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Size of the movement; direction gives its sign."
+    },
+    "balance_after": {
+      "description": "Balance of the currency after the movement, when the exchange reports it.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "fee": {
+      "anyOf": [
+        {
+          "$ref": "Fee.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "description": "ok, pending, canceled... as the exchange reports it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reference_id": {
+      "description": "Id of the order, trade or transfer behind the movement.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "wallet": {
+      "description": "Wallet the movement belongs to, as the exchange names it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ts_us": {
+      "$ref": "TsUs.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "direction",
+    "currency",
+    "amount",
+    "balance_after",
+    "fee",
+    "status",
+    "reference_id",
+    "wallet",
+    "ts_us",
+    "ts_precision"
+  ],
+  "description": "One balance movement of an account."
+}

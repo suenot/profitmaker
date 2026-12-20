@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Ledger.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account (central accounts credential id)."
+    },
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "LedgerEntry.schema.json"
+      },
+      "description": "Movements, oldest first."
+    }
+  },
+  "required": [
+    "account_id",
+    "exchange",
+    "entries"
+  ],
+  "description": "Balance movements of one account: deposits, withdrawals, transfers, trades, fees."
+}

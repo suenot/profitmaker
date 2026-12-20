@@ -135,6 +135,35 @@ export const myTradesSchema = z
   .meta({ id: 'MyTrades' });
 export type MyTrades = z.infer<typeof myTradesSchema>;
 
+export const ledgerDirectionSchema = z.enum(['in', 'out']).meta({ id: 'LedgerDirection' });
+
+export const ledgerEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    type: z.string().describe('Kind of movement as the exchange names it: deposit, withdrawal, transfer, trade, fee, rebate, funding...'),
+    direction: ledgerDirectionSchema.nullable().describe('in: credited, out: debited; null when the exchange did not say.'),
+    currency: z.string().min(1),
+    amount: z.number().nonnegative().describe('Size of the movement; direction gives its sign.'),
+    balance_after: nullableNumber.describe('Balance of the currency after the movement, when the exchange reports it.'),
+    fee: feeSchema.nullable(),
+    status: z.string().nullable().describe('ok, pending, canceled... as the exchange reports it.'),
+    reference_id: z.string().nullable().describe('Id of the order, trade or transfer behind the movement.'),
+    wallet: z.string().nullable().describe('Wallet the movement belongs to, as the exchange names it.'),
+    ts_us: tsUsSchema,
+    ts_precision: tsPrecisionSchema,
+  })
+  .meta({ id: 'LedgerEntry', description: 'One balance movement of an account.' });
+export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
+
+export const ledgerSchema = z
+  .object({
+    account_id: accountIdSchema,
+    exchange: exchangeIdSchema,
+    entries: z.array(ledgerEntrySchema).describe('Movements, oldest first.'),
+  })
+  .meta({ id: 'Ledger', description: 'Balance movements of one account: deposits, withdrawals, transfers, trades, fees.' });
+export type Ledger = z.infer<typeof ledgerSchema>;
+
 /** Market filter shared by the account endpoints. */
 export const accountScopeSchema = z
   .object({
