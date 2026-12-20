@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'so
 import type { JSX } from '@solidjs/web';
 import { Clock, DollarSign, Hash, TrendingDown, TrendingUp, type IconNode } from 'lucide';
 import type { Trade } from '@profitmaker/types/contract';
+import type { MarketHandle } from '../../data/client';
 import { formatClock } from '../../lib/time';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
@@ -10,7 +11,7 @@ import { resolveLook, type WidgetLook } from '../look';
 import { useMarketHandle } from '../market';
 import { NoInstrument, WidgetErrorLine } from '../parts';
 import { playTradeBlip } from './blip';
-import { newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeStats } from './view';
+import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeStats, tradeFilter } from './view';
 
 /** Rows drawn above and below the visible ones. */
 const OVERSCAN = 5;
@@ -32,23 +33,26 @@ export default function Trades(props: WidgetEnv) {
   });
 
   // A blip on a large print that just arrived. Every new print is checked
-  // (by id, so prints sharing a time count), the ones already on screen when
-  // the tape opened or while the sound was off never sound, and a re-render
-  // (scrolling, a settings change) stays silent. One blip per update, for the
-  // largest new print that is shown.
-  let seen: Set<string> | null = null;
+  // (by id, so prints sharing a time count); the prints the tape opened with
+  // (its first data, history included, even when empty) and the ones that
+  // came while the sound was off never sound, and a re-render (scrolling, a
+  // settings change) stays silent. One blip per update, for the largest new
+  // print the filters let through (a merged one counts).
+  let seen: { handle: MarketHandle; ids: Set<string> } | null = null;
   createEffect(
-    () => ({ raw: handle()?.trades() ?? [], shown: rows(), on: cfg().soundOnLarge, value: cfg().largeTradeValue }),
-    ({ raw, shown, on, value }) => {
-      // The first prints (the history when the tape opens or the instrument changes) are the baseline.
-      const first = seen === null || seen.size === 0;
-      const before = seen ?? new Set<string>();
-      seen = new Set(raw.map((t) => t.id));
-      if (first || !on || !value) return;
-      const visible = new Set(shown.map((t) => t.id));
+    () => {
+      const h = handle();
+      return { h, version: h?.version() ?? 0, raw: h?.trades() ?? [], filters: cfg().filters, on: cfg().soundOnLarge, value: cfg().largeTradeValue };
+    },
+    ({ h, version, raw, filters, on, value }) => {
+      if (!h || version === 0) return;
+      const before = seen?.handle === h ? seen.ids : null;
+      seen = { handle: h, ids: new Set(raw.map((t) => t.id)) };
+      if (!before || !on || !value) return;
+      const shown = tradeFilter(filters);
       let loudest: Trade | undefined;
       for (const t of raw) {
-        if (before.has(t.id) || !visible.has(t.id) || t.price * t.amount < value) continue;
+        if (before.has(t.id) || !shown(t) || t.price * t.amount < value) continue;
         if (!loudest || t.price * t.amount > loudest.price * loudest.amount) loudest = t;
       }
       if (!loudest) return;
@@ -63,7 +67,7 @@ export default function Trades(props: WidgetEnv) {
   // Trade prices carry the instrument's tick: print every shown price exactly (2 to 8 decimals).
   const priceDecimals = createMemo(() => sourceDecimals(rows().map((t) => t.price)));
   const time = (t: Trade) =>
-    formatClock(t.ts_us, { tz: props.prefs.state.tz, precision: handle()?.tradePrecision(t) ?? 'ms', unit: props.prefs.state.time_unit });
+    formatClock(t.ts_us, { tz: props.prefs.state.tz, precision: handle()?.tradePrecision(mergedSource.get(t) ?? t) ?? 'ms', unit: props.prefs.state.time_unit });
   const stats = createMemo(() => tapeStats(rows()));
 
   return (

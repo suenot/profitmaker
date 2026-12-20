@@ -37,6 +37,25 @@ it('stays silent for the prints on screen when the tape opens, then blips once p
   expect(blip).toHaveBeenCalledTimes(2);
 });
 
+it('checks live prints after an empty history', async () => {
+  const f = fakeData();
+  const { env } = envFor('trades', { soundOnLarge: true, largeTradeValue: 100 }, f.data);
+  render(() => <Trades {...env} />);
+  await step(f, []);
+  await step(f, [t('a', 5, 50, 3, 'buy')]);
+  expect(blip).toHaveBeenCalledTimes(1);
+});
+
+it('blips for a large print that merges into a row already shown', async () => {
+  const f = fakeData();
+  const { env } = envFor('trades', { soundOnLarge: true, largeTradeValue: 100, mergeSamePrice: true }, f.data);
+  render(() => <Trades {...env} />);
+  await step(f, [t('a', 5, 50, 1, 'buy')]);
+  await step(f, [t('a', 5, 50, 1, 'buy'), t('b', 6, 50, 3, 'buy')]);
+  expect(document.querySelectorAll('.pm-tape-row')).toHaveLength(1);
+  expect(blip).toHaveBeenCalledTimes(1);
+});
+
 it('does not blip for prints that came while the sound was off', async () => {
   const f = fakeData();
   const { env } = envFor('trades', { soundOnLarge: false, largeTradeValue: 100 }, f.data);

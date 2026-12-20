@@ -475,8 +475,10 @@ export function createBus(deps: BusDeps) {
             }),
           )
             .then((w) => {
+              // Frames and configs changed meanwhile follow the widget to its server id and stay on screen.
+              remapFrames(localId, w.id);
               workspace.renameWidget(localId, w.id);
-              workspace.upsertWidget(w);
+              workspace.upsertWidget(withLocalFrame(w));
               return w.id;
             })
             .catch((err: unknown) => {

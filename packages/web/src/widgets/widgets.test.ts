@@ -5,7 +5,7 @@ import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped, format
 import { DEFAULT_LOOK, readLookOverride, resolveLook, themeLook } from './look';
 import { bookTickSize, buildRows, formatStep, groupSide, inferTickSize, readOrderBookConfig, stepDecimals } from './orderbook/book';
 import { askDepthAt, bidDepthAt, buildDepthSeries, compactAmount } from './orderbook/depth';
-import { newestEdge, newestTrade, processTrades, readTradesConfig, rowEmphasis, tapeStats, DEFAULT_FILTERS } from './trades/view';
+import { mergedSource, newestEdge, newestTrade, processTrades, readTradesConfig, rowEmphasis, tapeStats, DEFAULT_FILTERS } from './trades/view';
 
 const trade = (id: string, ts: number, price: number, amount: number, side: 'buy' | 'sell'): Trade => ({ id, ts_us: ts as Trade['ts_us'], price, amount, side });
 
@@ -126,6 +126,8 @@ describe('trades tape', () => {
     const merged = processTrades(raw, { ...base, mergeSamePrice: true });
     expect(merged.map((t) => [t.id, t.amount])).toEqual([['4', 2], ['2', 0.75], ['1', 1]]);
     expect(merged[1]!.ts_us).toBe(3);
+    // the merged row keeps the print whose time it shows (for its time precision)
+    expect(mergedSource.get(merged[1]!)?.id).toBe('3');
   });
   it('merges runs that follow each other in time, then sorts', () => {
     const tape = [trade('a', 1, 10, 5, 'buy'), trade('b', 2, 11, 10, 'buy'), trade('c', 3, 10, 6, 'buy')];

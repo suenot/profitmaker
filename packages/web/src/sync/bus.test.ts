@@ -231,6 +231,31 @@ describe('command bus', () => {
     expect(config()).toEqual({ displayDepth: 5 });
   });
 
+  it('keeps a settings change made while the new widget was being created', async () => {
+    const { server, stores, bus, start } = await setup(seedWorkspace);
+    await start();
+    await tick(10);
+    flush();
+    server.hold.add('widgets.add');
+    server.hold.add('widgets.update');
+    const localId = bus.widgets.add('d1', { type: 'trades', position: { x: 10, y: 10, width: 300, height: 200, z_index: 2 } });
+    await tick(5);
+    void bus.widgets.update(localId, { config: { showStats: true } });
+    await tick(5);
+    server.release(); // the add answers with the add-time config; the update is on its way after it
+    await tick(10);
+    flush();
+    const trades = () => stores.workspace.active()?.widgets.find((w) => w.type === 'trades');
+    expect(trades()?.id.startsWith('local-')).toBe(false);
+    expect(JSON.parse(JSON.stringify(trades()?.config))).toEqual({ showStats: true });
+    server.hold.clear();
+    server.release();
+    await tick(10);
+    flush();
+    expect(server.widgets.find((w) => w.type === 'trades')?.config).toEqual({ showStats: true });
+    expect(JSON.parse(JSON.stringify(trades()?.config))).toEqual({ showStats: true });
+  });
+
   it('sends a gesture made during the first import to the new id', async () => {
     const { server, stores, bus, start } = await setup();
     stores.workspace.setAll([{ id: 'local-d', title: 'Main', description: null, is_default: true, layout: {}, created_ts_us: T, updated_ts_us: T, widgets: [

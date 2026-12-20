@@ -120,20 +120,29 @@ export interface TradesViewOptions {
   limit: number;
 }
 
+/** A test of one print against the filters (bounds parsed once). */
+export function tradeFilter(filters: TradesFilters): (t: Trade) => boolean {
+  const minPrice = parseBound(filters.minPrice);
+  const maxPrice = parseBound(filters.maxPrice);
+  const minAmount = parseBound(filters.minAmount);
+  const maxAmount = parseBound(filters.maxAmount);
+  return (t) =>
+    (filters.side === 'all' || t.side === filters.side) &&
+    (minPrice === null || t.price >= minPrice) &&
+    (maxPrice === null || t.price <= maxPrice) &&
+    (minAmount === null || t.amount >= minAmount) &&
+    (maxAmount === null || t.amount <= maxAmount);
+}
+
+/**
+ * A merged row is a new object: this gives the print whose time it shows, so
+ * the row keeps that print's time precision.
+ */
+export const mergedSource = new WeakMap<Trade, Trade>();
+
 /** Filter, sort, merge and cap the raw prints the way the settings say. */
 export function processTrades(raw: readonly Trade[], o: TradesViewOptions): Trade[] {
-  const minPrice = parseBound(o.filters.minPrice);
-  const maxPrice = parseBound(o.filters.maxPrice);
-  const minAmount = parseBound(o.filters.minAmount);
-  const maxAmount = parseBound(o.filters.maxAmount);
-  let rows = raw.filter(
-    (t) =>
-      (o.filters.side === 'all' || t.side === o.filters.side) &&
-      (minPrice === null || t.price >= minPrice) &&
-      (maxPrice === null || t.price <= maxPrice) &&
-      (minAmount === null || t.amount >= minAmount) &&
-      (maxAmount === null || t.amount <= maxAmount),
-  );
+  let rows = raw.filter(tradeFilter(o.filters));
   // An exchange splits one aggressive order into one print per resting order
   // it took; merging prints that follow each other in time at one price and
   // side shows the order the trader actually sent. Merged before sorting, so
@@ -144,7 +153,10 @@ export function processTrades(raw: readonly Trade[], o: TradesViewOptions): Trad
     for (const t of chronological) {
       const prev = merged[merged.length - 1];
       if (prev && prev.price === t.price && prev.side === t.side) {
-        merged[merged.length - 1] = { ...prev, amount: prev.amount + t.amount, ts_us: Math.max(prev.ts_us, t.ts_us) as Trade['ts_us'] };
+        const later = t.ts_us >= prev.ts_us ? t : (mergedSource.get(prev) ?? prev);
+        const row: Trade = { ...prev, amount: prev.amount + t.amount, ts_us: later.ts_us };
+        mergedSource.set(row, later);
+        merged[merged.length - 1] = row;
       } else {
         merged.push(t);
       }
