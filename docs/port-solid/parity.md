@@ -171,6 +171,7 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 4 | The default chart logs "[Chart] Failed to load initial data" and an exchanges-list error on load, and still shows candles. | The default dashboard opens with no console errors. The cause is found when the chart is ported. | E2E `default` fails on any console error in the SolidJS client | Changed (to do, Phase 4, batch A) |
 | 5 | Scalper and DOM Ladder trade only with the group's account and full instrument (#208, v3.15.0); without them they stay read-only and say what is missing. | Same. | unit tests of the trade gate | React (ported as is) |
 | 6 | The add menu runs past the bottom of the window and scrolls the page up by 1 px; opened near the bottom-right corner it ends 391 px below the window. | The menu fits the window and scrolls. | `e2e/web-differences.json` (`context-menu`) | Changed (3.23.0) |
+| 7 | Collapsing a maximized widget keeps it maximized: an empty frame without a restore button covers the dashboard until the widget is expanded and restored. | Collapsing leaves full screen first. | `WidgetFrame.test.tsx`, "collapsing a maximized widget leaves full screen" | Changed (3.25.0) |
 
 ## Third-party modules
 

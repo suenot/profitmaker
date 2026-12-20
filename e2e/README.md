@@ -72,16 +72,19 @@ In `e2e/out/<client>/` (ignored by git):
 
 A screenshot matches when at most 0.1% of its pixels differ; a pixel differs
 when one of its channels differs by more than 16. Geometry must match exactly,
-with one reading: z-index is compared as stacking order (each normal widget's
-rank among the normal widgets of the step), so a client may skip a new
-z-index when it raises a widget that is on top already.
+with one reading: z-index is compared as stacking order (each widget's rank
+among the z values of its step, collapsed and maximized widgets included), so
+a client may skip a new z-index when it raises a widget that is on top
+already, while a change of which window covers which still fails.
 
 ## The SolidJS client against the React reference
 
 - Content the SolidJS client has not ported yet carries `data-pm-pending`
   (widget bodies until Phase 4, the balance footer's corner). The run records
-  those boxes per screenshot, and the comparison paints them over in both the
-  shot and the reference, so the window around them is compared.
+  those boxes per screenshot with the opaque windows and overlays stacked
+  above them (not the see-through collapsed strip), and the comparison paints
+  over what of each box is not covered by a window above it, in both the shot and the reference, so the windows around
+  and over it are compared.
 - `e2e/web-differences.json` lists the deliberate differences (each with a
   row in `docs/port-solid/parity.md` and a CHANGELOG line): the shots and
   geometry values named there are reported, not failed.

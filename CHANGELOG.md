@@ -19,7 +19,9 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 - The SolidJS client draws text without forced grayscale smoothing and with the system UI font of the default palette, as the React client does (themes catalog 0.3.1).
 
 ### Fixed
-- SolidJS client: a widget raised by a click could drop back under the others when a command about it (a rename right after the click) was answered before the batched frame reached the server. Answers and events now keep the frames the server has not confirmed yet.
+- SolidJS client: a widget raised by a click could drop back under the others when a command about it (a rename right after the click) was answered before the batched frame reached the server. Answers and events now keep the frames the server has not confirmed yet, and an update that carries a frame replaces an older one still on its way.
+- SolidJS client: collapsing a maximized widget leaves full screen (the React client kept an empty full-screen frame without a restore button); a hidden widget gets no chip in the collapsed strip.
+- SolidJS client: the first import of the local workspace into an empty server goes on after an interruption (groups already on the server are matched by name), and a window moved during the import keeps its place on the server.
 
 ## [3.24.0] - 2026-12-20
 

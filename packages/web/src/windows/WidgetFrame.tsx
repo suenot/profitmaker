@@ -170,6 +170,11 @@ export function WidgetFrame(props: WidgetFrameProps) {
   };
 
   const toggleCollapsed = () => {
+    // A maximized widget leaves full screen when collapsed: a collapsed frame has no restore button.
+    if (maximized()) {
+      preMaximize = null;
+      setMaximized(false);
+    }
     void props.bus.widgets.update(id(), collapsePatch(props.widget, props.siblings(), { width: window.innerWidth, height: window.innerHeight }));
   };
 

@@ -9,9 +9,10 @@ For each scenario of the run (the folders that <actual>/browser.json lists):
   in at most --max-ratio of its pixels; a pixel differs when one of its
   channels differs by more than --channel;
 - geometry.json must match, numbers within --geometry-tolerance. z-index is
-  compared as stacking order: each normal widget's z becomes its rank among
-  the normal widgets of the step (collapsed and maximized keep their fixed
-  z), so raising a widget that is already on top may skip a new z-index.
+  compared as stacking order: each widget's z becomes its rank among the z
+  values of its step (normal, collapsed and maximized widgets together), so
+  raising a widget that is already on top may skip a new z-index, while a
+  change of which window covers which still fails.
 
 Content a client has not ported yet is marked [data-pm-pending] in it; the
 run records those boxes per screenshot, and both images get them painted
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -46,29 +48,48 @@ def load_rgba(path: Path) -> np.ndarray:
 PENDING_FILL = (255, 0, 255, 255)
 
 
-def paint_pending(image: np.ndarray, boxes: list[list[float]]) -> int:
-    """Paints the boxes (x, y, width, height, widened to whole pixels) in place; returns the pixels painted."""
-    height, width = image.shape[:2]
-    painted = np.zeros((height, width), dtype=bool)
-    for x, y, w, h in boxes:
-        x0, y0 = max(0, int(np.floor(x))), max(0, int(np.floor(y)))
-        x1, y1 = min(width, int(np.ceil(x + w))), min(height, int(np.ceil(y + h)))
-        if x1 > x0 and y1 > y0:
-            painted[y0:y1, x0:x1] = True
-    image[painted] = PENDING_FILL
-    return int(painted.sum())
+def box_mask(shape: tuple[int, ...], box: list[float], outward: bool) -> np.ndarray:
+    """The pixels of a box (x, y, width, height): widened to whole pixels, or narrowed when not outward."""
+    height, width = shape[:2]
+    x, y, w, h = box
+    lo, hi = (np.floor, np.ceil) if outward else (np.ceil, np.floor)
+    x0, y0 = max(0, int(lo(x))), max(0, int(lo(y)))
+    x1, y1 = min(width, int(hi(x + w))), min(height, int(hi(y + h)))
+    mask = np.zeros((height, width), dtype=bool)
+    if x1 > x0 and y1 > y0:
+        mask[y0:y1, x0:x1] = True
+    return mask
+
+
+def pending_mask(shape: tuple[int, ...], pending: dict[str, Any]) -> np.ndarray:
+    """The pending boxes minus what windows and overlays stacked above each of them cover."""
+    mask = np.zeros(shape[:2], dtype=bool)
+    for p in pending['pending']:
+        own = box_mask(shape, p['box'], True)
+        for other in pending.get('above', []):
+            if other['z'] > p['z']:
+                own &= ~box_mask(shape, other['box'], False)
+        mask |= own
+    return mask
+
+
+def paint_pending(image: np.ndarray, mask: np.ndarray) -> int:
+    """Paints the mask in place; returns the pixels painted."""
+    image[mask] = PENDING_FILL
+    return int(mask.sum())
 
 
 def compare_png(ref: Path, act: Path, channel: int, max_ratio: float, diff_path: Path,
-                pending: list[list[float]] | None = None) -> dict[str, Any]:
+                pending: dict[str, Any] | None = None) -> dict[str, Any]:
     a, b = load_rgba(ref), load_rgba(act)
     if a.shape != b.shape:
         return {'ok': False, 'reason': f'size {a.shape[1]}x{a.shape[0]} in reference, {b.shape[1]}x{b.shape[0]} now'}
     masked = 0
     if pending:
         a, b = a.copy(), b.copy()
-        masked = paint_pending(a, pending)
-        paint_pending(b, pending)
+        mask = pending_mask(a.shape, pending)
+        masked = paint_pending(a, mask)
+        paint_pending(b, mask)
     differs = np.abs(a - b).max(axis=2) > channel
     count = int(differs.sum())
     ratio = count / differs.size
@@ -113,13 +134,13 @@ def diff_values(ref: Any, act: Any, tolerance: float, path: str, out: list[str])
 
 
 def stacking_order(geometry: Any) -> Any:
-    """Replaces each normal widget's z with its rank among the normal widgets of its step."""
+    """Replaces each widget's z with its rank among the z values of its step."""
     for step in (geometry.get('steps') or {}).values():
         widgets = step.get('widgets') or []
-        normal = sorted({w['z'] for w in widgets if w.get('state') == 'normal' and isinstance(w.get('z'), (int, float))})
-        rank = {z: i + 1 for i, z in enumerate(normal)}
+        values = sorted({w['z'] for w in widgets if isinstance(w.get('z'), (int, float)) and not isinstance(w.get('z'), bool)})
+        rank = {z: i + 1 for i, z in enumerate(values)}
         for w in widgets:
-            if w.get('state') == 'normal' and w.get('z') in rank:
+            if w.get('z') in rank:
                 w['z'] = rank[w['z']]
     return geometry
 
@@ -128,17 +149,24 @@ def apply_allowed(result: dict[str, Any], entry: dict[str, Any] | None) -> dict[
     """Marks the documented differences of a scenario as allowed; the rest still decide."""
     if not entry or 'shots' not in result:
         return result
-    allowed_shots, prefixes = set(entry.get('shots', [])), tuple(entry.get('geometry', []))
+    allowed_shots = set(entry.get('shots', []))
+    # A value path as diff_values prints it; [*] stands for any index.
+    patterns = [re.compile(re.escape(p).replace(r'\[\*\]', r'\[\d+\]')) for p in entry.get('geometry', [])]
+
+    def allowed_line(line: str) -> bool:
+        path = line.split(':', 1)[0]
+        return any(p.fullmatch(path) for p in patterns)
+
     notes = []
     for shot, item in result['shots'].items():
         missing = item.get('reason') in ('missing in this run', 'not in the reference')
         if not item['ok'] and shot in allowed_shots and not missing:
             item['ok'], item['allowed'] = True, entry['reason']
             notes.append(shot)
-    kept = [line for line in result['geometry'] if not line.startswith(prefixes)]
+    kept = [line for line in result['geometry'] if not allowed_line(line)]
     if len(kept) != len(result['geometry']):
         notes.append(f"{len(result['geometry']) - len(kept)} geometry value(s)")
-        result['allowedGeometry'] = [line for line in result['geometry'] if line.startswith(prefixes)]
+        result['allowedGeometry'] = [line for line in result['geometry'] if allowed_line(line)]
         result['geometry'] = kept
     result['ok'] = all(item['ok'] for item in result['shots'].values()) and not result['geometry']
     if notes:

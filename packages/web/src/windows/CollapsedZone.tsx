@@ -8,7 +8,8 @@ const ZONE_ITEM_HEIGHT = 40;
 
 /** The strip of collapsed widgets at the bottom of the window; a chip expands its widget. */
 export function CollapsedZone(props: { widgets: () => readonly Widget[]; bus: Bus }) {
-  const collapsed = () => props.widgets().filter((w) => w.is_minimized);
+  // A hidden widget is not on the dashboard, collapsed or not (the work area skips it too).
+  const collapsed = () => props.widgets().filter((w) => w.is_visible && w.is_minimized);
   return (
     <Show when={collapsed().length > 0}>
       <div

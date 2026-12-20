@@ -199,6 +199,17 @@ describe('widget frame', () => {
     expect(frame().querySelector('[data-pm-part="body"]')).toBeNull();
   });
 
+  it('collapsing a maximized widget leaves full screen (parity fix 7)', () => {
+    const { frame, part } = setup();
+    fireEvent.click(part('maximize'));
+    flush();
+    fireEvent.click(part('collapse'));
+    flush();
+    expect(frame().dataset.pmState).toBe('collapsed');
+    expect(frame().style.position).toBe('absolute');
+    expect(frame().style.zIndex).toBe('10000');
+  });
+
   it('hides the title when the group has a full instrument', () => {
     const { stores, frame } = setup([base({ group_id: 'g1' })]);
     stores.groups.setAll([{ id: 'g1', name: 'Red', color: '#F44336', trading_pair: 'BTC/USDT', account: 'a1', exchange: 'binance', market: 'spot', description: null, created_ts_us: T, updated_ts_us: T }]);
