@@ -22,7 +22,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
   - The confirmation is part of the form and shows the order as it will be sent; an edit withdraws it. React used the browser's blocking dialog.
   - Post only and reduce only are switches in the form; reduce only goes out on derivatives only. React kept them as settings defaults and sent reduce only on spot too.
   - Prices and amounts show with the instrument's decimals (88,385.12 USDT where React showed 88.39K), and the largest buy and the holdings show together.
-  - Rounding onto the grid keeps a remainder finer than its working precision, so a floor never rounds up (0.0000000199999 floors to 0.00000001). A limit price that rounds to 0 or past a price limit is refused before it goes out.
+  - Rounding onto the grid keeps a remainder finer than its working precision, so a floor never rounds up (0.0000000199999 floors to 0.00000001). A limit price that rounds to 0 or past a price limit is refused before it goes out; the price limits apply to the price each side sends, not the one typed.
   - A confirmation is withdrawn when the post only or reduce only switch, the account or the instrument changes. An order the exchange canceled after a partial fill reports the part that traded. An entry typed while an order is in flight is kept when that order succeeds.
 
 ## [3.35.0] - 2026-12-20

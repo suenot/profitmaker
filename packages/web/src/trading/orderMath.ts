@@ -60,18 +60,25 @@ export function roundToStep(value: number, step: number, mode: RoundingMode = 'f
   if (decimals < stepDecimals || value * scale > Number.MAX_SAFE_INTEGER) {
     throw new RangeError(`Cannot snap ${value} to step size ${step}: the value is too large for ${stepDecimals}-decimal precision.`);
   }
-  // A product within float noise of an integer is that integer (0.07 * 100 is
-  // 7.000000000000001); anything further off is a real remainder below the
-  // scale (0.0000000199999 at 1e12), which floor and ceil must not round away.
-  const raw = value * scale;
-  const near = Math.round(raw);
-  const scaledValue = Math.abs(raw - near) <= 1e-9 * Math.max(1, Math.abs(raw)) ? near : mode === 'floor' ? Math.floor(raw) : mode === 'ceil' ? Math.ceil(raw) : near;
   const scaledStep = Math.round(step * scale);
   if (scaledStep <= 0) return value;
-  const remainder = scaledValue % scaledStep;
-  const floored = (scaledValue - remainder) / scaledStep;
-  const steps =
-    remainder === 0 ? floored : mode === 'ceil' ? floored + 1 : mode === 'nearest' && remainder * 2 >= scaledStep ? floored + 1 : floored;
+  // A product within a few units in the last place of an integer is that
+  // integer: the float noise of the value or of the scaling (0.07 * 100 is
+  // 7.000000000000001, three clicks of 0.1 give 0.30000000000000004). Anything
+  // further off is a real remainder below the scale (0.0000000199999 at 1e12,
+  // 0.001234560000001), which floor, ceil and nearest must see.
+  const raw = value * scale;
+  const near = Math.round(raw);
+  let steps: number;
+  if (Math.abs(raw - near) <= 8 * Number.EPSILON * Math.max(1, Math.abs(raw))) {
+    // Integer modulo: exact for both operands, unlike `value / step`.
+    const remainder = near % scaledStep;
+    const floored = (near - remainder) / scaledStep;
+    steps = remainder === 0 ? floored : mode === 'ceil' ? floored + 1 : mode === 'nearest' && remainder * 2 >= scaledStep ? floored + 1 : floored;
+  } else {
+    const q = raw / scaledStep;
+    steps = mode === 'floor' ? Math.floor(q) : mode === 'ceil' ? Math.ceil(q) : Math.round(q);
+  }
   return Number(((steps * scaledStep) / scale).toFixed(decimals));
 }
 

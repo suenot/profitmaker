@@ -69,6 +69,10 @@ describe('roundToStep', () => {
     expect(roundToStep(0.0000000199999, 1e-8, 'floor')).toBe(1e-8);
     expect(roundToStep(0.0000000199999, 1e-8, 'ceil')).toBe(2e-8);
     expect(roundToStep(0.0000000199999, 1e-8, 'nearest')).toBe(2e-8);
+    // Below the midpoint stays down; a remainder of 1e-15 above a tick is a real one for ceil.
+    expect(roundToStep(2.99e-12, 2e-12, 'nearest')).toBe(2e-12);
+    expect(roundToStep(0.001234560000001, 1e-8, 'ceil')).toBe(0.00123457);
+    expect(roundToStep(0.001234560000001, 1e-8, 'floor')).toBe(0.00123456);
   });
 
   it('snaps a large noisy price instead of passing it raw', () => {

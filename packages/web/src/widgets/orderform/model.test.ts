@@ -63,7 +63,8 @@ describe('validate', () => {
   it('needs a live price only for a market order, and checks limit prices', () => {
     expect(msgs(d({ amount: 0.1 }), null)).toEqual(['form: No live price yet: a market order cannot be valued']);
     expect(msgs(d({ type: 'limit', amount: 0.1, price: 90 }), null)).toEqual([]);
-    expect(msgs(d({ type: 'limit', amount: 0.1, price: 2_000_000 }))).toEqual(['price: Maximum price is 1000000 USDT']);
+    // Price limits apply to the price each side sends, so the typed one passes here.
+    expect(msgs(d({ type: 'limit', amount: 0.1, price: 2_000_000 }))).toEqual([]);
   });
 
   it('counts contracts on a derivatives market and says when a market is not trading', () => {
@@ -125,11 +126,20 @@ describe('prepare', () => {
     expect(prepare('buy', d({ amount: 1 }), { ...spot, amountStep: 5e-13 }, 100)).toMatchObject({ error: expect.stringContaining('step size 5e-13') });
   });
 
+  it('applies the price limits to the price each side sends', () => {
+    const half = { ...spot, priceStep: 0.5, minPrice: 10, maxPrice: 10, minCost: null };
+    // A sell typed at 9.8 goes out at 10; a buy typed at 10.2 goes out at 10.
+    expect(validate(d({ type: 'limit', amount: 1, price: 9.8 }), half, null)).toEqual([]);
+    expect(prepare('sell', d({ type: 'limit', amount: 1, price: 9.8 }), half, null)).toEqual({ amount: 1, price: 10 });
+    expect(prepare('buy', d({ type: 'limit', amount: 1, price: 10.2 }), half, null)).toEqual({ amount: 1, price: 10 });
+    expect(sideCheck('buy', d({ type: 'limit', amount: 1, price: 9.8 }), half, null, funds(1000, 1))).toEqual({ level: 'block', message: 'The buy price 9.5 USDT is below the 10 minimum' });
+  });
+
   it('refuses a limit price that rounds to 0 or past a price limit', () => {
     const tick5 = { ...spot, priceStep: 5, minPrice: 1, minCost: 5 };
     expect(prepare('buy', d({ type: 'limit', amount: 10, price: 1 }), tick5, null)).toEqual({ error: '1 USDT rounds to 0 at the tick 5' });
-    expect(prepare('buy', d({ type: 'limit', amount: 10, price: 7 }), { ...tick5, minPrice: 6 }, null)).toEqual({ error: 'The buy price 5 USDT on the tick grid is below the 6 minimum' });
-    expect(prepare('sell', d({ type: 'limit', amount: 10, price: 7 }), { ...tick5, maxPrice: 8 }, null)).toEqual({ error: 'The sell price 10 USDT on the tick grid is above the 8 maximum' });
+    expect(prepare('buy', d({ type: 'limit', amount: 10, price: 7 }), { ...tick5, minPrice: 6 }, null)).toEqual({ error: 'The buy price 5 USDT is below the 6 minimum' });
+    expect(prepare('sell', d({ type: 'limit', amount: 10, price: 7 }), { ...tick5, maxPrice: 8 }, null)).toEqual({ error: 'The sell price 10 USDT is above the 8 maximum' });
   });
 });
 

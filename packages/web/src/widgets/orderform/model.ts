@@ -149,9 +149,8 @@ export function validate(d: OrderDraft, r: Rules, live: number | null): FormErro
     if (amount !== null && r.maxAmount !== null && amount > r.maxAmount) errors.push({ field: 'amount', message: `Maximum amount is ${fmt(r.maxAmount)} ${unit}` });
   }
   if (d.type === 'limit') {
+    // The price limits apply to the price as it goes out for a side (`prepare`), not as typed.
     if (d.price === undefined || !(d.price > 0)) errors.push({ field: 'price', message: 'Enter a limit price' });
-    else if (r.minPrice !== null && d.price < r.minPrice) errors.push({ field: 'price', message: `Minimum price is ${fmt(r.minPrice)} ${r.quote}` });
-    else if (r.maxPrice !== null && d.price > r.maxPrice) errors.push({ field: 'price', message: `Maximum price is ${fmt(r.maxPrice)} ${r.quote}` });
   } else if (live === null) errors.push({ field: 'form', message: 'No live price yet: a market order cannot be valued' });
   let price = priceOf(d, live);
   if (price !== null && d.type === 'limit') {
@@ -245,8 +244,8 @@ export function prepare(side: Side, d: OrderDraft, r: Rules, live: number | null
       // Rounding can leave no price at all, or move it past a limit the typed one met.
       if (!(price > 0)) return { error: `${fmt(d.price)} ${r.quote} rounds to 0 at the tick ${fmt(r.priceStep)}` };
       const as = side === 'buy' ? 'The buy price' : 'The sell price';
-      if (r.minPrice !== null && price < r.minPrice) return { error: `${as} ${fmt(price)} ${r.quote} on the tick grid is below the ${fmt(r.minPrice)} minimum` };
-      if (r.maxPrice !== null && price > r.maxPrice) return { error: `${as} ${fmt(price)} ${r.quote} on the tick grid is above the ${fmt(r.maxPrice)} maximum` };
+      if (r.minPrice !== null && price < r.minPrice) return { error: `${as} ${fmt(price)} ${r.quote} is below the ${fmt(r.minPrice)} minimum` };
+      if (r.maxPrice !== null && price > r.maxPrice) return { error: `${as} ${fmt(price)} ${r.quote} is above the ${fmt(r.maxPrice)} maximum` };
     }
     const at = price ?? live;
     if (at !== null && r.minCost !== null) {
