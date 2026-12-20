@@ -88,10 +88,9 @@ already, while a change of which window covers which still fails.
 - `e2e/web-differences.json` lists the deliberate differences (each with a
   row in `docs/port-solid/parity.md` and a CHANGELOG line): the shots and
   geometry values named there are reported, not failed.
-- As of 3.25.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
-  `collapse`, `rename` and `context-menu`. `groups` needs the group menu and
-  the instrument picker (next release), `settings` and `widgets` need the
-  widgets (Phase 4).
+- As of 3.26.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
+  `collapse`, `rename`, `groups` and `context-menu`. `settings` and `widgets`
+  need the widgets (Phase 4).
 
 ## Updating the reference
 

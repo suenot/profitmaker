@@ -6,6 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.26.0] - 2026-12-20
+
+### Added
+- API v2: `accounts.list` (catalog command, MCP tool `accounts_list`, CLI) and `GET /api/v2/account/list` list the caller's central exchange accounts, own and shared: id, exchange, name, read-only, access level. Never key material; empty without an SSO sign-in. Contract 1.3.0 (`ExchangeAccount`).
+- SolidJS client (#233): the group menu and the instrument picker in the widget header. The menu lists the groups with their colors and instruments, puts the widget in a group and clears a configured group; the picker searches account, exchange, market and pair, keeps the current choice on top, clears it, and works from the keyboard (arrows, Enter, Escape). E2E `groups` passes on the SolidJS client.
+
+### Changed
+- The group menu names a group's account (for example "Paper Binance"); the React client showed its id (parity fix 2).
+- The instrument picker reads the symbols of spot, margin and futures from API v2, each under its own market; the React picker listed perpetual and dated futures symbols under spot on the demo data, where picking one made a spot group with a futures symbol (parity fix 8).
+
 ## [3.25.0] - 2026-12-20
 
 ### Added

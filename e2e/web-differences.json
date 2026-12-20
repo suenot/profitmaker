@@ -18,6 +18,15 @@
         "geometry.steps.corner.menu[3]"
       ],
       "reason": "The add menu fits the window and scrolls (3.23.0). The React menu runs past the bottom of the window (by 1 px here, by 391 px when opened in the corner) and scrolls the page up by 1 px: so the vertical offsets of the open step move by 1 px, and the menu heights differ."
+    },
+    {
+      "scenario": "groups",
+      "shots": [
+        "menu-configured.png",
+        "instrument-search.png"
+      ],
+      "geometry": [],
+      "reason": "Parity fix 2: the group menu names the Red group's account (Paper Binance) where the React client shows its id. Parity fix 8: the instrument picker reads symbols per market from API v2, so 'paper spot btc/usdt' finds the one spot pair; the React picker lists the perpetual and dated futures symbols under spot too (4 rows)."
     }
   ]
 }

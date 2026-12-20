@@ -206,6 +206,7 @@ export const handlers: CommandHandlers = {
   'market.candles': (_ctx, i) => marketQueries.candles(i),
   'market.futuresStats': (_ctx, i) => marketQueries.futuresStats(i),
 
+  'accounts.list': (ctx) => accountQueries.list(ctx.request),
   'account.balances': (ctx, i) => accountQueries.balances(ctx.request, i),
   'account.orders': (ctx, i) => accountQueries.orders(ctx.request, i),
   'account.positions': (ctx, i) => accountQueries.positions(ctx.request, i),

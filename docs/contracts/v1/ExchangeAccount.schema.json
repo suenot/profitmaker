@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ExchangeAccount.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account (central accounts credential id)."
+    },
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "label": {
+      "description": "The name the user gave the account; null when none.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "read_only": {
+      "type": "boolean",
+      "description": "The keys can only read: no trading through this account."
+    },
+    "access_level": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "read",
+            "trade"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The caller's access through a share; null when not reported."
+    },
+    "shared": {
+      "type": "boolean",
+      "description": "Another user shared the account with the caller."
+    }
+  },
+  "required": [
+    "id",
+    "exchange",
+    "label",
+    "read_only",
+    "access_level",
+    "shared"
+  ],
+  "description": "A central exchange account the caller can use: metadata only, never key material."
+}

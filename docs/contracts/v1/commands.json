@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.2.0",
+  "contract_version": "1.3.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3788,6 +3788,98 @@
               "funding_rate",
               "open_interest"
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts.list",
+      "title": "Exchange accounts",
+      "description": "List the caller's central exchange accounts (own and shared): id, exchange, name, read-only, access. Never key material. Empty without an SSO sign-in. Use an id as account_id of the account.* commands and as a group's account.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/ExchangeAccounts",
+        "$defs": {
+          "ExchangeAccounts": {
+            "type": "object",
+            "properties": {
+              "accounts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ExchangeAccount"
+                }
+              }
+            },
+            "required": [
+              "accounts"
+            ],
+            "additionalProperties": false,
+            "description": "The caller's own and shared central exchange accounts. Empty without an SSO sign-in."
+          },
+          "ExchangeAccount": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "label": {
+                "description": "The name the user gave the account; null when none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_only": {
+                "type": "boolean",
+                "description": "The keys can only read: no trading through this account."
+              },
+              "access_level": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "trade"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The caller's access through a share; null when not reported."
+              },
+              "shared": {
+                "type": "boolean",
+                "description": "Another user shared the account with the caller."
+              }
+            },
+            "required": [
+              "id",
+              "exchange",
+              "label",
+              "read_only",
+              "access_level",
+              "shared"
+            ],
+            "additionalProperties": false,
+            "description": "A central exchange account the caller can use: metadata only, never key material."
           }
         }
       }

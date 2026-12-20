@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BUILTIN_WIDGET_TYPES } from '../dashboard';
 import { GroupColors } from '../groups';
-import { balancesSchema, myTradesSchema, ordersSchema, positionsSchema } from './account';
+import { balancesSchema, exchangeAccountsSchema, myTradesSchema, ordersSchema, positionsSchema } from './account';
 import { exchangeIdSchema, marketSchema, symbolSchema, timeframeSchema } from './common';
 import {
   candlesSchema,
@@ -413,6 +413,15 @@ export const COMMANDS = {
   }),
 
   // --- account (read) -------------------------------------------------------
+  'accounts.list': spec({
+    name: 'accounts.list',
+    title: 'Exchange accounts',
+    description: "List the caller's central exchange accounts (own and shared): id, exchange, name, read-only, access. Never key material. Empty without an SSO sign-in. Use an id as account_id of the account.* commands and as a group's account.",
+    input: empty,
+    output: exchangeAccountsSchema,
+    access: 'read',
+    target: 'server',
+  }),
   'account.balances': spec({
     name: 'account.balances',
     title: 'Balances',

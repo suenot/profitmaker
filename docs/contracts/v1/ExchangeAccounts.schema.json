@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ExchangeAccounts.schema.json",
+  "type": "object",
+  "properties": {
+    "accounts": {
+      "type": "array",
+      "items": {
+        "$ref": "ExchangeAccount.schema.json"
+      }
+    }
+  },
+  "required": [
+    "accounts"
+  ],
+  "description": "The caller's own and shared central exchange accounts. Empty without an SSO sign-in."
+}

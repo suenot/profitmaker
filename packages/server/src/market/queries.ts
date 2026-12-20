@@ -1,7 +1,7 @@
-import { asTsUs, type Market, type Timeframe } from '@profitmaker/types/contract';
+import { asTsUs, type ExchangeAccount, type Market, type Timeframe } from '@profitmaker/types/contract';
 import { withCentralAccount } from '../providers/centralAccount';
 import { getSsoContextFromRequest } from '../middleware/requireUser';
-import { AuthAccountsError, fetchCredentials } from '../services/authAccounts';
+import { AuthAccountsError, fetchCredentials, proxyMeExchanges } from '../services/authAccounts';
 import { ContractError } from './errors';
 import { marketRegistry } from './index';
 import type { AccountRequest } from './provider';
@@ -98,7 +98,34 @@ const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 
   provider: q.provider,
 });
 
+/** One row of auth's /api/v1/me/exchanges as a contract account (metadata only); null without an id or exchange. */
+export function toExchangeAccount(v: unknown): ExchangeAccount | null {
+  const r = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const id = typeof r.id === 'string' && r.id ? r.id : null;
+  const exchange = typeof r.exchange === 'string' && r.exchange ? r.exchange : null;
+  if (!id || !exchange) return null;
+  return {
+    id,
+    exchange,
+    label: typeof r.label === 'string' && r.label.trim() ? r.label : null,
+    read_only: r.read_only === true,
+    access_level: r.access_level === 'read' || r.access_level === 'trade' ? r.access_level : null,
+    shared: r.shared === true,
+  };
+}
+
 export const accountQueries = {
+  /** The caller's central accounts from auth (own and shared); empty without an SSO sign-in. */
+  async list(request: Request): Promise<{ value: { accounts: ExchangeAccount[] } }> {
+    const sso = await getSsoContextFromRequest(request);
+    if (!sso) return { value: { accounts: [] } };
+    const { status, body } = await proxyMeExchanges({ bearer: sso.bearer, method: 'GET' });
+    if (status === 401 || status === 403) throw ContractError.of('UNAUTHORIZED', 'The accounts service did not accept the sign-in.');
+    if (status >= 400) throw ContractError.of('UPSTREAM_UNAVAILABLE', `The accounts service answered ${status}.`);
+    const rows = Array.isArray(body) ? body : body && typeof body === 'object' && Array.isArray((body as { accounts?: unknown }).accounts) ? (body as { accounts: unknown[] }).accounts : [];
+    return { value: { accounts: rows.flatMap((row) => toExchangeAccount(row) ?? []) } };
+  },
+
   async balances(request: Request, q: AccountScope & { wallet?: string }) {
     const req = await accountRequest(request, q);
     return marketRegistry.call(scope(q, 'balances', 'spot'), (p) => p.account!.balances({ ...req, ...(q.wallet ? { wallet: q.wallet } : {}) }));

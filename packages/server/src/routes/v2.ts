@@ -73,6 +73,7 @@ export const v2Routes = new Elysia({ prefix: '/api/v2' })
   .get('/market/trades', ({ query, set }) => respond(set, () => marketQueries.trades(parseInput(tradesQuery, query))))
   .get('/market/candles', ({ query, set }) => respond(set, () => marketQueries.candles(parseInput(candlesQuery, query))))
   .get('/market/futures-stats', ({ query, set }) => respond(set, () => marketQueries.futuresStats(parseInput(instrumentQuery, query))))
+  .get('/account/list', ({ request, set }) => respond(set, () => accountQueries.list(request)))
   .get('/account/balances', ({ query, request, set }) =>
     respond(set, () => accountQueries.balances(request, parseInput(balancesQuery, query))),
   )

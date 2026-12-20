@@ -3,6 +3,23 @@ import { exchangeIdSchema, instrumentSchema, marketSchema, sideSchema } from './
 import { tsPrecisionSchema, tsUsSchema } from './time';
 
 const accountIdSchema = z.string().min(1).describe('Id of the exchange account (central accounts credential id).');
+
+export const exchangeAccountSchema = z
+  .object({
+    id: accountIdSchema,
+    exchange: exchangeIdSchema,
+    label: z.string().nullable().describe('The name the user gave the account; null when none.'),
+    read_only: z.boolean().describe('The keys can only read: no trading through this account.'),
+    access_level: z.enum(['read', 'trade']).nullable().describe("The caller's access through a share; null when not reported."),
+    shared: z.boolean().describe('Another user shared the account with the caller.'),
+  })
+  .meta({ id: 'ExchangeAccount', description: 'A central exchange account the caller can use: metadata only, never key material.' });
+export type ExchangeAccount = z.infer<typeof exchangeAccountSchema>;
+
+export const exchangeAccountsSchema = z
+  .object({ accounts: z.array(exchangeAccountSchema) })
+  .meta({ id: 'ExchangeAccounts', description: "The caller's own and shared central exchange accounts. Empty without an SSO sign-in." });
+export type ExchangeAccounts = z.infer<typeof exchangeAccountsSchema>;
 const nullableNumber = z.number().nullable();
 
 export const balanceSchema = z
