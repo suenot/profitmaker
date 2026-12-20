@@ -53,7 +53,7 @@ describe('account commands', () => {
     expect(all.account_id).toBe('paper-acc');
     expect(all.entries.length).toBeGreaterThan(0);
     const times = all.entries.map((e) => e.ts_us);
-    expect(times).toEqual(times.toSorted((a, b) => a - b));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
     expect(new Set(all.entries.map((e) => e.wallet))).toEqual(new Set(['spot']));
     for (const e of all.entries) expect(e.direction === 'in' || e.direction === 'out').toBe(true);
     const usdt = ledgerSchema.parse(await run('account.ledger', { ...acc, market: 'spot', currency: 'usdt', limit: 5 }));
