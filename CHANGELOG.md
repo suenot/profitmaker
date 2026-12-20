@@ -15,6 +15,12 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 ### Changed
 - AssetFeed Mentions takes the price colors for Bullish and Bearish (parity fix 32), shows its update time in the terminal's zone (parity fix 33), asks for a pair instead of showing BTC (parity fix 34) and keeps its 7/30/90-day window per widget (parity fix 35).
 
+### Fixed
+- A bare BUSD, FDUSD or TUSD symbol stays whole for AssetFeed instead of becoming B, FD or T (parity fix 36).
+
+### Security
+- The AssetFeed key goes only where the access token may go: https, a loopback server or the page's own origin, never plain HTTP to another host (parity fix 37). A response body that breaks while being read is a network failure, not an empty answer.
+
 ## [3.30.0] - 2026-12-20
 
 ### Added

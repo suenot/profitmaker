@@ -38,6 +38,14 @@ describe('server requests', () => {
       throw new TypeError('Failed to fetch');
     });
     await expect(requestAny(target, 'POST', '/api/proxy/request', {})).rejects.toMatchObject({ code: 'NETWORK' });
+    // A body that breaks while being read is a failure, not an empty answer.
+    stubFetch(() => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('connection reset')) }), { status: 200 }));
+    await expect(requestAny(target, 'POST', '/api/proxy/request', {})).rejects.toMatchObject({ code: 'NETWORK' });
+    // An outside key never goes to a plain-HTTP server, with or without a terminal token.
+    const plain = { baseUrl: () => 'http://server.example/', token: () => undefined };
+    const sent = stubFetch(() => Response.json({}));
+    await expect(requestAny(plain, 'POST', '/api/proxy/request', {}, { carriesSecret: true })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(sent).toHaveLength(0);
   });
 
   it('turns contract errors into codes', async () => {

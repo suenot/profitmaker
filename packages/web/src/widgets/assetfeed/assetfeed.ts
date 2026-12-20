@@ -47,6 +47,8 @@ export function coinFromTradingPair(tradingPair: string | undefined): string | n
     return base ? base : null;
   }
 
+  // A bare quote currency (BUSD, FDUSD) is a coin of its own, not USD with a prefix.
+  if (QUOTE_CURRENCIES.includes(pair)) return pair;
   for (const quote of QUOTE_CURRENCIES) {
     if (pair.length > quote.length && pair.endsWith(quote)) {
       return pair.slice(0, pair.length - quote.length);

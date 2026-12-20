@@ -608,7 +608,7 @@ export function createBus(deps: BusDeps) {
      * they are; the server's own refusal comes back without `status` in the body.
      */
     proxy: (req: { url: string; method: 'GET' | 'POST'; headers?: Record<string, string>; timeout?: number }) =>
-      requestAny(target, 'POST', '/api/proxy/request', req, { timeoutMs: (req.timeout ?? 20_000) + 5_000 }),
+      requestAny(target, 'POST', '/api/proxy/request', req, { timeoutMs: (req.timeout ?? 20_000) + 5_000, carriesSecret: true }),
     /** The answer to ui.getState, for tests and the agent column. */
     uiState,
     start() {

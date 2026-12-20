@@ -24,6 +24,10 @@ describe('coinFromTradingPair', () => {
   it('does not eat a coin that is itself a quote currency', () => {
     expect(coinFromTradingPair('BTC')).toBe('BTC');
     expect(coinFromTradingPair('USDT')).toBe('USDT');
+    // A bare quote currency that ends in another one stays whole.
+    expect(coinFromTradingPair('BUSD')).toBe('BUSD');
+    expect(coinFromTradingPair('FDUSD')).toBe('FDUSD');
+    expect(coinFromTradingPair('BUSDUSDT')).toBe('BUSD');
   });
 
   it('answers null for nothing', () => {

@@ -88,8 +88,22 @@ export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', p
  * passes the upstream status through with its own envelope. The body is null
  * when it is not JSON. Network failures and timeouts still throw ApiError.
  */
-export async function requestAny(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions = {}): Promise<{ status: number; body: unknown }> {
-  return send(target, method, path, body, opts, async (res) => ({ status: res.status, body: await res.json().catch(() => null) }));
+export async function requestAny(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions & { carriesSecret?: boolean } = {}): Promise<{ status: number; body: unknown }> {
+  // A request carrying a secret of its own (an outside API key) needs the
+  // same channel as the access token, token or not.
+  const url = urlOf(target.baseUrl(), path, opts.query);
+  if (opts.carriesSecret && !canSendToken(url)) {
+    throw new ApiError('FORBIDDEN', `refusing to send credentials over plain HTTP to ${new URL(url).host}; use https`, 0, false);
+  }
+  return send(target, method, path, body, opts, async (res) => {
+    // Only a body that is not JSON reads as null: a stalled or broken body still fails.
+    const text = await res.text();
+    try {
+      return { status: res.status, body: text ? (JSON.parse(text) as unknown) : null };
+    } catch {
+      return { status: res.status, body: null };
+    }
+  });
 }
 
 async function send<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body: unknown, opts: RequestOptions, read: (res: Response) => Promise<T>): Promise<T> {
