@@ -20,8 +20,12 @@ export function fakeData() {
   let candles: Candle[] = [];
   let earlierCalls = 0;
   let orders: Order[] = [];
-  let positions: Position[] = [];
-  let myTrades: MyTrade[] = [];
+  // Null until a test sets them, like an account entry before its first read.
+  let positions: Position[] | null = null;
+  let myTrades: MyTrade[] | null = null;
+  // Positions read now, fills read after them: a coherent pair unless a test says otherwise.
+  const now = Date.now() * 1000;
+  let spans: Partial<Record<AccountKey['type'], { sent: number; read: number }>> = { positions: { sent: now, read: now + 1000 }, myTrades: { sent: now + 10_000_000, read: now + 10_001_000 } };
   const accountKeys: AccountKey[] = [];
   const refreshed: string[] = [];
   const keys: MarketKey[] = [];
@@ -61,8 +65,9 @@ export function fakeData() {
         error: () => null,
         balances: () => null,
         orders: () => (version(), { account_id: k.account_id, orders }),
-        positions: () => (version(), { account_id: k.account_id, positions }),
-        myTrades: () => (version(), { account_id: k.account_id, trades: myTrades }),
+        positions: () => (version(), positions && { account_id: k.account_id, positions }),
+        myTrades: () => (version(), myTrades && { account_id: k.account_id, trades: myTrades }),
+        readSpan: () => (version(), spans[k.type] ?? { sent: now, read: now + 1000 }),
         refresh: () => void refreshed.push(key),
         release: () => void released.push(key),
       } as unknown as AccountHandle;
@@ -85,6 +90,10 @@ export function fakeData() {
     },
     setMyTrades(t: MyTrade[]) {
       myTrades = t;
+      setVersion((v) => v + 1);
+    },
+    setReadSpans(s: Partial<Record<AccountKey['type'], { sent: number; read: number }>>) {
+      spans = { ...spans, ...s };
       setVersion((v) => v + 1);
     },
     setBook(b: { bids: BookLevel[]; asks: BookLevel[] }) {

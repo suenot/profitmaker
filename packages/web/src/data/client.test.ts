@@ -319,14 +319,24 @@ describe('data client', () => {
     const calls: string[] = [];
     const fill = (n: number) => ({ id: `f${n}`, exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', order_id: null, side: 'buy', price: 100, amount: 1, cost: 100, fee: null, taker_or_maker: null, ts_us: TS + n, ts_precision: 'ms' });
     let fills = Array.from({ length: 1001 }, (_, n) => fill(n));
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
     vi.stubGlobal('fetch', async (url: string) => {
       const u = new URL(url);
       calls.push(u.pathname + u.search);
       const since = Number(u.searchParams.get('since_us'));
+      // The second page waits until the test has looked.
+      if (calls.length === 2) await held;
       return Response.json({ account_id: 'a1', trades: fills.filter((f) => f.ts_us >= since).slice(0, Number(u.searchParams.get('limit'))) });
     });
     const { data } = setup();
     const h = data.account({ account_id: 'a1', exchange: 'binance', market: 'spot', type: 'myTrades', symbol: 'BTC/USDT', since_us: TS });
+    // While the second page is out, the first one is not shown on its own.
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    flush();
+    expect(h.myTrades()).toBeNull();
+    expect(h.readSpan()).toBeNull();
+    release();
     await tick(20);
     flush();
     expect(calls[0]).toBe(`/api/v2/account/my-trades?account_id=a1&exchange=binance&market=spot&symbol=BTC%2FUSDT&since_us=${TS}&limit=1000`);
@@ -334,6 +344,7 @@ describe('data client', () => {
     expect(calls[1]).toContain(`since_us=${TS + 999}`);
     expect(calls).toHaveLength(2);
     expect(h.myTrades()?.trades).toHaveLength(1001);
+    expect(h.readSpan()!.read).toBeGreaterThanOrEqual(h.readSpan()!.sent);
     fills = [...fills, fill(1001)];
     h.refresh();
     await tick(10);

@@ -13,7 +13,9 @@ const book = { bids: [[100, 1], [98.2, 2], [96.4, 1]] as [number, number][], ask
 const W = 300;
 const H = 200;
 
-function setup(opts: { account?: string | null; market?: string; orders?: Order[]; positions?: Position[]; fills?: MyTrade[]; trades?: Trade[]; config?: Record<string, unknown> } = {}) {
+type Span = { sent: number; read: number };
+
+function setup(opts: { account?: string | null; market?: string; orders?: Order[]; positions?: Position[]; fills?: MyTrade[]; trades?: Trade[]; config?: Record<string, unknown>; spans?: { positions?: Span; myTrades?: Span } } = {}) {
   const f = fakeData();
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
     if (name === 'orders.place') return { id: 'n1', status: 'open', ...input };
@@ -24,6 +26,7 @@ function setup(opts: { account?: string | null; market?: string; orders?: Order[
   const group = { account: opts.account === undefined ? 'a1' : opts.account, ...(opts.market ? { market: opts.market, trading_pair: 'BTC/USDT:USDT' } : {}) };
   const { env, writes, notices } = envFor('scalper', opts.config ?? {}, f.data, { bus: { query } as never, group });
   render(() => <Scalper {...env} />);
+  if (opts.spans) f.setReadSpans(opts.spans);
   if (opts.orders) f.setOrders(opts.orders);
   if (opts.positions) f.setPositions(opts.positions);
   if (opts.fills) f.setMyTrades(opts.fills);
@@ -146,6 +149,24 @@ describe('Scalper body', () => {
     env.setConfig({ layout: { visible: { tape: true } } });
     flush();
     expect(document.querySelector('[data-pm-pane="tape"]')).not.toBeNull();
+  });
+
+  it('waits for a coherent account read and a price before it shows a total', async () => {
+    const midnight = Math.floor(Date.now() / 86_400_000) * 86_400_000 * 1000;
+    const buy = { id: 'f1', symbol: 'BTC/USDT:USDT', side: 'buy', amount: 1, price: 100, cost: 100, ts_us: midnight + 1, fee: null } as MyTrade;
+    const position = { symbol: 'BTC/USDT:USDT', side: 'long', contracts: 1, entry_price: 100, unrealized_pnl: 0, mark_price: 100, contract_size: 1 } as Position;
+    const now = Date.now() * 1000;
+    // The fills read started before the position read ended: no start size yet.
+    const { f } = setup({ market: 'futures', positions: [position], fills: [buy], spans: { positions: { sent: now, read: now + 1000 }, myTrades: { sent: now, read: now + 2000 } } });
+    const bottom = () => document.querySelector('[data-pm-scalper-bottom]')!.textContent!;
+    expect(bottom()).toContain('Reading your fills...');
+    f.setReadSpans({ myTrades: { sent: now + 10_000_000, read: now + 10_001_000 } });
+    flush();
+    // Bought today and still held, but no print yet to value it.
+    expect(document.querySelector('[data-pm-pnl]')!.textContent).toContain('open —');
+    f.setTrades([{ id: 'p', ts_us: midnight + 5, price: 104, amount: 1, side: 'buy' } as Trade]);
+    flush();
+    expect(document.querySelector('[data-pm-pnl]')!.textContent).toContain('+4.00');
   });
 
   it('shows no P&L for an inverse contract', async () => {

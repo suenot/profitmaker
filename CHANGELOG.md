@@ -34,8 +34,9 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
     - It reads every fill of the day, and shows them only once all pages are in.
     - Today's total counts what the day opened and closed, plus what it opened and still holds, valued at the last print. The exchange's open P&L of an older position is shown in the Position section and kept out of the total.
     - A fill against a position closes what the day opened first, then the older position.
-    - The size before the day is read once, so a position read that runs ahead of the fills read cannot shift it.
-    - Inverse contracts (settled in the base coin) show no P&L. A derivative whose contract size no fill reports shows none either: the size is not assumed to be one.
+    - The size before the day is settled once, from a position read and a fills read that started after it, with no fill near the position read. Until then the P&L waits, so reads that run apart cannot shift it.
+    - Without a price for what the day still holds, the total is not shown, instead of counting that part as zero.
+    - Inverse contracts (settled in the base coin) show no P&L. A derivative whose contract size neither a fill nor the position reports shows none either: the size is not assumed to be one, and an open P&L the exchange does not report is not derived then.
     - The settlement currency of a dated future drops its expiry suffix (USDT of BTC/USDT:USDT-261226).
     - With the browser's time zone, the day starts at its calendar midnight, also on a daylight-saving day.
   - Tick candles no longer shift by one print on every trade, and the tape lists prints.

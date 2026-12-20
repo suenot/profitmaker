@@ -8,7 +8,7 @@ import { tzOffsetHours } from '../../lib/time';
  * another currency (a fee token, the base coin) are named, not added up.
  *
  * A derivatives position can be older than the day. Its size at the start
- * (`startSize`, from the open position less the day's fills) is kept apart:
+ * (`startSize`, see `openingSize`) is kept apart:
  * its entry is unknown here, so a fill that closes it realizes nothing and is
  * counted as `carried`, and a fill against the position closes what the day
  * opened first. Without this, such a fill would open a position that does
@@ -72,11 +72,33 @@ export function netSize(positions: readonly Position[], symbol: string): number 
 const signed = (f: Pick<MyTrade, 'side' | 'amount'>) => (f.side === 'sell' ? -f.amount : f.amount);
 const tiny = (v: number, scale: number) => Math.abs(v) < 1e-9 * Math.max(1, Math.abs(scale));
 
-/** The position size before the day: the current one less what the day's fills added. */
-export function startSize(current: number, fills: readonly MyTrade[], sinceUs: number): number {
-  let s = current;
-  for (const f of fills) if (f.ts_us >= sinceUs) s -= signed(f);
-  return tiny(s, current) ? 0 : s;
+/** Clock difference allowed between this browser and the exchange, µs. */
+export const SKEW_US = 2_000_000;
+
+/**
+ * The position size at the start of the day, from a position read and a
+ * fills read that started after it: a fill well before the position read is
+ * in it, one well after is not. null while that cannot be told: the fills
+ * read did not start after the position read, or a fill lies near it.
+ * Spans are this browser's clock, fills the exchange's (within SKEW_US).
+ */
+export function openingSize(
+  net: number,
+  positionsRead: { sent: number; read: number },
+  fills: readonly MyTrade[],
+  fillsRead: { sent: number },
+  sinceUs: number,
+): number | null {
+  const lo = positionsRead.sent - SKEW_US;
+  const hi = positionsRead.read + SKEW_US;
+  if (fillsRead.sent < hi) return null;
+  let s = net;
+  for (const f of fills) {
+    if (f.ts_us < sinceUs) continue;
+    if (f.ts_us >= lo && f.ts_us <= hi) return null;
+    if (f.ts_us < lo) s -= signed(f);
+  }
+  return tiny(s, net) ? 0 : s;
 }
 
 /**
@@ -155,11 +177,11 @@ export const openPnl = (open: SessionPnl['open'], price: number, contractSize = 
 
 /**
  * Open P&L of a position: the exchange's figure, else from the mark and entry
- * prices (linear contracts only); null when neither says.
+ * prices (linear contracts of a known size only); null when neither says.
  */
 export function unrealizedOf(p: Position | null | undefined): number | null {
   if (!p) return null;
   if (p.unrealized_pnl !== null && Number.isFinite(p.unrealized_pnl)) return p.unrealized_pnl;
-  if (isInverse(p.symbol) || p.mark_price === null || p.entry_price === null || !p.contracts) return null;
-  return (p.mark_price - p.entry_price) * p.contracts * (p.contract_size ?? 1) * (p.side === 'short' ? -1 : 1);
+  if (isInverse(p.symbol) || p.mark_price === null || p.entry_price === null || p.contract_size === null || !p.contracts) return null;
+  return (p.mark_price - p.entry_price) * p.contracts * p.contract_size * (p.side === 'short' ? -1 : 1);
 }

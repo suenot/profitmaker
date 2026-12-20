@@ -120,6 +120,11 @@ export interface AccountHandle {
   orders: Accessor<Orders | null>;
   positions: Accessor<Positions | null>;
   myTrades: Accessor<MyTrades | null>;
+  /**
+   * When the data shown was read (µs, this browser's clock): the request went
+   * out at `sent` and its answer came at `read`. For fills, the last page.
+   */
+  readSpan: Accessor<{ sent: number; read: number } | null>;
   /** Reads now instead of at the next poll (after an own order or cancel). */
   refresh(): void;
   release(): void;
@@ -196,6 +201,9 @@ interface AccountEntry {
   orders: Orders | null;
   positions: Positions | null;
   myTrades: MyTrades | null;
+  /** Fills read so far while more pages follow; shown once the last page is in. */
+  staged: MyTrades['trades'] | null;
+  span: { sent: number; read: number } | null;
   /** One read now; the next poll is scheduled after it. */
   run: () => Promise<void>;
   set: { version: (fn: (v: number) => number) => void; status: (v: EntryStatus) => void; error: (v: { code: string; message: string } | null) => void };
@@ -515,10 +523,11 @@ export function createDataClient(opts: DataClientOptions) {
       // Fills are read on from the newest one already held (the same time
       // again, as another fill can share it), so a poll reads only what is
       // new and a day of more fills than one page still comes in whole.
-      const held = a.myTrades?.trades;
+      const held = a.staged ?? a.myTrades?.trades;
       const from = held?.length ? held[held.length - 1]!.ts_us : c.since_us;
       const fills = c.type === 'myTrades' ? { since_us: from, limit: MY_TRADES_LIMIT } : {};
       let more = false;
+      const sent = Date.now() * 1000;
       try {
         const out = await request<Balances | Orders | Positions | MyTrades>(target, 'GET', ACCOUNT_PATHS[c.type], undefined, {
           query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...symbol, ...fills },
@@ -531,9 +540,16 @@ export function createDataClient(opts: DataClientOptions) {
           const page = out as MyTrades;
           const seen = new Set(held?.map((f) => f.id));
           const fresh = page.trades.filter((f) => !seen.has(f.id) && (c.since_us === undefined || f.ts_us >= c.since_us)).sort((x, y) => x.ts_us - y.ts_us);
-          a.myTrades = { account_id: page.account_id, trades: fresh.length || !held ? [...(held ?? []), ...fresh] : held };
+          const all = fresh.length || !held ? [...(held ?? []), ...fresh] : held;
           more = page.trades.length >= MY_TRADES_LIMIT && fresh.length > 0;
+          // A day is shown whole: pages that follow at once are staged first.
+          if (more) a.staged = all;
+          else {
+            a.staged = null;
+            a.myTrades = { account_id: page.account_id, trades: all };
+          }
         }
+        if (!more) a.span = { sent, read: Date.now() * 1000 };
         a.set.error(null);
         a.set.status('polling');
         // A full page of fills is shown with the pages that follow it at once, never a day in part.
@@ -661,6 +677,8 @@ export function createDataClient(opts: DataClientOptions) {
         orders: null,
         positions: null,
         myTrades: null,
+        staged: null,
+        span: null,
         run: async () => {},
         set: { version: setVersion, status: setStatus, error: setError },
         get: { version, status, error },
@@ -682,6 +700,7 @@ export function createDataClient(opts: DataClientOptions) {
       orders: () => (entry.get.version(), entry.orders),
       positions: () => (entry.get.version(), entry.positions),
       myTrades: () => (entry.get.version(), entry.myTrades),
+      readSpan: () => (entry.get.version(), entry.span),
       refresh: () => void entry.run(),
       release() {
         if (released) return;

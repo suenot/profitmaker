@@ -21,7 +21,7 @@ import { NoInstrument, WidgetErrorLine } from '../parts';
 import { CLUSTER_SECONDS, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
 import { bookZoneAt, drawBook, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
 import { clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
-import { contractSizeOf, dayStartUs, isInverse, netSize, openPnl, quoteOf, sessionPnl, startSize, unrealizedOf, type SessionPnl } from './pnl';
+import { SKEW_US, contractSizeOf, dayStartUs, isInverse, netSize, openPnl, openingSize, quoteOf, sessionPnl, unrealizedOf, type SessionPnl } from './pnl';
 
 /** Prints kept for the clusters, ticks and tape: an hour (60 one-minute clusters), at most this many. */
 const PRINT_WINDOW_US = 3_600_000_000;
@@ -138,11 +138,12 @@ export default function Scalper(props: WidgetEnv) {
     return d;
   });
 
-  // The size before today does not change during the day: it is read once,
-  // when the position and the fills are both in, so a position read that
-  // runs ahead of the fills read cannot shift it.
+  // The size before today does not change during the day. It is settled
+  // once, from one position read and a fills read that started after it
+  // (`openingSize`); until then the P&L waits.
+  let first: { key: string; net: number; span: { sent: number; read: number } } | null = null;
   let start: { key: string; size: number } | null = null;
-  const pnl = createMemo((): (SessionPnl & { openNow: number; total: number }) | { unavailable: string } | null => {
+  const pnl = createMemo((): (SessionPnl & { openNow: number | null; total: number | null }) | { unavailable: string } | null => {
     const t = target();
     const fills = fillsH()?.myTrades()?.trades;
     if (!t || !fills) return null;
@@ -155,14 +156,24 @@ export default function Scalper(props: WidgetEnv) {
     if (start?.key !== key) {
       if (t.market === 'spot') start = { key, size: 0 };
       else {
-        if (!positionsH()?.positions()) return null;
-        start = { key, size: startSize(netSize(positions(), t.symbol), mine, since) };
+        const ps = positionsH()?.readSpan();
+        const fs = fillsH()?.readSpan();
+        if (!positionsH()?.positions() || !ps || !fs) return null;
+        if (first?.key !== key) first = { key, net: netSize(positions(), t.symbol), span: ps };
+        const size = openingSize(first.net, first.span, mine, fs, since);
+        if (size === null) {
+          // A fill near that position read: settle from the latest one instead.
+          if (fs.sent >= first.span.read + SKEW_US) first = { key, net: netSize(positions(), t.symbol), span: ps };
+          return null;
+        }
+        start = { key, size };
       }
     }
     const s = sessionPnl(mine, { sinceUs: since, quote: quoteOf(t.symbol), startSize: start.size, contractSize: unit });
+    // What the day still holds is valued at the last print; without one it is not known.
     const last = lastPrint()?.price;
-    const openNow = last === undefined ? 0 : openPnl(s.open, last, unit);
-    return { ...s, openNow, total: s.realized - s.fees + openNow };
+    const openNow = s.open.size === 0 ? 0 : last === undefined ? null : openPnl(s.open, last, unit);
+    return { ...s, openNow, total: openNow === null ? null : s.realized - s.fees + openNow };
   });
   const pnlValue = () => {
     const r = pnl();
@@ -651,9 +662,13 @@ export default function Scalper(props: WidgetEnv) {
                     >
                       {(s) => (
                         <div class="flex flex-wrap items-baseline gap-x-2" data-pm-pnl="">
-                          <Money value={s().total} strong />
+                          <Show when={s().total !== null} fallback={<span class="text-[13px] font-medium text-terminal-muted" title="No price yet for what today opened">—</span>}>
+                            <Money value={s().total!} strong />
+                          </Show>
                           <Money label="realized" value={s().realized} />
-                          <Money label="open" value={s().openNow} />
+                          <Show when={s().openNow !== null} fallback={<span class="text-terminal-muted">open —</span>}>
+                            <Money label="open" value={s().openNow!} />
+                          </Show>
                           <span class="text-terminal-muted">fees {s().fees.toFixed(2)}</span>
                           <span class="text-terminal-muted">
                             {s().fills} fills · {s().closes ? `${Math.round((s().wins / s().closes) * 100)}% won` : 'no closes'}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MyTrade, Position } from '@profitmaker/types/contract';
-import { contractSizeOf, dayStartUs, isInverse, netSize, openPnl, quoteOf, sessionPnl, startSize, unrealizedOf } from './pnl';
+import { SKEW_US, contractSizeOf, dayStartUs, isInverse, netSize, openPnl, openingSize, quoteOf, sessionPnl, unrealizedOf } from './pnl';
 
 const fill = (ts_us: number, side: 'buy' | 'sell', amount: number, price: number, fee?: { currency: string; cost: number }, cost?: number): MyTrade =>
   ({ id: `f${ts_us}`, symbol: 'BTC/USDT', side, amount, price, ts_us, fee: fee ?? null, cost: cost ?? amount * price }) as MyTrade;
@@ -32,7 +32,8 @@ describe('session P&L', () => {
   it('does not realize against a position older than the session, and counts the fills that close it', () => {
     // Long 1 from yesterday: today sell 1 (closes it), then buy 1 at 100 and sell 1 at 105.
     const fills = [fill(10, 'sell', 1, 90), fill(11, 'buy', 1, 100), fill(12, 'sell', 1, 105)];
-    const start = startSize(0, fills, 10);
+    const read = { sent: 10_000_000, read: 10_000_200 };
+    const start = openingSize(0, read, fills, { sent: read.read + SKEW_US }, 10)!;
     expect(start).toBe(1);
     const s = sessionPnl(fills, { sinceUs: 10, startSize: start });
     expect(s).toMatchObject({ carried: 1, closes: 1, wins: 1 });
@@ -61,6 +62,22 @@ describe('session P&L', () => {
   });
 });
 
+describe('opening size', () => {
+  const span = { sent: 10_000_000, read: 10_500_000 };
+  const after = { sent: span.read + SKEW_US };
+
+  it('takes the fills before a position read out of it, and leaves later ones out', () => {
+    // Long 2 read at 10 s; today bought 1 at 1 s (in the read) and 1 at 20 s (not in it).
+    expect(openingSize(2, span, [fill(1_000_000, 'buy', 1, 100), fill(20_000_000, 'buy', 1, 100)], after, 0)).toBe(1);
+  });
+
+  it('waits for a fills read that started after the position read, and for no fill near it', () => {
+    expect(openingSize(1, span, [], { sent: span.read }, 0)).toBeNull();
+    expect(openingSize(1, span, [fill(span.sent, 'buy', 1, 100)], after, 0)).toBeNull();
+    expect(openingSize(1, span, [fill(span.sent - SKEW_US - 1, 'buy', 1, 100)], after, 0)).toBe(0);
+  });
+});
+
 describe('P&L helpers', () => {
   it('finds midnight in the terminal time zone', () => {
     const noon = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -84,7 +101,9 @@ describe('P&L helpers', () => {
       ({ symbol: 'BTC/USDT:USDT', side, contracts, unrealized_pnl: null, mark_price: null, entry_price: null, contract_size: null, ...extra }) as Position;
     expect(netSize([p('long', 2), p('short', 0.5)], 'BTC/USDT:USDT')).toBe(1.5);
     expect(unrealizedOf(p('long', 2, { unrealized_pnl: 7 }))).toBe(7);
-    expect(unrealizedOf(p('short', 2, { mark_price: 90, entry_price: 100 }))).toBe(20);
+    expect(unrealizedOf(p('short', 2, { mark_price: 90, entry_price: 100, contract_size: 1 }))).toBe(20);
+    // An unknown contract size is not taken as one.
+    expect(unrealizedOf(p('short', 2, { mark_price: 90, entry_price: 100 }))).toBeNull();
     expect(unrealizedOf(null)).toBeNull();
     expect(unrealizedOf(p('long', 1))).toBeNull();
     expect(unrealizedOf({ ...p('long', 1, { mark_price: 2, entry_price: 1 }), symbol: 'BTC/USD:BTC' })).toBeNull();
