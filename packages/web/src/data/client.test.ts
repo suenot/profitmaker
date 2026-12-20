@@ -29,6 +29,8 @@ function restStub() {
     if (u.pathname.endsWith('/orderbook')) return Response.json({ ...base, ts_us: TS, bids: [[99, 1]], asks: [[101, 2]] });
     if (u.pathname.endsWith('/ticker')) return Response.json({ ...base, ts_us: TS, bid: 99, ask: 101, last: 100 });
     if (u.pathname.endsWith('/balances')) return Response.json({ account_id: 'a1', exchange: 'binance', ts_us: TS, ts_precision: 'ms', balances: [{ asset: 'USDT', free: 10, used: 0, total: 10 }] });
+    if (u.pathname.endsWith('/orders')) return Response.json({ account_id: 'a1', orders: [{ id: `o${calls.length}` }] });
+    if (u.pathname.endsWith('/positions')) return Response.json({ account_id: 'a1', positions: [] });
     return Response.json({ error: { code: 'NOT_FOUND', message: 'no', retryable: false } }, { status: 404 });
   });
   return calls;
@@ -292,5 +294,30 @@ describe('data client', () => {
     expect(calls[0]).toBe('/api/v2/account/balances?account_id=a1&exchange=binance');
     expect(a.balances()?.balances[0]).toMatchObject({ asset: 'USDT', total: 10 });
     a.release();
+  });
+
+  it('polls own orders and positions of one symbol, and reads an account again on demand', async () => {
+    const calls = restStub();
+    const { data } = setup();
+    const o = data.account({ account_id: 'a1', exchange: 'binance', market: 'spot', type: 'orders', symbol: 'BTC/USDT' });
+    const p = data.account({ account_id: 'a1', exchange: 'binance', market: 'futures', type: 'positions', symbol: 'BTC/USDT:USDT' });
+    const other = data.account({ account_id: 'a2', exchange: 'binance', type: 'orders' });
+    await tick(10);
+    flush();
+    expect(calls).toEqual([
+      '/api/v2/account/orders?account_id=a1&exchange=binance&market=spot&symbol=BTC%2FUSDT',
+      '/api/v2/account/positions?account_id=a1&exchange=binance&market=futures&symbols=BTC%2FUSDT%3AUSDT',
+      '/api/v2/account/orders?account_id=a2&exchange=binance',
+    ]);
+    expect(o.orders()?.orders[0]?.id).toBe('o1');
+    expect(p.positions()?.positions).toEqual([]);
+    data.refreshAccount('a1');
+    await tick(10);
+    flush();
+    expect(calls.slice(3).map((c) => c.split('?')[0])).toEqual(['/api/v2/account/orders', '/api/v2/account/positions']);
+    expect(o.orders()?.orders[0]?.id).toBe('o4');
+    o.release();
+    p.release();
+    other.release();
   });
 });

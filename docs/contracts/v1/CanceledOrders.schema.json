@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CanceledOrders.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string"
+    },
+    "canceled": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids of the orders canceled."
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "message"
+        ]
+      },
+      "description": "Orders the exchange did not cancel, with its reason."
+    }
+  },
+  "required": [
+    "account_id",
+    "canceled",
+    "failed"
+  ]
+}

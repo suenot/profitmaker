@@ -137,6 +137,23 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
         .sort((a, b) => a.ts_us - b.ts_us);
       return { account_id: req.accountId, trades };
     },
+    async placeOrder(req) {
+      const { trading } = await tradingOf(req);
+      const o = req.order;
+      const params: Record<string, unknown> = {};
+      if (o.reduce_only) params.reduceOnly = true;
+      if (o.post_only) params.postOnly = true;
+      if (o.client_order_id) params.clientOrderId = o.client_order_id;
+      const raw = await trading.createOrder(o.symbol, o.type, o.side, o.amount, o.type === 'limit' ? o.price : undefined, params);
+      const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());
+      if (!order) throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the exchange took the order but did not describe it; check the open orders');
+      return order;
+    },
+    async cancelOrder(req) {
+      const { trading } = await tradingOf(req);
+      const raw = await trading.cancelOrder(req.order_id, req.symbol);
+      return raw && typeof raw === 'object' ? toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now()) : null;
+    },
   };
 
   return {

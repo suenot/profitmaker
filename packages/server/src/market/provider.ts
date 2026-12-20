@@ -6,6 +6,7 @@ import type {
   Market,
   MarketInfo,
   MyTrades,
+  Order,
   OrderBook,
   Orders,
   Positions,
@@ -65,11 +66,27 @@ export interface AccountRequest {
   config: ProviderRequestConfig;
 }
 
+/** An order to place, as the orders.place command takes it. */
+export interface OrderRequest {
+  symbol: string;
+  side: 'buy' | 'sell';
+  type: 'limit' | 'market';
+  amount: number;
+  price?: number;
+  reduce_only?: boolean;
+  post_only?: boolean;
+  client_order_id?: string;
+}
+
 export interface AccountApi {
   balances(req: AccountRequest & { wallet?: string }): Promise<Balances>;
   orders(req: AccountRequest & { symbol?: string; status: 'open' | 'all'; since_us?: TsUs; limit?: number }): Promise<Orders>;
   positions(req: AccountRequest & { symbols?: string[] }): Promise<Positions>;
   myTrades(req: AccountRequest & { symbol?: string; since_us?: TsUs; limit?: number }): Promise<MyTrades>;
+  /** Places an order; absent for providers that only read accounts. */
+  placeOrder?(req: AccountRequest & { order: OrderRequest }): Promise<Order>;
+  /** Cancels an order; the order as the exchange reports it after, or null when it did not say. */
+  cancelOrder?(req: AccountRequest & { symbol: string; order_id: string }): Promise<Order | null>;
 }
 
 export interface MarketProvider {

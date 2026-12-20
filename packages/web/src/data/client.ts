@@ -7,6 +7,7 @@ import type {
   Market,
   OrderBook,
   Orders,
+  Positions,
   StreamServerMessage,
   Ticker,
   Timeframe,
@@ -95,8 +96,13 @@ export interface AccountKey {
   account_id: string;
   exchange: string;
   market?: Market;
-  type: 'balances' | 'orders';
+  type: 'balances' | 'orders' | 'positions';
+  /** Orders and positions of one symbol only. */
+  symbol?: string;
 }
+
+/** Own orders and positions are polled this often while a widget shows them (balances follow the settings). */
+export const TRADING_POLL_MS = 2000;
 
 export interface AccountHandle {
   readonly key: string;
@@ -105,6 +111,9 @@ export interface AccountHandle {
   error: Accessor<{ code: string; message: string } | null>;
   balances: Accessor<Balances | null>;
   orders: Accessor<Orders | null>;
+  positions: Accessor<Positions | null>;
+  /** Reads now instead of at the next poll (after an own order or cancel). */
+  refresh(): void;
   release(): void;
 }
 
@@ -177,6 +186,9 @@ interface AccountEntry {
   poll: ReturnType<typeof setTimeout> | null;
   balances: Balances | null;
   orders: Orders | null;
+  positions: Positions | null;
+  /** One read now; the next poll is scheduled after it. */
+  run: () => Promise<void>;
   set: { version: (fn: (v: number) => number) => void; status: (v: EntryStatus) => void; error: (v: { code: string; message: string } | null) => void };
   get: { version: Accessor<number>; status: Accessor<EntryStatus>; error: Accessor<{ code: string; message: string } | null> };
 }
@@ -469,26 +481,36 @@ export function createDataClient(opts: DataClientOptions) {
 
   // ---- account --------------------------------------------------------------
 
-  function startAccountPoll(a: AccountEntry) {
-    const run = async () => {
+  const ACCOUNT_PATHS = { balances: '/api/v2/account/balances', orders: '/api/v2/account/orders', positions: '/api/v2/account/positions' } as const;
+
+  function accountRunner(a: AccountEntry): () => Promise<void> {
+    // A read that a refresh overtook does not write: only the newest one does.
+    let ticket = 0;
+    return async () => {
       if (!accounts.has(a.key)) return;
-      const path = a.channel.type === 'balances' ? '/api/v2/account/balances' : '/api/v2/account/orders';
+      if (a.poll) clearTimeout(a.poll);
+      a.poll = null;
+      const t = ++ticket;
+      const c = a.channel;
+      const symbol = c.symbol ? (c.type === 'positions' ? { symbols: c.symbol } : c.type === 'orders' ? { symbol: c.symbol } : {}) : {};
       try {
-        const out = await request<Balances | Orders>(target, 'GET', path, undefined, {
-          query: { account_id: a.channel.account_id, exchange: a.channel.exchange, market: a.channel.market },
+        const out = await request<Balances | Orders | Positions>(target, 'GET', ACCOUNT_PATHS[c.type], undefined, {
+          query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...symbol },
         });
-        if (a.channel.type === 'balances') a.balances = out as Balances;
-        else a.orders = out as Orders;
+        if (t !== ticket) return;
+        if (c.type === 'balances') a.balances = out as Balances;
+        else if (c.type === 'orders') a.orders = out as Orders;
+        else a.positions = out as Positions;
         a.set.error(null);
         a.set.status('polling');
         a.set.version((v) => v + 1);
       } catch (err) {
+        if (t !== ticket) return;
         a.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
         a.set.status('error');
       }
-      if (accounts.has(a.key)) a.poll = setTimeout(() => void run(), opts.fetchSettings().rest_intervals_ms.balance);
+      if (accounts.has(a.key) && t === ticket) a.poll = setTimeout(() => void a.run(), c.type === 'balances' ? opts.fetchSettings().rest_intervals_ms.balance : TRADING_POLL_MS);
     };
-    void run();
   }
 
   // ---- public ---------------------------------------------------------------
@@ -590,15 +612,28 @@ export function createDataClient(opts: DataClientOptions) {
   }
 
   function account(k: AccountKey): AccountHandle {
-    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type].join(':');
+    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? ''].join(':');
     let a = accounts.get(key);
     if (!a) {
       const [version, setVersion] = createSignal(0);
       const [status, setStatus] = createSignal<EntryStatus>('connecting');
       const [error, setError] = createSignal<{ code: string; message: string } | null>(null);
-      a = { key, channel: k, refs: 0, poll: null, balances: null, orders: null, set: { version: setVersion, status: setStatus, error: setError }, get: { version, status, error } };
+      const created: AccountEntry = {
+        key,
+        channel: k,
+        refs: 0,
+        poll: null,
+        balances: null,
+        orders: null,
+        positions: null,
+        run: async () => {},
+        set: { version: setVersion, status: setStatus, error: setError },
+        get: { version, status, error },
+      };
+      created.run = accountRunner(created);
+      a = created;
       accounts.set(key, a);
-      startAccountPoll(a);
+      void a.run();
     }
     a.refs++;
     const entry = a;
@@ -610,6 +645,8 @@ export function createDataClient(opts: DataClientOptions) {
       error: entry.get.error,
       balances: () => (entry.get.version(), entry.balances),
       orders: () => (entry.get.version(), entry.orders),
+      positions: () => (entry.get.version(), entry.positions),
+      refresh: () => void entry.run(),
       release() {
         if (released) return;
         released = true;
@@ -624,6 +661,10 @@ export function createDataClient(opts: DataClientOptions) {
   return {
     market,
     account,
+    /** Reads every open entry of an account now (after an own order or cancel). */
+    refreshAccount(accountId: string) {
+      for (const a of accounts.values()) if (a.channel.account_id === accountId) void a.run();
+    },
     /** Keys with their reference counts (diagnostics, the provider debug widget). */
     stats: () => [...entries.values()].map((e) => ({ key: e.key, refs: e.refs, topic: e.topic, status: e.get.status() })),
     start() {

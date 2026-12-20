@@ -8,17 +8,19 @@ import {
   type CommandName,
 } from '@profitmaker/types/contract';
 import { ContractError } from '../market';
-import { getUserFromRequest } from '../middleware/requireUser';
+import { getSsoContextFromRequest, getUserFromRequest } from '../middleware/requireUser';
 import { parseInput, respond } from '../routes/v2';
 import { handlers, type CommandContext } from './handlers';
 
 /**
- * Access levels a caller holds. Every signed-in caller reads and writes its
- * own terminal; trading through commands needs a trade grant that no token
- * carries yet (the agent's order proposals arrive in Phase 7 of the port).
+ * What a caller may do through commands. A signed-in caller reads and writes
+ * its own terminal. Trading needs a terminal page signed in through SSO: the
+ * central accounts live there, and API tokens (CLI, MCP, an agent) get no
+ * trade grant; the agent's order proposals arrive in Phase 7 of the port.
  */
-export function grantedAccess(_request: Request): ReadonlySet<CommandAccess> {
-  return new Set<CommandAccess>(['read', 'write']);
+export async function grantedAccess(request: Request): Promise<ReadonlySet<CommandAccess>> {
+  const sso = await getSsoContextFromRequest(request);
+  return new Set<CommandAccess>(sso ? ['read', 'write', 'trade'] : ['read', 'write']);
 }
 
 let catalog: ReturnType<typeof describeCommands> | null = null;
@@ -29,7 +31,7 @@ export async function runCommand(name: string, rawInput: unknown, request: Reque
   const spec = COMMANDS[name];
   const user = await getUserFromRequest(request);
   if (!user) throw ContractError.of('UNAUTHORIZED', 'sign in first');
-  if (!grantedAccess(request).has(spec.access)) throw ContractError.of('FORBIDDEN', `${name} needs ${spec.access} access`);
+  if (!(await grantedAccess(request)).has(spec.access)) throw ContractError.of('FORBIDDEN', `${name} needs ${spec.access} access`);
   const input = parseInput(spec.input, rawInput ?? {});
   const ctx: CommandContext = {
     request,

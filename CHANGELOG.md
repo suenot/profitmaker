@@ -6,6 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.32.0] - 2026-12-20
+
+### Added
+- Trading in API v2 (#245, contract 1.4.0): the commands `orders.place` (limit or market, buy or sell, amount, price, reduce-only, post-only, client order id), `orders.cancel` and `orders.cancelAll` (the open orders of a symbol), with `trade` access, at `POST /api/v2/commands/:name` and over the stream. Providers place and cancel through their account (`AccountApi.placeOrder`, `cancelOrder`; the ccxt adapter and the demo venue's paper accounts).
+- SolidJS client: `trading/orders.ts` places and cancels through the bus and reads the account's own orders and positions again at once; the DataClient polls own orders and positions of one symbol every 2 s while a widget shows them (`type: 'positions'`, `symbol`, `refreshAccount`). DOM Ladder, Scalper and Place Order build on it next.
+
+### Security
+- Only an SSO token (the sign-in of a terminal page) carries the trade grant; an `API_TOKEN` or a local session cannot trade, and the MCP server lists no trade tools. The account keys of an order are fetched with trade access, so a read-only account or share is refused.
+- An order goes to one provider only (`MarketRegistry.callOnce`): it is never retried on another, where a timeout that hid a success would repeat it.
+
 ## [3.31.0] - 2026-12-20
 
 ### Added

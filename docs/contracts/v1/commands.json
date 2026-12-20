@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.3.0",
+  "contract_version": "1.4.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -4816,6 +4816,728 @@
               "us"
             ],
             "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "orders.place",
+      "title": "Place an order",
+      "description": "Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price.",
+      "access": "trade",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "side": {
+            "$ref": "#/$defs/Side"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "limit",
+              "market"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "In the base currency; contracts for derivatives."
+          },
+          "price": {
+            "description": "Limit price; required for a limit order, ignored for a market one.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "reduce_only": {
+            "description": "Only reduce an open position (derivatives).",
+            "type": "boolean"
+          },
+          "post_only": {
+            "description": "Rest on the book or be canceled, never take (limit orders).",
+            "type": "boolean"
+          },
+          "client_order_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "symbol",
+          "side",
+          "type",
+          "amount"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Order",
+        "$defs": {
+          "Order": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "client_order_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "description": "Order type as the exchange names it: limit, market, stop_limit..."
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "status": {
+                "$ref": "#/$defs/OrderStatus"
+              },
+              "price": {
+                "description": "Limit price, null for a market order.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "trigger_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "average": {
+                "description": "Average fill price.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "filled": {
+                "type": "number",
+                "minimum": 0
+              },
+              "remaining": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cost": {
+                "description": "Filled amount times average price, in the quote currency.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reduce_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "post_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "time_in_force": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ts_us": {
+                "description": "When the order was placed.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "updated_ts_us": {
+                "description": "Last trade or status change.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "id",
+              "client_order_id",
+              "type",
+              "side",
+              "status",
+              "price",
+              "average",
+              "amount",
+              "filled",
+              "remaining",
+              "cost",
+              "fee",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "OrderStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "canceled",
+              "expired",
+              "rejected"
+            ],
+            "description": "open: resting or partly filled; closed: fully filled."
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "orders.cancel",
+      "title": "Cancel an order",
+      "description": "Cancel one open order of a central exchange account. Needs an SSO sign-in in the terminal and trade access.",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "order_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Order id"
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "symbol",
+          "order_id"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/CanceledOrder",
+        "$defs": {
+          "CanceledOrder": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "order_id": {
+                "type": "string"
+              },
+              "order": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Order"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The order as the exchange reports it after the cancel; null when it did not say."
+              }
+            },
+            "required": [
+              "account_id",
+              "order_id",
+              "order"
+            ],
+            "additionalProperties": false
+          },
+          "Order": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "client_order_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "description": "Order type as the exchange names it: limit, market, stop_limit..."
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "status": {
+                "$ref": "#/$defs/OrderStatus"
+              },
+              "price": {
+                "description": "Limit price, null for a market order.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "trigger_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "average": {
+                "description": "Average fill price.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "filled": {
+                "type": "number",
+                "minimum": 0
+              },
+              "remaining": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cost": {
+                "description": "Filled amount times average price, in the quote currency.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reduce_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "post_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "time_in_force": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ts_us": {
+                "description": "When the order was placed.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "updated_ts_us": {
+                "description": "Last trade or status change.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "id",
+              "client_order_id",
+              "type",
+              "side",
+              "status",
+              "price",
+              "average",
+              "amount",
+              "filled",
+              "remaining",
+              "cost",
+              "fee",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "OrderStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "canceled",
+              "expired",
+              "rejected"
+            ],
+            "description": "open: resting or partly filled; closed: fully filled."
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "orders.cancelAll",
+      "title": "Cancel all orders of a symbol",
+      "description": "Cancel every open order of one symbol on a central exchange account. Needs an SSO sign-in in the terminal and trade access.",
+      "access": "trade",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/CanceledOrders",
+        "$defs": {
+          "CanceledOrders": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "canceled": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ids of the orders canceled."
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "order_id": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "order_id",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Orders the exchange did not cancel, with its reason."
+              }
+            },
+            "required": [
+              "account_id",
+              "canceled",
+              "failed"
+            ],
+            "additionalProperties": false
           }
         }
       }

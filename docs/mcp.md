@@ -55,6 +55,7 @@ Names and fields are snake_case; times are integer microseconds (`*_us`).
 - **Page tools** (`ui_*`, `dashboards_set_active`) are carried out by the open terminal page, so they need one connected to the same server and user.
 - **Market tools** answer contract v1 from the server's providers; pass `provider` to pin one (see `providers_list`).
 - **Account tools** read a central exchange account and need an SSO token.
+- **No trade tools.** The trade commands (`orders.place`, `orders.cancel`, `orders.cancelAll`) are left out of the tool list: an agent will propose orders for the user to confirm in the terminal (Phase 7 of the SolidJS port), not place them.
 
 ## How errors surface
 
@@ -103,6 +104,9 @@ down. Agents can branch on the code.
 | `account_orders` | `account orders` | read | `account_id`, `exchange`, market?, provider?, symbol?, status?, since_us?, limit? | Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in. |
 | `account_positions` | `account positions` | read | `account_id`, `exchange`, market?, provider?, symbols? | Get the open derivatives positions of a central exchange account. Needs an SSO sign-in. |
 | `account_my_trades` | `account my-trades` | read | `account_id`, `exchange`, market?, provider?, symbol?, since_us?, limit? | Get the fills of a central exchange account, oldest first. Needs an SSO sign-in. |
+| `orders_place` | `orders place` | trade, destructive | `account_id`, `exchange`, market?, provider?, `symbol`, `side`, `type`, `amount`, price?, reduce_only?, post_only?, client_order_id? | Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price. |
+| `orders_cancel` | `orders cancel` | trade | `account_id`, `exchange`, market?, provider?, `symbol`, `order_id` | Cancel one open order of a central exchange account. Needs an SSO sign-in in the terminal and trade access. |
+| `orders_cancel_all` | `orders cancel-all` | trade, destructive | `account_id`, `exchange`, market?, provider?, `symbol` | Cancel every open order of one symbol on a central exchange account. Needs an SSO sign-in in the terminal and trade access. |
 | `settings_list` | `settings list` | read | — | List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store). |
 | `settings_get` | `settings get` | read | `key` | Get one terminal setting of the current user. value is null when it was never set and has no default. |
 | `settings_set` | `settings set` | write | `key`, `value` | Set one terminal setting of the current user to a JSON value. Open pages apply it at once. |
@@ -117,7 +121,7 @@ down. Agents can branch on the code.
 | `ui_bring_widget_to_front` | `ui bring-widget-to-front` | write, page | `dashboard_id`, `widget_id` | Raise a widget above the others in the open page. Needs a connected page. |
 | `ui_set_widget_settings` | `ui set-widget-settings` | write, page | `widget_id`, `widget_type`, `settings` | Apply settings to a widget in the open page, e.g. { timeframe: '5m' } for a chart. Takes effect at once with no undo: ask the user before changing a widget they work in. Needs a connected page. |
 
-_46 tools._
+_49 tools._
 
 <!-- tools:end -->
 

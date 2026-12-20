@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.3.0",
+  "contract_version": "1.4.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountScope.schema.json",
@@ -7,6 +7,8 @@
     "Balance.schema.json",
     "Balances.schema.json",
     "BookLevel.schema.json",
+    "CanceledOrder.schema.json",
+    "CanceledOrders.schema.json",
     "Candle.schema.json",
     "Candles.schema.json",
     "CommandAccess.schema.json",

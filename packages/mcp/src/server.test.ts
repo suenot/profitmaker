@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { InMemoryTransport, LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/server';
-import { COMMAND_NAMES } from '@profitmaker/types/contract';
+import { COMMAND_NAMES, COMMANDS } from '@profitmaker/types/contract';
 import { ApiClient, MODULES_ADMIN_HEADER } from './client';
 import { callTool, createMcpServer, toolDefinitions } from './server';
 
@@ -23,9 +23,12 @@ afterEach(() => {
 const def = (tool: string) => toolDefinitions().find((d) => d.tool === tool)!;
 
 describe('tools from the command catalog', () => {
-  it('one tool per command with hints from the catalog', () => {
+  it('one tool per command with hints from the catalog, trade commands left out', () => {
     const defs = toolDefinitions();
-    expect(defs).toHaveLength(COMMAND_NAMES.length);
+    const tradable = COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade');
+    expect(tradable).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll']);
+    expect(defs).toHaveLength(COMMAND_NAMES.length - tradable.length);
+    expect(defs.some((d) => d.command.startsWith('orders.'))).toBe(false);
     expect(def('dashboards_delete').annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
     expect(def('market_ticker').annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true, openWorldHint: true });
     expect(def('ui_get_state').description).toContain('Needs an open terminal page.');
@@ -90,7 +93,7 @@ describe('MCP protocol', () => {
     await client.send({ jsonrpc: '2.0', method: 'notifications/initialized' } as any);
     const list = await ask(2, 'tools/list', {});
     const tools = list.result.tools as Array<{ name: string; inputSchema: any; outputSchema?: any; annotations?: any }>;
-    expect(tools).toHaveLength(COMMAND_NAMES.length);
+    expect(tools).toHaveLength(COMMAND_NAMES.filter((n) => COMMANDS[n].access !== 'trade').length);
     const move = tools.find((t) => t.name === 'widgets_move')!;
     expect(move.inputSchema.required).toEqual(['widget_id', 'x', 'y']);
     expect(move.outputSchema?.type).toBe('object');

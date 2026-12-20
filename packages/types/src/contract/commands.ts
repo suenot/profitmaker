@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { BUILTIN_WIDGET_TYPES } from '../dashboard';
 import { GroupColors } from '../groups';
-import { balancesSchema, exchangeAccountsSchema, myTradesSchema, ordersSchema, positionsSchema } from './account';
-import { exchangeIdSchema, marketSchema, symbolSchema, timeframeSchema } from './common';
+import { balancesSchema, exchangeAccountsSchema, myTradesSchema, orderSchema, ordersSchema, positionsSchema } from './account';
+import { exchangeIdSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
 import {
   candlesSchema,
   exchangesSchema,
@@ -457,6 +457,65 @@ export const COMMANDS = {
     output: myTradesSchema,
     access: 'read',
     target: 'server',
+  }),
+
+  // --- trading ----------------------------------------------------------------
+  // Trade access belongs to a signed-in terminal page (an SSO session): API
+  // tokens (CLI, MCP, an agent) cannot trade. The server never retries an
+  // order on another provider, so an order goes out at most once.
+  'orders.place': spec({
+    name: 'orders.place',
+    title: 'Place an order',
+    description:
+      'Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price.',
+    input: account
+      .extend({
+        market: marketSchema.default('spot'),
+        symbol: symbolSchema,
+        side: sideSchema,
+        type: z.enum(['limit', 'market']),
+        amount: z.number().positive().describe('In the base currency; contracts for derivatives.'),
+        price: z.number().positive().optional().describe('Limit price; required for a limit order, ignored for a market one.'),
+        reduce_only: z.boolean().optional().describe('Only reduce an open position (derivatives).'),
+        post_only: z.boolean().optional().describe('Rest on the book or be canceled, never take (limit orders).'),
+        client_order_id: z.string().min(1).max(64).optional(),
+      })
+      .refine((o) => o.type === 'market' || o.price !== undefined, { message: 'a limit order needs a price', path: ['price'] }),
+    output: orderSchema,
+    access: 'trade',
+    target: 'server',
+    destructive: true,
+  }),
+  'orders.cancel': spec({
+    name: 'orders.cancel',
+    title: 'Cancel an order',
+    description: 'Cancel one open order of a central exchange account. Needs an SSO sign-in in the terminal and trade access.',
+    input: account.extend({ symbol: symbolSchema, order_id: id('Order') }),
+    output: z
+      .object({
+        account_id: z.string(),
+        order_id: z.string(),
+        order: orderSchema.nullable().describe('The order as the exchange reports it after the cancel; null when it did not say.'),
+      })
+      .meta({ id: 'CanceledOrder' }),
+    access: 'trade',
+    target: 'server',
+  }),
+  'orders.cancelAll': spec({
+    name: 'orders.cancelAll',
+    title: 'Cancel all orders of a symbol',
+    description: 'Cancel every open order of one symbol on a central exchange account. Needs an SSO sign-in in the terminal and trade access.',
+    input: account.extend({ symbol: symbolSchema }),
+    output: z
+      .object({
+        account_id: z.string(),
+        canceled: z.array(z.string()).describe('Ids of the orders canceled.'),
+        failed: z.array(z.object({ order_id: z.string(), message: z.string() })).describe('Orders the exchange did not cancel, with its reason.'),
+      })
+      .meta({ id: 'CanceledOrders' }),
+    access: 'trade',
+    target: 'server',
+    destructive: true,
   }),
 
   // --- user settings --------------------------------------------------------
