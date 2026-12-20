@@ -15,10 +15,20 @@ import { GROUP_MULTIPLIERS, stepDecimals } from '../orderbook/book';
 
 /** Prints summed in the volume column: this long before the last print. */
 export const VOLUME_WINDOW_US = 120_000_000;
-const EPS = 1e-9;
 
-export const bidIndex = (price: number, step: number) => Math.floor(price / step + EPS);
-export const askIndex = (price: number, step: number) => Math.ceil(price / step - EPS);
+/** The integer a ratio stands for when float noise moved it off one (100.3 / 0.1, 1000 / 0.00001). */
+const near = (r: number): number | null => {
+  const n = Math.round(r);
+  return Math.abs(r - n) <= 1e-9 * Math.max(1, Math.abs(r)) ? n : null;
+};
+export const bidIndex = (price: number, step: number) => {
+  const r = price / step;
+  return near(r) ?? Math.floor(r);
+};
+export const askIndex = (price: number, step: number) => {
+  const r = price / step;
+  return near(r) ?? Math.ceil(r);
+};
 export const priceAt = (index: number, step: number) => Number((index * step).toFixed(stepDecimals(step)));
 
 /**
@@ -39,6 +49,36 @@ export function autoMultiplier(tick: number, bids: readonly BookLevel[], asks: r
   gaps.sort((a, b) => a - b);
   const median = gaps[Math.floor(gaps.length / 2)]!;
   return GROUP_MULTIPLIERS.find((m) => tick * m >= median * (1 - 1e-6)) ?? GROUP_MULTIPLIERS[GROUP_MULTIPLIERS.length - 1]!;
+}
+
+/**
+ * The prints of the volume window. The shared tape keeps the last 1000 prints,
+ * fewer than a busy market prints in two minutes, so the ladder keeps its own
+ * copy: new prints are appended as they arrive and the ones older than the
+ * window before the newest are dropped.
+ */
+export class PrintWindow {
+  private prints: Trade[] = [];
+  private lastTs = -Infinity;
+  private idsAtLast = new Set<string>();
+
+  /** Adds the prints of a tape snapshot (oldest first) not seen yet; returns the window. */
+  ingest(tape: readonly Trade[]): readonly Trade[] {
+    for (const t of tape) {
+      if (t.ts_us < this.lastTs || (t.ts_us === this.lastTs && this.idsAtLast.has(t.id))) continue;
+      if (t.ts_us > this.lastTs) {
+        this.lastTs = t.ts_us;
+        this.idsAtLast = new Set();
+      }
+      this.idsAtLast.add(t.id);
+      this.prints.push(t);
+    }
+    const since = this.lastTs - VOLUME_WINDOW_US;
+    let drop = 0;
+    while (drop < this.prints.length && this.prints[drop]!.ts_us < since) drop++;
+    if (drop) this.prints = this.prints.slice(drop);
+    return this.prints;
+  }
 }
 
 /** The next offered multiplier up (+1) or down (-1) from `current`. */

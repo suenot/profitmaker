@@ -486,8 +486,11 @@ export function createDataClient(opts: DataClientOptions) {
   function accountRunner(a: AccountEntry): () => Promise<void> {
     // A read that a refresh overtook does not write: only the newest one does.
     let ticket = 0;
+    // An entry released and created again under the same key is a new object:
+    // the old one's runner must not carry on next to it.
+    const current = () => accounts.get(a.key) === a;
     return async () => {
-      if (!accounts.has(a.key)) return;
+      if (!current()) return;
       if (a.poll) clearTimeout(a.poll);
       a.poll = null;
       const t = ++ticket;
@@ -509,7 +512,7 @@ export function createDataClient(opts: DataClientOptions) {
         a.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
         a.set.status('error');
       }
-      if (accounts.has(a.key) && t === ticket) a.poll = setTimeout(() => void a.run(), c.type === 'balances' ? opts.fetchSettings().rest_intervals_ms.balance : TRADING_POLL_MS);
+      if (current() && t === ticket) a.poll = setTimeout(() => void a.run(), c.type === 'balances' ? opts.fetchSettings().rest_intervals_ms.balance : TRADING_POLL_MS);
     };
   }
 

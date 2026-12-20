@@ -8,13 +8,13 @@ const pos = (side: 'long' | 'short', contracts: number) => ({ symbol: futures.sy
 const order = { id: 'o1', symbol: futures.symbol, status: 'open' };
 
 /** A bus whose account reads walk through the given snapshots, the last one repeating. */
-function fakeTrader(snaps: { orders: unknown[]; positions: Position[] }[], opts: { refuseClose?: boolean } = {}) {
+function fakeTrader(snaps: { orders: unknown[]; positions: Position[] }[], opts: { refuseClose?: boolean; refuseCancel?: boolean } = {}) {
   const calls: { name: string; input: Record<string, unknown> }[] = [];
   let i = 0;
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
     calls.push({ name, input });
     const snap = snaps[Math.min(i, snaps.length - 1)]!;
-    if (name === 'orders.cancelAll') return { account_id: 'a1', canceled: ['o1'], failed: [] };
+    if (name === 'orders.cancelAll') return opts.refuseCancel ? { account_id: 'a1', canceled: [], failed: [{ order_id: 'o1', message: 'order is locked' }] } : { account_id: 'a1', canceled: ['o1'], failed: [] };
     if (name === 'account.orders') return { account_id: 'a1', orders: snap.orders };
     if (name === 'account.positions') {
       i++;
@@ -66,6 +66,8 @@ describe('cancel all and flatten', () => {
     const { t, calls } = fakeTrader([{ orders: [], positions: [] }]);
     expect(await cancelAndFlatten(t, { ...futures, market: 'spot', symbol: 'BTC/USDT' }, fast)).toEqual({ ok: true, canceled: 1, flattened: 0 });
     expect(calls.map((c) => c.name)).toEqual(['orders.cancelAll']);
+    const refused = await cancelAndFlatten(fakeTrader([{ orders: [], positions: [] }], { refuseCancel: true }).t, { ...futures, market: 'spot', symbol: 'BTC/USDT' }, fast);
+    expect(refused).toEqual({ ok: false, canceled: 0, flattened: 0, message: '1 orders not canceled: order is locked' });
   });
 
   it('refuses hedge mode', () => {

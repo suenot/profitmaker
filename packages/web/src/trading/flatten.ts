@@ -80,14 +80,18 @@ export async function cancelAndFlatten(t: Trader, target: TradeTarget, options: 
     sleep: options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
   };
   const scope = { account_id: target.account_id, exchange: target.exchange, market: target.market, symbol: target.symbol };
-  // A refused cancel may be an order that filled meanwhile: the snapshots decide.
+  // On derivatives a refused cancel may be an order that filled meanwhile: the
+  // snapshots decide. On spot the cancel answer is all there is to report.
   let canceled = 0;
+  let cancelError: string | null = null;
   try {
-    canceled = (await cancelAllOrders(t, scope)).canceled.length;
-  } catch {
-    // Read the account anyway: the snapshots say what is still open.
+    const r = await cancelAllOrders(t, scope);
+    canceled = r.canceled.length;
+    if (r.failed.length) cancelError = `${r.failed.length} orders not canceled: ${r.failed[0]!.message}`;
+  } catch (err) {
+    cancelError = err instanceof Error ? err.message : String(err);
   }
-  if (target.market === 'spot') return { ok: true, canceled, flattened: 0 };
+  if (target.market === 'spot') return cancelError ? { ok: false, canceled, flattened: 0, message: cancelError } : { ok: true, canceled, flattened: 0 };
 
   let position: Position | null;
   try {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookLevel, Order, Trade } from '@profitmaker/types/contract';
-import { autoMultiplier, buildLadder, midIndex, priceAt, stepMultiplier } from './ladder';
+import { PrintWindow, askIndex, autoMultiplier, bidIndex, buildLadder, midIndex, priceAt, stepMultiplier } from './ladder';
 import { readDomConfig } from './config';
 
 const order = (o: Partial<Order>) => ({ id: 'o', side: 'buy', status: 'open', price: 100, amount: 1, filled: 0, remaining: null, ...o }) as Order;
@@ -54,6 +54,27 @@ describe('DOM ladder model', () => {
     expect(stepMultiplier(1, -1)).toBe(1);
     expect(stepMultiplier(3, -1)).toBe(2);
     expect(priceAt(3, 0.1)).toBe(0.3);
+  });
+
+  it('puts a price on its own row despite float noise in the ratio', () => {
+    expect(bidIndex(1000, 0.00001)).toBe(100_000_000);
+    expect(askIndex(1000, 0.00001)).toBe(100_000_000);
+    expect(bidIndex(100.3, 0.1)).toBe(1003);
+    expect(askIndex(100.31, 0.1)).toBe(1004);
+    expect(bidIndex(100.39, 0.1)).toBe(1003);
+  });
+
+  it('keeps every print of the window, past what the shared tape holds', () => {
+    const w = new PrintWindow();
+    const tape = (from: number, n: number) => Array.from({ length: n }, (_, i) => trade(100, 1, 'buy', (from + i) * 1000));
+    w.ingest(tape(0, 1000));
+    // The shared tape moved on: it holds only the last 1000 prints, all of them new.
+    const out = w.ingest(tape(1000, 1000));
+    expect(out.length).toBe(2000);
+    // A snapshot seen again adds nothing; prints older than two minutes before the newest go.
+    expect(w.ingest(tape(1000, 1000)).length).toBe(2000);
+    expect(w.ingest([trade(100, 1, 'buy', 121_000_000)]).at(-1)!.ts_us).toBe(121_000_000);
+    expect(w.ingest([])[0]!.ts_us).toBe(1_000_000);
   });
 
   it('reads its config with defaults for bad values', () => {

@@ -296,6 +296,25 @@ describe('data client', () => {
     a.release();
   });
 
+  it('stops the poll of a released account entry that a new one replaced', async () => {
+    vi.useFakeTimers();
+    try {
+      restStub();
+      const { data } = setup();
+      const base = vi.getTimerCount();
+      const k = { account_id: 'a1', exchange: 'binance', type: 'orders' as const };
+      const first = data.account(k);
+      first.release();
+      const second = data.account(k);
+      await vi.advanceTimersByTimeAsync(5);
+      // One poll timer: the replaced entry's request ended without scheduling another.
+      expect(vi.getTimerCount()).toBe(base + 1);
+      second.release();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('polls own orders and positions of one symbol, and reads an account again on demand', async () => {
     const calls = restStub();
     const { data } = setup();

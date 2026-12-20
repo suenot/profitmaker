@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Crosshair, LocateFixed, Lock, MoveVertical } from 'lucide';
 import type { Market, Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
@@ -13,7 +14,7 @@ import { useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, TICK_SAMPLE_LEVELS, bookTickSize, formatStep, stepDecimals } from '../orderbook/book';
 import { NoInstrument, WidgetErrorLine } from '../parts';
 import { MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, readDomConfig } from './config';
-import { autoMultiplier, buildLadder, midIndex, stepMultiplier, type LadderRow } from './ladder';
+import { PrintWindow, autoMultiplier, buildLadder, midIndex, stepMultiplier, type LadderRow } from './ladder';
 
 type Follow = 'auto' | 'locked' | 'manual';
 type Side = 'buy' | 'sell';
@@ -139,6 +140,14 @@ export default function DomLadder(props: WidgetEnv) {
     setFollow('auto');
   };
 
+  // The volume window keeps its own prints, per instrument (see PrintWindow).
+  let prints: { key: string; window: PrintWindow } | null = null;
+  const recent = createMemo(() => {
+    const key = instKey();
+    const tape = tapeH()?.trades() ?? [];
+    if (prints?.key !== key) prints = { key, window: new PrintWindow() };
+    return [...prints.window.ingest(tape)];
+  });
   const [height, setHeight] = createSignal(400);
   const rowCount = () => Math.max(5, Math.floor(height() / rowHeight()));
   const ladder = createMemo(() => {
@@ -146,20 +155,22 @@ export default function DomLadder(props: WidgetEnv) {
     const s = step();
     const c = center();
     if (!b || !s || c === null) return null;
-    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), trades: tapeH()?.trades() ?? [], step: s, center: c, count: rowCount() });
+    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), trades: recent(), step: s, center: c, count: rowCount() });
   });
 
   // Sizes in a column share their decimals, so they line up: enough for the
-  // smallest size on screen (two significant digits), at most six.
+  // smallest size on screen (two significant digits, at most eight); below
+  // 1e-8 a size prints in exponent form rather than as zero.
   const digits = (values: (r: LadderRow) => number[]) => {
     const l = ladder();
     let min = Infinity;
-    for (const r of l?.rows ?? []) for (const v of values(r)) if (v > 0 && v < min) min = v;
-    return Number.isFinite(min) ? Math.min(6, sizeDecimals(min)) : 2;
+    for (const r of l?.rows ?? []) for (const v of values(r)) if (v >= 1e-8 && v < min) min = v;
+    return Number.isFinite(min) ? sizeDecimals(min) : 2;
   };
   const bookDigits = createMemo(() => digits((r) => [r.bid, r.ask, r.myBid, r.myAsk]));
   const volDigits = createMemo(() => digits((r) => [r.traded]));
-  const size = (v: number) => formatGrouped(v, bookDigits(), bookDigits());
+  const fixed = (v: number, d: number) => (v > 0 && v < 1e-8 ? v.toExponential(1) : formatGrouped(v, d, d));
+  const size = (v: number) => fixed(v, bookDigits());
 
   // ---- trading -----------------------------------------------------------------
 
@@ -258,7 +269,6 @@ export default function DomLadder(props: WidgetEnv) {
 
   // ---- wheel -------------------------------------------------------------------
 
-  let host: HTMLDivElement | undefined;
   let root: HTMLDivElement | undefined;
   // A mouse click keeps the focus on the ladder, never on a trade button: a
   // focused button would also be pressed by Space or Enter, the keys of other
@@ -268,57 +278,41 @@ export default function DomLadder(props: WidgetEnv) {
     e.preventDefault();
     root?.focus({ preventScroll: true });
   };
-  onSettled(() => {
-    if (!host) return;
-    let acc = { step: 0, height: 0, pan: 0 };
-    let save: ReturnType<typeof setTimeout> | undefined;
-    const saveLater = () => {
-      clearTimeout(save);
-      save = setTimeout(() => props.setConfig({ stepMultiplier: ownMultiplier(), rowHeight: rowHeight() }), WHEEL_SAVE_MS);
-    };
-    // A listener of its own: a passive one (JSX) could not keep Ctrl+wheel from zooming the page.
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      // Shift+wheel scrolls sideways on macOS: the delta comes in deltaX.
-      const d = e.deltaY || e.deltaX;
-      if (e.ctrlKey || e.metaKey) {
-        acc.step += d;
-        if (Math.abs(acc.step) < WHEEL_NOTCH) return;
-        setOwnMultiplier(stepMultiplier(multiplier(), acc.step < 0 ? 1 : -1));
-        acc = { ...acc, step: 0 };
-        saveLater();
-      } else if (e.shiftKey) {
-        acc.height += d;
-        if (Math.abs(acc.height) < WHEEL_NOTCH) return;
-        setRowHeight((h) => Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, h + (acc.height < 0 ? 1 : -1))));
-        acc = { ...acc, height: 0 };
-        saveLater();
-      } else {
-        const c = centerPrice();
-        if (c === null) return;
-        acc.pan += d;
-        const rows = Math.trunc(acc.pan / rowHeight());
-        if (!rows) return;
-        acc.pan -= rows * rowHeight();
-        setAnchor((anchor() ?? c) - rows * step());
-        if (follow() === 'auto') setFollow('manual');
-      }
-    };
-    host.addEventListener('wheel', onWheel, { passive: false });
-    const ro =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver((entries) => {
-            const r = entries[0]?.contentRect;
-            if (r && r.height > 0) setHeight(r.height);
-          });
-    ro?.observe(host);
-    return () => {
-      host?.removeEventListener('wheel', onWheel);
-      ro?.disconnect();
-      clearTimeout(save);
-    };
-  });
+
+  let acc = { step: 0, height: 0, pan: 0 };
+  let save: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(save));
+  const saveLater = () => {
+    clearTimeout(save);
+    save = setTimeout(() => props.setConfig({ stepMultiplier: ownMultiplier(), rowHeight: rowHeight() }), WHEEL_SAVE_MS);
+  };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    // Shift+wheel scrolls sideways on macOS: the delta comes in deltaX.
+    const d = e.deltaY || e.deltaX;
+    if (e.ctrlKey || e.metaKey) {
+      acc.step += d;
+      if (Math.abs(acc.step) < WHEEL_NOTCH) return;
+      setOwnMultiplier(stepMultiplier(multiplier(), acc.step < 0 ? 1 : -1));
+      acc = { ...acc, step: 0 };
+      saveLater();
+    } else if (e.shiftKey) {
+      acc.height += d;
+      if (Math.abs(acc.height) < WHEEL_NOTCH) return;
+      setRowHeight((h) => Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, h + (acc.height < 0 ? 1 : -1))));
+      acc = { ...acc, height: 0 };
+      saveLater();
+    } else {
+      const c = centerPrice();
+      if (c === null) return;
+      acc.pan += d;
+      const rows = Math.trunc(acc.pan / rowHeight());
+      if (!rows) return;
+      acc.pan -= rows * rowHeight();
+      setAnchor((anchor() ?? c) - rows * step());
+      if (follow() === 'auto') setFollow('manual');
+    }
+  };
 
   // ---- view ----------------------------------------------------------------------
 
@@ -339,6 +333,7 @@ export default function DomLadder(props: WidgetEnv) {
       onKeyDown={(e) => onKey(e)}
       onMouseDown={keepFocus}
       data-pm-dom=""
+      data-pm-differs="dom-ladder"
     >
       <Show when={bookH()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
       <Show when={props.instrument()} fallback={<NoInstrument />}>
@@ -431,9 +426,9 @@ export default function DomLadder(props: WidgetEnv) {
               <button
                 type="button"
                 tabindex={-1}
-                class="rounded border border-terminal-border px-2 py-0.5 text-terminal-muted hover:bg-terminal-accent/30 disabled:opacity-40"
-                disabled={working() === 0}
-                title={withHotkey(`Cancel all orders of ${inst().symbol}`, props.hotkeys.state.bindings.cancelAll)}
+                class={['rounded border border-terminal-border px-2 py-0.5 text-terminal-muted hover:bg-terminal-accent/30', { 'opacity-40': !!blocked() }]}
+                aria-disabled={blocked() ? 'true' : undefined}
+                title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey(`Cancel all orders of ${inst().symbol}`, props.hotkeys.state.bindings.cancelAll)}
                 onClick={() => void cancelAll()}
               >
                 Cancel all
@@ -473,7 +468,7 @@ export default function DomLadder(props: WidgetEnv) {
               <div class="w-14 text-right">Vol</div>
             </div>
 
-            <div ref={(el) => (host = el)} class={['min-h-0 flex-1 overflow-hidden', { 'cursor-progress': busy() }]} aria-busy={busy() ? 'true' : undefined}>
+            <LadderArea busy={busy()} onWheel={onWheel} onHeight={setHeight}>
               <Show
                 when={ladder()}
                 fallback={
@@ -566,7 +561,7 @@ export default function DomLadder(props: WidgetEnv) {
                           <div class="relative h-full w-14 text-right">
                             <span aria-hidden="true" class="absolute inset-y-0 right-0 bg-terminal-muted/20" style={{ width: `${share(row().traded, l().maxTraded)}%` }} />
                             <span class="relative text-[10px] leading-none text-terminal-muted" style={{ 'line-height': `${rowHeight()}px` }}>
-                              {row().traded ? formatGrouped(row().traded, volDigits(), volDigits()) : ''}
+                              {row().traded ? fixed(row().traded, volDigits()) : ''}
                             </span>
                           </div>
                         </div>
@@ -575,10 +570,43 @@ export default function DomLadder(props: WidgetEnv) {
                   </For>
                 )}
               </Show>
-            </div>
+            </LadderArea>
           </>
         )}
       </Show>
+    </div>
+  );
+}
+
+/**
+ * The rows' box. Its own component, so the wheel listener and the size
+ * observer attach when it mounts: the ladder can mount without an instrument
+ * and get one later. The wheel listener is not passive, so Ctrl+wheel can be
+ * kept from zooming the page.
+ */
+function LadderArea(props: { busy: boolean; onWheel: (e: WheelEvent) => void; onHeight: (h: number) => void; children: JSX.Element }) {
+  let el: HTMLDivElement | undefined;
+  onSettled(() => {
+    const box = el;
+    if (!box) return;
+    const wheel = (e: WheelEvent) => props.onWheel(e);
+    box.addEventListener('wheel', wheel, { passive: false });
+    const ro =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver((entries) => {
+            const r = entries[0]?.contentRect;
+            if (r && r.height > 0) props.onHeight(r.height);
+          });
+    ro?.observe(box);
+    return () => {
+      box.removeEventListener('wheel', wheel);
+      ro?.disconnect();
+    };
+  });
+  return (
+    <div ref={(e) => (el = e)} class={['min-h-0 flex-1 overflow-hidden', { 'cursor-progress': props.busy }]} aria-busy={props.busy ? 'true' : undefined} data-pm-ladder="">
+      {props.children}
     </div>
   );
 }

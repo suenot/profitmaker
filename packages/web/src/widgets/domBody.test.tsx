@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
-import { flush } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import type { Order, Trade } from '@profitmaker/types/contract';
 import DomLadder from './dom/DomLadder';
 import DomSettings from './dom/DomSettings';
@@ -96,7 +96,7 @@ describe('DOM Ladder body', () => {
     try {
       const { writes } = setup();
       await vi.advanceTimersByTimeAsync(1);
-      const host = document.querySelector('[aria-busy], [data-pm-dom] .overflow-hidden')!;
+      const host = document.querySelector('[data-pm-ladder]')!;
       fireEvent.wheel(host, { deltaY: -100, ctrlKey: true });
       flush();
       expect((screen.getByLabelText('Price step') as HTMLSelectElement).value).toBe('5');
@@ -107,6 +107,25 @@ describe('DOM Ladder body', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('takes the wheel when the instrument comes after mount', async () => {
+    const f = fakeData();
+    const { env, writes } = envFor('dom', {}, f.data, { group: { account: 'a1' } });
+    const [inst, setInst] = createSignal<ReturnType<typeof env.instrument>>(null);
+    render(() => <DomLadder {...env} instrument={inst} />);
+    flush();
+    expect(screen.getByText('No instrument selected')).toBeTruthy();
+    setInst({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' });
+    f.setBook(book);
+    flush();
+    await tick();
+    const wheel = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, cancelable: true });
+    document.querySelector('[data-pm-ladder]')!.dispatchEvent(wheel);
+    flush();
+    expect(wheel.defaultPrevented).toBe(true);
+    expect((screen.getByLabelText('Price step') as HTMLSelectElement).value).toBe('5');
+    expect(writes).toEqual([]);
   });
 
   it('keeps the volume column to recent prints', async () => {
