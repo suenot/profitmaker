@@ -23,4 +23,11 @@ describe('hotkey handler', () => {
     expect(handle(key('KeyY'))).toBe(false); // bound, but no handler here
     expect(seen).toEqual(['buy', 'recenter']);
   });
+
+  it('keeps the browser from a recenter key other than Shift alone', () => {
+    const handle = createHotkeyHandler(() => ({ ...DEFAULT_HOTKEYS, recenter: 'Ctrl+1' }), () => ({ recenter: () => {} }));
+    const e = key('Digit1', { ctrlKey: true, key: '1' });
+    expect(handle(e)).toBe(true);
+    expect(e.defaultPrevented).toBe(true);
+  });
 });

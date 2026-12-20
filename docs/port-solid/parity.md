@@ -46,7 +46,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `userBalances` | User Balances | private | 700×600 | no | yes | yes | widgets/userBalances.png |  | React |
 | `userTradingData` | User Trading Data | private | 800×650 | no | yes | yes | widgets/userTradingData.png |  | React |
 | `dom` | DOM Ladder | private | 560×700 | yes | yes | no | widgets/dom.png | trades through the API v2 trade commands (`trading/orders.ts`); own orders and positions polled every 2 s; no instrument in the group shows the instrument prompt instead of BTC; fixes 38 to 46 | Solid (3.33.0) |
-| `scalper` | Scalper | private | 1200×760 | yes | yes | no | widgets/scalper.png |  | React |
+| `scalper` | Scalper | private | 1200×760 | yes | yes | no | widgets/scalper.png | the DOM Ladder's grid (`dom/grid.ts`) shared by every pane; trades through `dom/actions.ts`; today's P&L from `account.myTrades`; fixes 47 to 58 | Solid (3.35.0) |
 | `leverages` | Leverages | private | 780×620 | no | no | no | widgets/leverages.png |  | React |
 | `transfer` | Transfer | private | 380×420 | no | no | no | widgets/transfer.png |  | React |
 | `deals` | Deals | private | 900×600 | no | no | no | widgets/deals.png |  | React |
@@ -89,7 +89,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | User Trading Data | Account (data source); show zero positions; show closed orders; trades limit; active tab | React |
 | Place Order | Default order type; time in force; confirm before submit; post only; reduce only | React |
 | DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | Solid (3.33.0); quantity, step and row height kept in the widget config (fix 43) |
-| Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). Ctrl or Cmd with a digit toggles a pane | React |
+| Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). The digit keys 1 to 5 toggle a pane | Solid (3.35.0); everything kept in the widget config (fix 53); the bottom bar has Position and P&L, order entry is in the toolbar only (fix 58) |
 | Balance (portfolio) | Placeholder only | React |
 | Data Provider Settings | Fetching method; REST intervals for trades, candles and the order book; active subscriptions | React |
 
@@ -122,7 +122,7 @@ Shared by DOM Ladder and Scalper, edited in their settings, stored in `profitmak
 | Follow mode | R | React |
 | Snap to price | Shift | React |
 
-Ctrl or Cmd with a digit is reserved for Scalper panes and cannot be bound. A lone Ctrl, Alt or Meta is not a combo.
+The digit keys 1 to 5 are reserved for Scalper panes and cannot be bound (the SolidJS client, fix 52; the React client reserves Ctrl or Cmd with a digit). A lone Ctrl, Alt or Meta is not a combo.
 
 ## Storage keys
 
@@ -209,7 +209,19 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 43 | Quantity, price step and row height live in component state and reset on reload. | They are kept in the widget config (the wheel saves once it rests). | `dom/ladder.test.ts`, "reads its config…"; `domBody.test.tsx` (wheel) | Changed (3.33.0) |
 | 44 | The ladder uses fixed green and red. | It takes the book colors of the terminal theme and the price colors setting. | `DomLadder.tsx` (`--pm-book-*` variables) | Changed (3.33.0) |
 | 45 | On spot the emergency key cancels and then always reports a failure (spot inventory cannot be verified). | On spot it cancels and reports the cancel; on derivatives it closes the position read back from the account, as before. | `trading/flatten.test.ts`, "on spot only cancels" | Changed (3.33.0) |
-| 46 | Sizes print with four decimals, so a size under 0.00005 shows as 0.0000. | Sizes in a column share the decimals the smallest one needs for two significant digits (at most six). | `DomLadder.tsx` (`bookDigits`); `e2e` widgets/dom.png | Changed (3.33.0) |
+| 46 | Sizes print with four decimals, so a size under 0.00005 shows as 0.0000. | Sizes in a column share the decimals the smallest one needs for two significant digits (at most eight; a size under 1e-8 prints in exponent form). | `DomLadder.tsx` (`bookDigits`); `e2e` widgets/dom.png | Changed (3.33.0) |
+| 47 | A click on the Scalper's book sends the price under the cursor as it is, so a limit order can go out at a price off the tick (88392.4731). | A click picks a row, and the order goes out at that row's price on the grid. | `scalperBody.test.tsx`, "places a limit order on the row clicked…" | Changed (3.35.0) |
+| 48 | The side of a click comes from the middle of the screen: after a pan, a click above the middle but under the bid sends a sell limit under the market, which fills at once. | The side comes from where the click is: the bid half buys, the ask half sells. A click on your own size in the outer columns cancels those orders, as on the DOM Ladder. | `scalperBody.test.tsx`, "places a limit order…", "cancels your own orders of a row…" | Changed (3.35.0) |
+| 49 | The grouping floors asks as well as bids, so the grouped best ask can share a row with the best bid. | Bids floor and asks ceil (`dom/ladder.ts`); a print goes to the row of the side its taker hit, in the book and the clusters alike. | `scalper/model.test.ts`, "puts a print on the row…", "sums taker buys and sells…" | Changed (3.35.0) |
+| 50 | The axis follows the unrounded mid and the wheel pans by fractions of a row, so rows drift off the grid; the wheel is a React `onWheel` (passive), so Ctrl+wheel also zooms the page, and Shift+wheel does nothing on macOS. | The grid of the DOM Ladder (`dom/grid.ts`): the middle is a whole row, the wheel adds up to whole rows and steps, its listener is not passive, Shift+wheel reads `deltaX`. | `scalper/model.test.ts` (axis); `scalperBody.test.tsx`, "changes the step with Ctrl+wheel…" | Changed (3.35.0) |
+| 51 | Ctrl+wheel steps through 1.5, 3 and 7 times the tick, which put rows between valid prices. | Whole multiples of the tick, as on the DOM Ladder, with an automatic step from the book. | `dom/ladder.test.ts` (multipliers) | Changed (3.35.0) |
+| 52 | Ctrl+1 to Ctrl+5 toggle the panes, but Chrome takes those keys for its tabs before the page sees them. | The digit keys 1 to 5 toggle the panes while the Scalper has focus; they cannot be bound as trading keys. | `scalperBody.test.tsx`, "toggles panes with the digit keys…" | Changed (3.35.0) |
+| 53 | Pane layout, quantity, aggregation and the bars live in memory and are lost on reload. | All of it is kept in the widget config (pane drags and divider moves save once they end). | `scalper/config.test.ts`; `scalperBody.test.tsx` | Changed (3.35.0) |
+| 54 | The last price prints with two decimals and pane prices use fixed thresholds (one decimal from 1000). | Rows print with the decimals of the step; prints (the last price, the tape) with the decimals they came with. | `Scalper.tsx` (`printDecimals`) | Changed (3.35.0) |
+| 55 | The canvas draws every theme in one fixed dark palette. | It takes the book and price colors of the terminal theme and redraws when the theme changes. | `scalper/draw.ts` (`readScalperColors`) | Changed (3.35.0) |
+| 56 | Session P&L adds fees of every currency as one number; a fill that closes a derivatives position opened before the session opens a position that does not exist, and later fills realize against it; it reads at most 500 fills. | Fees in the settlement currency only, other fee currencies named; the size before the day is settled once from a position read and a fills read that started after it, and fills that close it are counted, not realized; a fill closes what the day opened first; today's total is what the day realized plus what it still holds at the last print, not the older position's open P&L; the contract size applies, and an unknown one or an inverse contract shows no P&L; fills are read on from the newest one held, page after page, and shown once all pages are in. | `scalper/pnl.test.ts`; `data/client.test.ts`, "reads own fills…" | Changed (3.35.0) |
+| 57 | Tick candles are cut from the start of a sliding window, so each new print moves every candle by one; the tape lists tick candles. | Candles are cut at fixed places in the stream, so a print only grows the last one; the tape lists prints (the fills of one taker order summed) with a size filter. | `scalper/model.test.ts`, "cuts candles at fixed places…", "lists the newest prints first…" | Changed (3.35.0) |
+| 58 | Order size, Buy and Sell are in the toolbar and again in the bottom bar's order section. | Once, in the toolbar; the bottom bar shows the position and today's P&L, and a status line reports each action. | `scalperBody.test.tsx` | Changed (3.35.0) |
 | 17 | The chart's time axis is always UTC, whatever the terminal's time zone. | The time axis follows the terminal's time zone (one offset for the whole chart). | `chartBody.test.tsx` (the engine gets `prefs.tz`) | Changed (3.28.0) |
 
 ## Third-party modules

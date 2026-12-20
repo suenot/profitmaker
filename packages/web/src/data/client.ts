@@ -6,6 +6,7 @@ import type {
   Candles,
   Market,
   OrderBook,
+  MyTrades,
   Orders,
   Positions,
   StreamServerMessage,
@@ -96,13 +97,19 @@ export interface AccountKey {
   account_id: string;
   exchange: string;
   market?: Market;
-  type: 'balances' | 'orders' | 'positions';
-  /** Orders and positions of one symbol only. */
+  type: 'balances' | 'orders' | 'positions' | 'myTrades';
+  /** Orders, positions and fills of one symbol only. */
   symbol?: string;
+  /** Fills from this time on (µs); `myTrades` only. */
+  since_us?: number;
 }
 
 /** Own orders and positions are polled this often while a widget shows them (balances follow the settings). */
 export const TRADING_POLL_MS = 2000;
+/** Own fills change less often and cost an exchange more to read: they are polled this often, and read at once after an own order. */
+export const MY_TRADES_POLL_MS = 10_000;
+/** Most fills read at once (the server's limit). */
+export const MY_TRADES_LIMIT = 1000;
 
 export interface AccountHandle {
   readonly key: string;
@@ -112,6 +119,12 @@ export interface AccountHandle {
   balances: Accessor<Balances | null>;
   orders: Accessor<Orders | null>;
   positions: Accessor<Positions | null>;
+  myTrades: Accessor<MyTrades | null>;
+  /**
+   * When the data shown was read (µs, this browser's clock): the request went
+   * out at `sent` and its answer came at `read`. For fills, the last page.
+   */
+  readSpan: Accessor<{ sent: number; read: number } | null>;
   /** Reads now instead of at the next poll (after an own order or cancel). */
   refresh(): void;
   release(): void;
@@ -187,6 +200,10 @@ interface AccountEntry {
   balances: Balances | null;
   orders: Orders | null;
   positions: Positions | null;
+  myTrades: MyTrades | null;
+  /** Fills read so far while more pages follow; shown once the last page is in. */
+  staged: MyTrades['trades'] | null;
+  span: { sent: number; read: number } | null;
   /** One read now; the next poll is scheduled after it. */
   run: () => Promise<void>;
   set: { version: (fn: (v: number) => number) => void; status: (v: EntryStatus) => void; error: (v: { code: string; message: string } | null) => void };
@@ -481,7 +498,14 @@ export function createDataClient(opts: DataClientOptions) {
 
   // ---- account --------------------------------------------------------------
 
-  const ACCOUNT_PATHS = { balances: '/api/v2/account/balances', orders: '/api/v2/account/orders', positions: '/api/v2/account/positions' } as const;
+  const ACCOUNT_PATHS = {
+    balances: '/api/v2/account/balances',
+    orders: '/api/v2/account/orders',
+    positions: '/api/v2/account/positions',
+    myTrades: '/api/v2/account/my-trades',
+  } as const;
+  const accountPollMs = (type: AccountKey['type']) =>
+    type === 'balances' ? opts.fetchSettings().rest_intervals_ms.balance : type === 'myTrades' ? MY_TRADES_POLL_MS : TRADING_POLL_MS;
 
   function accountRunner(a: AccountEntry): () => Promise<void> {
     // A read that a refresh overtook does not write: only the newest one does.
@@ -495,24 +519,47 @@ export function createDataClient(opts: DataClientOptions) {
       a.poll = null;
       const t = ++ticket;
       const c = a.channel;
-      const symbol = c.symbol ? (c.type === 'positions' ? { symbols: c.symbol } : c.type === 'orders' ? { symbol: c.symbol } : {}) : {};
+      const symbol = c.symbol ? (c.type === 'positions' ? { symbols: c.symbol } : c.type === 'balances' ? {} : { symbol: c.symbol }) : {};
+      // Fills are read on from the newest one already held (the same time
+      // again, as another fill can share it), so a poll reads only what is
+      // new and a day of more fills than one page still comes in whole.
+      const held = a.staged ?? a.myTrades?.trades;
+      const from = held?.length ? held[held.length - 1]!.ts_us : c.since_us;
+      const fills = c.type === 'myTrades' ? { since_us: from, limit: MY_TRADES_LIMIT } : {};
+      let more = false;
+      const sent = Date.now() * 1000;
       try {
-        const out = await request<Balances | Orders | Positions>(target, 'GET', ACCOUNT_PATHS[c.type], undefined, {
-          query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...symbol },
+        const out = await request<Balances | Orders | Positions | MyTrades>(target, 'GET', ACCOUNT_PATHS[c.type], undefined, {
+          query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...symbol, ...fills },
         });
         if (t !== ticket) return;
         if (c.type === 'balances') a.balances = out as Balances;
         else if (c.type === 'orders') a.orders = out as Orders;
-        else a.positions = out as Positions;
+        else if (c.type === 'positions') a.positions = out as Positions;
+        else {
+          const page = out as MyTrades;
+          const seen = new Set(held?.map((f) => f.id));
+          const fresh = page.trades.filter((f) => !seen.has(f.id) && (c.since_us === undefined || f.ts_us >= c.since_us)).sort((x, y) => x.ts_us - y.ts_us);
+          const all = fresh.length || !held ? [...(held ?? []), ...fresh] : held;
+          more = page.trades.length >= MY_TRADES_LIMIT && fresh.length > 0;
+          // A day is shown whole: pages that follow at once are staged first.
+          if (more) a.staged = all;
+          else {
+            a.staged = null;
+            a.myTrades = { account_id: page.account_id, trades: all };
+          }
+        }
+        if (!more) a.span = { sent, read: Date.now() * 1000 };
         a.set.error(null);
         a.set.status('polling');
-        a.set.version((v) => v + 1);
+        // A full page of fills is shown with the pages that follow it at once, never a day in part.
+        if (!more) a.set.version((v) => v + 1);
       } catch (err) {
         if (t !== ticket) return;
         a.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
         a.set.status('error');
       }
-      if (current() && t === ticket) a.poll = setTimeout(() => void a.run(), c.type === 'balances' ? opts.fetchSettings().rest_intervals_ms.balance : TRADING_POLL_MS);
+      if (current() && t === ticket) a.poll = setTimeout(() => void a.run(), more ? 0 : accountPollMs(c.type));
     };
   }
 
@@ -615,7 +662,7 @@ export function createDataClient(opts: DataClientOptions) {
   }
 
   function account(k: AccountKey): AccountHandle {
-    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? ''].join(':');
+    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? '', k.since_us ?? ''].join(':');
     let a = accounts.get(key);
     if (!a) {
       const [version, setVersion] = createSignal(0);
@@ -629,6 +676,9 @@ export function createDataClient(opts: DataClientOptions) {
         balances: null,
         orders: null,
         positions: null,
+        myTrades: null,
+        staged: null,
+        span: null,
         run: async () => {},
         set: { version: setVersion, status: setStatus, error: setError },
         get: { version, status, error },
@@ -649,6 +699,8 @@ export function createDataClient(opts: DataClientOptions) {
       balances: () => (entry.get.version(), entry.balances),
       orders: () => (entry.get.version(), entry.orders),
       positions: () => (entry.get.version(), entry.positions),
+      myTrades: () => (entry.get.version(), entry.myTrades),
+      readSpan: () => (entry.get.version(), entry.span),
       refresh: () => void entry.run(),
       release() {
         if (released) return;

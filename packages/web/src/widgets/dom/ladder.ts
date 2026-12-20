@@ -52,15 +52,22 @@ export function autoMultiplier(tick: number, bids: readonly BookLevel[], asks: r
 }
 
 /**
- * The prints of the volume window. The shared tape keeps the last 1000 prints,
- * fewer than a busy market prints in two minutes, so the ladder keeps its own
- * copy: new prints are appended as they arrive and the ones older than the
- * window before the newest are dropped.
+ * The prints of a time window. The shared tape keeps the last 1000 prints,
+ * fewer than a busy market prints in two minutes, so the ladder (and the
+ * Scalper) keeps its own copy: new prints are appended as they arrive and the
+ * ones older than the window before the newest are dropped, as are the oldest
+ * beyond `cap`.
  */
 export class PrintWindow {
   private prints: Trade[] = [];
   private lastTs = -Infinity;
   private idsAtLast = new Set<string>();
+  private total = 0;
+
+  constructor(
+    private readonly windowUs: number = VOLUME_WINDOW_US,
+    private readonly cap: number = Infinity,
+  ) {}
 
   /** Adds the prints of a tape snapshot (oldest first) not seen yet; returns the window. */
   ingest(tape: readonly Trade[]): readonly Trade[] {
@@ -72,12 +79,18 @@ export class PrintWindow {
       }
       this.idsAtLast.add(t.id);
       this.prints.push(t);
+      this.total++;
     }
-    const since = this.lastTs - VOLUME_WINDOW_US;
-    let drop = 0;
+    const since = this.lastTs - this.windowUs;
+    let drop = Math.max(0, this.prints.length - this.cap);
     while (drop < this.prints.length && this.prints[drop]!.ts_us < since) drop++;
     if (drop) this.prints = this.prints.slice(drop);
     return this.prints;
+  }
+
+  /** How many prints came in before the first one kept: a print's place in the whole stream. */
+  get firstIndex(): number {
+    return this.total - this.prints.length;
   }
 }
 

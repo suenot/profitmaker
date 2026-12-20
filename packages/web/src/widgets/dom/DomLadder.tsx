@@ -1,28 +1,23 @@
-import { For, Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Crosshair, LocateFixed, Lock, MoveVertical } from 'lucide';
 import type { Market, Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
 import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
-import { cancelAndFlatten } from '../../trading/flatten';
-import { TRADE_BLOCK_NOTICE, cancelAllOrders, cancelOrder, placeOrder, tradeTarget, type TradeTarget } from '../../trading/orders';
+import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped, formatSize, sizeDecimals } from '../format';
 import { useMarketHandle } from '../market';
-import { GROUP_MULTIPLIERS, TICK_SAMPLE_LEVELS, bookTickSize, formatStep, stepDecimals } from '../orderbook/book';
+import { GROUP_MULTIPLIERS, formatStep } from '../orderbook/book';
 import { NoInstrument, WidgetErrorLine } from '../parts';
 import { MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, readDomConfig } from './config';
-import { PrintWindow, autoMultiplier, buildLadder, midIndex, stepMultiplier, type LadderRow } from './ladder';
+import { createTradeActions } from './actions';
+import { createPriceGrid } from './grid';
+import { PrintWindow, buildLadder, type LadderRow } from './ladder';
 
-type Follow = 'auto' | 'locked' | 'manual';
 type Side = 'buy' | 'sell';
-
-/** Wheel distance (px of deltaY) for one step of the grouping or the row height. */
-const WHEEL_NOTCH = 40;
-/** Config writes from the wheel wait for it to rest. */
-const WHEEL_SAVE_MS = 400;
 
 /**
  * DOM Ladder (React: DomLadderWidget): a fixed price grid with the book,
@@ -73,72 +68,15 @@ export default function DomLadder(props: WidgetEnv) {
     const i = props.instrument();
     return i ? [i.exchange, i.market, i.symbol].join('|') : '';
   };
-  // The tick only shrinks as finer gaps show up, per instrument, so rows do not jump.
-  let tickState: { key: string; tick: number } | null = null;
-  const tick = createMemo((): number | undefined => {
-    const key = instKey();
-    const b = book();
-    if (!key) return undefined;
-    const prev = tickState?.key === key ? tickState.tick : undefined;
-    if (!b) return prev;
-    const prices = [...b.bids.slice(0, TICK_SAMPLE_LEVELS), ...b.asks.slice(0, TICK_SAMPLE_LEVELS)].map((l) => l[0]);
-    if (prices.length === 0) return prev;
-    const next = bookTickSize(prices, prev);
-    tickState = { key, tick: next };
-    return next;
+  const grid = createPriceGrid({
+    instKey,
+    book,
+    saved: () => cfg(),
+    save: (patch) => props.setConfig(patch),
+    rowHeights: { min: MIN_ROW_HEIGHT, max: MAX_ROW_HEIGHT },
   });
-  // The automatic grouping is picked once per instrument, from the first book.
-  let autoState: { key: string; multiplier: number } | null = null;
-  const autoStep = createMemo((): number | undefined => {
-    const key = instKey();
-    if (autoState?.key === key) return autoState.multiplier;
-    const t = tick();
-    const b = book();
-    if (!t || !b || (b.bids.length === 0 && b.asks.length === 0)) return undefined;
-    autoState = { key, multiplier: autoMultiplier(t, b.bids, b.asks) };
-    return autoState.multiplier;
-  });
-  // Wheel changes show at once and reach the config when the wheel rests.
-  const [ownMultiplier, setOwnMultiplier] = createSignal<number | null>(() => cfg().stepMultiplier);
-  const [rowHeight, setRowHeight] = createSignal(() => cfg().rowHeight);
-  const multiplier = () => ownMultiplier() ?? autoStep() ?? 1;
-  const step = createMemo(() => {
-    const t = tick();
-    return t ? Number((t * multiplier()).toPrecision(12)) : 0;
-  });
-  const decimals = () => stepDecimals(step() || 1);
+  const { tick, autoStep, ownMultiplier, step, decimals, rowHeight, follow, mid, center, toggleFollow, snap } = grid;
   const price = (p: number) => p.toFixed(decimals());
-
-  const [follow, setFollow] = createSignal<Follow>('auto');
-  /** The price in the middle while the grid does not follow the market. */
-  const [anchor, setAnchor] = createSignal<number | null>(null);
-  const mid = createMemo(() => {
-    const b = book();
-    const s = step();
-    return b && s ? midIndex(b.bids, b.asks, s) : null;
-  });
-  const center = () => {
-    const s = step();
-    const a = anchor();
-    return follow() !== 'auto' && a !== null && s ? Math.round(a / s) : mid();
-  };
-  const centerPrice = () => {
-    const c = center();
-    return c === null ? null : c * step();
-  };
-  const toggleFollow = () => {
-    if (follow() === 'auto') {
-      setAnchor(centerPrice());
-      setFollow('locked');
-    } else {
-      setAnchor(null);
-      setFollow('auto');
-    }
-  };
-  const snap = () => {
-    setAnchor(null);
-    setFollow('auto');
-  };
 
   // The volume window keeps its own prints, per instrument (see PrintWindow).
   let prints: { key: string; window: PrintWindow } | null = null;
@@ -174,85 +112,15 @@ export default function DomLadder(props: WidgetEnv) {
 
   // ---- trading -----------------------------------------------------------------
 
-  const trader = { bus: props.bus, data: props.data };
-  const [busy, setBusy] = createSignal(false);
-  const [status, setStatus] = createSignal<string | null>(null);
-  // One order, cancel or close at a time; the emergency key has its own lock,
-  // so a hanging order request cannot hold it back.
-  const locks = { normal: false, emergency: false };
   const [qty, setQty] = createSignal(() => String(cfg().quantity));
-
-  const notifyBlocked = () => {
-    const b = blocked() ?? 'account';
-    props.notify({ type: 'warning', title: TRADE_BLOCK_NOTICE[b].title, message: TRADE_BLOCK_NOTICE[b].hint });
-  };
-
-  async function act(what: string, run: (t: TradeTarget) => Promise<string>, lock: keyof typeof locks = 'normal') {
-    const t = target();
-    if (!t) return notifyBlocked();
-    if (locks[lock]) return;
-    locks[lock] = true;
-    setBusy(true);
-    try {
-      setStatus(await run(t));
-    } catch (err) {
-      setStatus(`${what} failed`);
-      props.notify({ type: 'error', title: `${what} failed`, message: err instanceof Error ? err.message : String(err) });
-    } finally {
-      locks[lock] = false;
-      setBusy(locks.normal || locks.emergency);
-    }
-  }
-
-  const place = (side: Side, type: 'limit' | 'market', at?: number) =>
-    act(`${side === 'buy' ? 'Buy' : 'Sell'} ${type}`, async (t) => {
-      const amount = Number(qty());
-      if (!(amount > 0)) throw new Error('Set a positive quantity first.');
-      const o = await placeOrder(trader, { ...t, side, type, amount, ...(type === 'limit' && at !== undefined ? { price: at } : {}) });
-      return `${side} ${type} ${formatSize(amount)}${at !== undefined ? ` @ ${price(at)}` : ''}: ${o.status}`;
-    });
-
-  const cancelRow = (ids: readonly string[]) =>
-    act('Cancel', async (t) => {
-      const failed: string[] = [];
-      for (const id of ids) {
-        try {
-          await cancelOrder(trader, { account_id: t.account_id, exchange: t.exchange, market: t.market, symbol: t.symbol, order_id: id });
-        } catch (err) {
-          failed.push(err instanceof Error ? err.message : String(err));
-        }
-      }
-      if (failed.length === ids.length) throw new Error(failed[0] ?? 'Not canceled.');
-      if (failed.length) props.notify({ type: 'error', title: `${failed.length} of ${ids.length} not canceled`, message: failed[0] });
-      return `${ids.length - failed.length} canceled`;
-    });
-
-  const cancelAll = () =>
-    act('Cancel all', async (t) => {
-      const r = await cancelAllOrders(trader, t);
-      if (r.failed.length) props.notify({ type: 'error', title: `${r.failed.length} orders not canceled`, message: r.failed[0]?.message });
-      return `${r.canceled.length} canceled`;
-    });
-
-  const closePosition = () =>
-    act('Close', async (t) => {
-      if (t.market === 'spot') return 'spot: no position to close';
-      const p = position();
-      if (!p) return 'flat: nothing to close';
-      await placeOrder(trader, { ...t, side: p.side === 'long' ? 'sell' : 'buy', type: 'market', amount: p.contracts, reduce_only: true });
-      return `close ${formatSize(p.contracts)}: sent`;
-    });
-
-  const flatten = () =>
-    act(
-      'Flatten',
-      async (t) => {
-        const r = await cancelAndFlatten(trader, t);
-        if (!r.ok) throw new Error(r.message ?? 'The final state is unknown.');
-        return r.flattened ? `${r.canceled} canceled, ${formatSize(r.flattened)} closed` : `${r.canceled} canceled, flat`;
-      },
-      'emergency',
-    );
+  const { busy, status, place, cancelRow, cancelAll, closePosition, flatten } = createTradeActions({
+    env: props,
+    target,
+    blocked,
+    quantity: () => Number(qty()),
+    price,
+    position,
+  });
 
   const onKey = createHotkeyHandler(
     () => props.hotkeys.state.bindings,
@@ -277,41 +145,6 @@ export default function DomLadder(props: WidgetEnv) {
     if ((e.target as HTMLElement).closest('input, select')) return;
     e.preventDefault();
     root?.focus({ preventScroll: true });
-  };
-
-  let acc = { step: 0, height: 0, pan: 0 };
-  let save: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(save));
-  const saveLater = () => {
-    clearTimeout(save);
-    save = setTimeout(() => props.setConfig({ stepMultiplier: ownMultiplier(), rowHeight: rowHeight() }), WHEEL_SAVE_MS);
-  };
-  const onWheel = (e: WheelEvent) => {
-    e.preventDefault();
-    // Shift+wheel scrolls sideways on macOS: the delta comes in deltaX.
-    const d = e.deltaY || e.deltaX;
-    if (e.ctrlKey || e.metaKey) {
-      acc.step += d;
-      if (Math.abs(acc.step) < WHEEL_NOTCH) return;
-      setOwnMultiplier(stepMultiplier(multiplier(), acc.step < 0 ? 1 : -1));
-      acc = { ...acc, step: 0 };
-      saveLater();
-    } else if (e.shiftKey) {
-      acc.height += d;
-      if (Math.abs(acc.height) < WHEEL_NOTCH) return;
-      setRowHeight((h) => Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, h + (acc.height < 0 ? 1 : -1))));
-      acc = { ...acc, height: 0 };
-      saveLater();
-    } else {
-      const c = centerPrice();
-      if (c === null) return;
-      acc.pan += d;
-      const rows = Math.trunc(acc.pan / rowHeight());
-      if (!rows) return;
-      acc.pan -= rows * rowHeight();
-      setAnchor((anchor() ?? c) - rows * step());
-      if (follow() === 'auto') setFollow('manual');
-    }
   };
 
   // ---- view ----------------------------------------------------------------------
@@ -368,9 +201,7 @@ export default function DomLadder(props: WidgetEnv) {
                     value={ownMultiplier() === null ? 'auto' : String(ownMultiplier())}
                     onChange={(e) => {
                       const v = e.currentTarget.value;
-                      const m = v === 'auto' ? null : Number(v);
-                      setOwnMultiplier(m);
-                      props.setConfig({ stepMultiplier: m });
+                      grid.chooseMultiplier(v === 'auto' ? null : Number(v));
                     }}
                     class="cursor-pointer rounded border border-terminal-border bg-transparent px-0.5 py-0.5 font-mono text-terminal-muted outline-none hover:text-terminal-text"
                   >
@@ -468,7 +299,7 @@ export default function DomLadder(props: WidgetEnv) {
               <div class="w-14 text-right">Vol</div>
             </div>
 
-            <LadderArea busy={busy()} onWheel={onWheel} onHeight={setHeight}>
+            <LadderArea busy={busy()} onWheel={grid.onWheel} onHeight={setHeight}>
               <Show
                 when={ladder()}
                 fallback={

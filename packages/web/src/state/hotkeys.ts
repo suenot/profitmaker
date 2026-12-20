@@ -1,5 +1,5 @@
 import type { DocHost } from '../persist/host';
-import { DEFAULT_HOTKEYS, HOTKEY_ACTIONS, type HotkeyAction, type HotkeyBindings } from '../lib/hotkeys';
+import { DEFAULT_HOTKEYS, HOTKEY_ACTIONS, isReservedCombo, type HotkeyAction, type HotkeyBindings } from '../lib/hotkeys';
 import { isRow } from './sanitize';
 
 /** Trading hotkeys of the Scalper and DOM Ladder (#47), kept in this browser. */
@@ -11,7 +11,9 @@ export const HOTKEYS_VERSION = 1;
 
 /**
  * Saved bindings over the defaults. An action added after the save gets its
- * default key, unless the saved bindings already use that key.
+ * default key, unless the saved bindings already use that key. A saved key
+ * that is reserved now (the digits of the Scalper panes) is dropped: the
+ * action shows no key in the editor and can be bound again.
  */
 export function mergeBindings(saved: unknown): HotkeyBindings {
   const row = isRow(saved) ? saved : {};
@@ -20,7 +22,7 @@ export function mergeBindings(saved: unknown): HotkeyBindings {
   for (const { id } of HOTKEY_ACTIONS) {
     if (id in row) {
       const v = row[id];
-      bindings[id] = typeof v === 'string' && v !== '' ? v : null;
+      bindings[id] = typeof v === 'string' && v !== '' && !isReservedCombo(v) ? v : null;
     } else if (bindings[id] && used.has(bindings[id]!)) {
       bindings[id] = null;
     }

@@ -1,4 +1,4 @@
-import { resolveHotkey, type HotkeyAction, type HotkeyBindings } from './hotkeys';
+import { comboFromEvent, resolveHotkey, type HotkeyAction, type HotkeyBindings } from './hotkeys';
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
@@ -14,8 +14,9 @@ export function createHotkeyHandler(bindings: () => Readonly<HotkeyBindings>, ha
     const action = resolveHotkey(e, bindings());
     const run = action ? handlers()[action] : undefined;
     if (!run) return false;
-    // Shift alone keeps its default, so Shift+click still selects text.
-    if (action !== 'recenter') e.preventDefault();
+    // Shift alone keeps its default, so Shift+click still selects text; any
+    // other key, recenter on Ctrl+1 too, is kept from the browser.
+    if (comboFromEvent(e) !== 'Shift') e.preventDefault();
     run();
     return true;
   };
