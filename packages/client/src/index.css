@@ -3,8 +3,10 @@
 @tailwind utilities;
 
 /*
- * Themes. Every theme sets the terminal palette under [data-theme="<id>"];
- * the list of ids lives in src/lib/themes.ts. Values are HSL channels so that
+ * Themes. Every theme sets the terminal palette under [data-theme="<id>"].
+ * The blocks come from the themes catalog (themes.marketmaker.cc): the build
+ * writes them in place of the marker below (vite/themesPlugin.ts), with the
+ * preset list of src/lib/themes.ts. Values are HSL channels so that
  * Tailwind can add opacity: hsl(var(--terminal-bg) / 0.5).
  *
  * The selector is [data-theme] and not :root[data-theme], so any element can
@@ -17,187 +19,7 @@
  * --palette-radius and --palette-widget-radius; all of them are optional.
  */
 @layer base {
-  :root,
-  [data-theme="dark"] {
-    --terminal-bg: 220 13% 11%;
-    --terminal-widget: 222 16% 16%;
-    --terminal-accent: 217 29% 16%;
-    --terminal-text: 210 40% 98%;
-    --terminal-muted: 210 15% 75%;
-    --terminal-border: 220 21% 25%;
-    --palette-positive: 152 77% 43%;
-    --palette-negative: 356 77% 57%;
-    --chart-grid: 220 16% 20%;
-  }
-
-  /* Terminal presets. Each one also sets window chrome and type; the
-     widget layout that goes with it is in src/lib/themes.ts. */
-  [data-theme="onyx"] {
-    --terminal-bg: 0 0% 13%;
-    --terminal-widget: 0 0% 0%;
-    --terminal-accent: 0 0% 19%;
-    --terminal-text: 0 0% 86%;
-    --terminal-muted: 0 0% 55%;
-    --terminal-border: 0 0% 27%;
-    --palette-positive: 170 67% 40%;
-    --palette-negative: 355 88% 58%;
-    --chart-grid: 0 0% 10%;
-    --terminal-brand: 224 100% 58%;
-    --terminal-brand-ink: 0 0% 100%;
-    --terminal-brand-text: 224 100% 66%;
-    --palette-radius: 4px;
-    --palette-widget-radius: 8px;
-    --palette-header-h: 2rem;
-    --palette-header-bg: hsl(0 0% 0%);
-    --palette-widget-border: transparent;
-    --palette-shadow: none;
-    --palette-widget-pad: 0.25rem;
-    --palette-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-    --palette-num-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-  }
-
-  [data-theme="gold"] {
-    --terminal-bg: 210 21% 5%;
-    --terminal-widget: 225 14% 11%;
-    --terminal-accent: 218 20% 16%;
-    --terminal-text: 216 14% 93%;
-    --terminal-muted: 215 10% 61%;
-    --terminal-border: 216 16% 24%;
-    --palette-positive: 157 61% 46%;
-    --palette-negative: 352 91% 62%;
-    --chart-grid: 218 20% 16%;
-    --terminal-brand: 48 97% 60%;
-    --terminal-brand-ink: 210 21% 5%;
-    --terminal-brand-text: 46 91% 49%;
-    --palette-radius: 8px;
-    --palette-widget-radius: 8px;
-    --palette-header-h: 2.5rem;
-    --palette-header-bg: hsl(225 14% 11%);
-    --palette-widget-border: transparent;
-    --palette-shadow: none;
-    --palette-widget-pad: 0.25rem;
-    --palette-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-    --palette-num-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-  }
-
-  [data-theme="dusk"] {
-    --terminal-bg: 240 9% 2%;
-    --terminal-widget: 240 7% 6%;
-    --terminal-accent: 240 7% 11%;
-    --terminal-text: 0 0% 100%;
-    --terminal-muted: 237 10% 56%;
-    --terminal-border: 240 8% 18%;
-    --palette-positive: 155 100% 43%;
-    --palette-negative: 351 100% 62%;
-    --chart-grid: 240 7% 9%;
-    --terminal-brand: 259 91% 58%;
-    --terminal-brand-ink: 0 0% 100%;
-    --terminal-brand-text: 259 91% 72%;
-    --palette-radius: 2px;
-    --palette-widget-radius: 2px;
-    --palette-header-h: 1.75rem;
-    --palette-header-bg: hsl(240 7% 8%);
-    --palette-shadow: none;
-    --palette-widget-pad: 0.25rem;
-    --palette-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-    --palette-num-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --palette-book-ask-bar: rgba(245, 57, 94, 0.24);
-    --palette-book-bid-bar: rgba(20, 158, 97, 0.24);
-  }
-
-  [data-theme="ladder-night"] {
-    --terminal-bg: 237 33% 11%;
-    --terminal-widget: 245 32% 13%;
-    --terminal-accent: 237 26% 17%;
-    --terminal-text: 240 25% 92%;
-    --terminal-muted: 238 14% 60%;
-    --terminal-border: 238 24% 22%;
-    --palette-positive: 169 71% 42%;
-    --palette-negative: 339 71% 57%;
-    --chart-grid: 237 29% 14%;
-    --terminal-brand: 227 74% 59%;
-    --terminal-brand-ink: 0 0% 100%;
-    --terminal-brand-text: 227 74% 70%;
-    --palette-radius: 0px;
-    --palette-widget-radius: 0px;
-    --palette-header-h: 1.25rem;
-    --palette-header-bg: hsl(237 29% 14%);
-    --palette-shadow: none;
-    --palette-widget-pad: 0px;
-    --palette-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-    --palette-num-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --palette-row-font: 11px;
-    --palette-book-ask-zone: hsl(339 71% 57% / 0.16);
-    --palette-book-bid-zone: hsl(169 71% 42% / 0.16);
-    --palette-book-volume-bar: hsl(38 100% 50% / 0.55);
-  }
-
-  [data-theme="light"] {
-    --terminal-bg: 210 28% 98%;
-    --terminal-widget: 0 0% 100%;
-    --terminal-accent: 210 28% 96%;
-    --terminal-text: 222 44% 8%;
-    --terminal-muted: 220 25% 25%;
-    --terminal-border: 210 28% 90%;
-    --palette-positive: 152 77% 43%;
-    --palette-negative: 356 77% 57%;
-    --chart-grid: 210 20% 92%;
-  }
-
-  [data-theme="daylight"] {
-    --terminal-bg: 0 0% 92%;
-    --terminal-widget: 0 0% 100%;
-    --terminal-accent: 0 0% 95%;
-    --terminal-text: 0 0% 0%;
-    --terminal-muted: 0 0% 44%;
-    --terminal-border: 0 0% 92%;
-    --palette-positive: 170 67% 35%;
-    --palette-negative: 355 88% 52%;
-    --chart-grid: 0 0% 95%;
-    --terminal-brand: 224 100% 58%;
-    --terminal-brand-ink: 0 0% 100%;
-    --terminal-brand-text: 224 100% 50%;
-    --palette-radius: 4px;
-    --palette-widget-radius: 8px;
-    --palette-header-h: 2rem;
-    --palette-header-bg: hsl(0 0% 100%);
-    --palette-widget-border: transparent;
-    --palette-shadow: none;
-    --palette-widget-pad: 0.25rem;
-    --palette-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-    --palette-num-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-  }
-
-  [data-theme="ladder"] {
-    --terminal-bg: 0 0% 96%;
-    --terminal-widget: 0 0% 99%;
-    --terminal-accent: 0 0% 94%;
-    --terminal-text: 0 0% 7%;
-    --terminal-muted: 0 0% 42%;
-    --terminal-border: 0 0% 83%;
-    --palette-positive: 134 55% 36%;
-    --palette-negative: 354 67% 50%;
-    --chart-grid: 0 0% 93%;
-    --terminal-brand: 251 47% 18%;
-    --terminal-brand-ink: 0 0% 100%;
-    --terminal-brand-text: 251 47% 30%;
-    --palette-radius: 0px;
-    --palette-widget-radius: 0px;
-    --palette-header-h: 1.25rem;
-    --palette-header-bg: hsl(251 47% 18%);
-    --palette-header-text: hsl(0 0% 100%);
-    --palette-header-muted: hsl(0 0% 100% / 0.7);
-    --palette-shadow: none;
-    --palette-widget-pad: 0px;
-    --palette-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-    --palette-num-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --palette-row-font: 11px;
-    --palette-book-ask-zone: #facfc9;
-    --palette-book-bid-zone: #cdf0d0;
-    --palette-book-volume-bar: #ffa400;
-    --palette-book-ask-text: hsl(0 0% 7%);
-    --palette-book-bid-text: hsl(0 0% 7%);
-  }
+  /* @pm-react-themes */
 
   /*
    * shadcn/ui tokens are aliases of the terminal palette, so dialogs, menus,
@@ -397,14 +219,9 @@
 }
 
 .dark .widget-container {
-  /* Dark theme */
-  background-color: hsl(var(--terminal-widget) / 0.95);
+  /* Dark theme; a catalog theme may give its own window fill. */
+  background-color: var(--palette-window, hsl(var(--terminal-widget) / 0.95));
   box-shadow: var(--palette-shadow, 0 8px 32px rgba(0, 0, 0, 0.2));
-}
-
-/* The default dark palette keeps its original widget surface exactly. */
-.dark[data-theme="dark"] .widget-container {
-  background-color: rgba(30, 34, 48, 0.95);
 }
 
 .widget-container:hover {

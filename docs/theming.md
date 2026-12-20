@@ -13,8 +13,8 @@ every change previews on the terminal behind it.
 
 | Setting | Options | Attribute on `<html>` |
 |---|---|---|
-| Dark theme | Graphite, Onyx, Gold, Dusk, Ladder night | `data-theme` |
-| Light theme | Light, Daylight, Ladder | `data-theme` |
+| Dark theme | Graphite, Onyx, Gold, Dusk, Ladder night (every terminal theme of the catalog, dark) | `data-theme` |
+| Light theme | Light, Daylight, Gold light, Dusk light, Ladder (the same themes, light) | `data-theme` |
 | Accent | Theme, lime, blue, violet, orange, pink, custom colour | `data-accent`, or inline vars for custom |
 | Price colours | Green up, Red up, Blue / orange (colour-blind safe) | `data-price` |
 | Corners | Theme, Square, Small, Medium, Round | `data-radius` |
@@ -30,22 +30,29 @@ shadows, fonts) and a layout for the order book and the trades tape. Ids of
 removed palettes (`midnight`, `oled`, `amber`, `paper`) fall back to Graphite
 or Light.
 
+All palettes come from the themes catalog at
+[themes.marketmaker.cc](https://themes.marketmaker.cc), the single source of
+truth for themes, shared with the SolidJS client and the agent site. The
+terminal keeps no colour values of its own.
+
 Settings are saved per device in `localStorage` under `appearance.v2` as JSON.
 The older keys `themeId` and `theme` are migrated on load; they and the old
 `appearance` key are removed on the next save.
 
 ## How it works
 
-Colours are CSS custom properties holding HSL channels (`220 13% 11%`), so
-Tailwind can add opacity: `bg-terminal-accent/50`.
+Colours are CSS custom properties holding HSL channels (`217.5 14.29% 10.98%`),
+so Tailwind can add opacity: `bg-terminal-accent/50`.
 
 | Piece | File | Role |
 |---|---|---|
-| Palettes and options | `packages/client/src/index.css` | One `[data-theme="<id>"]` block per palette, plus one rule per option attribute. The only place with colour values. |
-| Registry | `packages/client/src/lib/themes.ts` | Palettes, option lists, `Appearance` type, load/save, `applyAppearance()`. |
+| Catalog | themes.marketmaker.cc (`/index/themes.json`, `/css/<id>.css`) | Every theme of kind `terminal`: colours in light and dark, fonts, radii, window chrome, book and tape layout. |
+| Build plugin | `packages/client/vite/themesPlugin.ts` | Reads the catalog once per build (through `packages/web/vite/themesPlugin.ts`, which keeps the last good copy for builds without the internet). It writes one `[data-theme="<id>"]` block per palette into `index.css` at the `@pm-react-themes` marker, with the hex values turned into HSL channels. It also writes the preset list (`virtual:pm-react-themes`) and the palette ids of the pre-paint script. |
+| Options | `packages/client/src/index.css` | One rule per option attribute and the aliases below. |
+| Registry | `packages/client/src/lib/themes.ts` | Presets (from the catalog), option lists, `Appearance` type, load/save, `applyAppearance()`. |
 | React API | `packages/client/src/hooks/useTheme.tsx` | `ThemeProvider` and `useTheme()`. |
 | Settings UI | `packages/client/src/components/AppearanceSettings.tsx` | The Appearance panel. |
-| Pre-paint script | `packages/client/index.html` | Applies the saved appearance before the first paint, so there is no flash. Keep it in sync with `applyAppearance()`. |
+| Pre-paint script | `packages/client/index.html` | Applies the saved appearance before the first paint, so there is no flash. Keep it in sync with `applyAppearance()`; its `known` palette list is written at build. |
 
 `applyAppearance(appearance)` resolves Auto, sets `data-theme` and the class
 `dark` or `light` (for Tailwind `dark:` variants), sets the option attributes
@@ -53,7 +60,11 @@ and returns the palette in use.
 
 ## Tokens
 
-Every palette defines these variables:
+Each catalog theme gives two palettes, dark and light. A theme the React client
+had before the catalog keeps its ids (`dark` and `light` for Graphite, `onyx`
+and `daylight`, `gold`, `dusk`, `ladder-night` and `ladder`); any other
+theme is `<id>` in dark and `<id>-light` in light. Every palette defines these
+variables:
 
 | Variable | Tailwind class | Use |
 |---|---|---|
@@ -67,11 +78,23 @@ Every palette defines these variables:
 | `--palette-negative` | none | Sell, loss, falling price |
 | `--chart-grid` | none | Chart grid lines |
 
+From the catalog: `--terminal-bg`, `--terminal-widget` and `--terminal-text` are
+the theme's bg, surface and text. `--terminal-accent` is `raised`, and the rest
+are `muted`, `border`, `positive`, `negative` and `chartGrid` of the theme's
+`terminal` block.
+
 Components use `text-terminal-positive` and `text-terminal-negative`. Those are
 derived from the palette pair, so the price colour setting can swap or replace
 them.
 
-A palette may also set:
+A palette may also set the variables below. The plugin writes each one the
+catalog gives: the brand is the theme's accent, its ink is the
+`--accent-ink` the catalog computes for contrast, and the brand text is
+`accentText`. The radius comes from `radiusControl`, the window chrome from
+`terminal.style` and `windowHeader*`, and the book colours from `bookAsk`,
+`bookBid`, `bookVolume` and `book*Text`. One catalog fill serves both the
+depth bars and the ladder zones. `--palette-window` (`window`) is the fill of
+a dark widget.
 
 | Variable | Default when missing | Use |
 |---|---|---|
@@ -80,7 +103,6 @@ A palette may also set:
 | `--terminal-brand-text` | `--terminal-muted` | Brand colour as text: focus ring |
 | `--palette-radius` | `0.5rem` | Control corner radius (`--radius`) |
 | `--palette-widget-radius` | `8px` | Widget corner radius (`--widget-radius`) |
-
 | `--palette-header-h` | `2.5rem` | Widget header height |
 | `--palette-header-bg` | accent at 60% | Widget header background |
 | `--palette-header-text` / `--palette-header-muted` | text / muted | Header title and icon colours |
@@ -93,6 +115,7 @@ A palette may also set:
 | `--palette-book-ask-bar` / `-bid-bar` | negative / positive at 18% | Depth bars |
 | `--palette-book-ask-zone` / `-bid-zone` | negative / positive at 12% | Ladder row backgrounds, tinted tape |
 | `--palette-book-volume-bar` | muted at 35% | Ladder volume bars |
+| `--palette-window` | widget at 95% | Widget fill in dark palettes |
 
 Components read the aliases without the `palette-` prefix (`--widget-header-h`,
 `--book-ask-bar` and so on), defined once in the `[data-theme]` block. The
@@ -130,7 +153,7 @@ The chart widget keeps its own canvas colours for light and dark (see
 
 ## Widget look
 
-A preset also sets `widgets` in `THEMES`:
+A preset also sets `widgets` in `THEMES`, from the catalog's `terminal.style`:
 
 | Field | Values | Meaning |
 |---|---|---|
@@ -142,17 +165,13 @@ A preset also sets `widgets` in `THEMES`:
 trades widget has a Style section in its settings; "Preset" follows the theme,
 any other choice is stored in that widget's `look`.
 
-## Adding a palette
+## Adding or changing a palette
 
-1. Add a `[data-theme="<id>"]` block to `packages/client/src/index.css` with
-   all nine variables from the first table, and any optional ones.
-2. Add `{ id, label, mode, widgets }` to `THEMES` in
-   `packages/client/src/lib/themes.ts`.
-3. Add the id to `known` (and, for a light palette, to `light`) in the
-   pre-paint script in `packages/client/index.html`.
-
-The Appearance panel shows the new palette with a preview card. No other code
-changes.
+Themes are edited in the themes catalog, not here: add or change a theme of
+kind `terminal` in its `data/themes.json` (repo suenot/crypto-themes), run its
+`bun test` and deploy it. The next build of the terminal picks it up, in both
+clients, with no code change here. The Appearance panel shows a new theme in
+dark and light with a preview card.
 
 Check text contrast on `--terminal-bg` and `--terminal-widget` (WCAG AA: 4.5:1
 for `--terminal-text`), and check that positive and negative stay
