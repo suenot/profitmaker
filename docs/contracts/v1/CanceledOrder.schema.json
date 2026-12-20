@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CanceledOrder.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string"
+    },
+    "order_id": {
+      "type": "string"
+    },
+    "order": {
+      "anyOf": [
+        {
+          "$ref": "Order.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The order as the exchange reports it after the cancel; null when it did not say."
+    }
+  },
+  "required": [
+    "account_id",
+    "order_id",
+    "order"
+  ]
+}

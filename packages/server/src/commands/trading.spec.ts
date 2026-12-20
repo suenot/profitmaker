@@ -1,0 +1,73 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
+
+/**
+ * Trading through commands (contract 1.4.0): only an SSO session gets the
+ * trade grant, the keys are asked for with trade access, and the demo
+ * provider's paper account takes, lists and cancels the orders.
+ */
+
+vi.mock('../middleware/requireUser', () => ({
+  getUserFromRequest: async (r: Request) => (/^Bearer (token|sso)$/.test(r.headers.get('authorization') ?? '') ? { id: 'u1', email: 'u@x', name: null } : null),
+  getSsoContextFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer sso' ? { ssoUserId: 'sso-u1', bearer: 'sso' } : null),
+}));
+
+const wants: { credentialId: string; want?: string }[] = [];
+vi.mock('../services/authAccounts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/authAccounts')>();
+  return {
+    ...actual,
+    fetchCredentials: async (args: { credentialId: string; want?: 'read' | 'trade' }) => {
+      wants.push({ credentialId: args.credentialId, want: args.want });
+      if (args.credentialId === 'read-only' && args.want === 'trade') throw new actual.AuthAccountsError(403, 'this account can only read', 'read', true);
+      return { apiKey: 'k', secret: 's' };
+    },
+  };
+});
+
+const { runCommand } = await import('./routes');
+const { providerRegistry } = await import('../providers/registry');
+const { createDemoProviderFactory } = await import('../providers/demoProvider');
+
+beforeAll(() => {
+  providerRegistry.register(createDemoProviderFactory({ clock: frozenClock(Date.parse('2026-06-01T12:00:00Z') * US_PER_MS) }));
+});
+
+const as = (who: 'token' | 'sso') => new Request('http://x/api/v2/commands/x', { headers: { authorization: `Bearer ${who}` } });
+const order = { account_id: 'paper-1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.01, price: 1000 } as const;
+
+describe('trading commands', () => {
+  it('refuses an API token: only a terminal page signed in through SSO trades', async () => {
+    await expect(runCommand('orders.place', order, as('token'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN', message: 'orders.place needs trade access' } });
+    expect(wants).toEqual([]);
+  });
+
+  it('places, lists and cancels a paper order, asking for the keys with trade access', async () => {
+    const placed = await runCommand('orders.place', order, as('sso'));
+    const o = placed.value as { id: string; status: string; price: number; side: string; amount: number };
+    expect(o).toMatchObject({ status: 'open', price: 1000, side: 'buy', amount: 0.01 });
+    expect(wants.at(-1)).toEqual({ credentialId: 'paper-1', want: 'trade' });
+    const open = await runCommand('account.orders', { account_id: 'paper-1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }, as('sso'));
+    expect((open.value as { orders: { id: string }[] }).orders.map((x) => x.id)).toContain(o.id);
+    const canceled = await runCommand('orders.cancel', { account_id: 'paper-1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', order_id: o.id }, as('sso'));
+    expect(canceled.value).toMatchObject({ account_id: 'paper-1', order_id: o.id, order: { id: o.id, status: 'canceled' } });
+  });
+
+  it('cancels every open order of a symbol and reports each', async () => {
+    const a = (await runCommand('orders.place', { ...order, account_id: 'paper-2', price: 900 }, as('sso'))).value as { id: string };
+    const b = (await runCommand('orders.place', { ...order, account_id: 'paper-2', price: 950 }, as('sso'))).value as { id: string };
+    const out = await runCommand('orders.cancelAll', { account_id: 'paper-2', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }, as('sso'));
+    // The paper account may start with resting orders of its own; all of them go.
+    const result = out.value as { account_id: string; canceled: string[]; failed: unknown[] };
+    expect(result.canceled).toEqual(expect.arrayContaining([a.id, b.id]));
+    expect(result.failed).toEqual([]);
+    const open = await runCommand('account.orders', { account_id: 'paper-2', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }, as('sso'));
+    expect((open.value as { orders: unknown[] }).orders).toEqual([]);
+  });
+
+  it('refuses an account that can only read, and a limit order without a price', async () => {
+    await expect(runCommand('orders.place', { ...order, account_id: 'read-only' }, as('sso'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN' } });
+    const { price: _price, ...noPrice } = order;
+    await expect(runCommand('orders.place', noPrice, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+  });
+});

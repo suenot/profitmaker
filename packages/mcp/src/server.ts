@@ -19,9 +19,13 @@ const ACCESS_NOTE: Record<CommandSpec['access'], string> = {
   trade: 'Places or changes orders.',
 };
 
-/** The tools, built from the command catalog of @profitmaker/types. */
+/**
+ * The tools, built from the command catalog of @profitmaker/types. Trade
+ * commands are left out: the server gives API tokens no trade grant, and an
+ * agent will propose orders for the user to confirm (Phase 7), not place them.
+ */
 export function toolDefinitions(): ToolDefinition[] {
-  return COMMAND_NAMES.map((command) => {
+  return COMMAND_NAMES.filter((command) => COMMANDS[command].access !== 'trade').map((command) => {
     const spec: CommandSpec = COMMANDS[command];
     const notes = [ACCESS_NOTE[spec.access]];
     if (spec.target === 'ui') notes.push('Needs an open terminal page.');

@@ -4,7 +4,7 @@ import { getSsoContextFromRequest } from '../middleware/requireUser';
 import { AuthAccountsError, fetchCredentials, proxyMeExchanges } from '../services/authAccounts';
 import { ContractError } from './errors';
 import { marketRegistry } from './index';
-import type { AccountRequest } from './provider';
+import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
 
 /**
  * Market and account reads of API v2, shared by the HTTP routes
@@ -72,11 +72,11 @@ interface AccountScope {
 }
 
 /** The keys of a central account, resolved for the caller's SSO identity (read access). */
-async function accountRequest(request: Request, q: AccountScope): Promise<AccountRequest> {
+async function accountRequest(request: Request, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
   const ctx = await getSsoContextFromRequest(request);
   if (!ctx) throw ContractError.of('UNAUTHORIZED', 'account data needs an SSO sign-in');
   try {
-    const creds = await fetchCredentials({ ssoUserId: ctx.ssoUserId, credentialId: q.account_id, want: 'read' });
+    const creds = await fetchCredentials({ ssoUserId: ctx.ssoUserId, credentialId: q.account_id, want });
     const config = withCentralAccount(
       { exchangeId: q.exchange, marketType: q.market, apiKey: creds.apiKey, secret: creds.secret, password: creds.password },
       q.account_id,
@@ -161,5 +161,60 @@ export const accountQueries = {
         ...(q.limit === undefined ? {} : { limit: q.limit }),
       }),
     );
+  },
+};
+
+type OrderInput = AccountScope & OrderRequest;
+
+/** The trading account of a provider, or NOT_SUPPORTED. */
+function tradingOf(p: MarketProvider, what: 'placeOrder' | 'cancelOrder'): Required<Pick<AccountApi, typeof what>> {
+  const fn = p.account?.[what];
+  if (!fn) throw ContractError.of('NOT_SUPPORTED', `provider ${p.id} cannot trade`);
+  return { [what]: fn.bind(p.account) } as Required<Pick<AccountApi, typeof what>>;
+}
+
+/**
+ * Orders through central accounts: the keys are asked for with trade access
+ * (a read-only account or share gets FORBIDDEN), and an order goes to one
+ * provider only (no failover, see MarketRegistry.callOnce).
+ */
+export const tradeQueries = {
+  async place(request: Request, q: OrderInput) {
+    const req = await accountRequest(request, q, 'trade');
+    const order: OrderRequest = {
+      symbol: q.symbol,
+      side: q.side,
+      type: q.type,
+      amount: q.amount,
+      ...(q.type === 'limit' && q.price !== undefined ? { price: q.price } : {}),
+      ...(q.reduce_only ? { reduce_only: true } : {}),
+      ...(q.post_only ? { post_only: true } : {}),
+      ...(q.client_order_id ? { client_order_id: q.client_order_id } : {}),
+    };
+    return marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
+  },
+
+  async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string }) {
+    const req = await accountRequest(request, q, 'trade');
+    const r = await marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: q.order_id }));
+    return { ...r, value: { account_id: q.account_id, order_id: q.order_id, order: r.value } };
+  },
+
+  /** Cancels the open orders of a symbol one by one; each failure is reported, the rest go on. */
+  async cancelAll(request: Request, q: AccountScope & { symbol: string }) {
+    const req = await accountRequest(request, q, 'trade');
+    const open = await marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => p.account!.orders({ ...req, status: 'open', symbol: q.symbol }));
+    const provider = marketRegistry.get(open.provider)!;
+    const canceled: string[] = [];
+    const failed: { order_id: string; message: string }[] = [];
+    for (const o of open.value.orders) {
+      try {
+        await tradingOf(provider, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: o.id });
+        canceled.push(o.id);
+      } catch (error) {
+        failed.push({ order_id: o.id, message: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return { value: { account_id: q.account_id, canceled, failed }, provider: open.provider };
   },
 };

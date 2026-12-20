@@ -35,8 +35,16 @@ describe('command catalog', () => {
 
   test('destructive and operator flags, access levels', () => {
     const flagged = COMMAND_NAMES.filter((n) => COMMANDS[n].destructive === true);
-    expect(flagged).toEqual(['dashboards.delete', 'modules.install']);
-    expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual([]);
+    expect([...flagged].sort()).toEqual(['dashboards.delete', 'modules.install', 'orders.cancelAll', 'orders.place']);
+    expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll']);
+  });
+
+  test('an order: a limit one needs a price, a market one does not', () => {
+    const base = { account_id: 'a1', exchange: 'binance', symbol: 'BTC/USDT', side: 'buy', amount: 0.01 };
+    expect(COMMANDS['orders.place'].input.safeParse({ ...base, type: 'limit' }).success).toBe(false);
+    expect(COMMANDS['orders.place'].input.parse({ ...base, type: 'limit', price: 100 })).toMatchObject({ market: 'spot', price: 100 });
+    expect(COMMANDS['orders.place'].input.safeParse({ ...base, type: 'market' }).success).toBe(true);
+    expect(COMMANDS['orders.place'].input.safeParse({ ...base, type: 'market', amount: 0 }).success).toBe(false);
     expect(isCommandName('widgets.move')).toBe(true);
     expect(isCommandName('toString')).toBe(false);
   });

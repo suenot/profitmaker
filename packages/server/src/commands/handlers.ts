@@ -1,7 +1,7 @@
 import { BUILTIN_WIDGET_TYPES } from '@profitmaker/types';
 import type { CommandArgs, CommandName, CommandOutput, UiResult, Widget } from '@profitmaker/types/contract';
 import { ContractError, marketRegistry } from '../market';
-import { accountQueries, marketQueries } from '../market/queries';
+import { accountQueries, marketQueries, tradeQueries } from '../market/queries';
 import { runtimeInfo } from '../routes/runtime';
 import { dispatchUiCommand } from '../services/uiCommands';
 import { internalJson, type CallerHeaders } from './internal';
@@ -211,6 +211,9 @@ export const handlers: CommandHandlers = {
   'account.orders': (ctx, i) => accountQueries.orders(ctx.request, i),
   'account.positions': (ctx, i) => accountQueries.positions(ctx.request, i),
   'account.myTrades': (ctx, i) => accountQueries.myTrades(ctx.request, i),
+  'orders.place': (ctx, i) => tradeQueries.place(ctx.request, i),
+  'orders.cancel': (ctx, i) => tradeQueries.cancel(ctx.request, i),
+  'orders.cancelAll': (ctx, i) => tradeQueries.cancelAll(ctx.request, i),
 
   'settings.list': async (ctx) => {
     const r = await internalJson<{ data?: Record<string, unknown> }>(ctx.caller, 'GET', '/api/settings');

@@ -88,6 +88,25 @@ export class MarketRegistry {
   }
 
   /**
+   * Run `fn` on the first candidate only, never failing over: an action that
+   * must not happen twice (an order) is not retried on another provider,
+   * which could repeat it after a timeout that hid a success.
+   */
+  async callOnce<T>(req: ResolveRequest, fn: (provider: MarketProvider) => Promise<T>): Promise<Resolved<T>> {
+    const [provider] = this.candidates(req);
+    if (!provider) throw ContractError.of('NO_PROVIDER', `no provider serves ${req.dataType ?? 'data'} for ${req.exchange} ${req.market}`);
+    try {
+      const value = await fn(provider);
+      this.health.success(provider.id, req.exchange);
+      return { value, provider: provider.id };
+    } catch (error) {
+      const failure = toContractError(error, provider.id);
+      if (countsAgainstHealth(failure.body.code)) this.health.failure(provider.id, req.exchange, failure.body.code);
+      throw failure;
+    }
+  }
+
+  /**
    * Run `fn` on the first candidate that answers. Health is recorded per
    * provider and exchange; the last error is thrown when every candidate fails.
    */

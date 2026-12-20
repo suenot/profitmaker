@@ -36,6 +36,24 @@ describe('MarketRegistry.candidates', () => {
   });
 });
 
+describe('MarketRegistry.callOnce', () => {
+  it('never fails over: an order must not go out twice', async () => {
+    let second = 0;
+    const broken = fakeProvider({ id: 'broken', priority: 1 });
+    const other = fakeProvider({ id: 'other', priority: 2 });
+    const r = new MarketRegistry(() => [broken, other]);
+    await expect(
+      r.callOnce(req, async (p) => {
+        if (p.id === 'other') second++;
+        throw new ContractError({ code: 'UPSTREAM_UNAVAILABLE', message: 'timed out', retryable: true });
+      }),
+    ).rejects.toMatchObject({ body: { code: 'UPSTREAM_UNAVAILABLE' } });
+    expect(second).toBe(0);
+    await expect(r.callOnce(req, async (p) => p.id)).resolves.toEqual({ value: 'broken', provider: 'broken' });
+    await expect(new MarketRegistry(() => []).callOnce(req, async () => 1)).rejects.toMatchObject({ body: { code: 'NO_PROVIDER' } });
+  });
+});
+
 describe('MarketRegistry.call', () => {
   it('fails over on an upstream failure and records health', async () => {
     const broken = fakeProvider({ id: 'broken', priority: 1, onFetch: () => { throw new ContractError({ code: 'UPSTREAM_UNAVAILABLE', message: 'x', retryable: true }); } });
