@@ -15,7 +15,7 @@ import { randomId } from '../lib/ids';
 import { nowUs } from '../lib/time';
 import type { Backend } from '../persist/backend';
 import { runCommand } from '../server/commands';
-import { ApiError, type ServerTarget } from '../server/http';
+import { ApiError, requestAny, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
 import { SYNC_IMPORTED_FLAG } from '../state/legacy';
 import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../state/sanitize';
@@ -602,6 +602,13 @@ export function createBus(deps: BusDeps) {
     accounts,
     /** A read command of the catalog (market lists, account data), over the stream when it is open, else HTTP. */
     query: <N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandOutput<N>> => exec(name, input),
+    /**
+     * A request to an outside API through the server's CORS proxy
+     * (`POST /api/proxy/request`): the upstream status and body come back as
+     * they are; the server's own refusal comes back without `status` in the body.
+     */
+    proxy: (req: { url: string; method: 'GET' | 'POST'; headers?: Record<string, string>; timeout?: number }) =>
+      requestAny(target, 'POST', '/api/proxy/request', req, { timeoutMs: (req.timeout ?? 20_000) + 5_000, carriesSecret: true }),
     /** The answer to ui.getState, for tests and the agent column. */
     uiState,
     start() {

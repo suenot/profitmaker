@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTRACT_MAJOR } from '@profitmaker/types/contract/version';
 import { runCommand } from './commands';
-import { ApiError, CLIENT_ID, request } from './http';
+import { ApiError, CLIENT_ID, request, requestAny } from './http';
 import { loadRuntime, needsReload } from './runtime';
 
 const target = { baseUrl: () => 'https://server.test/', token: () => 'tok' };
@@ -26,6 +26,26 @@ describe('server requests', () => {
     expect(calls[0]!.init.method).toBe('POST');
     expect(calls[0]!.init.headers).toMatchObject({ authorization: 'Bearer tok', 'x-client-id': CLIENT_ID, 'content-type': 'application/json' });
     expect(calls[0]!.init.body).toBe('{}');
+  });
+
+  it('reads any status for the proxy, and still throws when nothing answers', async () => {
+    const calls = stubFetch(() => Response.json({ success: false, status: 401, data: { error: 'bad key' } }, { status: 401 }));
+    await expect(requestAny(target, 'POST', '/api/proxy/request', { url: 'https://api.example/x' })).resolves.toEqual({ status: 401, body: { success: false, status: 401, data: { error: 'bad key' } } });
+    expect(calls[0]!.init.headers).toMatchObject({ authorization: 'Bearer tok' });
+    stubFetch(() => new Response('<html>', { status: 502 }));
+    await expect(requestAny(target, 'POST', '/api/proxy/request', {})).resolves.toEqual({ status: 502, body: null });
+    stubFetch(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(requestAny(target, 'POST', '/api/proxy/request', {})).rejects.toMatchObject({ code: 'NETWORK' });
+    // A body that breaks while being read is a failure, not an empty answer.
+    stubFetch(() => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('connection reset')) }), { status: 200 }));
+    await expect(requestAny(target, 'POST', '/api/proxy/request', {})).rejects.toMatchObject({ code: 'NETWORK' });
+    // An outside key never goes to a plain-HTTP server, with or without a terminal token.
+    const plain = { baseUrl: () => 'http://server.example/', token: () => undefined };
+    const sent = stubFetch(() => Response.json({}));
+    await expect(requestAny(plain, 'POST', '/api/proxy/request', {}, { carriesSecret: true })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(sent).toHaveLength(0);
   });
 
   it('turns contract errors into codes', async () => {

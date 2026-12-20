@@ -91,13 +91,14 @@ already, while a change of which window covers which still fails.
 - Content that differs on purpose inside a shot carries
   `data-pm-differs="<id>"` (the chart canvas, drawn in the theme's colors:
   `chart-canvas`; the signed values of Futures Stats, in the price colors:
-  `price-colors`; the footprint canvas: `footprint-canvas`). Its box is painted over like a pending one, but only when
+  `price-colors`; the footprint canvas: `footprint-canvas`; an icon lucide 1.x
+  redrew: `lucide-icon`). Its box is painted over like a pending one, but only when
   `regions` in `e2e/web-differences.json` documents the id; an undocumented
   id is compared and named in the report.
-- As of 3.30.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
+- As of 3.31.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
   `collapse`, `rename`, `groups`, `settings` and `context-menu`. In
-  `widgets` the Chart, Order Book, Trades, Futures Stats, Footprint and
-  Heatmap are ported (Trades with a documented difference; the chart canvas,
+  `widgets` the Chart, Order Book, Trades, Futures Stats, Footprint, Heatmap
+  and AssetFeed Mentions are ported (Trades with a documented difference; the chart canvas,
   the signed values of Futures Stats and the footprint canvas as documented
   regions; the heatmap plot is live content, painted over as in React); only Place Order still differs: its placeholder body does not
   ask for an instrument, so the scenario does not pick one and the title stays

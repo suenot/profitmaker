@@ -77,6 +77,36 @@ export function canSendToken(url: string, pageOrigin: string | undefined = globa
 }
 
 export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
+  return send(target, method, path, body, opts, async (res) => {
+    if (!res.ok) throw await errorOf(res);
+    return (await res.json()) as T;
+  });
+}
+
+/**
+ * A request whose answer is read whatever its status: the server's CORS proxy
+ * passes the upstream status through with its own envelope. The body is null
+ * when it is not JSON. Network failures and timeouts still throw ApiError.
+ */
+export async function requestAny(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions & { carriesSecret?: boolean } = {}): Promise<{ status: number; body: unknown }> {
+  // A request carrying a secret of its own (an outside API key) needs the
+  // same channel as the access token, token or not.
+  const url = urlOf(target.baseUrl(), path, opts.query);
+  if (opts.carriesSecret && !canSendToken(url)) {
+    throw new ApiError('FORBIDDEN', `refusing to send credentials over plain HTTP to ${new URL(url).host}; use https`, 0, false);
+  }
+  return send(target, method, path, body, opts, async (res) => {
+    // Only a body that is not JSON reads as null: a stalled or broken body still fails.
+    const text = await res.text();
+    try {
+      return { status: res.status, body: text ? (JSON.parse(text) as unknown) : null };
+    } catch {
+      return { status: res.status, body: null };
+    }
+  });
+}
+
+async function send<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body: unknown, opts: RequestOptions, read: (res: Response) => Promise<T>): Promise<T> {
   const url = urlOf(target.baseUrl(), path, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', 'x-client-id': CLIENT_ID };
   const token = target.token();
@@ -98,8 +128,7 @@ export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', p
       signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!res.ok) throw await errorOf(res);
-    return (await res.json()) as T;
+    return await read(res);
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if (opts.signal?.aborted) throw err;
