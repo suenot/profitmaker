@@ -30,6 +30,10 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     Settings: lazy(() => import('./chart/ChartSettings')),
   },
   futuresStats: { Body: lazy(() => import('./futures/FuturesStats')) },
+  dom: {
+    Body: lazy(() => import('./dom/DomLadder')),
+    Settings: lazy(() => import('./dom/DomSettings')),
+  },
   footprint: { Body: lazy(() => import('./footprint/Footprint')) },
   heatmap: { Body: lazy(() => import('./heatmap/Heatmap')) },
   assetfeedMentions: { Body: lazy(() => import('./assetfeed/AssetFeedMentions')) },

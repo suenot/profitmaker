@@ -39,10 +39,11 @@
     {
       "scenario": "widgets",
       "shots": [
-        "trades.png"
+        "trades.png",
+        "dom.png"
       ],
       "geometry": [],
-      "reason": "Parity fix 10: the tape shows trade times in the terminal zone with the measured precision (11:59:56.223) where the React tape shows 11:59:56 AM, and sizes with two significant digits (0.0026) where it shows 0.00. Rows, prices, totals and colors are the same."
+      "reason": "Parity fix 10: the tape shows trade times in the terminal zone with the measured precision (11:59:56.223) where the React tape shows 11:59:56 AM, and sizes with two significant digits (0.0026) where it shows 0.00. Rows, prices, totals and colors are the same. DOM Ladder (parity fixes 38 to 46): the grid sits on multiples of the instrument tick (here an automatic step of 2 from the gaps of the book, so rows read 88394, 88392) where the React ladder steps by the smallest gap between levels (1.8: 88406.2, 88404.4); bids group down and asks up; the toolbar fits one line with the exchange and market on the status line; book colors come from the theme; sizes in a column share their decimals."
     }
   ],
   "regions": [

@@ -1,7 +1,10 @@
 // Test helpers for widget bodies: a DataClient that serves set data, and a WidgetEnv around one widget.
 import { createSignal } from 'solid-js';
-import type { BookLevel, Candle, Group, Trade, Widget } from '@profitmaker/types/contract';
-import type { DataClient, MarketHandle, MarketKey } from '../data/client';
+import type { BookLevel, Candle, Group, Order, Position, Trade, Widget } from '@profitmaker/types/contract';
+import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
+import { memoryBackend } from '../persist/backend';
+import { createDocHost } from '../persist/host';
+import { createHotkeys } from '../state/hotkeys';
 import type { Prefs } from '../state/prefs';
 import type { Bus } from '../sync/bus';
 import type { WidgetEnv } from './env';
@@ -16,6 +19,10 @@ export function fakeData() {
   let trades: Trade[] = [];
   let candles: Candle[] = [];
   let earlierCalls = 0;
+  let orders: Order[] = [];
+  let positions: Position[] = [];
+  const accountKeys: AccountKey[] = [];
+  const refreshed: string[] = [];
   const keys: MarketKey[] = [];
   const released: string[] = [];
   const data = {
@@ -43,11 +50,37 @@ export function fakeData() {
         release: () => void released.push(key),
       } as MarketHandle;
     },
+    account(k: AccountKey): AccountHandle {
+      accountKeys.push(k);
+      const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? ''].join(':');
+      return {
+        key,
+        version,
+        status: () => 'polling',
+        error: () => null,
+        balances: () => null,
+        orders: () => (version(), { account_id: k.account_id, orders }),
+        positions: () => (version(), { account_id: k.account_id, positions }),
+        refresh: () => void refreshed.push(key),
+        release: () => void released.push(key),
+      } as unknown as AccountHandle;
+    },
+    refreshAccount: (accountId: string) => void refreshed.push(accountId),
   } as unknown as DataClient;
   return {
     data,
     keys,
+    accountKeys,
+    refreshed,
     released,
+    setOrders(o: Order[]) {
+      orders = o;
+      setVersion((v) => v + 1);
+    },
+    setPositions(p: Position[]) {
+      positions = p;
+      setVersion((v) => v + 1);
+    },
     setBook(b: { bids: BookLevel[]; asks: BookLevel[] }) {
       book = b;
       setVersion((v) => v + 1);
@@ -68,9 +101,16 @@ const group: Group = {
   id: 'gT', name: 'Transparent', color: 'transparent', trading_pair: 'BTC/USDT', account: null, exchange: 'binance', market: 'spot', description: null, created_ts_us: T, updated_ts_us: T,
 };
 
-export function envFor(type: string, config: Record<string, unknown>, data: DataClient, opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string } = {}) {
+export function envFor(
+  type: string,
+  config: Record<string, unknown>,
+  data: DataClient,
+  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group> } = {},
+) {
   const [cfg, setCfg] = createSignal(config);
   const writes: Record<string, unknown>[] = [];
+  const notices: { type: string; title: string; message?: string }[] = [];
+  const g: Group = { ...group, ...opts.group };
   const widget = (): Widget => ({
     id: 'w1', dashboard_id: 'd1', type, default_title: type, user_title: null,
     position: { x: 0, y: 0, width: 500, height: 600, z_index: 1 }, pre_collapse_position: null, config: cfg(),
@@ -78,8 +118,8 @@ export function envFor(type: string, config: Record<string, unknown>, data: Data
   });
   const env: WidgetEnv = {
     widget,
-    group: () => group,
-    instrument: () => (opts.instrument === false ? null : { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }),
+    group: () => g,
+    instrument: () => (opts.instrument === false ? null : { exchange: g.exchange ?? 'binance', market: (g.market ?? 'spot') as never, symbol: g.trading_pair ?? 'BTC/USDT' }),
     look: () => DEFAULT_LOOK,
     data,
     bus: (opts.bus ?? {}) as Bus,
@@ -88,7 +128,9 @@ export function envFor(type: string, config: Record<string, unknown>, data: Data
       writes.push(patch);
       setCfg((c) => ({ ...c, ...patch }));
     },
+    hotkeys: createHotkeys(createDocHost({ backend: memoryBackend() })),
+    notify: (n) => void notices.push(n),
   };
-  return { env, writes };
+  return { env, writes, notices };
 }
 

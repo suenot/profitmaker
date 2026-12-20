@@ -45,7 +45,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `futuresStats` | Futures Stats | public | 440×400 | yes | no | no | widgets/futuresStats.png | read through the `market.futuresStats` command every 15 s, as in React; fixes 18 and 19 | Changed (3.29.0) |
 | `userBalances` | User Balances | private | 700×600 | no | yes | yes | widgets/userBalances.png |  | React |
 | `userTradingData` | User Trading Data | private | 800×650 | no | yes | yes | widgets/userTradingData.png |  | React |
-| `dom` | DOM Ladder | private | 560×700 | yes | yes | no | widgets/dom.png |  | React |
+| `dom` | DOM Ladder | private | 560×700 | yes | yes | no | widgets/dom.png | trades through the API v2 trade commands (`trading/orders.ts`); own orders and positions polled every 2 s; no instrument in the group shows the instrument prompt instead of BTC; fixes 38 to 46 | Solid (3.33.0) |
 | `scalper` | Scalper | private | 1200×760 | yes | yes | no | widgets/scalper.png |  | React |
 | `leverages` | Leverages | private | 780×620 | no | no | no | widgets/leverages.png |  | React |
 | `transfer` | Transfer | private | 380×420 | no | no | no | widgets/transfer.png |  | React |
@@ -88,7 +88,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | User Balances | Group by account; display type (table or pie); show total; hide small amounts and the threshold in USD | React |
 | User Trading Data | Account (data source); show zero positions; show closed orders; trades limit; active tab | React |
 | Place Order | Default order type; time in force; confirm before submit; post only; reduce only | React |
-| DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | React |
+| DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | Solid (3.33.0); quantity, step and row height kept in the widget config (fix 43) |
 | Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). Ctrl or Cmd with a digit toggles a pane | React |
 | Balance (portfolio) | Placeholder only | React |
 | Data Provider Settings | Fetching method; REST intervals for trades, candles and the order book; active subscriptions | React |
@@ -201,6 +201,15 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 35 | The 7/30/90-day window is one browser-wide choice in localStorage. | Each widget keeps its window in its config; the old browser-wide choice is the default. | `assetfeedBody.test.tsx`, "keeps the window in the widget config" | Changed (3.31.0) |
 | 36 | AssetFeed Mentions reads a bare BUSD, FDUSD or TUSD symbol as B, FD or T (it strips a shorter quote currency from it). | A bare quote currency stays whole. | `assetfeed/assetfeed.test.ts` | Changed (3.31.0) |
 | 37 | The AssetFeed key travels to the terminal server whatever the channel, plain HTTP to another host included. | The proxy request that carries it goes only where the access token may go: https, a loopback server or the page's own origin. | `http.test.ts`, "reads any status for the proxy…" | Changed (3.31.0) |
+| 38 | The DOM Ladder steps by the smallest gap between quoted levels (1.8 on the demo book), so rows read 88406.2, 88404.4, and keys rows by float price. | Rows sit on multiples of the instrument tick, grouped automatically from the median gap of the top of the book (a step of 2 there) or by the user; rows are integer indexes. | `dom/ladder.test.ts`, "picks a grouping…"; `domBody.test.tsx`, "draws a grid on readable prices…" | Changed (3.33.0) |
+| 39 | It rounds every level to the nearest row, so a bid and an ask can share a row and a grouped bid can show above the best ask. | Bids and buy orders go down to the row floor, asks and sell orders up to the ceiling, as in the grouped order book; a print goes to the row of the side its taker hit. | `dom/ladder.test.ts`, "groups bids down and asks up…", "puts own orders and prints on their rows" | Changed (3.33.0) |
+| 40 | Own orders show in the My columns but can be canceled only all at once. | A click on your own size cancels the orders on that row. | `domBody.test.tsx`, "shows own orders on their rows and cancels them…" | Changed (3.33.0) |
+| 41 | Cancel all sends one cancel per order of the last snapshot, in parallel, so an order placed since stays open (and the emergency flatten then times out waiting for it). | One `orders.cancelAll` call: the server reads the open orders of the symbol and reports the ones the exchange refused; the emergency flatten starts with it too. | `trading/flatten.test.ts`; server `commands/trading.spec.ts` | Changed (3.33.0) |
+| 42 | The wheel handler is a React `onWheel`, which React 17+ attaches as passive: `preventDefault` does nothing, so Ctrl+wheel also zooms the page, and every wheel event is a whole step (a trackpad runs through all steps). | Its own non-passive listener; the wheel distance adds up to one step per notch; Shift+wheel reads `deltaX` (macOS turns it sideways). | `domBody.test.tsx`, "changes the step with Ctrl+wheel…" | Changed (3.33.0) |
+| 43 | Quantity, price step and row height live in component state and reset on reload. | They are kept in the widget config (the wheel saves once it rests). | `dom/ladder.test.ts`, "reads its config…"; `domBody.test.tsx` (wheel) | Changed (3.33.0) |
+| 44 | The ladder uses fixed green and red. | It takes the book colors of the terminal theme and the price colors setting. | `DomLadder.tsx` (`--pm-book-*` variables) | Changed (3.33.0) |
+| 45 | On spot the emergency key cancels and then always reports a failure (spot inventory cannot be verified). | On spot it cancels and reports the cancel; on derivatives it closes the position read back from the account, as before. | `trading/flatten.test.ts`, "on spot only cancels" | Changed (3.33.0) |
+| 46 | Sizes print with four decimals, so a size under 0.00005 shows as 0.0000. | Sizes in a column share the decimals the smallest one needs for two significant digits (at most six). | `DomLadder.tsx` (`bookDigits`); `e2e` widgets/dom.png | Changed (3.33.0) |
 | 17 | The chart's time axis is always UTC, whatever the terminal's time zone. | The time axis follows the terminal's time zone (one offset for the whole chart). | `chartBody.test.tsx` (the engine gets `prefs.tz`) | Changed (3.28.0) |
 
 ## Third-party modules
