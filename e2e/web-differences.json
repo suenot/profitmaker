@@ -32,10 +32,11 @@
       "scenario": "settings",
       "shots": [
         "chart.png",
-        "orderForm.png"
+        "orderForm.png",
+        "portfolio.png"
       ],
       "geometry": [],
-      "reason": "Chart settings (3.28.0): data source, timeframe, engine and indicators; the React drawer has exchange, market and pair fields and a Connect button instead of the data source (parity table, Chart row). Place Order settings (3.36.0): the order type the form opens on, post only and reduce only defaults, and a confirmation step; the React drawer also has a time in force select (not in the contract yet) and a Current Settings summary."
+      "reason": "Chart settings (3.28.0): data source, timeframe, engine and indicators; the React drawer has exchange, market and pair fields and a Connect button instead of the data source (parity table, Chart row). Place Order settings (3.36.0): the order type the form opens on, post only and reduce only defaults, and a confirmation step; the React drawer also has a time in force select (not in the contract yet) and a Current Settings summary. Balance settings (3.37.0): a threshold under which assets are hidden from the table; the React drawer says 'Portfolio settings coming soon...'."
     },
     {
       "scenario": "widgets",
@@ -74,6 +75,14 @@
     {
       "id": "order-form",
       "reason": "Place Order (parity fix 3 and fixes 59 to 65): the form opens without errors and shows them once a field was edited or on Buy and Sell, where the React form opens with a red 'Amount must be greater than 0'; it offers Market and Limit (no Stop tab and no attached stop loss or take profit, which the demo account refuses), post only and reduce only per order, prices and amounts with the instrument's decimals (88,383.20 USDT where React shows 88.39K), the order value with an estimated fee, the free balances and the largest buy and sell. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "portfolio",
+      "reason": "Balance (parity fixes 66 to 71): the SolidJS client reads each account's spot and derivatives wallets and counts a unified account once, so the demo total is $54,063.10 (spot $49,216.90 at the bid plus $4,846.19 USDT in the futures wallet); the React widget reads 'trading' and 'funding', which both return the spot wallet, and shows $98,433.81, twice the spot value, without the futures wallet. The donut is drawn in SVG (React: recharts) and sits next to the table once the widget is wide enough, coin logos come from logos.marketmaker.cc. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "balance-footer",
+      "reason": "The bottom-left corner (3.37.0): the balance footer with the SolidJS total (see the portfolio region) and today's change from its own snapshot history, followed by the client and server version label; the React corner shows the doubled total and no version. The corner is painted over in both images."
     }
   ]
 }

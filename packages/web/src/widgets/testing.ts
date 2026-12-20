@@ -2,6 +2,7 @@
 import { createSignal } from 'solid-js';
 import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Ticker, Trade, Widget } from '@profitmaker/types/contract';
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
+import type { Portfolio } from '../portfolio/service';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
 import { createHotkeys } from '../state/hotkeys';
@@ -130,7 +131,7 @@ export function envFor(
   type: string,
   config: Record<string, unknown>,
   data: DataClient,
-  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group> } = {},
+  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio } = {},
 ) {
   const [cfg, setCfg] = createSignal(config);
   const writes: Record<string, unknown>[] = [];
@@ -155,7 +156,24 @@ export function envFor(
     },
     hotkeys: createHotkeys(createDocHost({ backend: memoryBackend() })),
     notify: (n) => void notices.push(n),
+    portfolio: opts.portfolio ?? emptyPortfolio(),
   };
   return { env, writes, notices };
 }
 
+/** A portfolio with no accounts, for widgets that do not use it. */
+export function emptyPortfolio(): Portfolio {
+  const none = { total: 0, loading: false, stale: false, unpriced: 0 };
+  return {
+    signedIn: () => false,
+    accounts: () => [],
+    refresh: async () => undefined,
+    refreshing: () => false,
+    rows: () => [],
+    total: () => none,
+    missing: () => [],
+    oldestReadAt: () => Infinity,
+    holdings: () => [],
+    prices: { want: () => undefined, valueOf: () => ({ loading: true }), price: () => undefined },
+  } as unknown as Portfolio;
+}
