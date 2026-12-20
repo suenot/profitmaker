@@ -59,6 +59,8 @@ export default function NightVisionChart(props: ChartEngineProps) {
   let palette: ChartPalette | undefined;
   let drawn: string | null = null;
   let started = false;
+  // NightVision throws on an update after destroy (its component is gone).
+  let destroyed = false;
 
   onSettled(() => {
     if (!host) return;
@@ -91,6 +93,7 @@ export default function NightVisionChart(props: ChartEngineProps) {
     resize.observe(el);
     setChart(nv);
     return () => {
+      destroyed = true;
       cancelAnimationFrame(frame);
       resize.disconnect();
       detach();
@@ -101,7 +104,7 @@ export default function NightVisionChart(props: ChartEngineProps) {
   createEffect(
     () => ({ nv: chart(), candles: props.candles(), ids: props.indicators() }),
     ({ nv, candles, ids }) => {
-      if (!nv || !palette) return;
+      if (!nv || !palette || destroyed) return;
       const change = syncRows(rows, candles);
       const key = ids.join();
       if (!started) {

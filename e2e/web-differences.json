@@ -53,6 +53,10 @@
     {
       "id": "price-colors",
       "reason": "Parity fix 18: Futures Stats colors its signed values (basis, funding rates, 24h change) with the price colors of the terminal, which follow the theme and the Red up setting; the React widget uses fixed green and red. Checked when the widget was ported (3.29.0): with the React colors (#22c55e, #ef4444) it matched the React reference pixel for pixel (widgets/futuresStats.png). Those values are painted over in both images, the rest of the shot is compared."
+    },
+    {
+      "id": "footprint-canvas",
+      "reason": "Parity fixes 24 and 25: the footprint prints volumes with the digits they carry (0.0026, -0.0012) where the React chart prints every volume with no decimals (0, -0), draws in the price colors of the terminal where React uses fixed green and red, and labels times in the terminal zone. Checked when the widget was ported (3.30.0): with the React numbers and colors it matched the React reference pixel for pixel (widgets/footprint.png). The canvas is painted over in both images; the toolbar and the footer line are compared."
     }
   ]
 }

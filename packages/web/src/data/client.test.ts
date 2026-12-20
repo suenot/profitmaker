@@ -142,7 +142,7 @@ describe('data client', () => {
     const t = data.market({ ...inst, type: 'trades' });
     const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
     await tick(10);
-    expect(calls.some((x) => x.startsWith('/api/v2/market/trades') && x.includes('limit=100'))).toBe(true);
+    expect(calls.some((x) => x.startsWith('/api/v2/market/trades') && x.includes('limit=500'))).toBe(true);
     expect(calls.some((x) => x.startsWith('/api/v2/market/candles') && x.includes('timeframe=5m') && x.includes('limit=500'))).toBe(true);
     const tradesTopic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
     const candlesTopic = server.subscribes.find((s) => s.endsWith(':candles:5m'))!;

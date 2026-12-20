@@ -159,6 +159,47 @@ export function TextField(props: {
   );
 }
 
+/**
+ * A small number field in a widget toolbar: the draft stays local while
+ * typing and is saved, clamped by `read`, 300 ms after the last key (and at
+ * once on blur or Enter), so each keystroke is not a server write.
+ */
+export function InlineNumber(props: { label: string; value: number; read: (raw: string) => number; onCommit: (value: number) => void; class?: string }) {
+  const [draft, setDraft] = createSignal<string | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const commit = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const d = draft();
+    setDraft(null);
+    if (d === null) return;
+    const v = props.read(d);
+    if (v !== props.value) props.onCommit(v);
+  };
+  onCleanup(() => {
+    if (timer) commit();
+  });
+  return (
+    <label class="flex items-center gap-1 text-terminal-muted">
+      {props.label}
+      <input
+        value={draft() ?? String(props.value)}
+        inputmode="numeric"
+        class={props.class ?? 'w-10 rounded border border-terminal-border bg-terminal-accent/30 px-1 py-0.5 text-terminal-text outline-none'}
+        onInput={(e) => {
+          setDraft(e.currentTarget.value);
+          clearTimeout(timer);
+          timer = setTimeout(commit, 300);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+        }}
+      />
+    </label>
+  );
+}
+
 /** Where the data of a market widget comes from: instrument, transport and provider. */
 export function DataSourceInfo(props: { instrument: MarketInstrument | null; handle: MarketHandle | null }) {
   return (

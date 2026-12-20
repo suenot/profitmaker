@@ -30,6 +30,8 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     Settings: lazy(() => import('./chart/ChartSettings')),
   },
   futuresStats: { Body: lazy(() => import('./futures/FuturesStats')) },
+  footprint: { Body: lazy(() => import('./footprint/Footprint')) },
+  heatmap: { Body: lazy(() => import('./heatmap/Heatmap')) },
   // Diagnostics exist in dev builds only (catalog `dev`): a saved dashboard
   // can still hold one, and a production build draws its placeholder.
   ...(import.meta.env.DEV
