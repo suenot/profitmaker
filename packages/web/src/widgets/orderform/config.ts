@@ -7,6 +7,14 @@ export const ORDER_TYPES = [
 ] as const;
 export type OrderType = (typeof ORDER_TYPES)[number]['id'];
 
+/** Times in force of a limit order (orders.place, contract 1.5.0). */
+export const TIMES_IN_FORCE = [
+  { id: 'GTC', label: 'GTC', hint: 'Good till canceled: rest on the book until filled or canceled' },
+  { id: 'IOC', label: 'IOC', hint: 'Immediate or cancel: fill what can be filled at once, cancel the rest' },
+  { id: 'FOK', label: 'FOK', hint: 'Fill or kill: fill the whole order at once or cancel it' },
+] as const;
+export type TimeInForce = (typeof TIMES_IN_FORCE)[number]['id'];
+
 /** Settings of one Place Order widget, saved in its config. */
 export interface OrderFormConfig {
   /** The order type the form opens on. */
@@ -17,15 +25,18 @@ export interface OrderFormConfig {
   postOnly: boolean;
   /** Reduce only is on by default on derivatives markets. */
   reduceOnly: boolean;
+  /** The time in force a limit order starts with. */
+  timeInForce: TimeInForce;
 }
 
-export const ORDER_FORM_DEFAULTS: OrderFormConfig = { defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false };
+export const ORDER_FORM_DEFAULTS: OrderFormConfig = { defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC' };
 
 const SCHEMA: Schema<OrderFormConfig> = {
   defaultType: oneOf(ORDER_TYPES.map((t) => t.id)),
   confirm: bool,
   postOnly: bool,
   reduceOnly: bool,
+  timeInForce: oneOf(TIMES_IN_FORCE.map((t) => t.id)),
 };
 
 export function readOrderFormConfig(raw: Readonly<Record<string, unknown>> | null | undefined): OrderFormConfig {
@@ -36,7 +47,7 @@ export function readOrderFormConfig(raw: Readonly<Record<string, unknown>> | nul
  * The settings a React Place Order kept in `order-form-widget-store`
  * ({ defaultOrderType, defaultTimeInForce, confirmBeforeSubmit, postOnly,
  * reduceOnly }) as a config patch. A Stop default opens on Market (no trigger
- * orders yet); the time in force is not carried by the contract and is dropped.
+ * orders yet); a DAY time in force, which the contract does not carry, opens on GTC.
  */
 export function legacyOrderFormConfig(settings: unknown): Partial<OrderFormConfig> {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {};
@@ -46,5 +57,6 @@ export function legacyOrderFormConfig(settings: unknown): Partial<OrderFormConfi
   if (typeof s.confirmBeforeSubmit === 'boolean') out.confirm = s.confirmBeforeSubmit;
   if (typeof s.postOnly === 'boolean') out.postOnly = s.postOnly;
   if (typeof s.reduceOnly === 'boolean') out.reduceOnly = s.reduceOnly;
+  if (s.defaultTimeInForce === 'IOC' || s.defaultTimeInForce === 'FOK' || s.defaultTimeInForce === 'GTC') out.timeInForce = s.defaultTimeInForce;
   return out;
 }

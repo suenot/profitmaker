@@ -10,7 +10,7 @@ import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
-import { ORDER_TYPES, readOrderFormConfig, type OrderType } from './config';
+import { ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
 
 /** Statuses with which the exchange answers an order it did not take. */
@@ -106,6 +106,15 @@ export default function OrderForm(props: WidgetEnv) {
   const [type, setType] = createSignal<OrderType>(() => defaultType());
   const [postOnly, setPostOnly] = createSignal(() => defaultPostOnly());
   const [reduceOnly, setReduceOnly] = createSignal(() => defaultReduceOnly());
+  const defaultTif = createMemo(() => cfg().timeInForce);
+  const [tif, setTif] = createSignal<TimeInForce>(() => defaultTif());
+  /** The time in force sent: a post only order rests on the book, so it is always GTC. */
+  const sentTif = () => (postOnly() ? 'GTC' : tif());
+  const pickTif = (v: TimeInForce) => {
+    setTif(v);
+    // An order that must fill at once cannot also refuse to take.
+    if (v !== 'GTC') setPostOnly(false);
+  };
   const [amountText, setAmountText] = createSignal('');
   const [priceText, setPriceText] = createSignal('');
   const draft = createMemo((): OrderDraft => ({ type: type(), amount: parseDecimalDraft(amountText()), price: parseDecimalDraft(priceText()) }));
@@ -172,7 +181,7 @@ export default function OrderForm(props: WidgetEnv) {
     return t ? JSON.stringify([t.account_id, t.exchange, t.market, t.symbol]) : '';
   });
   createEffect(
-    () => [draft(), postOnly(), reduceOnly(), targetKey()] as const,
+    () => [draft(), postOnly(), reduceOnly(), tif(), targetKey()] as const,
     () => {
       setPending(null);
     },
@@ -235,11 +244,12 @@ export default function OrderForm(props: WidgetEnv) {
       amount: p.amount,
       ...(p.price !== undefined ? { price: p.price } : {}),
       ...(d.type === 'limit' && postOnly() ? { post_only: true } : {}),
+      ...(d.type === 'limit' && sentTif() !== 'GTC' ? { time_in_force: sentTif() } : {}),
       ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
       client_order_id: clientOrderId(),
     };
     const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
-    const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}`;
+    const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
     if (cfg().confirm) {
       setOutcome(null);
       return setPending({ side, input, summary });
@@ -265,7 +275,14 @@ export default function OrderForm(props: WidgetEnv) {
         setOutcome({ ok: true, title: 'Order partly filled', detail: `${summary}: ${fmt(o.filled)} of ${fmt(o.amount)} filled, the rest ${o.status}. Order ${o.id}.` });
         clearOwnEntry();
       } else if (NOT_TAKEN.has(o.status)) {
-        const why = o.status === 'canceled' && input.post_only ? ' (a post-only order that would have taken liquidity)' : '';
+        const why =
+          o.status === 'canceled' && input.post_only
+            ? ' (a post-only order that would have taken liquidity)'
+            : input.time_in_force === 'IOC'
+              ? ' (nothing could be filled at once)'
+              : input.time_in_force === 'FOK'
+                ? ' (the whole amount could not be filled at once)'
+                : '';
         setOutcome({ ok: false, title: 'Order not taken', detail: `${summary}: the exchange answered ${o.status}${why}. Order ${o.id}.` });
       } else {
         const filled = o.status === 'closed' ? 'filled' : o.filled > 0 ? `open, ${fmt(o.filled)} filled` : 'open';
@@ -408,6 +425,25 @@ export default function OrderForm(props: WidgetEnv) {
                 <span class="flex items-center gap-2" title="Rest on the book or be canceled, never take">
                   <Switch label="Post only" checked={postOnly()} onChange={setPostOnly} />
                   Post only
+                </span>
+                <span class="flex items-center gap-1" title={TIMES_IN_FORCE.find((t) => t.id === sentTif())?.hint}>
+                  <select
+                    aria-label="Time in force"
+                    class="rounded border border-terminal-border bg-terminal-widget px-1 py-0.5 text-xs text-terminal-text outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-50"
+                    disabled={postOnly()}
+                    onChange={(e) => {
+                      const picked = TIMES_IN_FORCE[e.currentTarget.selectedIndex];
+                      if (picked) pickTif(picked.id);
+                    }}
+                  >
+                    <For each={TIMES_IN_FORCE}>
+                      {(t) => (
+                        <option value={t.id} selected={t.id === sentTif()}>
+                          {t.label}
+                        </option>
+                      )}
+                    </For>
+                  </select>
                 </span>
               </Show>
               <Show when={rules()?.contract}>

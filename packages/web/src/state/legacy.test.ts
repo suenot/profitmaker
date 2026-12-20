@@ -94,7 +94,7 @@ describe('moving the React client state', () => {
       expect.objectContaining({ id: 'w1', dashboard_id: 'd1', user_title: 'BTC', group_id: 'g1', position: { x: 10, y: 20, width: 650, height: 330, z_index: 3 }, config: { timeframe: '1m', indicators: ['sma', 'rsi'] } }),
       expect.objectContaining({ id: 'w2', config: {}, is_minimized: true, user_title: null, pre_collapse_position: { x: 5, y: 6, width: 600, height: 550, z_index: 2 } }),
       // A Stop default opens on Market; the time in force is not carried.
-      expect.objectContaining({ id: 'w3', type: 'orderForm', config: { defaultType: 'market', confirm: true, postOnly: true, reduceOnly: false } }),
+      expect.objectContaining({ id: 'w3', type: 'orderForm', config: { defaultType: 'market', confirm: true, postOnly: true, reduceOnly: false, timeInForce: 'IOC' } }),
     ]);
 
     expect(stores.groups.state.selected_group_id).toBe('g1');

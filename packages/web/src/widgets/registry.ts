@@ -50,6 +50,7 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
   portfolio: PORTFOLIO,
   // The React client draws the legacy "custom" type as the Balance widget.
   custom: PORTFOLIO,
+  transactionHistory: { Body: lazy(() => import('./transactions/TransactionHistory')) },
   footprint: { Body: lazy(() => import('./footprint/Footprint')) },
   heatmap: { Body: lazy(() => import('./heatmap/Heatmap')) },
   assetfeedMentions: { Body: lazy(() => import('./assetfeed/AssetFeedMentions')) },

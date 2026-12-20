@@ -34,6 +34,24 @@ describe('holdings', () => {
     expect(holdingsOf(reads).map((h) => h.key)).toEqual(['a1:spot:USDT', 'a1:spot:BTC']);
   });
 
+  it('skips a funding read that repeats the spot or the derivatives wallet, keeps a funding wallet of its own', () => {
+    const spot = bal([['BTC', 1]]);
+    const futures = bal([['USDT', 50]]);
+    const repeat: WalletRead[] = [
+      { account: acc('a1'), wallet: 'funding', balances: bal([['USDT', 50]]) },
+      { account: acc('a1'), wallet: 'spot', balances: spot },
+      { account: acc('a1'), wallet: 'derivatives', balances: futures },
+      { account: acc('a2'), wallet: 'spot', balances: spot },
+      { account: acc('a2'), wallet: 'funding', balances: bal([['BTC', 1]]) },
+    ];
+    expect(holdingsOf(repeat).map((h) => h.key)).toEqual(['a1:spot:BTC', 'a1:derivatives:USDT', 'a2:spot:BTC']);
+    const own: WalletRead[] = [
+      { account: acc('a1'), wallet: 'spot', balances: spot },
+      { account: acc('a1'), wallet: 'funding', balances: bal([['USDC', 25]]) },
+    ];
+    expect(holdingsOf(own).map((h) => h.key)).toEqual(['a1:spot:BTC', 'a1:funding:USDC']);
+  });
+
   it('values assets, largest first, with shares by value and by amount when unpriced', () => {
     const reads: WalletRead[] = [
       { account: acc('a1'), wallet: 'spot', balances: bal([['BTC', 0.2], ['USDT', 100], ['XYZ', 5]]) },
