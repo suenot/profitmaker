@@ -33,37 +33,48 @@ export default function Heatmap(props: WidgetEnv) {
   const book = useMarketHandle(props.data, props.instrument, 'orderbook');
   const tape = useMarketHandle(props.data, props.instrument, 'trades');
   const [slices, setSlices] = createSignal<readonly HeatmapSlice[]>([]);
+  // The heatmap's own tape: plain variables updated in place of reading the
+  // signal back (a write commits on a microtask), mirrored to `own` for drawing.
   const [own, setOwn] = createSignal<readonly HeatmapTrade[]>([]);
+  let ownTape: readonly HeatmapTrade[] = [];
   let seen = new Set<string>();
 
-  // Sample on a fixed cadence, not on every book update: the x axis means time.
-  createEffect(
-    () => ({ b: book(), t: tape(), ms: cfg().sampleMs }),
-    ({ b, t, ms }) => {
-      const sample = () => {
-        // The tape first, even without a book, or prints are lost for good.
-        if (t) {
-          const folded = foldTrades(own(), seen, t.trades());
-          if (folded) {
-            seen = folded.seen;
-            setOwn(folded.tape);
-          }
-        }
-        if (!b) return;
-        const slice = sliceOf(b.bookRaw(), nowUs());
-        if (slice) setSlices((prev) => pushSlice(prev, slice));
-      };
-      const timer = setInterval(sample, ms);
-      return () => clearInterval(timer);
-    },
-  );
-  // Another instrument starts a new history: two instruments' prices in one heatmap mean nothing.
+  // Another instrument starts a new history: two instruments' prices in one
+  // heatmap mean nothing. Declared first, so it runs before the tape folds.
   createEffect(
     () => book()?.key,
     () => {
       setSlices([]);
-      setOwn([]);
+      ownTape = [];
       seen = new Set();
+      setOwn(ownTape);
+    },
+  );
+
+  // Every update of the tape goes into the heatmap's own tape at once: the
+  // shared one keeps 1000 prints, which a busy market can pass between two
+  // slow samples.
+  createEffect(
+    () => tape()?.trades(),
+    (trades) => {
+      if (!trades) return;
+      const folded = foldTrades(ownTape, seen, trades);
+      if (!folded) return;
+      seen = folded.seen;
+      ownTape = folded.tape;
+      setOwn(ownTape);
+    },
+  );
+  // The book is sampled on a fixed cadence, not on every update: the x axis means time.
+  createEffect(
+    () => ({ b: book(), ms: cfg().sampleMs }),
+    ({ b, ms }) => {
+      if (!b) return;
+      const timer = setInterval(() => {
+        const slice = sliceOf(b.bookRaw(), nowUs());
+        if (slice) setSlices((prev) => pushSlice(prev, slice));
+      }, ms);
+      return () => clearInterval(timer);
     },
   );
 
@@ -83,7 +94,7 @@ export default function Heatmap(props: WidgetEnv) {
   const set = (patch: Partial<HeatmapConfig>) => props.setConfig(patch);
 
   return (
-    <div class="flex h-full flex-col" data-pm-heatmap="">
+    <div class="flex h-full flex-col" data-pm-heatmap="" data-pm-tape={own().length}>
       <Show when={props.instrument()} fallback={<NoInstrument />}>
         {(i) => (
           <>

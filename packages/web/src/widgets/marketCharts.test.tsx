@@ -63,6 +63,8 @@ describe('Footprint body', () => {
   });
 });
 
+const heatmapTape = () => Number(document.querySelector('[data-pm-heatmap]')!.getAttribute('data-pm-tape'));
+
 describe('Heatmap body', () => {
   it('samples the book on its interval and keeps its toolbar in the config', async () => {
     vi.useFakeTimers();
@@ -79,6 +81,12 @@ describe('Heatmap body', () => {
     expect(document.querySelector('[data-pm-heatmap] canvas')).toBeTruthy();
     expect(document.body.textContent).toContain('2 slices');
     expect(document.querySelectorAll('[data-pm-volatile=live]')).toHaveLength(2);
+    // Every tape update is kept, also when several come between two samples.
+    f.setTrades([trade(1, 100.5, 'sell')]);
+    flush();
+    f.setTrades([trade(2, 100.6, 'buy')]);
+    flush();
+    expect(heatmapTape()).toBe(3);
     const every = screen.getByLabelText('Sampling interval') as HTMLSelectElement;
     every.value = '2000';
     fireEvent.change(every);

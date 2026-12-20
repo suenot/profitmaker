@@ -46,7 +46,8 @@ export function autoPriceStep(trades: readonly Trade[], targetRows = 36): number
   }
   if (!Number.isFinite(min) || !Number.isFinite(max)) return 0;
   const range = max - min;
-  if (range <= 0) return niceStep(Math.max(max, 1) * 0.0005);
+  // One price for the whole tape: a step of 0.05% of it (React took at least 0.0005, which turned a sub-cent price into 0).
+  if (range <= 0) return max > 0 ? niceStep(max * 0.0005) : 1;
   return niceStep(range / targetRows);
 }
 

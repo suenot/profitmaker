@@ -73,11 +73,21 @@ export class TradeRing {
   get length(): number {
     return this.count;
   }
-  /** Adds trades (oldest first); returns how many were new. */
+  /**
+   * Adds trades (oldest first); returns how many new ones it kept. Trades
+   * older than the newest kept one (history answered after live prints) are
+   * merged in time order, and the newest `capacity` stay, so late history
+   * never pushes out newer prints.
+   */
   push(trades: readonly Trade[]): number {
+    const batch = new Set<string>();
+    const fresh = trades.filter((t) => !this.seen.has(t.id) && !batch.has(t.id) && batch.add(t.id));
+    if (!fresh.length) return 0;
+    const last = this.last();
+    const inOrder = fresh.every((t, i) => t.ts_us >= (i ? fresh[i - 1]!.ts_us : (last?.ts_us ?? -Infinity)));
+    if (!inOrder) return this.merge(fresh, batch);
     let added = 0;
-    for (const t of trades) {
-      if (this.seen.has(t.id)) continue;
+    for (const t of fresh) {
       if (this.count === this.capacity) {
         const old = this.buf[this.start]!;
         this.seen.delete(old.id);
@@ -92,6 +102,18 @@ export class TradeRing {
     }
     return added;
   }
+  private merge(fresh: readonly Trade[], freshIds: ReadonlySet<string>): number {
+    const kept = this.toArray()
+      .concat(fresh)
+      .sort((a, b) => a.ts_us - b.ts_us)
+      .slice(-this.capacity);
+    this.start = 0;
+    this.count = kept.length;
+    kept.forEach((t, i) => (this.buf[i] = t));
+    this.seen = new Set(kept.map((t) => t.id));
+    return kept.filter((t) => freshIds.has(t.id)).length;
+  }
+
   /** Oldest first. */
   toArray(): Trade[] {
     const out: Trade[] = [];

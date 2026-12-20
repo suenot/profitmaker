@@ -21,6 +21,9 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Fixed
 - The NightVision chart stops updating once it is closed: a late update could throw "this.comp.getChart is not a function" (seen once in E2E).
+- The DataClient merges trade history that answers after live prints in time order and keeps the newest prints; before, late history went after them and could push them out.
+- The footprint step of a flat sub-cent tape is 0.05% of its price, not at least 0.0005, which turned every level into 0 (parity fix 29); imbalances are found on float steps too (parity fix 30).
+- The heatmap keeps every print of the tape, also when more than the shared tape holds arrive between two slow samples (parity fix 31).
 
 ## [3.29.0] - 2026-12-20
 

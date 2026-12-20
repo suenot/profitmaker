@@ -23,6 +23,11 @@ describe('autoPriceStep', () => {
     expect(autoPriceStep([trade(1, 0.5, 1, 'buy'), trade(2, 0.86, 1, 'buy')])).toBeLessThan(1);
     expect(autoPriceStep([trade(1, 50_000, 1, 'buy'), trade(2, 86_000, 1, 'buy')])).toBeGreaterThan(100);
     expect(autoPriceStep([trade(1, 100, 1, 'buy'), trade(2, 100, 2, 'sell')])).toBeGreaterThan(0);
+    // A flat sub-cent tape gets a step of its own size, not 0.0005.
+    const tiny = autoPriceStep([trade(1, 0.00001234, 1, 'buy'), trade(2, 0.00001234, 1, 'sell')]);
+    expect(tiny).toBeGreaterThan(0);
+    expect(tiny).toBeLessThan(0.00001234);
+    expect(buildFootprintCandles([trade(1, 0.00001234, 1, 'buy')], 60_000_000, tiny, 10)[0]!.levels[0]!.price).toBeGreaterThan(0);
     expect(autoPriceStep([])).toBe(0);
   });
 });
@@ -120,6 +125,15 @@ function recorder() {
 const colors: FootprintColors = { text: '#ffffff', muted: '#999999', border: '#333333', accent: '#444444', up: '1,2,3', down: '4,5,6' };
 
 describe('drawFootprint', () => {
+  it('finds the diagonal neighbor on a float step', () => {
+    const strokes: string[] = [];
+    const { ctx } = recorder();
+    (ctx as unknown as { strokeRect: () => void }).strokeRect = () => strokes.push(String(ctx.strokeStyle));
+    const candle = { time_us: 0, open: 0.1, high: 0.15, low: 0.1, close: 0.15, levels: [{ price: 0.1, bid: 1, ask: 0 }, { price: 3 * 0.05, bid: 0, ask: 10 }] };
+    drawFootprint(ctx, { width: 600, height: 360, candles: [candle], mode: 'numbers', imbalanceRatio: 3, showPOC: false, showDelta: false, step: 0.05, priceDecimals: 2, colors, volume: formatVolume, time: () => '' });
+    expect(strokes).toContain('rgba(1,2,3,0.9)');
+  });
+
   it('writes volumes, the delta in the price colors and times from the caller', () => {
     const tf = 60_000_000;
     const candles = buildFootprintCandles([trade(0, 100, 0.003, 'buy'), trade(1, 100, 0.001, 'sell'), trade(tf, 101, 0.002, 'sell')], tf, 1, 10);

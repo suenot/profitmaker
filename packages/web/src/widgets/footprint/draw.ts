@@ -86,12 +86,15 @@ export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOpt
         pocPrice = l.price;
       }
     }
-    const byPrice = new Map<number, FootprintLevel>();
-    for (const l of candle.levels) byPrice.set(l.price, l);
+    // Levels by step index: prices are float multiples of the step, so
+    // price ± step can miss its neighbor (0.15000000000000002 - 0.05).
+    const index = (price: number) => Math.round(price / step);
+    const byIndex = new Map<number, FootprintLevel>();
+    for (const l of candle.levels) byIndex.set(index(l.price), l);
     // Buy imbalance against the bid one level down, sell imbalance against the ask one level up.
     const imbalances = (l: FootprintLevel) => {
-      const below = byPrice.get(l.price - step);
-      const above = byPrice.get(l.price + step);
+      const below = byIndex.get(index(l.price) - 1);
+      const above = byIndex.get(index(l.price) + 1);
       return {
         buy: below ? l.ask >= o.imbalanceRatio * Math.max(1e-9, below.bid) : false,
         sell: above ? l.bid >= o.imbalanceRatio * Math.max(1e-9, above.ask) : false,
