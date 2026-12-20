@@ -14,10 +14,19 @@ export function createAccountChoice(bus: Bus) {
   const [picked, setPicked] = createSignal(false);
   const [exchange, setExchange] = createSignal<string | null>(null);
   const [server, setServer] = createSignal<readonly string[]>([]);
-  void bus.query('market.exchanges', {}).then(
-    (r) => setServer(r.exchanges),
-    () => setServer([]),
-  );
+  const [serverError, setServerError] = createSignal<string | null>(null);
+  const fetchExchanges = () =>
+    bus.query('market.exchanges', {}).then(
+      (r) => {
+        setServer(r.exchanges);
+        setServerError(null);
+      },
+      (e: unknown) => {
+        setServer([]);
+        setServerError(errorText(e));
+      },
+    );
+  void fetchExchanges();
 
   const accounts = (): readonly ExchangeAccount[] => bus.accounts();
   const account = createMemo(() => (accountId() ? (accounts().find((a) => a.id === accountId()) ?? null) : null));
@@ -46,6 +55,9 @@ export function createAccountChoice(bus: Bus) {
       if (a) setExchange(a.exchange);
     },
     pickExchange: (ex: string) => setExchange(ex),
+    /** Why the server's exchange list could not be read; null when it was. */
+    exchangesError: serverError,
+    reloadExchanges: () => void fetchExchanges(),
   };
 }
 

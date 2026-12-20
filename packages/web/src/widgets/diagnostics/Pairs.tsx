@@ -4,7 +4,7 @@ import type { Market } from '@profitmaker/types/contract';
 import { Icon } from '../../ui/Icon';
 import { accountLabel } from '../../windows/instruments';
 import type { WidgetEnv } from '../env';
-import { errorText, exchangeMarkets, filterPairs, pairNote } from './lists';
+import { accountFor, errorText, exchangeMarkets, filterPairs, pairNote } from './lists';
 import { Dropdown, InfoPanel, ListError, ListHeader, ListLoading, ListNote, MenuItem, OptionRow, VirtualList } from './parts';
 import { AccountDropdown, ExchangeDropdown } from './pickers';
 import { createAccountChoice, createProviderList } from './sources';
@@ -30,11 +30,12 @@ export default function Pairs(props: WidgetEnv) {
     const list = providers.list();
     return ex && list ? exchangeMarkets(list, ex) : [];
   });
-  // The first market of the exchange until one is picked.
+  // The first market of the exchange until one is picked, and again when the
+  // exchange (or the account bringing one) does not offer the picked market.
   createEffect(
     () => ({ list: markets(), m: market() }),
     ({ list, m }) => {
-      if (!m && list[0]) setMarket(list[0]);
+      if (list[0] && (!m || !list.includes(m))) setMarket(list[0]);
     },
   );
 
@@ -73,9 +74,8 @@ export default function Pairs(props: WidgetEnv) {
     const g = props.group();
     const ex = choice.exchange();
     const m = market();
-    const account = choice.accountId();
     if (!g || !ex || !m) return;
-    void props.bus.groups.update(g.id, { exchange: ex, market: m, trading_pair: pair, ...(account ? { account } : {}) });
+    void props.bus.groups.update(g.id, { exchange: ex, market: m, trading_pair: pair, ...accountFor(ex, g.account, choice.account(), choice.accounts()) });
   };
   const searchId = 'pm-pairs-search-' + Math.random().toString(36).slice(2, 8);
 
@@ -123,7 +123,14 @@ export default function Pairs(props: WidgetEnv) {
         <Show
           when={choice.exchange() && market()}
           fallback={
-            <Show when={choice.exchange() && providers.error()} fallback={<ListNote text="Please select exchange and market to view pairs" />}>
+            <Show
+              when={choice.exchange() && providers.error()}
+              fallback={
+                <Show when={!choice.exchange() && !choice.accountId() && choice.exchangesError()} fallback={<ListNote text="Please select exchange and market to view pairs" />}>
+                  <ListError title="Could not load exchanges" message={choice.exchangesError()!} onRetry={choice.reloadExchanges} />
+                </Show>
+              }
+            >
               <ListError title={`Could not load markets for ${choice.exchange()}`} message={providers.error()!} onRetry={providers.reload} />
             </Show>
           }

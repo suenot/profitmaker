@@ -3,8 +3,9 @@ import { Server } from 'lucide';
 import type { ProviderInfo } from '@profitmaker/types/contract';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
-import { errorText, providerExchanges } from './lists';
+import { accountFor, errorText, providerExchanges } from './lists';
 import { Dropdown, InfoPanel, ListError, ListHeader, ListLoading, ListNote, MenuItem, OptionRow, VirtualList } from './parts';
+import { createProviderList } from './sources';
 
 const providerIconClass = (p: ProviderInfo) => (p.kind === 'builtin' ? 'text-terminal-text/80' : 'text-terminal-text/60');
 
@@ -15,21 +16,17 @@ const providerIconClass = (p: ProviderInfo) => (p.kind === 'builtin' ? 'text-ter
  * A click writes the exchange into the active group.
  */
 export default function Exchanges(props: WidgetEnv) {
-  const [providers, setProviders] = createSignal<readonly ProviderInfo[]>([]);
+  const providers = createProviderList(props.bus);
   const [providerId, setProviderId] = createSignal<string | null>(null);
   const [exchanges, setExchanges] = createSignal<readonly string[]>([]);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
-  void props.bus.query('providers.list', {}).then(
-    (r) => {
-      setProviders(r.providers);
-      if (!providerId() && r.providers[0]) setProviderId(r.providers[0].id);
-    },
-    (e: unknown) => setError(errorText(e)),
-  );
-
-  const provider = createMemo(() => providers().find((p) => p.id === providerId()) ?? null);
+  // The provider picked, else the first one (by priority).
+  const provider = createMemo(() => {
+    const list = providers.list() ?? [];
+    return list.find((p) => p.id === providerId()) ?? list[0] ?? null;
+  });
 
   // Each load takes a ticket; only the newest one may write state.
   let ticket = 0;
@@ -59,14 +56,14 @@ export default function Exchanges(props: WidgetEnv) {
 
   const select = (exchange: string) => {
     const g = props.group();
-    if (g) void props.bus.groups.update(g.id, { exchange });
+    if (g) void props.bus.groups.update(g.id, { exchange, ...accountFor(exchange, g.account, null, props.bus.accounts()) });
   };
 
   return (
     <div class="flex h-full flex-col space-y-4" data-pm-diagnostic="exchanges">
       <Dropdown label="Select Provider" icon={Server} text={provider()?.display_name ?? 'Select provider...'}>
         {(close) => (
-          <For each={providers()}>
+          <For each={providers.list() ?? []}>
             {(p) => (
               <MenuItem
                 onClick={() => {
@@ -87,10 +84,8 @@ export default function Exchanges(props: WidgetEnv) {
 
       <div class="flex flex-1 flex-col">
         <ListHeader title="Available Exchanges" count={`${exchanges().length} exchanges`} />
-        <Show
-          when={!loading()}
-          fallback={<ListLoading text="Loading exchanges..." />}
-        >
+        <Show when={!providers.error()} fallback={<ListError class="flex-1" title="Could not load providers" message={providers.error()!} onRetry={providers.reload} />}>
+        <Show when={!loading() && !providers.loading()} fallback={<ListLoading text="Loading exchanges..." />}>
           <Show
             when={!error()}
             fallback={<ListError class="flex-1" title="Could not load exchanges" message={error()!} onRetry={() => void load()} />}
@@ -119,6 +114,7 @@ export default function Exchanges(props: WidgetEnv) {
               </div>
             </Show>
           </Show>
+        </Show>
         </Show>
       </div>
 

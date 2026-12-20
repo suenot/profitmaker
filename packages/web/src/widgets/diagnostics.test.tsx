@@ -4,7 +4,7 @@ import { flush } from 'solid-js';
 import type { ExchangeAccount, ProviderInfo } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
 import Exchanges from './diagnostics/Exchanges';
-import { exchangeMarkets, filterPairs, marketNote, pairNote, providerExchanges } from './diagnostics/lists';
+import { accountFor, exchangeMarkets, filterPairs, marketNote, pairNote, providerExchanges } from './diagnostics/lists';
 import Markets from './diagnostics/Markets';
 import Pairs from './diagnostics/Pairs';
 import { envFor, fakeData, tick } from './testing';
@@ -23,9 +23,11 @@ const provider = (id: string, exchanges: '*' | string[], markets: ('spot' | 'mar
 const PROVIDERS = [provider('ccxt', '*', ['spot', 'futures']), provider('moex', ['moex'], ['spot'], 1), provider('margin', ['bybit'], ['margin'], 2)];
 const SERVER_EXCHANGES = ['binance', 'bybit', 'okx'];
 
-function fakeBus(opts: { accounts?: ExchangeAccount[]; symbols?: (exchange: string, market: string) => Promise<string[]> } = {}) {
+function fakeBus(opts: { accounts?: ExchangeAccount[]; symbols?: (exchange: string, market: string) => Promise<string[]>; failOnce?: string[] } = {}) {
   const update = vi.fn();
+  const failing = new Set(opts.failOnce ?? []);
   const query = vi.fn(async (name: string, input: Record<string, string>) => {
+    if (failing.delete(name)) throw new Error('the server cannot be reached');
     if (name === 'providers.list') return { providers: PROVIDERS };
     if (name === 'market.exchanges') return { exchanges: SERVER_EXCHANGES };
     if (name === 'market.symbols') return { exchange: input.exchange, market: input.market, symbols: await (opts.symbols ?? (async () => ['BTC/USDT', 'ETH/USDT', 'ETH/BTC']))(input.exchange!, input.market!) };
@@ -55,6 +57,15 @@ describe('diagnostics lists', () => {
     expect(exchangeMarkets(PROVIDERS, 'bybit')).toEqual(['spot', 'margin', 'futures']);
     expect(exchangeMarkets(PROVIDERS, 'moex')).toEqual(['spot', 'futures']);
     expect(exchangeMarkets([PROVIDERS[1]!], 'binance')).toEqual([]);
+  });
+
+  it('keeps an account only on its own exchange', () => {
+    const accounts = [{ id: 'a1', exchange: 'binance', label: 'Main' }, { id: 'a2', exchange: 'bybit', label: 'Alt' }] as ExchangeAccount[];
+    expect(accountFor('binance', null, accounts[0]!, accounts)).toEqual({ account: 'a1' });
+    expect(accountFor('bybit', null, accounts[0]!, accounts)).toEqual({});
+    expect(accountFor('bybit', 'a1', accounts[0]!, accounts)).toEqual({ account: null });
+    expect(accountFor('bybit', 'a2', null, accounts)).toEqual({});
+    expect(accountFor('bybit', 'unknown', null, accounts)).toEqual({});
   });
 
   it('filters pairs and describes rows', () => {
@@ -95,7 +106,45 @@ describe('Exchanges diagnostic', () => {
   });
 });
 
+describe('Exchanges diagnostic, failures', () => {
+  it('retries the provider list when it failed', async () => {
+    const f = fakeBus({ failOnce: ['providers.list'] });
+    const { env } = envFor('exchanges', {}, fakeData().data, { bus: f.bus });
+    render(() => <Exchanges {...env} />);
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain('Could not load providers');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settle();
+    expect(rows('Available exchanges')).toEqual(['binance#1', 'bybit#2', 'okx#3']);
+  });
+});
+
 describe('Markets diagnostic', () => {
+  it('says when the exchange list failed and retries it', async () => {
+    const f = fakeBus({ failOnce: ['market.exchanges'] });
+    const { env } = envFor('markets', {}, fakeData().data, { bus: f.bus });
+    render(() => <Markets {...env} />);
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain('Could not load exchanges');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settle();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Exchange' }));
+    flush();
+    expect(screen.getByText('okx')).toBeTruthy();
+  });
+
+  it('clears an account of another exchange from the group', async () => {
+    const f = fakeBus({ accounts: [{ id: 'a1', exchange: 'bybit', label: 'Main' } as ExchangeAccount, { id: 'a2', exchange: 'binance', label: 'Alt' } as ExchangeAccount] });
+    const { env } = envFor('markets', {}, fakeData().data, { bus: f.bus });
+    const g = env.group()!;
+    env.group = () => ({ ...g, account: 'a2' });
+    render(() => <Markets {...env} />);
+    await settle();
+    fireEvent.click(screen.getByRole('option', { name: /futures/ }));
+    expect(f.update).toHaveBeenCalledWith('gT', { market: 'futures', exchange: 'bybit', account: null });
+  });
+
   it("takes the first account's exchange and writes a picked market with it", async () => {
     const f = fakeBus({ accounts: [{ id: 'a1', exchange: 'bybit', label: 'Main' } as ExchangeAccount] });
     const { env } = envFor('markets', {}, fakeData().data, { bus: f.bus });
@@ -117,6 +166,32 @@ describe('Markets diagnostic', () => {
 });
 
 describe('Pairs diagnostic', () => {
+  it('moves to an offered market when an account brings another exchange, and writes no foreign account', async () => {
+    const accounts = [{ id: 'a1', exchange: 'bybit', label: 'Main' }, { id: 'a2', exchange: 'binance', label: 'Alt' }] as ExchangeAccount[];
+    const f = fakeBus({ accounts });
+    const { env } = envFor('pairs', {}, fakeData().data, { bus: f.bus });
+    render(() => <Pairs {...env} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Market' }));
+    flush();
+    fireEvent.click(screen.getByText('margin'));
+    await settle();
+    expect(f.query).toHaveBeenCalledWith('market.symbols', { exchange: 'bybit', market: 'margin' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select Account (Optional)' }));
+    flush();
+    fireEvent.click(screen.getByText('Alt'));
+    await settle();
+    expect(screen.getByRole('button', { name: 'Select Market' }).textContent).toContain('spot');
+    expect(f.query).toHaveBeenLastCalledWith('market.symbols', { exchange: 'binance', market: 'spot' });
+    // The Alt account trades on binance; picking bybit by hand keeps it off the group.
+    fireEvent.click(screen.getByRole('button', { name: 'Select Exchange' }));
+    flush();
+    fireEvent.click(screen.getByText('bybit'));
+    await settle();
+    fireEvent.click(screen.getByRole('option', { name: /ETH\/BTC/ }));
+    expect(f.update).toHaveBeenLastCalledWith('gT', { exchange: 'bybit', market: 'spot', trading_pair: 'ETH/BTC' });
+  });
+
   it('loads the pairs of the first market, filters them and writes the whole instrument', async () => {
     const f = fakeBus();
     const { env } = envFor('pairs', {}, fakeData().data, { bus: f.bus });

@@ -10,7 +10,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Added
 - Futures Stats in the SolidJS client (#239): mark and index price with the basis, the funding rate with its yearly rate, the countdown to the next funding, open interest and 24h volume of the pair's perpetual or dated future, read through the `market.futuresStats` command every 15 s. With the React colors it matched the React reference pixel for pixel in E2E.
-- Exchanges, Markets and Pairs diagnostics in the SolidJS client (dev builds only, as in React): the server's providers, the exchanges it serves, their markets and symbols, with search over the pairs. A click writes the exchange, market or pair into the active group.
+- Exchanges, Markets and Pairs diagnostics in the SolidJS client (dev builds only, as in React; a production build draws a saved one as a placeholder): the server's providers, the exchanges it serves, their markets and symbols, with search over the pairs. A click writes the exchange, market or pair into the active group. A failed list says so and offers a retry.
 - E2E: the signed values of Futures Stats are a documented region (`price-colors`), so the rest of its shot is still compared.
 
 ### Changed
@@ -20,6 +20,8 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Fixed
 - Pairs keeps the list of the market picked last when an older answer comes late (parity fix 21).
+- The diagnostics never pair an account with another exchange's market: the picked account is written only on its own exchange, and a group's account that trades elsewhere is cleared (parity fix 22).
+- Pairs moves to a market the exchange offers when an account brings another exchange (parity fix 23).
 
 ## [3.28.0] - 2026-12-20
 

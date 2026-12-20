@@ -52,5 +52,18 @@ export function filterPairs(pairs: readonly string[], query: string): readonly s
   return q ? pairs.filter((p) => p.toLowerCase().includes(q)) : pairs;
 }
 
+/**
+ * The account field a diagnostic writes with an exchange: the picked account
+ * when it trades on that exchange; else, when the group keeps an account of
+ * another exchange, none (null clears it), so a group never pairs an account
+ * with another exchange's market. An account this sign-in does not know is
+ * left alone, as is a group without an account.
+ */
+export function accountFor(exchange: string, groupAccount: string | null | undefined, picked: ExchangeAccount | null, accounts: readonly ExchangeAccount[]): { account?: string | null } {
+  if (picked && picked.exchange === exchange) return { account: picked.id };
+  const kept = groupAccount ? accounts.find((a) => a.id === groupAccount) : undefined;
+  return kept && kept.exchange !== exchange ? { account: null } : {};
+}
+
 /** The message of a failed request. */
 export const errorText = (e: unknown): string => (e instanceof Error ? e.message : 'Unknown error');

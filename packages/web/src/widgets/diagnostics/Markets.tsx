@@ -2,7 +2,7 @@ import { For, Show, createMemo } from 'solid-js';
 import type { Market } from '@profitmaker/types/contract';
 import { accountLabel } from '../../windows/instruments';
 import type { WidgetEnv } from '../env';
-import { exchangeMarkets, marketNote } from './lists';
+import { accountFor, exchangeMarkets, marketNote } from './lists';
 import { InfoPanel, ListError, ListHeader, ListLoading, ListNote, OptionRow } from './parts';
 import { AccountDropdown, ExchangeDropdown } from './pickers';
 import { createAccountChoice, createProviderList } from './sources';
@@ -24,7 +24,7 @@ export default function Markets(props: WidgetEnv) {
   const select = (market: Market) => {
     const g = props.group();
     const ex = choice.exchange();
-    if (g) void props.bus.groups.update(g.id, { market, ...(ex ? { exchange: ex } : {}) });
+    if (g) void props.bus.groups.update(g.id, { market, ...(ex ? { exchange: ex, ...accountFor(ex, g.account, null, choice.accounts()) } : {}) });
   };
 
   return (
@@ -34,7 +34,14 @@ export default function Markets(props: WidgetEnv) {
 
       <div class="flex-1">
         <ListHeader title="Available Markets" count={`${markets().length} markets`} />
-        <Show when={choice.exchange()} fallback={<ListNote text="Please select an exchange to view markets" />}>
+        <Show
+          when={choice.exchange()}
+          fallback={
+            <Show when={!choice.accountId() && choice.exchangesError()} fallback={<ListNote text="Please select an exchange to view markets" />}>
+              <ListError title="Could not load exchanges" message={choice.exchangesError()!} onRetry={choice.reloadExchanges} />
+            </Show>
+          }
+        >
           {(ex) => (
             <Show when={!providers.loading()} fallback={<ListLoading text="Loading markets..." />}>
               <Show
