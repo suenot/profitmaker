@@ -199,6 +199,31 @@ describe('widget frame', () => {
     expect(frame().querySelector('[data-pm-part="body"]')).toBeNull();
   });
 
+  it('runs the entrance animation once: a gesture ends it for good', () => {
+    const { frame, part } = setup();
+    expect(frame().classList.contains('animate-fade-in')).toBe(true);
+    fireEvent(part('header'), pointer('pointerdown', 100, 470));
+    flush();
+    expect(frame().classList.contains('animate-fade-in')).toBe(false);
+    window.dispatchEvent(pointer('pointermove', 120, 480));
+    runFrame();
+    window.dispatchEvent(pointer('pointerup', 120, 480));
+    flush();
+    expect(frame().classList.contains('animate-fade-in')).toBe(false);
+  });
+
+  it('leaves full screen when the widget is collapsed elsewhere', () => {
+    const { frame, part, stores } = setup();
+    fireEvent.click(part('maximize'));
+    flush();
+    stores.workspace.patchWidget('w1', (w) => {
+      w.is_minimized = true;
+    });
+    flush();
+    expect(frame().dataset.pmState).toBe('collapsed');
+    expect(frame().style.position).toBe('absolute');
+  });
+
   it('collapsing a maximized widget leaves full screen (parity fix 7)', () => {
     const { frame, part } = setup();
     fireEvent.click(part('maximize'));

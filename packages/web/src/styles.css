@@ -147,11 +147,6 @@ html.light[data-grain='on'] body::after {
 .pm-frame.is-resizing {
   backdrop-filter: none;
 }
-/* The entrance animation moves the frame too: a gesture right after it appears ends it, or the window would not follow the pointer. */
-.pm-frame.is-moving,
-.pm-frame.is-resizing {
-  animation: none;
-}
 /* The default palette lifts a window under the pointer (the others draw no shadow). */
 :root[data-theme='graphite'] .pm-frame:hover {
   box-shadow: 0 8px 30px rgb(0 0 0 / 0.12);

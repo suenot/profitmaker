@@ -227,7 +227,11 @@ export class FakeSocket {
         const code = (err as { code?: string }).code ?? 'INTERNAL';
         answer = { op: 'command:result', id: m.id, ok: false, error: { code: code as never, message: (err as Error).message, retryable: false } };
       }
-      if (this.server.hold.has(m.name)) this.server.held.push(() => this.deliver(answer));
+      // A held answer is the state when the command ran, as on the wire.
+      if (this.server.hold.has(m.name)) {
+        const frozen = structuredClone(answer);
+        this.server.held.push(() => this.deliver(frozen));
+      }
       else this.deliver(answer);
     } else if (m.op === 'ui:result') {
       this.server.uiResults.push({ command_id: m.command_id, ok: m.ok, ...(m.error ? { error: m.error } : {}), ...(m.data === undefined ? {} : { data: m.data }) });

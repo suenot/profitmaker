@@ -184,8 +184,11 @@ export function createBus(deps: BusDeps) {
       }
       console.info('[bus] imported the local workspace into an empty server');
     } finally {
-      // Cut short: what waits falls back to the local id (and stays local).
-      for (const [localId, resolve] of waiting) resolve(localId);
+      // Cut short: what waits falls back to the local id, and the next import starts afresh for these items.
+      for (const [localId, resolve] of waiting) {
+        resolve(localId);
+        created.delete(localId);
+      }
     }
   }
 
@@ -475,7 +478,8 @@ export function createBus(deps: BusDeps) {
           const group = patch.group_id ? await resolveId(patch.group_id) : patch.group_id;
           workspace.upsertWidget(withLocalFrame(await exec('widgets.update', { widget_id: await resolveId(id), ...patch, ...(group === undefined ? {} : { group_id: group }) })));
         }).finally(() => {
-          if (position && sendingFrames.get(id) === position) sendingFrames.delete(id);
+          // By value: the widget may have taken its server id meanwhile; a newer frame stays.
+          if (position) for (const [key, frame] of sendingFrames) if (frame === position) sendingFrames.delete(key);
         });
       },
       /** New frames now; the server gets them in one batch after a pause (drag and resize end, raise). */

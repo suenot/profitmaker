@@ -64,6 +64,8 @@ export function WidgetFrame(props: WidgetFrameProps) {
   const [live, setLive] = createSignal<Live | null>(null);
   const [editing, setEditing] = createSignal(false);
   const [draft, setDraft] = createSignal('');
+  // The entrance animation runs once: it ends by itself or when a gesture starts, and never comes back.
+  const [entering, setEntering] = createSignal(true);
   let preMaximize: Rect | null = null;
   let editingNow = false;
   let header: HTMLDivElement | undefined;
@@ -111,6 +113,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
 
   const startDrag = (e: PointerEvent) => {
     if (e.button !== 0 || maximized() || collapsed() || !header) return;
+    setEntering(false);
     props.bus.widgets.bringToFront(id());
     const p = props.widget.position;
     const size = { width: p.width, height: p.height };
@@ -139,6 +142,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    setEntering(false);
     props.bus.widgets.bringToFront(id());
     const p = props.widget.position;
     const start: Rect = { x: p.x, y: p.y, width: p.width, height: p.height };
@@ -195,6 +199,16 @@ export function WidgetFrame(props: WidgetFrameProps) {
     const next = renameValue(titleInput?.value ?? draft());
     if (next !== props.widget.user_title) void props.bus.widgets.update(id(), { user_title: next });
   };
+  // Collapsed from anywhere (this button, another page, an agent): full screen ends.
+  createEffect(
+    () => collapsed(),
+    (isCollapsed) => {
+      if (isCollapsed) {
+        preMaximize = null;
+        setMaximized(false);
+      }
+    },
+  );
   createEffect(
     () => editing(),
     (on) => {
@@ -209,11 +223,14 @@ export function WidgetFrame(props: WidgetFrameProps) {
 
   return (
     <div
-      class={['pm-frame animate-fade-in', { 'border-0': maximized(), 'overflow-hidden': collapsed(), 'is-moving': live()?.kind === 'drag', 'is-resizing': live()?.kind === 'resize' }]}
+      class={['pm-frame', { 'animate-fade-in': entering(), 'border-0': maximized(), 'overflow-hidden': collapsed(), 'is-moving': live()?.kind === 'drag', 'is-resizing': live()?.kind === 'resize' }]}
       data-pm-widget={props.widget.id}
       data-pm-widget-type={props.widget.type}
       data-pm-state={maximized() ? 'maximized' : collapsed() ? 'collapsed' : 'normal'}
       style={style()}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) setEntering(false);
+      }}
       onClick={() => {
         if (!maximized()) props.bus.widgets.bringToFront(id());
       }}

@@ -233,7 +233,7 @@ def main() -> int:
     parser.add_argument('--channel', type=int, default=16, help='channel difference that makes a pixel differ (0-255)')
     parser.add_argument('--max-ratio', type=float, default=0.001, help='share of differing pixels a shot may have')
     parser.add_argument('--geometry-tolerance', type=float, default=0.0, help='allowed difference of geometry numbers')
-    parser.add_argument('--allow', type=Path, help='JSON of deliberate differences (shots and geometry path prefixes per scenario) that do not fail the run')
+    parser.add_argument('--allow', type=Path, help='JSON of deliberate differences that do not fail the run: per scenario, shot names and exact geometry value paths ([*] matches any index)')
     opts = parser.parse_args()
 
     allowed: dict[str, dict[str, Any]] = {}
