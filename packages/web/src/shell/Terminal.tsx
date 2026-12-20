@@ -1,11 +1,14 @@
-import { For, Show, createSignal } from 'solid-js';
-import type { Widget } from '@profitmaker/types/contract';
+import { For, Loading, Show, createSignal, lazy } from 'solid-js';
+import type { DataClient } from '../data/client';
 import type { TzValue } from '../lib/tz';
 import type { Groups } from '../state/groups';
 import type { Prefs } from '../state/prefs';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
 import { widgetInfo } from '../widgets/catalog';
+import { createWidgetEnv, type WidgetEnvDeps } from '../widgets/env';
+import type { WidgetLook } from '../widgets/look';
+import { widgetModule } from '../widgets/registry';
 import { CollapsedZone } from '../windows/CollapsedZone';
 import { GroupMenu } from '../windows/GroupMenu';
 import { InstrumentPicker } from '../windows/InstrumentPicker';
@@ -15,11 +18,15 @@ import type { Health } from './health';
 import { ConnectionIndicator, SecondsAgo, StatusClock, TimezoneToggle } from './status';
 import { WidgetMenu } from './WidgetMenu';
 
+// The drawer carries the dialog library (Kobalte): it loads on the first open.
+const SettingsDrawer = lazy(() => import('../widgets/SettingsDrawer'), { export: 'SettingsDrawer' });
+
 /**
  * The work area: the widgets of the active dashboard in their window frames,
  * the strip of collapsed widgets, the add menu on right click (on the work
  * area and on a widget alike), and the status bar (clock, connection, time
- * zone). Widget bodies come with the widgets (Phase 4).
+ * zone). A ported widget draws its body (loaded on first use) and has its
+ * settings in the drawer; the rest are placeholders until Phase 4 ports them.
  */
 export function Terminal(props: {
   workspace: Workspace;
@@ -29,8 +36,9 @@ export function Terminal(props: {
   health: () => Health;
   offWidgets: () => readonly string[];
   header: import('@solidjs/web').JSX.Element;
-  /** A widget's settings button (the settings drawer comes with the widgets, Phase 4). */
-  onWidgetSettings?: (widget: Widget) => void;
+  data: DataClient;
+  /** The look the active theme gives books and tapes. */
+  look: () => WidgetLook;
 }) {
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   /** The group menu or instrument picker open next to a widget header. */
@@ -39,6 +47,15 @@ export function Terminal(props: {
     const p = popover();
     return p && p.kind === kind ? props.workspace.widget(p.widgetId) : undefined;
   };
+  /** The widget whose settings drawer is open; kept while it slides out. */
+  const [settingsId, setSettingsId] = createSignal<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [settingsUsed, setSettingsUsed] = createSignal(false);
+  const settingsWidget = () => {
+    const id = settingsId();
+    return id ? props.workspace.widget(id) : undefined;
+  };
+  const deps: WidgetEnvDeps = { groups: props.groups, data: props.data, bus: props.bus, prefs: props.prefs, look: () => props.look() };
   let main: HTMLElement | undefined;
   const all = () => props.workspace.active()?.widgets ?? [];
   const visible = () => all().filter((w) => w.is_visible);
@@ -58,26 +75,55 @@ export function Terminal(props: {
       {props.header}
       <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0" style={{ height: 'calc(100vh - 86px)' }}>
         <For each={visible()}>
-          {(w) => (
-            <WidgetFrame
-              widget={w}
-              siblings={all}
-              groups={props.groups}
-              bus={props.bus}
-              area={() => main}
-              onSettings={props.onWidgetSettings}
-              onGroupMenu={(widget, anchor) => setPopover({ kind: 'group', widgetId: widget.id, anchor })}
-              onInstrumentMenu={(widget, anchor) => setPopover({ kind: 'instrument', widgetId: widget.id, anchor })}
-              pending={widgetInfo(w.type) !== undefined}
-            >
-              <Show when={widgetInfo(w.type)} fallback={<UnknownWidget type={w.type} onRemove={() => void props.bus.widgets.remove(w.id)} />}>
-                {(info) => <PendingBody info={info()} />}
-              </Show>
-            </WidgetFrame>
-          )}
+          {(w) => {
+            const mod = widgetModule(w.type);
+            const env = createWidgetEnv(() => w, deps);
+            const Actions = mod?.HeaderActions;
+            return (
+              <WidgetFrame
+                widget={w}
+                siblings={all}
+                groups={props.groups}
+                bus={props.bus}
+                area={() => main}
+                onSettings={(widget) => {
+                  setSettingsId(widget.id);
+                  setSettingsUsed(true);
+                  setSettingsOpen(true);
+                }}
+                onGroupMenu={(widget, anchor) => setPopover({ kind: 'group', widgetId: widget.id, anchor })}
+                onInstrumentMenu={(widget, anchor) => setPopover({ kind: 'instrument', widgetId: widget.id, anchor })}
+                pending={!mod && widgetInfo(w.type) !== undefined}
+                headerActions={Actions ? <Actions {...env} /> : undefined}
+              >
+                <Show
+                  when={mod}
+                  fallback={
+                    <Show when={widgetInfo(w.type)} fallback={<UnknownWidget type={w.type} onRemove={() => void props.bus.widgets.remove(w.id)} />}>
+                      {(info) => <PendingBody info={info()} />}
+                    </Show>
+                  }
+                >
+                  {(m) => {
+                    const Body = m().Body;
+                    return (
+                      <Loading fallback={<div class="h-full" />}>
+                        <Body {...env} />
+                      </Loading>
+                    );
+                  }}
+                </Show>
+              </WidgetFrame>
+            );
+          }}
         </For>
       </main>
       <CollapsedZone widgets={all} bus={props.bus} />
+      <Show when={settingsUsed()}>
+        <Loading>
+          <SettingsDrawer open={settingsOpen() && settingsWidget() !== undefined} widget={settingsWidget()} deps={deps} onClose={() => setSettingsOpen(false)} />
+        </Loading>
+      </Show>
       <Show when={popoverWidget('group')}>
         {(w) => <GroupMenu widget={w()} anchor={popover()!.anchor} groups={props.groups} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
       </Show>

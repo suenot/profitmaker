@@ -22,15 +22,17 @@ export interface WidgetFrameProps {
   /** The work area element the frame is positioned in. */
   area: () => HTMLElement | undefined;
   onSettings?: (widget: Widget) => void;
-  /** Opens the group menu next to the selector (next release). */
+  /** Opens the group menu next to the selector. */
   onGroupMenu?: (widget: Widget, anchor: DOMRect) => void;
-  /** Opens the instrument picker next to its button (next release). */
+  /** Opens the instrument picker next to its button. */
   onInstrumentMenu?: (widget: Widget, anchor: DOMRect) => void;
   /**
    * The body's content is not ported yet (Phase 4): the body is marked
    * `data-pm-pending`, which the E2E comparison paints over on both sides.
    */
   pending?: boolean;
+  /** Extra buttons of the widget in the header, left of the settings button. */
+  headerActions?: JSX.Element;
   children?: JSX.Element;
 }
 
@@ -310,6 +312,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
           </Show>
         </div>
         <div class="flex items-center space-x-1">
+          <Show when={!collapsed()}>{props.headerActions}</Show>
           <Show when={!collapsed() && info()?.hasSettings}>
             <button
               type="button"

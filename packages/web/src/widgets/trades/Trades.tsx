@@ -1,0 +1,244 @@
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Clock, DollarSign, Hash, TrendingDown, TrendingUp, type IconNode } from 'lucide';
+import type { Trade } from '@profitmaker/types/contract';
+import { formatClock } from '../../lib/time';
+import { Icon } from '../../ui/Icon';
+import type { WidgetEnv } from '../env';
+import { formatCompact, formatGrouped, formatSize, magnitudeDecimals } from '../format';
+import { resolveLook, type WidgetLook } from '../look';
+import { useMarketHandle } from '../market';
+import { NoInstrument, WidgetErrorLine } from '../parts';
+import { playTradeBlip } from './blip';
+import { newestEdge, newestTrade, processTrades, readTradesConfig, rowEmphasis, tapeStats } from './view';
+
+/** Rows drawn above and below the visible ones. */
+const OVERSCAN = 5;
+
+/**
+ * The public trade tape (React: TradesWidgetV2): newest first by default,
+ * filtered, sorted and merged as the settings say, large prints emphasized
+ * (and a blip, when asked). Only the visible rows are in the DOM.
+ */
+export default function Trades(props: WidgetEnv) {
+  const cfg = createMemo(() => readTradesConfig(props.widget().config));
+  const look = createMemo(() => resolveLook(props.look(), cfg().look));
+  const handle = useMarketHandle(props.data, props.instrument, 'trades');
+  const rows = createMemo(() => {
+    const h = handle();
+    if (!h) return [];
+    const c = cfg();
+    return processTrades(h.trades(), { filters: c.filters, sortBy: c.sortBy, sortOrder: c.sortOrder, mergeSamePrice: c.mergeSamePrice, limit: c.tradesLimit });
+  });
+
+  // A blip on a large print. Tracks the newest print seen, so a re-render
+  // (scrolling, a settings change) stays silent.
+  let lastSounded = 0;
+  createEffect(
+    () => ({ newest: newestTrade(rows()), on: cfg().soundOnLarge, value: cfg().largeTradeValue }),
+    ({ newest, on, value }) => {
+      if (!on || !value || !newest || newest.ts_us <= lastSounded) return;
+      lastSounded = newest.ts_us;
+      if (newest.price * newest.amount < value) return;
+      try {
+        playTradeBlip(newest.side === 'buy' ? 'buy' : 'sell');
+      } catch {
+        // Autoplay policy or no audio device: a missing blip is not worth an error.
+      }
+    },
+  );
+
+  const priceDecimals = createMemo(() => magnitudeDecimals(rows().map((t) => t.price)));
+  const time = (t: Trade) =>
+    formatClock(t.ts_us, { tz: props.prefs.state.tz, precision: handle()?.tradesPrecision() ?? 'ms', unit: props.prefs.state.time_unit });
+  const stats = createMemo(() => tapeStats(rows()));
+
+  return (
+    <div class="flex h-full w-full flex-col" data-pm-trades="">
+      <Show when={handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
+      <Show when={props.instrument()} fallback={<NoInstrument />}>
+        <div class="min-h-0 flex-1 overflow-hidden">
+          <Tape
+            trades={rows()}
+            live={handle()?.status() === 'live' || handle()?.status() === 'polling'}
+            showHeader={cfg().showTableHeader}
+            largeValue={cfg().highlightLarge ? cfg().largeTradeValue : 0}
+            look={look()}
+            ownRowHeight={cfg().look?.rowHeight !== undefined}
+            follow={cfg().autoScroll ? newestEdge(cfg().sortBy, cfg().sortOrder) : null}
+            time={time}
+            price={(p) => formatGrouped(p, priceDecimals(), priceDecimals())}
+          />
+        </div>
+        <Show when={cfg().showStats && rows().length > 0}>
+          <div class="mt-2 grid shrink-0 grid-cols-4 gap-2 border-t border-gray-200 pt-2 text-xs dark:border-white/10" data-pm-trades-stats="">
+            <Stat icon={Hash} label="Volume:" value={formatGrouped(stats().totalAmount, 0, 8)} />
+            <Stat icon={DollarSign} label="Total:" value={formatCompact(stats().totalVolume)} />
+            <Stat icon={TrendingUp} label="Buys:" value={String(stats().buyCount)} tone="up" />
+            <Stat icon={TrendingDown} label="Sells:" value={String(stats().sellCount)} tone="down" />
+          </div>
+        </Show>
+      </Show>
+    </div>
+  );
+}
+
+function Stat(props: { icon: IconNode; label: string; value: string; tone?: 'up' | 'down' }) {
+  return (
+    <div class="rounded border border-terminal-border bg-terminal-widget p-2">
+      <div class={['flex items-center gap-1', props.tone === 'up' ? 'pm-up-text' : props.tone === 'down' ? 'pm-down-text' : 'pm-tape-muted']}>
+        <Icon icon={props.icon} size={12} />
+        <span>{props.label}</span>
+      </div>
+      <div class="pm-tape-strong font-mono">{props.value}</div>
+    </div>
+  );
+}
+
+/** The virtualized rows: fixed height, only the visible ones (and a few around) in the DOM. */
+function Tape(props: {
+  trades: readonly Trade[];
+  live: boolean;
+  showHeader: boolean;
+  /** Quote value at or above which a row is emphasized; 0 turns it off. */
+  largeValue: number;
+  look: WidgetLook;
+  /** The widget picked its own row height (the classic tape keeps 20 px otherwise). */
+  ownRowHeight: boolean;
+  /** Edge kept in view as prints arrive; null leaves the scroll alone. */
+  follow: 'top' | 'bottom' | null;
+  time: (t: Trade) => string;
+  price: (p: number) => string;
+}) {
+  return (
+    <Show
+      when={props.trades.length > 0}
+      fallback={
+        <div class="pm-tape-muted flex h-full flex-1 items-center justify-center">
+          <div class="text-center">
+            <div class="mb-2 text-lg font-medium">No trades available</div>
+            <div class="text-sm">{props.live ? 'Waiting for trade data...' : 'No active subscription'}</div>
+          </div>
+        </div>
+      }
+    >
+      <TapeRows {...props} />
+    </Show>
+  );
+}
+
+/** The header and the scrolled rows; mounted once there are prints, so it can measure its scroller. */
+function TapeRows(props: Parameters<typeof Tape>[0]) {
+  const rowH = () => (props.look.tape === 'classic' && !props.ownRowHeight ? 20 : props.look.rowHeight);
+  const [scrollTop, setScrollTop] = createSignal(0);
+  const [viewH, setViewH] = createSignal(0);
+  let scroller: HTMLDivElement | undefined;
+  onSettled(() => {
+    if (!scroller) return;
+    setViewH(scroller.clientHeight);
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => scroller && setViewH(scroller.clientHeight));
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  });
+  const start = createMemo(() => Math.max(0, Math.floor(scrollTop() / rowH()) - OVERSCAN));
+  const end = createMemo(() => Math.min(props.trades.length, Math.ceil((scrollTop() + viewH()) / rowH()) + OVERSCAN));
+  const visible = createMemo(() => props.trades.slice(start(), end()));
+
+  // Auto-scroll: when the row at the followed edge changes, bring the edge
+  // back into view. Keyed on that row, so updates that add no print leave a
+  // reader's scroll alone.
+  createEffect(
+    () => {
+      const t = props.trades;
+      const edge = props.follow === 'top' ? t[0] : props.follow === 'bottom' ? t[t.length - 1] : undefined;
+      return edge ? `${props.follow}:${t.length}:${edge.id}:${edge.ts_us}:${edge.amount}` : '';
+    },
+    (key) => {
+      if (!scroller || !key) return;
+      scroller.scrollTop = props.follow === 'top' ? 0 : scroller.scrollHeight;
+    },
+  );
+
+  const position = (i: number): JSX.CSSProperties => ({
+    position: 'absolute',
+    top: '0',
+    left: '0',
+    width: '100%',
+    height: `${rowH()}px`,
+    transform: `translateY(${(start() + i) * rowH()}px)`,
+  });
+
+  return (
+    <div class="flex h-full w-full flex-col">
+      <Show when={props.showHeader}>
+        <div class="pm-tape-head grid shrink-0 select-none grid-cols-4 border-b border-gray-200/50 px-2 py-1 text-xs font-medium dark:border-white/10">
+          <div class="flex items-center gap-1">
+            <Icon icon={Clock} size={12} />
+            <span>Time</span>
+          </div>
+          <div class="text-right">Price</div>
+          <div class="text-right">Size</div>
+          <div class="text-right">Total</div>
+        </div>
+      </Show>
+      <div ref={(el) => (scroller = el)} class="flex-1 overflow-auto" style={{ 'min-height': '0' }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+        <div style={{ height: `${props.trades.length * rowH()}px`, width: '100%', position: 'relative' }}>
+          <For each={visible()} keyed={false}>
+            {(trade, i) => {
+              const isBuy = () => trade().side === 'buy';
+              const value = () => trade().price * trade().amount;
+              const em = () => rowEmphasis(value(), props.largeValue);
+              const side = () => (isBuy() ? 'bid' : 'ask');
+              return (
+                <Show
+                  when={props.look.tape !== 'classic'}
+                  fallback={
+                    <div style={position(i)}>
+                      <div
+                        class={['pm-tape-row grid grid-cols-4 px-2 font-mono text-xs', { 'font-semibold': em().large }]}
+                        style={{
+                          height: `${rowH()}px`,
+                          'line-height': `${rowH()}px`,
+                          'background-color': `hsl(var(${isBuy() ? '--pm-tape-up' : '--pm-tape-down'}) / ${em().alpha})`,
+                          'box-shadow': em().large ? `inset 2px 0 0 var(${isBuy() ? '--pm-tape-up-edge' : '--pm-tape-down-edge'})` : undefined,
+                        }}
+                      >
+                        <div class="pm-tape-time flex items-center">{props.time(trade())}</div>
+                        <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{props.price(trade().price)}</div>
+                        <div class="pm-tape-strong flex items-center justify-end text-right">{formatSize(trade().amount)}</div>
+                        <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{formatGrouped(value(), 2, 2)}</div>
+                      </div>
+                    </div>
+                  }
+                >
+                  <div
+                    style={{
+                      ...position(i),
+                      'font-size': 'var(--pm-row-font)',
+                      background: props.look.tape === 'tinted' ? `var(--pm-book-${side()}-zone)` : undefined,
+                      'box-shadow': em().large ? `inset 2px 0 0 var(--pm-book-${side()}-text)` : undefined,
+                    }}
+                    class={[
+                      'grid grid-cols-4 items-center px-2 font-mono leading-none hover:bg-terminal-accent/60',
+                      { 'border-b border-terminal-border': props.look.tape === 'tinted', 'font-semibold': em().large },
+                    ]}
+                  >
+                    <div class="text-terminal-muted">{props.time(trade())}</div>
+                    <div class="text-right" style={{ color: `var(--pm-book-${side()}-text)` }}>
+                      {props.price(trade().price)}
+                    </div>
+                    <div class="text-right text-terminal-text">{formatSize(trade().amount)}</div>
+                    <div class="text-right" style={{ color: `var(--pm-book-${side()}-text)` }}>
+                      {formatGrouped(value(), 2, 2)}
+                    </div>
+                  </div>
+                </Show>
+              );
+            }}
+          </For>
+        </div>
+      </div>
+    </div>
+  );
+}

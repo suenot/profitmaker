@@ -77,6 +77,8 @@ export interface MarketHandle {
   bookRaw: () => { bids: readonly BookLevel[]; asks: readonly BookLevel[] };
   /** Oldest first, a copy made at most once per version. */
   trades: Accessor<Trade[]>;
+  /** How precisely the source measured the trade times; null before the first trades. */
+  tradesPrecision: () => TsPrecision | null;
   /** Oldest first; the last one may still be open. */
   candles: Accessor<Candle[]>;
   release(): void;
@@ -130,6 +132,7 @@ interface MarketEntry {
   asks: BookSide;
   bookMeta: { ts_us: number; ts_precision: TsPrecision } | null;
   ring: TradeRing;
+  tradesPrecision: TsPrecision | null;
   candles: Candle[];
   ticker: Ticker | null;
   poll: ReturnType<typeof setTimeout> | null;
@@ -275,7 +278,9 @@ export function createDataClient(opts: DataClientOptions) {
       }
       case 'trades': {
         const e = byTopic.get(m.topic);
-        if (e && e.ring.push(m.data.trades) > 0) touch(e);
+        if (!e) return;
+        e.tradesPrecision = m.data.ts_precision;
+        if (e.ring.push(m.data.trades) > 0) touch(e);
         return;
       }
       case 'candles': {
@@ -358,6 +363,7 @@ export function createDataClient(opts: DataClientOptions) {
       }
       case 'trades': {
         const t = await request<Trades>(target, 'GET', '/api/v2/market/trades', undefined, { query: query(e, { limit: history.trades }) });
+        e.tradesPrecision = t.ts_precision;
         e.ring.push(t.trades);
         break;
       }
@@ -458,6 +464,7 @@ export function createDataClient(opts: DataClientOptions) {
         asks: new BookSide(false),
         bookMeta: null,
         ring: new TradeRing(tradesCapacity),
+        tradesPrecision: null,
         candles: [],
         ticker: null,
         poll: null,
@@ -497,6 +504,10 @@ export function createDataClient(opts: DataClientOptions) {
         return entry.cache.book;
       },
       bookRaw: () => ({ bids: entry.bids.levels, asks: entry.asks.levels }),
+      tradesPrecision: () => {
+        entry.get.version();
+        return entry.tradesPrecision;
+      },
       trades: () => {
         const v = entry.get.version();
         if (entry.cache.tradesAt !== v) {

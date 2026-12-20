@@ -1,0 +1,83 @@
+// Test helpers for widget bodies: a DataClient that serves set data, and a WidgetEnv around one widget.
+import { createSignal } from 'solid-js';
+import type { BookLevel, Group, Trade, Widget } from '@profitmaker/types/contract';
+import type { DataClient, MarketHandle, MarketKey } from '../data/client';
+import type { Prefs } from '../state/prefs';
+import type { Bus } from '../sync/bus';
+import type { WidgetEnv } from './env';
+import { DEFAULT_LOOK } from './look';
+
+const T = 1 as never;
+export const tick = () => new Promise((r) => setTimeout(r, 0));
+
+export function fakeData() {
+  const [version, setVersion] = createSignal(0);
+  let book: { bids: BookLevel[]; asks: BookLevel[] } | null = null;
+  let trades: Trade[] = [];
+  const keys: MarketKey[] = [];
+  const released: string[] = [];
+  const data = {
+    market(k: MarketKey): MarketHandle {
+      keys.push(k);
+      const key = [k.exchange, k.market, k.symbol, k.type].join(':');
+      return {
+        key,
+        version,
+        status: () => 'live',
+        provider: () => 'demo',
+        transport: () => 'push',
+        isFallback: () => false,
+        error: () => null,
+        ticker: () => null,
+        book: () => (version(), book ? { ...book, ts_us: 1, ts_precision: 'ms' } : null),
+        bookRaw: () => book ?? { bids: [], asks: [] },
+        trades: () => (version(), trades),
+        tradesPrecision: () => 'ms',
+        candles: () => [],
+        release: () => void released.push(key),
+      } as MarketHandle;
+    },
+  } as unknown as DataClient;
+  return {
+    data,
+    keys,
+    released,
+    setBook(b: { bids: BookLevel[]; asks: BookLevel[] }) {
+      book = b;
+      setVersion((v) => v + 1);
+    },
+    setTrades(t: Trade[]) {
+      trades = t;
+      setVersion((v) => v + 1);
+    },
+  };
+}
+
+const group: Group = {
+  id: 'gT', name: 'Transparent', color: 'transparent', trading_pair: 'BTC/USDT', account: null, exchange: 'binance', market: 'spot', description: null, created_ts_us: T, updated_ts_us: T,
+};
+
+export function envFor(type: string, config: Record<string, unknown>, data: DataClient, opts: { instrument?: boolean } = {}) {
+  const [cfg, setCfg] = createSignal(config);
+  const writes: Record<string, unknown>[] = [];
+  const widget = (): Widget => ({
+    id: 'w1', dashboard_id: 'd1', type, default_title: type, user_title: null,
+    position: { x: 0, y: 0, width: 500, height: 600, z_index: 1 }, pre_collapse_position: null, config: cfg(),
+    group_id: 'gT', show_group_selector: true, is_visible: true, is_minimized: false, created_ts_us: T, updated_ts_us: T,
+  });
+  const env: WidgetEnv = {
+    widget,
+    group: () => group,
+    instrument: () => (opts.instrument === false ? null : { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }),
+    look: () => DEFAULT_LOOK,
+    data,
+    bus: {} as Bus,
+    prefs: { state: { tz: 'utc', time_unit: 'us' } } as unknown as Prefs,
+    setConfig: (patch) => {
+      writes.push(patch);
+      setCfg((c) => ({ ...c, ...patch }));
+    },
+  };
+  return { env, writes };
+}
+
