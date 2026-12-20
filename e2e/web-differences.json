@@ -65,6 +65,10 @@
     {
       "id": "dom-ladder",
       "reason": "DOM Ladder (parity fixes 38 to 46): the grid sits on multiples of the instrument tick (here an automatic step of 2 from the gaps of the book, so rows read 88394, 88392) where the React ladder steps by the smallest gap between levels (1.8: 88406.2, 88404.4); bids group down and asks up; the toolbar fits one line with the exchange and market on the status line; book colors come from the theme; sizes in a column share their decimals. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "scalper",
+      "reason": "Scalper (parity fixes 47 to 58): the panes draw on the DOM Ladder's grid (multiples of the instrument tick, bids down and asks up) in the theme's book and price colors, where the React panes use a fixed dark palette and the unrounded mid; the toolbar carries the order size and the trade buttons once (React had them in the toolbar and the bottom bar), a status line reports each action, the bottom bar shows the position and today's P&L from the account's fills, and the tape lists prints rather than tick candles. The body is painted over in both images; the window frame and title bar are compared."
     }
   ]
 }

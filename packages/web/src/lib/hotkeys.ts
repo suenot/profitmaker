@@ -81,8 +81,12 @@ export const comboFromEvent = (e: KeyLike): string | null => {
   return [...mods, base].join('+');
 };
 
-/** Ctrl or Cmd with a digit toggles Scalper panes, so it cannot be a trading hotkey. */
-export const isReservedCombo = (combo: string): boolean => /^(Ctrl|Meta)\+\d$/.test(combo);
+/**
+ * The digit keys 1 to 5 toggle the Scalper panes, so they cannot be trading
+ * hotkeys. (React used Ctrl or Cmd with a digit, which browsers keep for
+ * switching tabs.)
+ */
+export const isReservedCombo = (combo: string): boolean => /^[1-5]$/.test(combo);
 
 export const resolveHotkey = (e: KeyLike, bindings: Readonly<HotkeyBindings>): HotkeyAction | null => {
   const combo = comboFromEvent(e);

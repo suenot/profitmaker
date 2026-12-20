@@ -6,6 +6,35 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.35.0] - 2026-12-20
+
+### Added
+- SolidJS client: the Scalper (#251). Clusters, tick candles, bubbles, the book and the tape of one instrument draw on one price axis, so a price sits at the same height in every pane. A click on the book's bid side places a limit buy on that row, a click on the ask side a limit sell, and a click on your own size cancels those orders. The digit keys 1 to 5 show and hide the panes. Drag a pane's chip in the toolbar to move it, or the line between two panes to resize them. The shared trading hotkeys work while the Scalper has focus. The bottom bar shows the position and today's P&L, built from the account's fills. Orders go to the group's own account only. Without one, the Scalper shows the market and a trade click says what is missing.
+- SolidJS client: the DataClient reads an account's own fills (`type: 'myTrades'`, `since_us`) every 10 s and at once after an own order. Each read goes on from the newest fill held, and a full page is followed by the next one at once.
+
+### Changed
+- The DOM Ladder and the Scalper share one price grid with its wheel (`dom/grid.ts`) and one set of trade actions (`dom/actions.ts`).
+- SolidJS client: the digit keys 1 to 5 are reserved for the Scalper's panes and cannot be bound as trading keys. The React client reserved Ctrl or Cmd with a digit, which browsers keep for switching tabs.
+
+### Fixed
+- Scalper, against the React client (parity fixes 47 to 58):
+  - A click places its order at the price of the row clicked. React sent the unrounded price under the cursor, which can be off the tick.
+  - The side of an order comes from where the click is, not from the middle of the screen. In React, after a pan, a click under the bid could send a sell limit below the market.
+  - Asks group up, so the best ask never shares a row with the best bid.
+  - The axis sits on whole rows and steps. The wheel no longer zooms the page, and Shift+wheel works on macOS.
+  - The step list has no 1.5×, 3× or 7× the tick, which put rows between valid prices.
+  - Pane keys work in Chrome.
+  - The layout, aggregation and quantity survive a reload.
+  - Prices keep the decimals they came with.
+  - The panes take the theme colors.
+  - P&L:
+    - It counts fees in the quote currency and names fees paid in other currencies.
+    - It no longer realizes against a position that does not exist, when a fill closes a position opened before the day.
+    - It applies the contract size.
+    - It reads every fill of the day.
+  - Tick candles no longer shift by one print on every trade, and the tape lists prints.
+  - Order entry appears once, in the toolbar.
+
 ## [3.34.0] - 2026-12-20
 
 ### Changed
