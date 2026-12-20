@@ -21,7 +21,7 @@ const CSS_ID = 'virtual:pm-themes.css';
 const RESOLVED = '\0' + ID;
 const RESOLVED_CSS = '\0' + CSS_ID + '.css';
 
-interface CatalogTheme {
+export interface CatalogTheme {
   id: string;
   kind: string;
   [key: string]: unknown;
@@ -33,7 +33,12 @@ async function fetchText(url: string): Promise<string> {
   return res.text();
 }
 
-export function themesCatalog(opts: { root: string }): Plugin {
+/**
+ * Reads the terminal themes of the catalog and their stylesheets once per
+ * build, falling back to the last good copy under `root`. Also used by the
+ * React client's plugin (packages/client/vite/themesPlugin.ts).
+ */
+export function catalogLoader(opts: { root: string }): () => Promise<{ themes: CatalogTheme[]; css: string }> {
   const base = (process.env.PM_THEMES_URL || 'https://themes.marketmaker.cc').replace(/\/+$/, '');
   const cacheDir = path.join(opts.root, 'node_modules/.cache/pm-themes');
   // One file, replaced atomically: the cache is either the last good catalog or absent.
@@ -77,6 +82,11 @@ export function themesCatalog(opts: { root: string }): Plugin {
     return fetched;
   }
 
+  return () => (loaded ??= load());
+}
+
+export function themesCatalog(opts: { root: string }): Plugin {
+  const catalog = catalogLoader(opts);
   return {
     name: 'pm-themes-catalog',
     resolveId(id) {
@@ -86,8 +96,7 @@ export function themesCatalog(opts: { root: string }): Plugin {
     },
     async load(id) {
       if (id !== RESOLVED && id !== RESOLVED_CSS) return null;
-      loaded ??= load();
-      const { themes, css } = await loaded;
+      const { themes, css } = await catalog();
       return id === RESOLVED ? `export const THEMES = ${JSON.stringify(themes)};` : css;
     },
   };

@@ -9,6 +9,8 @@
  * in a few lines; keep the two in sync.
  */
 
+import { PRESETS } from 'virtual:pm-react-themes';
+
 export type ThemeMode = 'dark' | 'light';
 /** What the user picks in the menu. `system` follows the OS. */
 export type ColorMode = ThemeMode | 'system';
@@ -30,8 +32,12 @@ export interface WidgetLook {
 }
 
 /**
- * A preset is a whole look: the palette and window chrome in `index.css`
- * under `[data-theme="<id>"]`, plus the widget layout here.
+ * A preset is a whole look: the palette and window chrome under
+ * `[data-theme="<id>"]`, plus the widget layout here. Both come from the
+ * themes catalog (themes.marketmaker.cc) at build (vite/themesPlugin.ts):
+ * every terminal theme there gives a dark and a light preset, and the
+ * presets from before the catalog keep their ids (dark, light, onyx,
+ * daylight, gold, dusk, ladder-night, ladder).
  */
 export interface ThemePreset {
   id: string;
@@ -40,18 +46,7 @@ export interface ThemePreset {
   widgets: WidgetLook;
 }
 
-const ORIGINAL_WIDGETS: WidgetLook = { book: 'classic', tape: 'classic', rowHeight: 24 };
-
-export const THEMES: readonly ThemePreset[] = [
-  { id: 'dark', label: 'Graphite', mode: 'dark', widgets: ORIGINAL_WIDGETS },
-  { id: 'onyx', label: 'Onyx', mode: 'dark', widgets: { book: 'bars', tape: 'plain', rowHeight: 20 } },
-  { id: 'gold', label: 'Gold', mode: 'dark', widgets: { book: 'bars', tape: 'plain', rowHeight: 20 } },
-  { id: 'dusk', label: 'Dusk', mode: 'dark', widgets: { book: 'bars', tape: 'plain', rowHeight: 18 } },
-  { id: 'ladder-night', label: 'Ladder night', mode: 'dark', widgets: { book: 'ladder', tape: 'tinted', rowHeight: 16 } },
-  { id: 'light', label: 'Light', mode: 'light', widgets: ORIGINAL_WIDGETS },
-  { id: 'daylight', label: 'Daylight', mode: 'light', widgets: { book: 'bars', tape: 'plain', rowHeight: 20 } },
-  { id: 'ladder', label: 'Ladder', mode: 'light', widgets: { book: 'ladder', tape: 'tinted', rowHeight: 16 } },
-];
+export const THEMES: readonly ThemePreset[] = PRESETS as readonly ThemePreset[];
 
 export const BOOK_STYLES: readonly { id: BookStyle; label: string }[] = [
   { id: 'classic', label: 'Rows' },

@@ -25,7 +25,8 @@
       (function () {
         try {
           var a = JSON.parse(localStorage.getItem('appearance.v2') || '{}');
-          // Palette id -> 1 for light, 0 for dark. Keep in sync with THEMES.
+          // Palette id -> 1 for light, 0 for dark. The build writes it from the
+          // themes catalog (vite/themesPlugin.ts), as THEMES.
           var known = { dark: 0, onyx: 0, gold: 0, dusk: 0, 'ladder-night': 0, light: 1, daylight: 1, ladder: 1 };
           // Retired palettes only decide the mode of an old saved choice.
           var light = { light: 1, daylight: 1, ladder: 1, paper: 1 };

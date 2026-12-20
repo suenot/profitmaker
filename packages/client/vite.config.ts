@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { reactThemesPlugin } from "./vite/themesPlugin.ts";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -14,6 +15,8 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     react(),
+    // Palettes and theme presets from the themes catalog (themes.marketmaker.cc).
+    reactThemesPlugin({ root: import.meta.dirname }),
   ],
   resolve: {
     alias: {

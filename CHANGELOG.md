@@ -6,6 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.34.0] - 2026-12-20
+
+### Changed
+- React client: themes come from the themes catalog (themes.marketmaker.cc), as in the SolidJS client (#249). At build, `packages/client/vite/themesPlugin.ts` writes the palette blocks of `index.css` from the catalog's terminal themes, with hex turned into HSL channels for Tailwind. It also writes the preset list (`virtual:pm-react-themes`) and the palette ids of the pre-paint script. The eight hand-written palettes are gone. Saved choices keep working: the presets keep their ids. A theme added to the catalog appears in both clients with the next build. All nine React E2E scenarios still match the reference.
+- The text on primary buttons takes the ink the catalog computes for contrast. Graphite and Gold move by a few shades: near black or white instead of the page background.
+- The SolidJS build plugin exports its catalog loader (`catalogLoader`), which the React plugin reuses with the same offline copy.
+
+### Added
+- React client: Gold light and Dusk light, the catalog's light variants of those themes.
+
 ## [3.33.0] - 2026-12-20
 
 ### Added
