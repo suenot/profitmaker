@@ -21,7 +21,7 @@ import { NoInstrument, WidgetErrorLine } from '../parts';
 import { CLUSTER_SECONDS, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
 import { bookZoneAt, drawBook, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
 import { clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
-import { contractSizeOf, dayStartUs, netSize, quoteOf, sessionPnl, startSize, unrealizedOf } from './pnl';
+import { contractSizeOf, dayStartUs, isInverse, netSize, openPnl, quoteOf, sessionPnl, startSize, unrealizedOf, type SessionPnl } from './pnl';
 
 /** Prints kept for the clusters, ticks and tape: an hour (60 one-minute clusters), at most this many. */
 const PRINT_WINDOW_US = 3_600_000_000;
@@ -89,16 +89,15 @@ export default function Scalper(props: WidgetEnv) {
     return t ? (positionsH()?.positions()?.positions ?? []).filter((p) => p.symbol === t.symbol && p.contracts > 0) : [];
   });
   const position = () => positions()[0] ?? null;
-  const unrealized = () => positions().reduce((sum, p) => sum + unrealizedOf(p), 0);
-  const pnl = createMemo(() => {
-    const t = target();
-    const fills = fillsH()?.myTrades()?.trades;
-    if (!t || !fills) return null;
-    const since = today();
-    const mine = fills.filter((f) => f.symbol === t.symbol);
-    const start = t.market === 'spot' ? 0 : startSize(netSize(positions(), t.symbol), mine, since);
-    return sessionPnl(mine, { sinceUs: since, quote: quoteOf(t.symbol), startSize: start, contractSize: contractSizeOf(mine) });
-  });
+  /** The exchange's open P&L of the position (all of it, also what is older than today); null when it does not say. */
+  const unrealized = () => {
+    let sum: number | null = null;
+    for (const p of positions()) {
+      const u = unrealizedOf(p);
+      if (u !== null) sum = (sum ?? 0) + u;
+    }
+    return sum;
+  };
 
   // ---- axis and data -----------------------------------------------------------
 
@@ -138,6 +137,41 @@ export default function Scalper(props: WidgetEnv) {
     for (let i = Math.max(0, l.length - 200); i < l.length; i++) d = Math.max(d, decimalsOf(l[i]!.price, 8));
     return d;
   });
+
+  // The size before today does not change during the day: it is read once,
+  // when the position and the fills are both in, so a position read that
+  // runs ahead of the fills read cannot shift it.
+  let start: { key: string; size: number } | null = null;
+  const pnl = createMemo((): (SessionPnl & { openNow: number; total: number }) | { unavailable: string } | null => {
+    const t = target();
+    const fills = fillsH()?.myTrades()?.trades;
+    if (!t || !fills) return null;
+    if (isInverse(t.symbol)) return { unavailable: `not counted for inverse contracts (settled in ${quoteOf(t.symbol)})` };
+    const since = today();
+    const mine = fills.filter((f) => f.symbol === t.symbol);
+    const unit = t.market === 'spot' ? 1 : (contractSizeOf(mine) ?? position()?.contract_size ?? (mine.length ? null : 1));
+    if (unit === null) return { unavailable: 'the contract size is not known' };
+    const key = [t.account_id, t.symbol, since].join('|');
+    if (start?.key !== key) {
+      if (t.market === 'spot') start = { key, size: 0 };
+      else {
+        if (!positionsH()?.positions()) return null;
+        start = { key, size: startSize(netSize(positions(), t.symbol), mine, since) };
+      }
+    }
+    const s = sessionPnl(mine, { sinceUs: since, quote: quoteOf(t.symbol), startSize: start.size, contractSize: unit });
+    const last = lastPrint()?.price;
+    const openNow = last === undefined ? 0 : openPnl(s.open, last, unit);
+    return { ...s, openNow, total: s.realized - s.fees + openNow };
+  });
+  const pnlValue = () => {
+    const r = pnl();
+    return r && 'total' in r ? r : null;
+  };
+  const pnlUnavailable = () => {
+    const r = pnl();
+    return r && 'unavailable' in r ? r.unavailable : null;
+  };
 
   const [layout, setLayout] = createSignal<PaneLayout>(() => cfg().layout);
   const shown = (id: PaneId) => layout().visible[id];
@@ -589,7 +623,9 @@ export default function Scalper(props: WidgetEnv) {
                               {p().side} {formatSize(p().contracts)}
                             </span>
                             <span class="text-terminal-muted">entry {p().entry_price !== null ? p().entry_price!.toFixed(Math.max(printDecimals(), decimalsOf(p().entry_price!, 8))) : '—'}</span>
-                            <Money label="open" value={unrealized()} />
+                            <Show when={unrealized() !== null} fallback={<span class="text-terminal-muted">open —</span>}>
+                              <Money label="open" value={unrealized()!} />
+                            </Show>
                             <button
                               type="button"
                               tabindex={-1}
@@ -607,12 +643,17 @@ export default function Scalper(props: WidgetEnv) {
                 </Show>
                 <Show when={cfg().bottom.pnl}>
                   <Section title="P&L today">
-                    <Show when={pnl()} fallback={<span class="text-terminal-muted">{target() ? 'Reading your fills...' : 'Pick an account to see your P&L'}</span>}>
+                    <Show
+                      when={pnlValue()}
+                      fallback={
+                        <span class="text-terminal-muted">{pnlUnavailable() ? `P&L ${pnlUnavailable()}` : target() ? 'Reading your fills...' : 'Pick an account to see your P&L'}</span>
+                      }
+                    >
                       {(s) => (
                         <div class="flex flex-wrap items-baseline gap-x-2" data-pm-pnl="">
-                          <Money value={s().realized + unrealized() - s().fees} strong />
+                          <Money value={s().total} strong />
                           <Money label="realized" value={s().realized} />
-                          <Money label="open" value={unrealized()} />
+                          <Money label="open" value={s().openNow} />
                           <span class="text-terminal-muted">fees {s().fees.toFixed(2)}</span>
                           <span class="text-terminal-muted">
                             {s().fills} fills · {s().closes ? `${Math.round((s().wins / s().closes) * 100)}% won` : 'no closes'}
@@ -620,9 +661,9 @@ export default function Scalper(props: WidgetEnv) {
                           <Show when={s().otherFees.length}>
                             <span class="text-amber-400" title="Fees paid in these currencies are not in the total">+ fees in {s().otherFees.join(', ')}</span>
                           </Show>
-                          <Show when={s().carried}>
-                            <span class="text-amber-400" title="These fills closed a position opened before today, whose entry is not known here">
-                              {s().carried} fills closed an older position
+                          <Show when={s().carried || s().carriedSize}>
+                            <span class="text-amber-400" title="A position opened before today has no entry here: its fills and its open P&L are not in today's total">
+                              older position not counted{s().carried ? ` (${s().carried} fills)` : ''}
                             </span>
                           </Show>
                         </div>
@@ -722,8 +763,9 @@ function PaneCanvas<T>(props: {
   createEffect(
     () => ({ frame: props.frame(), size: size(), theme: themeVersion() }),
     (d) => {
-      const ctx = canvas?.getContext('2d');
-      if (!canvas || !host || !ctx || d.size.width === 0 || d.size.height === 0) return;
+      if (!canvas || !host || d.size.width === 0 || d.size.height === 0) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
       if (colors?.theme !== d.theme) colors = { theme: d.theme, value: readScalperColors(host) };
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.round(d.size.width * dpr);

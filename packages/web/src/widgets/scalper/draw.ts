@@ -94,7 +94,9 @@ function priceScale(ctx: CanvasRenderingContext2D, view: AxisView, w: number, h:
 export type BookZone = 'myBid' | 'bid' | 'ask' | 'myAsk';
 
 /** Columns of the book pane: own buy sizes (`my` px wide), bids, prices, asks, own sell sizes. */
-export function bookColumns(width: number, my: number) {
+export function bookColumns(width: number, ownWidth: number) {
+  // The own-size columns give way on a narrow pane, so both sides stay clickable.
+  const my = Math.min(ownWidth, Math.floor(width / 4));
   const price = Math.round(Math.min(96, Math.max(56, width * 0.24)));
   const mid = width / 2;
   return { my, bidL: my, bidR: mid - price / 2, mid, askL: mid + price / 2, askR: width - my };

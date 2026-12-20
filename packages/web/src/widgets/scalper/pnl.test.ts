@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MyTrade, Position } from '@profitmaker/types/contract';
-import { contractSizeOf, dayStartUs, netSize, quoteOf, sessionPnl, startSize, unrealizedOf } from './pnl';
+import { contractSizeOf, dayStartUs, isInverse, netSize, openPnl, quoteOf, sessionPnl, startSize, unrealizedOf } from './pnl';
 
 const fill = (ts_us: number, side: 'buy' | 'sell', amount: number, price: number, fee?: { currency: string; cost: number }, cost?: number): MyTrade =>
   ({ id: `f${ts_us}`, symbol: 'BTC/USDT', side, amount, price, ts_us, fee: fee ?? null, cost: cost ?? amount * price }) as MyTrade;
@@ -41,11 +41,23 @@ describe('session P&L', () => {
     expect(sessionPnl(fills, { sinceUs: 10 }).realized).toBeCloseTo(-10);
   });
 
+  it("closes what the day opened before the older position, and keeps what is open", () => {
+    // Long 1 from yesterday; today buy 1 at 100, sell 2 at 110, buy 0.5 at 105.
+    const s = sessionPnl([fill(1, 'buy', 1, 100), fill(2, 'sell', 2, 110), fill(3, 'buy', 0.5, 105)], { sinceUs: 0, startSize: 1 });
+    expect(s.realized).toBeCloseTo(10);
+    expect(s).toMatchObject({ closes: 1, carried: 1, carriedSize: 0, open: { size: 0.5, entry: 105 } });
+    expect(openPnl(s.open, 107)).toBeCloseTo(1);
+    // A sell beyond both opens a short at its price.
+    expect(sessionPnl([fill(1, 'sell', 3, 90)], { sinceUs: 0, startSize: 1 })).toMatchObject({ carried: 1, carriedSize: 0, open: { size: -2, entry: 90 } });
+  });
+
   it('scales by the contract size', () => {
     const fills = [fill(1, 'buy', 10, 100, undefined, 100), fill(2, 'sell', 10, 110, undefined, 110)];
     expect(contractSizeOf(fills)).toBe(0.1);
     expect(sessionPnl(fills, { sinceUs: 0, contractSize: 0.1 }).realized).toBeCloseTo(10);
     expect(contractSizeOf([fill(1, 'buy', 2, 50)])).toBe(1);
+    // No fill says its cost: the size is not known, not 1.
+    expect(contractSizeOf([{ ...fill(1, 'buy', 2, 50), cost: null }])).toBeNull();
   });
 });
 
@@ -55,16 +67,26 @@ describe('P&L helpers', () => {
     expect(dayStartUs(noon, 'utc')).toBe(Date.UTC(2026, 11, 20) * 1000);
     expect(dayStartUs(noon, 'utc+3')).toBe((Date.UTC(2026, 11, 20) - 3 * 3_600_000) * 1000);
     expect(dayStartUs(Date.UTC(2026, 11, 20, 23, 0), 'utc+3')).toBe((Date.UTC(2026, 11, 21) - 3 * 3_600_000) * 1000);
+    // The browser's zone: its calendar midnight, whatever the offset now.
+    const local = new Date(noon);
+    local.setHours(0, 0, 0, 0);
+    expect(dayStartUs(noon, 'local')).toBe(local.getTime() * 1000);
   });
 
   it('reads the quote, the net size and the open P&L', () => {
     expect(quoteOf('BTC/USDT')).toBe('USDT');
     expect(quoteOf('BTC/USD:BTC')).toBe('BTC');
+    expect(quoteOf('BTC/USDT:USDT-261226')).toBe('USDT');
+    expect(isInverse('BTC/USD:BTC')).toBe(true);
+    expect(isInverse('BTC/USDT:USDT')).toBe(false);
+    expect(isInverse('BTC/USDT')).toBe(false);
     const p = (side: 'long' | 'short', contracts: number, extra: Partial<Position> = {}) =>
       ({ symbol: 'BTC/USDT:USDT', side, contracts, unrealized_pnl: null, mark_price: null, entry_price: null, contract_size: null, ...extra }) as Position;
     expect(netSize([p('long', 2), p('short', 0.5)], 'BTC/USDT:USDT')).toBe(1.5);
     expect(unrealizedOf(p('long', 2, { unrealized_pnl: 7 }))).toBe(7);
     expect(unrealizedOf(p('short', 2, { mark_price: 90, entry_price: 100 }))).toBe(20);
-    expect(unrealizedOf(null)).toBe(0);
+    expect(unrealizedOf(null)).toBeNull();
+    expect(unrealizedOf(p('long', 1))).toBeNull();
+    expect(unrealizedOf({ ...p('long', 1, { mark_price: 2, entry_price: 1 }), symbol: 'BTC/USD:BTC' })).toBeNull();
   });
 });

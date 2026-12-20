@@ -536,7 +536,8 @@ export function createDataClient(opts: DataClientOptions) {
         }
         a.set.error(null);
         a.set.status('polling');
-        a.set.version((v) => v + 1);
+        // A full page of fills is shown with the pages that follow it at once, never a day in part.
+        if (!more) a.set.version((v) => v + 1);
       } catch (err) {
         if (t !== ticket) return;
         a.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });

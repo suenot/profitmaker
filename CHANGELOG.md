@@ -14,7 +14,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Changed
 - The DOM Ladder and the Scalper share one price grid with its wheel (`dom/grid.ts`) and one set of trade actions (`dom/actions.ts`).
-- SolidJS client: the digit keys 1 to 5 are reserved for the Scalper's panes and cannot be bound as trading keys. The React client reserved Ctrl or Cmd with a digit, which browsers keep for switching tabs.
+- SolidJS client: the digit keys 1 to 5 are reserved for the Scalper's panes and cannot be bound as trading keys. The React client reserved Ctrl or Cmd with a digit, which browsers keep for switching tabs. A saved trading key that is now reserved is dropped when the bindings load, so the editor shows that action without a key instead of a key that would toggle a pane.
 
 ### Fixed
 - Scalper, against the React client (parity fixes 47 to 58):
@@ -31,9 +31,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
     - It counts fees in the quote currency and names fees paid in other currencies.
     - It no longer realizes against a position that does not exist, when a fill closes a position opened before the day.
     - It applies the contract size.
-    - It reads every fill of the day.
+    - It reads every fill of the day, and shows them only once all pages are in.
+    - Today's total counts what the day opened and closed, plus what it opened and still holds, valued at the last print. The exchange's open P&L of an older position is shown in the Position section and kept out of the total.
+    - A fill against a position closes what the day opened first, then the older position.
+    - The size before the day is read once, so a position read that runs ahead of the fills read cannot shift it.
+    - Inverse contracts (settled in the base coin) show no P&L. A derivative whose contract size no fill reports shows none either: the size is not assumed to be one.
+    - The settlement currency of a dated future drops its expiry suffix (USDT of BTC/USDT:USDT-261226).
+    - With the browser's time zone, the day starts at its calendar midnight, also on a daylight-saving day.
   - Tick candles no longer shift by one print on every trade, and the tape lists prints.
   - Order entry appears once, in the toolbar.
+  - On a narrow book pane, the own-size columns shrink, so both sides stay clickable.
+- DOM Ladder and Scalper: a recenter key other than Shift alone no longer also triggers the browser's action. Ctrl+1, for example, also switched tabs.
 
 ## [3.34.0] - 2026-12-20
 

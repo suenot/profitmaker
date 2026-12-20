@@ -122,16 +122,40 @@ describe('Scalper body', () => {
     const fill = (n: number, side: 'buy' | 'sell', price: number): MyTrade =>
       ({ id: `f${n}`, symbol: 'BTC/USDT:USDT', side, amount: 1, price, cost: price, ts_us: midnight + n, fee: { currency: 'USDT', cost: 0.5 } }) as MyTrade;
     const position = { symbol: 'BTC/USDT:USDT', side: 'long', contracts: 1, entry_price: 100, unrealized_pnl: 3, mark_price: 103, contract_size: 1 } as Position;
-    const { f } = setup({ market: 'futures', positions: [position], fills: [fill(1, 'buy', 90), fill(2, 'sell', 100), fill(3, 'buy', 100)] });
+    const trades = [{ id: 'p', ts_us: midnight + 10, price: 103, amount: 1, side: 'buy' }] as Trade[];
+    const { f } = setup({ market: 'futures', positions: [position], fills: [fill(1, 'buy', 90), fill(2, 'sell', 100), fill(3, 'buy', 100)], trades });
     await tick();
     expect(f.accountKeys.map((k) => k.type)).toEqual(['orders', 'positions', 'myTrades']);
     expect(f.accountKeys[2]).toMatchObject({ symbol: 'BTC/USDT:USDT', since_us: midnight });
     const pnl = document.querySelector('[data-pm-pnl]')!.textContent!;
-    // Realized +10, open +3, fees 1.5: +11.50.
+    // Realized +10, the long bought today at 100 marked at the last print 103 (+3), fees 1.5: +11.50.
     expect(pnl).toContain('+11.50');
     expect(pnl).toContain('realized +10.00');
+    expect(pnl).toContain('open +3.00');
     expect(pnl).toContain('3 fills');
     expect(document.querySelector('[data-pm-scalper-bottom]')!.textContent).toContain('long 1.00entry 100open +3.00');
+  });
+
+  it('follows layout changes made in the settings while it is open', async () => {
+    const f = fakeData();
+    const { env } = envFor('scalper', {}, f.data, { group: { account: 'a1' } });
+    render(() => <Scalper {...env} />);
+    f.setBook(book);
+    flush();
+    expect(document.querySelector('[data-pm-pane="tape"]')).toBeNull();
+    env.setConfig({ layout: { visible: { tape: true } } });
+    flush();
+    expect(document.querySelector('[data-pm-pane="tape"]')).not.toBeNull();
+  });
+
+  it('shows no P&L for an inverse contract', async () => {
+    const f = fakeData();
+    const { env } = envFor('scalper', {}, f.data, { group: { account: 'a1', market: 'futures', trading_pair: 'BTC/USD:BTC' } });
+    render(() => <Scalper {...env} />);
+    f.setMyTrades([{ id: 'x', symbol: 'BTC/USD:BTC', side: 'buy', amount: 1, price: 100, cost: null, ts_us: Date.now() * 1000, fee: null } as MyTrade]);
+    f.setBook(book);
+    flush();
+    expect(document.querySelector('[data-pm-scalper-bottom]')!.textContent).toContain('P&L not counted for inverse contracts (settled in BTC)');
   });
 
   it('lists the prints in the tape, newest first', async () => {
