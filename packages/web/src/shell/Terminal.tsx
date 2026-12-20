@@ -7,6 +7,8 @@ import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
 import { widgetInfo } from '../widgets/catalog';
 import { CollapsedZone } from '../windows/CollapsedZone';
+import { GroupMenu } from '../windows/GroupMenu';
+import { InstrumentPicker } from '../windows/InstrumentPicker';
 import { PendingBody, UnknownWidget } from '../windows/placeholders';
 import { WidgetFrame } from '../windows/WidgetFrame';
 import type { Health } from './health';
@@ -31,6 +33,12 @@ export function Terminal(props: {
   onWidgetSettings?: (widget: Widget) => void;
 }) {
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
+  /** The group menu or instrument picker open next to a widget header. */
+  const [popover, setPopover] = createSignal<{ kind: 'group' | 'instrument'; widgetId: string; anchor: DOMRect } | null>(null);
+  const popoverWidget = (kind: 'group' | 'instrument') => {
+    const p = popover();
+    return p && p.kind === kind ? props.workspace.widget(p.widgetId) : undefined;
+  };
   let main: HTMLElement | undefined;
   const all = () => props.workspace.active()?.widgets ?? [];
   const visible = () => all().filter((w) => w.is_visible);
@@ -51,7 +59,17 @@ export function Terminal(props: {
       <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0" style={{ height: 'calc(100vh - 86px)' }}>
         <For each={visible()}>
           {(w) => (
-            <WidgetFrame widget={w} siblings={all} groups={props.groups} bus={props.bus} area={() => main} onSettings={props.onWidgetSettings} pending={widgetInfo(w.type) !== undefined}>
+            <WidgetFrame
+              widget={w}
+              siblings={all}
+              groups={props.groups}
+              bus={props.bus}
+              area={() => main}
+              onSettings={props.onWidgetSettings}
+              onGroupMenu={(widget, anchor) => setPopover({ kind: 'group', widgetId: widget.id, anchor })}
+              onInstrumentMenu={(widget, anchor) => setPopover({ kind: 'instrument', widgetId: widget.id, anchor })}
+              pending={widgetInfo(w.type) !== undefined}
+            >
               <Show when={widgetInfo(w.type)} fallback={<UnknownWidget type={w.type} onRemove={() => void props.bus.widgets.remove(w.id)} />}>
                 {(info) => <PendingBody info={info()} />}
               </Show>
@@ -60,6 +78,12 @@ export function Terminal(props: {
         </For>
       </main>
       <CollapsedZone widgets={all} bus={props.bus} />
+      <Show when={popoverWidget('group')}>
+        {(w) => <GroupMenu widget={w()} anchor={popover()!.anchor} groups={props.groups} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
+      </Show>
+      <Show when={popoverWidget('instrument')}>
+        {(w) => <InstrumentPicker widget={w()} group={props.groups.get(w().group_id)} anchor={popover()!.anchor} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
+      </Show>
       <Show when={menuAt()}>
         {(at) => <WidgetMenu x={at().x} y={at().y} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} />}
       </Show>

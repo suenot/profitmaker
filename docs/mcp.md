@@ -98,6 +98,7 @@ down. Agents can branch on the code.
 | `market_trades` | `market trades` | read | `exchange`, market?, `symbol`, provider?, since_us?, limit? | Get recent public trades of a symbol, oldest first. |
 | `market_candles` | `market candles` | read | `exchange`, market?, `symbol`, provider?, timeframe?, since_us?, limit? | Get OHLCV candles of a symbol, oldest first; the last one may still be open. |
 | `market_futures_stats` | `market futures-stats` | read | `exchange`, market?, `symbol`, provider? | Get mark and index price, funding and open interest of the derivatives market behind a pair (a spot pair resolves to its perpetual). |
+| `accounts_list` | `accounts list` | read | — | List the caller's central exchange accounts (own and shared): id, exchange, name, read-only, access. Never key material. Empty without an SSO sign-in. Use an id as account_id of the account.* commands and as a group's account. |
 | `account_balances` | `account balances` | read | `account_id`, `exchange`, market?, provider?, wallet? | Get the balances of a central exchange account. Needs an SSO sign-in. |
 | `account_orders` | `account orders` | read | `account_id`, `exchange`, market?, provider?, symbol?, status?, since_us?, limit? | Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in. |
 | `account_positions` | `account positions` | read | `account_id`, `exchange`, market?, provider?, symbols? | Get the open derivatives positions of a central exchange account. Needs an SSO sign-in. |
@@ -116,7 +117,7 @@ down. Agents can branch on the code.
 | `ui_bring_widget_to_front` | `ui bring-widget-to-front` | write, page | `dashboard_id`, `widget_id` | Raise a widget above the others in the open page. Needs a connected page. |
 | `ui_set_widget_settings` | `ui set-widget-settings` | write, page | `widget_id`, `widget_type`, `settings` | Apply settings to a widget in the open page, e.g. { timeframe: '5m' } for a chart. Takes effect at once with no undo: ask the user before changing a widget they work in. Needs a connected page. |
 
-_45 tools._
+_46 tools._
 
 <!-- tools:end -->
 
@@ -138,7 +139,7 @@ snake_case (`dashboardId` is `dashboard_id`).
 | `ui_get_ui_state` | `ui_get_state` |
 
 New in 2.x: `groups_delete`, `market_symbols`, `market_info`,
-`market_futures_stats`, `account_balances`, `account_orders`,
+`market_futures_stats`, `accounts_list`, `account_balances`, `account_orders`,
 `account_positions`, `account_my_trades` and `runtime_info`.
 
 ## Worked scenario: "create a scalping dashboard for BTC/USDT on bybit"

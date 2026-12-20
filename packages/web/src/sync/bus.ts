@@ -4,6 +4,7 @@ import type {
   CommandName,
   CommandOutput,
   Dashboard,
+  ExchangeAccount,
   DashboardWithWidgets,
   Group,
   StateChangedEvent,
@@ -65,6 +66,8 @@ export function createBus(deps: BusDeps) {
   let hydrating: Promise<void> | null = null;
   /** True once the first load from the server ended, with the server's state or (on failure) the saved copy. */
   const [synced, setSynced] = createSignal(false);
+  /** The user's central exchange accounts (names for group menus and pickers); loaded with the state. */
+  const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>([]);
   let buffered: StateChangedEvent[] = [];
   const chains = new Map<string, Promise<unknown>>();
   /** Optimistic id -> the server's id, once its create is answered. */
@@ -219,6 +222,9 @@ export function createBus(deps: BusDeps) {
     buffered = [];
     hydrating = load()
       .then(() => {
+        void exec('accounts.list', {})
+          .then((r) => setAccounts(r.accounts))
+          .catch((err: unknown) => console.warn('[bus] could not load the exchange accounts', err));
         const replay = buffered;
         buffered = [];
         hydrating = null;
@@ -566,6 +572,9 @@ export function createBus(deps: BusDeps) {
     ...api,
     hydrate,
     synced,
+    accounts,
+    /** A read command of the catalog (market lists, account data), over the stream when it is open, else HTTP. */
+    query: <N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandOutput<N>> => exec(name, input),
     /** The answer to ui.getState, for tests and the agent column. */
     uiState,
     start() {
