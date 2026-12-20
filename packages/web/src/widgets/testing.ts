@@ -1,6 +1,6 @@
 // Test helpers for widget bodies: a DataClient that serves set data, and a WidgetEnv around one widget.
 import { createSignal } from 'solid-js';
-import type { BookLevel, Candle, Group, MyTrade, Order, Position, Trade, Widget } from '@profitmaker/types/contract';
+import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Ticker, Trade, Widget } from '@profitmaker/types/contract';
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
@@ -23,6 +23,8 @@ export function fakeData() {
   // Null until a test sets them, like an account entry before its first read.
   let positions: Position[] | null = null;
   let myTrades: MyTrade[] | null = null;
+  let ticker: Ticker | null = null;
+  let balances: Balances | null = null;
   // Positions read now, fills read after them: a coherent pair unless a test says otherwise.
   const now = Date.now() * 1000;
   let spans: Partial<Record<AccountKey['type'], { sent: number; read: number }>> = { positions: { sent: now, read: now + 1000 }, myTrades: { sent: now + 10_000_000, read: now + 10_001_000 } };
@@ -42,7 +44,7 @@ export function fakeData() {
         transport: () => 'push',
         isFallback: () => false,
         error: () => null,
-        ticker: () => null,
+        ticker: () => (version(), ticker),
         book: () => (version(), book ? { ...book, ts_us: 1, ts_precision: 'ms' } : null),
         bookRaw: () => book ?? { bids: [], asks: [] },
         trades: () => (version(), trades),
@@ -63,7 +65,7 @@ export function fakeData() {
         version,
         status: () => 'polling',
         error: () => null,
-        balances: () => null,
+        balances: () => (version(), balances),
         orders: () => (version(), { account_id: k.account_id, orders }),
         positions: () => (version(), positions && { account_id: k.account_id, positions }),
         myTrades: () => (version(), myTrades && { account_id: k.account_id, trades: myTrades }),
@@ -94,6 +96,14 @@ export function fakeData() {
     },
     setReadSpans(s: Partial<Record<AccountKey['type'], { sent: number; read: number }>>) {
       spans = { ...spans, ...s };
+      setVersion((v) => v + 1);
+    },
+    setTicker(t: Partial<Ticker> | null) {
+      ticker = t ? ({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', ts_us: now, ts_precision: 'ms', bid: null, ask: null, last: null, ...t } as Ticker) : null;
+      setVersion((v) => v + 1);
+    },
+    setBalances(list: { currency: string; free: number | null }[] | null) {
+      balances = list ? ({ account_id: 'a1', exchange: 'binance', wallet: null, ts_us: now, ts_precision: 'ms', balances: list.map((b) => ({ ...b, used: 0, total: b.free })) } as Balances) : null;
       setVersion((v) => v + 1);
     },
     setBook(b: { bids: BookLevel[]; asks: BookLevel[] }) {

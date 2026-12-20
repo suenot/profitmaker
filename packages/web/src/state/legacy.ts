@@ -1,6 +1,7 @@
 import type { Deal } from '@profitmaker/types';
 import type { DashboardWithWidgets, Group } from '@profitmaker/types/contract';
 import { usFromLegacyTime } from '../lib/time';
+import { legacyOrderFormConfig } from '../widgets/orderform/config';
 import { isTzValue } from '../lib/tz';
 import type { DocHost } from '../persist/host';
 import type { Stores } from './stores';
@@ -33,6 +34,7 @@ export const LEGACY_KEYS = {
   hotkeys: 'profitmaker-hotkeys',
   notifications: 'notification-store',
   chartIndicators: 'chart-indicators-store',
+  orderForm: 'order-form-widget-store',
   tz: 'tz',
   timeUnit: 'profitmaker.timeUnit',
   appearance: 'appearance.v2',
@@ -87,8 +89,41 @@ export function legacyChartIndicators(state: Row | undefined): Map<string, strin
   return out;
 }
 
-/** A React dashboard (camelCase, ISO times) in contract shape; a chart gets its indicators from `chartIndicators`. */
-export function legacyDashboard(v: unknown, chartIndicators: ReadonlyMap<string, string[]> = new Map()): { dashboard?: DashboardWithWidgets; dropped: number } {
+/**
+ * The settings each React Place Order kept (`order-form-widget-store`, a
+ * zustand map of widget id to { settings }): widget id to a config patch.
+ */
+export function legacyOrderForms(state: Row | undefined): Map<string, Row> {
+  const out = new Map<string, Row>();
+  const list = state?.widgets;
+  if (!Array.isArray(list)) return out;
+  for (const pair of list) {
+    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    const [id, entry] = pair as [unknown, unknown];
+    if (typeof id !== 'string' || !isRow(entry)) continue;
+    const patch = legacyOrderFormConfig(entry.settings);
+    if (Object.keys(patch).length > 0) out.set(id, patch);
+  }
+  return out;
+}
+
+/** Settings the React client kept beside the dashboards, per widget id. */
+export interface LegacyWidgetSettings {
+  chartIndicators?: ReadonlyMap<string, string[]>;
+  orderForms?: ReadonlyMap<string, Row>;
+}
+
+/** A widget's config with the settings the React client kept for it elsewhere. */
+function legacyConfig(w: Row, extra: LegacyWidgetSettings): unknown {
+  const id = typeof w.id === 'string' ? w.id : '';
+  const base = isRow(w.config) ? w.config : {};
+  if (w.type === 'chart' && extra.chartIndicators?.has(id)) return { ...base, indicators: extra.chartIndicators.get(id) };
+  if (w.type === 'orderForm' && extra.orderForms?.has(id)) return { ...base, ...extra.orderForms.get(id) };
+  return w.config;
+}
+
+/** A React dashboard (camelCase, ISO times) in contract shape, with the settings the React client kept per widget. */
+export function legacyDashboard(v: unknown, extra: LegacyWidgetSettings = {}): { dashboard?: DashboardWithWidgets; dropped: number } {
   if (!isRow(v)) return { dropped: 1 };
   const widgets = Array.isArray(v.widgets) ? v.widgets : [];
   const mapped = widgets.map((w) =>
@@ -100,9 +135,7 @@ export function legacyDashboard(v: unknown, chartIndicators: ReadonlyMap<string,
           user_title: str(w.userTitle),
           position: w.position,
           pre_collapse_position: w.preCollapsePosition,
-          config: w.type === 'chart' && typeof w.id === 'string' && chartIndicators.has(w.id)
-            ? { ...(isRow(w.config) ? w.config : {}), indicators: chartIndicators.get(w.id) }
-            : w.config,
+          config: legacyConfig(w, extra),
           group_id: str(w.groupId),
           show_group_selector: w.showGroupSelector,
           is_visible: w.isVisible,
@@ -155,15 +188,17 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
   if (dash) {
     const list = Array.isArray(dash.state.dashboards) ? dash.state.dashboards : [];
     const indicators = legacyChartIndicators(readPersisted(storage, LEGACY_KEYS.chartIndicators)?.state);
+    const orderForms = legacyOrderForms(readPersisted(storage, LEGACY_KEYS.orderForm)?.state);
     const dashboards: DashboardWithWidgets[] = [];
     for (const d of list) {
-      const r = legacyDashboard(d, indicators);
+      const r = legacyDashboard(d, { chartIndicators: indicators, orderForms });
       report.dropped += r.dropped;
       if (r.dashboard) dashboards.push(r.dashboard);
     }
     stores.workspace.doc.replace({ dashboards, active_dashboard_id: pickActive(dashboards, str(dash.state.activeDashboardId)) });
     report.moved.push(LEGACY_KEYS.dashboards);
     if (indicators.size > 0) report.moved.push(LEGACY_KEYS.chartIndicators);
+    if (orderForms.size > 0) report.moved.push(LEGACY_KEYS.orderForm);
   }
 
   const groups = fresh('groups') ? readPersisted(storage, LEGACY_KEYS.groups) : undefined;
