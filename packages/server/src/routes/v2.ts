@@ -40,6 +40,12 @@ const ordersQuery = accountQuery.extend({
 });
 const positionsQuery = accountQuery.extend({ symbols: z.string().max(4096).optional() });
 const myTradesQuery = accountQuery.extend({ symbol: symbolSchema.optional(), since_us: sinceParam, limit: limitParam });
+const ledgerQuery = accountQuery.extend({
+  wallet: z.string().min(1).max(32).optional(),
+  currency: z.string().min(1).max(32).optional(),
+  since_us: sinceParam,
+  limit: limitParam,
+});
 
 export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const parsed = schema.safeParse(input);
@@ -87,4 +93,5 @@ export const v2Routes = new Elysia({ prefix: '/api/v2' })
   )
   .get('/account/my-trades', ({ query, request, set }) =>
     respond(set, () => accountQueries.myTrades(request, parseInput(myTradesQuery, query))),
-  );
+  )
+  .get('/account/ledger', ({ query, request, set }) => respond(set, () => accountQueries.ledger(request, parseInput(ledgerQuery, query))));

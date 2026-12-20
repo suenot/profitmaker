@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.4.0",
+  "contract_version": "1.5.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3915,8 +3915,10 @@
             "minLength": 1
           },
           "wallet": {
+            "description": "Wallet to read as the exchange names it (spot, funding, future, swap...); by default the wallet of the market.",
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 32
           }
         },
         "required": [
@@ -4821,6 +4823,249 @@
       }
     },
     {
+      "name": "account.ledger",
+      "title": "Ledger",
+      "description": "Get the balance movements of a central exchange account (deposits, withdrawals, transfers, trades, fees), oldest first. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wallet": {
+            "description": "Wallet to read as the exchange names it (spot, funding, future...); by default the wallet of the market.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "currency": {
+            "description": "One currency only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "since_us": {
+            "description": "Start time, µs since the epoch.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Ledger",
+        "$defs": {
+          "Ledger": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LedgerEntry"
+                },
+                "description": "Movements, oldest first."
+              }
+            },
+            "required": [
+              "account_id",
+              "exchange",
+              "entries"
+            ],
+            "additionalProperties": false,
+            "description": "Balance movements of one account: deposits, withdrawals, transfers, trades, fees."
+          },
+          "LedgerEntry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "description": "Kind of movement as the exchange names it: deposit, withdrawal, transfer, trade, fee, rebate, funding..."
+              },
+              "direction": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LedgerDirection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "in: credited, out: debited; null when the exchange did not say."
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Size of the movement; direction gives its sign."
+              },
+              "balance_after": {
+                "description": "Balance of the currency after the movement, when the exchange reports it.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "description": "ok, pending, canceled... as the exchange reports it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference_id": {
+                "description": "Id of the order, trade or transfer behind the movement.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "wallet": {
+                "description": "Wallet the movement belongs to, as the exchange names it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "direction",
+              "currency",
+              "amount",
+              "balance_after",
+              "fee",
+              "status",
+              "reference_id",
+              "wallet",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false,
+            "description": "One balance movement of an account."
+          },
+          "LedgerDirection": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
       "name": "orders.place",
       "title": "Place an order",
       "description": "Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price.",
@@ -4884,6 +5129,15 @@
           "post_only": {
             "description": "Rest on the book or be canceled, never take (limit orders).",
             "type": "boolean"
+          },
+          "time_in_force": {
+            "description": "GTC: rest until canceled (the default); IOC: fill what can be filled at once, cancel the rest; FOK: fill all at once or cancel. Limit orders.",
+            "type": "string",
+            "enum": [
+              "GTC",
+              "IOC",
+              "FOK"
+            ]
           },
           "client_order_id": {
             "type": "string",
@@ -5840,7 +6094,8 @@
               "balances",
               "orders",
               "positions",
-              "my_trades"
+              "my_trades",
+              "ledger"
             ],
             "description": "Any data type of the contract: market data or account data."
           },

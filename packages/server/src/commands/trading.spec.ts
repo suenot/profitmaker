@@ -65,6 +65,12 @@ describe('trading commands', () => {
     expect((open.value as { orders: unknown[] }).orders).toEqual([]);
   });
 
+  it('sends the time in force with the order', async () => {
+    const placed = (await runCommand('orders.place', { ...order, account_id: 'paper-3', time_in_force: 'GTC' }, as('sso'))).value as { time_in_force: string | null };
+    expect(placed.time_in_force).toBe('GTC');
+    await expect(runCommand('orders.place', { ...order, time_in_force: 'DAY' }, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+  });
+
   it('refuses an account that can only read, and a limit order without a price', async () => {
     await expect(runCommand('orders.place', { ...order, account_id: 'read-only' }, as('sso'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN' } });
     const { price: _price, ...noPrice } = order;

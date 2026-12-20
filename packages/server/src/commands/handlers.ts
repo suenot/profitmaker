@@ -211,6 +211,7 @@ export const handlers: CommandHandlers = {
   'account.orders': (ctx, i) => accountQueries.orders(ctx.request, i),
   'account.positions': (ctx, i) => accountQueries.positions(ctx.request, i),
   'account.myTrades': (ctx, i) => accountQueries.myTrades(ctx.request, i),
+  'account.ledger': (ctx, i) => accountQueries.ledger(ctx.request, i),
   'orders.place': (ctx, i) => tradeQueries.place(ctx.request, i),
   'orders.cancel': (ctx, i) => tradeQueries.cancel(ctx.request, i),
   'orders.cancelAll': (ctx, i) => tradeQueries.cancelAll(ctx.request, i),

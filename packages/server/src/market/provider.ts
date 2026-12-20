@@ -5,6 +5,7 @@ import type {
   FuturesStats,
   Market,
   MarketInfo,
+  Ledger,
   MyTrades,
   Order,
   OrderBook,
@@ -75,6 +76,7 @@ export interface OrderRequest {
   price?: number;
   reduce_only?: boolean;
   post_only?: boolean;
+  time_in_force?: 'GTC' | 'IOC' | 'FOK';
   client_order_id?: string;
 }
 
@@ -83,6 +85,8 @@ export interface AccountApi {
   orders(req: AccountRequest & { symbol?: string; status: 'open' | 'all'; since_us?: TsUs; limit?: number }): Promise<Orders>;
   positions(req: AccountRequest & { symbols?: string[] }): Promise<Positions>;
   myTrades(req: AccountRequest & { symbol?: string; since_us?: TsUs; limit?: number }): Promise<MyTrades>;
+  /** Balance movements; absent for providers that do not read a ledger. */
+  ledger?(req: AccountRequest & { wallet?: string; currency?: string; since_us?: TsUs; limit?: number }): Promise<Ledger>;
   /** Places an order; absent for providers that only read accounts. */
   placeOrder?(req: AccountRequest & { order: OrderRequest }): Promise<Order>;
   /** Cancels an order; the order as the exchange reports it after, or null when it did not say. */

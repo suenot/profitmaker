@@ -41,10 +41,11 @@ Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures
 | `GET /api/v2/market/candles` | `Candles`, oldest first | `timeframe` (`1m` default), `since_us`, `limit` |
 | `GET /api/v2/market/futures-stats` | `FuturesStats`; 404 when the pair has no derivatives market | |
 | `GET /api/v2/account/list` | `ExchangeAccounts`: the caller's own and shared central accounts, metadata only; empty without an SSO sign-in | |
-| `GET /api/v2/account/balances` | `Balances` | `account_id`, `wallet` |
+| `GET /api/v2/account/balances` | `Balances` of one wallet: `wallet` as the exchange names it (`spot`, `funding`, `future`, `swap`...), else the wallet of `market` | `account_id`, `wallet` |
 | `GET /api/v2/account/orders` | `Orders` | `account_id`, `symbol`, `status` (`open` or `all`), `since_us`, `limit` |
 | `GET /api/v2/account/positions` | `Positions` | `account_id`, `symbols` (comma-separated) |
 | `GET /api/v2/account/my-trades` | `MyTrades` | `account_id`, `symbol`, `since_us`, `limit` |
+| `GET /api/v2/account/ledger` | `Ledger`: balance movements (deposits, withdrawals, transfers, trades, fees, funding), oldest first; empty when the exchange reports none (contract 1.5.0) | `account_id`, `wallet`, `currency`, `since_us`, `limit` |
 
 Account routes need an SSO sign-in: the server fetches the keys of `account_id` from the central accounts service for the caller, with read access. Keys never reach the browser.
 
@@ -87,7 +88,7 @@ Every action a page, an agent or a script can take is a command of the catalog i
 - `POST /api/v2/commands/:name` runs one: the body is the input, the answer is the output. Errors are the usual `{ error }` with a code; `NO_UI_CLIENT` (503) when a `ui` command finds no open page.
 - On the stream, `{op:"command", id, name, input}` runs one for a signed-in socket and answers `{op:"command:result", id, ok, result | error}`. The `state:changed` events it causes carry the socket's `connection_id` (from `hello`) as `origin`.
 
-State commands run the v1 routes in-process, so their checks and events stay in one place; their answers are contract objects (snake_case, `*_ts_us`). The [MCP server](mcp.md) and the [CLI](cli.md) are built from the same catalog. Every signed-in caller has `read` and `write`. `trade` (`orders.place`, `orders.cancel`, `orders.cancelAll`, contract 1.4.0) goes with an SSO token, the sign-in of a terminal page: an `API_TOKEN` or a local session cannot trade, and the MCP server does not list trade tools (an agent will propose orders for the user to confirm, Phase 7 of the SolidJS port). For an order the server fetches the account keys with trade access, so a read-only account or share is refused (`FORBIDDEN`), and it sends the order to one provider only: an order is never retried on another provider, where a timeout that hid a success would repeat it. `orders.cancelAll` cancels the open orders of a symbol one by one and reports the ones the exchange refused.
+State commands run the v1 routes in-process, so their checks and events stay in one place; their answers are contract objects (snake_case, `*_ts_us`). The [MCP server](mcp.md) and the [CLI](cli.md) are built from the same catalog. Every signed-in caller has `read` and `write`. `trade` (`orders.place`, `orders.cancel`, `orders.cancelAll`, contract 1.4.0; `orders.place` takes a `time_in_force` of `GTC`, `IOC` or `FOK` since 1.5.0) goes with an SSO token, the sign-in of a terminal page: an `API_TOKEN` or a local session cannot trade, and the MCP server does not list trade tools (an agent will propose orders for the user to confirm, Phase 7 of the SolidJS port). For an order the server fetches the account keys with trade access, so a read-only account or share is refused (`FORBIDDEN`), and it sends the order to one provider only: an order is never retried on another provider, where a timeout that hid a success would repeat it. `orders.cancelAll` cancels the open orders of a symbol one by one and reports the ones the exchange refused.
 
 ## Providers
 

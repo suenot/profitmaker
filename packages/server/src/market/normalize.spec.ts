@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { asTsUs } from '@profitmaker/types/contract';
 import {
+  toLedgerEntry,
   inMarket,
   stepOf,
   toBalances,
@@ -133,5 +134,24 @@ describe('account', () => {
   it('own trades keep the order id and maker or taker', () => {
     const t = toMyTrade({ id: 't', order: 'o', symbol: 'BTC/USDT', timestamp: 5, price: 1, amount: 2, side: 'buy', takerOrMaker: 'maker', cost: 2 }, req);
     expect(t).toMatchObject({ id: 't', order_id: 'o', taker_or_maker: 'maker', cost: 2, ts_us: 5000 });
+  });
+});
+
+describe('ledger entries', () => {
+  const now = 1_700_000_000_000_000 as never;
+  it('keeps the amount unsigned with the direction ccxt gives', () => {
+    expect(
+      toLedgerEntry({ id: 7, timestamp: 1_700_000_000_000, direction: 'out', account: 'spot', referenceId: 'o1', type: 'TRADE', currency: 'USDT', amount: 12.5, after: 87.5, status: 'ok', fee: { cost: 0.1, currency: 'USDT' } }, now),
+    ).toEqual({
+      id: '7', type: 'trade', direction: 'out', currency: 'USDT', amount: 12.5, balance_after: 87.5, fee: { currency: 'USDT', cost: 0.1, rate: null },
+      status: 'ok', reference_id: 'o1', wallet: 'spot', ts_us: 1_700_000_000_000_000, ts_precision: 'ms',
+    });
+  });
+
+  it('takes the direction from a signed amount, and makes an id when there is none', () => {
+    const e = toLedgerEntry({ timestamp: 1_700_000_000_000, currency: 'BTC', amount: -0.5, type: 'withdrawal' }, now)!;
+    expect(e).toMatchObject({ direction: 'out', amount: 0.5, status: null, wallet: null, reference_id: null });
+    expect(e.id).toBe('1700000000000000-BTC--0.5');
+    expect(toLedgerEntry({ amount: 1 }, now)).toBeNull();
   });
 });

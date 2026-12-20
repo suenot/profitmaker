@@ -91,7 +91,7 @@ async function accountRequest(request: Request, q: AccountScope, want: 'read' | 
   }
 }
 
-const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 'my_trades', fallback: Market) => ({
+const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 'my_trades' | 'ledger', fallback: Market) => ({
   exchange: q.exchange,
   market: q.market ?? fallback,
   dataType,
@@ -151,6 +151,20 @@ export const accountQueries = {
     );
   },
 
+  async ledger(request: Request, q: AccountScope & { wallet?: string; currency?: string; since_us?: number; limit?: number }) {
+    const req = await accountRequest(request, q);
+    return marketRegistry.call(scope(q, 'ledger', 'spot'), (p) => {
+      if (!p.account?.ledger) throw ContractError.of('NOT_SUPPORTED', `provider ${p.id} reads no ledger`);
+      return p.account.ledger({
+        ...req,
+        ...(q.wallet ? { wallet: q.wallet } : {}),
+        ...(q.currency ? { currency: q.currency } : {}),
+        ...(q.since_us === undefined ? {} : { since_us: asTsUs(q.since_us) }),
+        ...(q.limit === undefined ? {} : { limit: q.limit }),
+      });
+    });
+  },
+
   async myTrades(request: Request, q: AccountScope & { symbol?: string; since_us?: number; limit?: number }) {
     const req = await accountRequest(request, q);
     return marketRegistry.call(scope(q, 'my_trades', 'spot'), (p) =>
@@ -189,6 +203,7 @@ export const tradeQueries = {
       ...(q.type === 'limit' && q.price !== undefined ? { price: q.price } : {}),
       ...(q.reduce_only ? { reduce_only: true } : {}),
       ...(q.post_only ? { post_only: true } : {}),
+      ...(q.time_in_force ? { time_in_force: q.time_in_force } : {}),
       ...(q.client_order_id ? { client_order_id: q.client_order_id } : {}),
     };
     return marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));

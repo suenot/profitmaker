@@ -20,7 +20,7 @@ export const marketDataTypeSchema = z.enum(MARKET_DATA_TYPES).meta({ id: 'Market
 export type MarketDataType = z.infer<typeof marketDataTypeSchema>;
 
 /** Private data of one exchange account. */
-export const ACCOUNT_DATA_TYPES = ['balances', 'orders', 'positions', 'my_trades'] as const;
+export const ACCOUNT_DATA_TYPES = ['balances', 'orders', 'positions', 'my_trades', 'ledger'] as const;
 export const accountDataTypeSchema = z.enum(ACCOUNT_DATA_TYPES).meta({ id: 'AccountDataType' });
 export type AccountDataType = z.infer<typeof accountDataTypeSchema>;
 

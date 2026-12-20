@@ -14,6 +14,7 @@ import {
   toBalances,
   toCandles,
   toFuturesStats,
+  toLedgerEntry,
   toMarketInfo,
   toMyTrade,
   toOrder,
@@ -75,7 +76,7 @@ function capabilitiesOf(factory: ServerProviderFactory): ProviderCapabilities {
       trades: pushed,
       candles: pushed,
       futures_stats: fetched,
-      ...(trading ? { balances: fetched, orders: fetched, positions: fetched, my_trades: fetched } : {}),
+      ...(trading ? { balances: fetched, orders: fetched, positions: fetched, my_trades: fetched, ledger: fetched } : {}),
     },
     trading,
   };
@@ -101,7 +102,9 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
   const account: AccountApi = {
     async balances(req) {
       const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
-      return toBalances((await inst.fetchBalance()) as Record<string, unknown>, req.accountId, req.exchange, req.wallet ?? null, now());
+      // The wallet goes to the exchange as ccxt's `type`; without one the instance reads the wallet of its market.
+      const raw = await inst.fetchBalance(req.wallet ? { type: req.wallet } : undefined);
+      return toBalances(raw as Record<string, unknown>, req.accountId, req.exchange, req.wallet ?? null, now());
     },
     async orders(req) {
       const { trading } = await tradingOf(req);
@@ -137,12 +140,28 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
         .sort((a, b) => a.ts_us - b.ts_us);
       return { account_id: req.accountId, trades };
     },
+    async ledger(req) {
+      const { trading } = await tradingOf(req);
+      const at = now();
+      const raw = await trading.fetchLedger(
+        req.currency,
+        req.since_us === undefined ? undefined : msFromUs(req.since_us),
+        req.limit,
+        req.wallet ? { type: req.wallet } : undefined,
+      );
+      const entries = raw
+        .map((e) => toLedgerEntry(e as Record<string, unknown>, at))
+        .filter((e) => e !== null)
+        .sort((a, b) => a.ts_us - b.ts_us);
+      return { account_id: req.accountId, exchange: req.exchange, entries };
+    },
     async placeOrder(req) {
       const { trading } = await tradingOf(req);
       const o = req.order;
       const params: Record<string, unknown> = {};
       if (o.reduce_only) params.reduceOnly = true;
       if (o.post_only) params.postOnly = true;
+      if (o.time_in_force) params.timeInForce = o.time_in_force;
       if (o.client_order_id) params.clientOrderId = o.client_order_id;
       const raw = await trading.createOrder(o.symbol, o.type, o.side, o.amount, o.type === 'limit' ? o.price : undefined, params);
       const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());

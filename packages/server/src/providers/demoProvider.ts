@@ -308,8 +308,8 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
     async fetchPositions(symbols) {
       return account().positions(symbols).map(toPosition);
     },
-    async fetchLedger(code, since, limit) {
-      const filter: LedgerFilter = { wallet };
+    async fetchLedger(code, since, limit, params = {}) {
+      const filter: LedgerFilter = { wallet: walletParam(params) ?? wallet };
       if (code?.trim()) filter.code = code.trim().toUpperCase();
       if (since !== undefined) filter.sinceUs = usFromMs(since);
       if (limit !== undefined) filter.limit = limit;
@@ -389,9 +389,9 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
     async fetchOHLCV(symbol, timeframe, since, limit) {
       return data.ohlcv(symbol, timeframe, timeQuery(since, limit)).map(toCandle);
     },
-    async fetchBalance() {
+    async fetchBalance(params = {}) {
       const now = data.nowUs();
-      return toBalance(account().balance(wallet, now), now);
+      return toBalance(account().balance(walletParam(params) ?? wallet, now), now);
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
       const markets = data.markets();
@@ -492,6 +492,20 @@ function refuseTriggerOrder(params: Record<string, unknown>): void {
 function textParam(params: Record<string, unknown>, key: string): string | undefined {
   const value = params[key];
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * The wallet a ccxt-style `params.type` names: spot, funding (or fund), or the
+ * derivatives wallet (future, futures, swap, linear). Undefined without one; a
+ * wallet the paper account does not have is refused.
+ */
+function walletParam(params: Record<string, unknown>): WalletId | undefined {
+  const type = textParam(params, 'type')?.toLowerCase();
+  if (!type) return undefined;
+  if (type === 'spot') return 'spot';
+  if (type === 'funding' || type === 'fund') return 'funding';
+  if (type === 'future' || type === 'futures' || type === 'swap' || type === 'linear') return 'future';
+  throw new DemoExchangeError('NotSupported', `the demo paper account has no ${type} wallet`);
 }
 
 /** ccxt callers give `since` in ms; the venue reads µs. */

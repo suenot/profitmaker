@@ -79,7 +79,8 @@ export interface ServerProviderInstance {
   fetchOrderBook(symbol: string, limit?: number): Promise<unknown>;
   fetchTrades(symbol: string, since?: number, limit?: number, options?: FetchTradesOptions): Promise<unknown[]>;
   fetchOHLCV(symbol: string, timeframe: string, since?: number, limit?: number): Promise<unknown[]>;
-  fetchBalance(): Promise<unknown>;
+  /** Balances of the instance's wallet, or of `params.type` (spot, funding, future, swap...) when given. */
+  fetchBalance(params?: Record<string, unknown>): Promise<unknown>;
   /** Capabilities (`has`/symbols/markets/timeframes/fees) for discovery. */
   getCapabilities(): Promise<ExchangeCapabilities>;
   /** Full market metadata for one symbol (limits/precision), or null. */
@@ -144,7 +145,7 @@ export interface ServerProviderTrading {
   fetchOpenOrders(symbol?: string): Promise<unknown[]>;
   fetchPositions(symbols?: string[]): Promise<unknown[]>;
   /** Account balance-movement history (deposits/withdrawals/trades/fees/transfers). */
-  fetchLedger(code?: string, since?: number, limit?: number): Promise<unknown[]>;
+  fetchLedger(code?: string, since?: number, limit?: number, params?: Record<string, unknown>): Promise<unknown[]>;
 
   /**
    * Derivative pairs with the leverage bounds the exchange publishes. Read from
