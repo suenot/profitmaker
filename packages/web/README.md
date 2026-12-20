@@ -53,7 +53,7 @@ Themes come from the themes catalog (themes.marketmaker.cc, kind `terminal`): `v
 Ported (3.27.0):
 
 - **Order Book** (`widgets/orderbook`): asks above the spread, bids below; total or cumulative column; price grouping by the instrument tick read off the book (it only shrinks); a depth chart view in SVG; the Book/Depth switch in the header. Rows are positional, so a new book updates them in place.
-- **Trades** (`widgets/trades`): the public tape, newest first; filters, sort, merge of consecutive prints at one price and side, a cap; large prints emphasized and, when asked, a blip; auto-scroll; header and statistics on request. Only the visible rows are in the DOM. Times follow the terminal's zone and show the precision the source measured; sizes keep two significant digits under 1.
+- **Trades** (`widgets/trades`): the public tape, newest first; filters, sort, merge of consecutive prints at one price and side, a cap; large prints emphasized and, when asked, a blip; auto-scroll; header and statistics on request. Only the visible rows are in the DOM. Times follow the terminal's zone and show the precision the source measured (per trade); prices print with the digits they carry, sizes keep two significant digits under 1. A blip sounds for a large print that just arrived, never for the ones on screen when the tape opened or the sound was switched on.
 
 ## Live sync
 

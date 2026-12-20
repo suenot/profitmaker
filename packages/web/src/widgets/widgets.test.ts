@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Trade } from '@profitmaker/types/contract';
 import { bool, number, oneOf, readConfig, text } from './config';
-import { adaptivePriceDecimals, formatCompact, formatGrouped, formatSize, magnitudeDecimals, sizeDecimals } from './format';
+import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped, formatSize, sizeDecimals, sourceDecimals } from './format';
 import { DEFAULT_LOOK, readLookOverride, resolveLook, themeLook } from './look';
 import { bookTickSize, buildRows, formatStep, groupSide, inferTickSize, readOrderBookConfig, stepDecimals } from './orderbook/book';
 import { askDepthAt, bidDepthAt, buildDepthSeries, compactAmount } from './orderbook/depth';
@@ -39,8 +39,6 @@ describe('number formats', () => {
     expect(adaptivePriceDecimals([], 3)).toBe(3);
     // float noise: 88393.33 - 88393.32 is 0.0099999999948 (the React client asked for 3 decimals)
     expect(adaptivePriceDecimals([88393.33, 88393.32], 2)).toBe(2);
-    expect(magnitudeDecimals([88392.27, 88400.34])).toBe(2);
-    expect(magnitudeDecimals([0.000341])).toBe(6);
   });
   it('prints sizes with the digits they need (React printed 0.00 under 0.005)', () => {
     expect(formatSize(0.0042)).toBe('0.0042');
@@ -49,6 +47,14 @@ describe('number formats', () => {
     expect(formatSize(1.5)).toBe('1.50');
     expect(formatSize(1234.5)).toBe('1,234.50');
     expect(sizeDecimals(0.00000001)).toBe(8);
+    expect(formatSize(0.000000001)).toBe('1.0e-9');
+    expect(decimalsOf(0.25)).toBe(2);
+    expect(decimalsOf(10)).toBe(0);
+    expect(decimalsOf(2e-9)).toBe(9);
+    expect(decimalsOf(0.1 + 0.2)).toBe(1);
+    expect(sourceDecimals([88392.27, 88400.3])).toBe(2);
+    expect(sourceDecimals([1.2345, 1.2346])).toBe(4);
+    expect(sourceDecimals([0.000341])).toBe(6);
     expect(formatGrouped(1994.126)).toBe('1,994.13');
     expect(formatCompact(1500)).toBe('1.50K');
     expect(formatCompact(2_500_000)).toBe('2.50M');
@@ -61,6 +67,9 @@ describe('order book', () => {
     expect(bookTickSize([100, 100.5], 0.01)).toBe(0.01);
     expect(stepDecimals(0.25)).toBe(2);
     expect(formatStep(0.01 * 25)).toBe('0.25');
+    // a tiny step is not taken for zero: grouping keeps its prices
+    expect(stepDecimals(2e-9)).toBe(9);
+    expect(groupSide([[1e-7, 1], [1.01e-7, 1]], 2e-9, 'ask').map((r) => r.price)).toEqual([1e-7, 1.02e-7]);
   });
   it('groups bids down and asks up so the grouped spread stays open', () => {
     const bids = groupSide([[100.07, 1], [100.02, 2], [99.95, 1]], 0.1, 'bid');
@@ -115,8 +124,15 @@ describe('trades tape', () => {
   });
   it('merges consecutive prints at one price and side', () => {
     const merged = processTrades(raw, { ...base, mergeSamePrice: true });
-    expect(merged.map((t) => [t.id, t.amount])).toEqual([['4', 2], ['3', 0.75], ['1', 1]]);
+    expect(merged.map((t) => [t.id, t.amount])).toEqual([['4', 2], ['2', 0.75], ['1', 1]]);
     expect(merged[1]!.ts_us).toBe(3);
+  });
+  it('merges runs that follow each other in time, then sorts', () => {
+    const tape = [trade('a', 1, 10, 5, 'buy'), trade('b', 2, 11, 10, 'buy'), trade('c', 3, 10, 6, 'buy')];
+    // by size: the two prints at 10 were apart in time (b between them), so they stay apart
+    expect(processTrades(tape, { ...base, sortBy: 'amount', sortOrder: 'asc', mergeSamePrice: true }).map((t) => t.amount)).toEqual([5, 6, 10]);
+    const run = [trade('a', 1, 10, 5, 'buy'), trade('b', 2, 10, 6, 'buy'), trade('c', 3, 11, 10, 'buy')];
+    expect(processTrades(run, { ...base, sortBy: 'amount', sortOrder: 'asc', mergeSamePrice: true }).map((t) => t.amount)).toEqual([10, 11]);
   });
   it('finds the newest print and its edge', () => {
     expect(newestTrade(raw)?.id).toBe('4');

@@ -76,6 +76,12 @@ export function createBus(deps: BusDeps) {
   const pendingFrames = new Map<string, WidgetPosition>();
   /** Frames sent and not answered yet. */
   const sendingFrames = new Map<string, WidgetPosition>();
+  /**
+   * Widget configs this page wrote that the server has not answered yet,
+   * oldest first. An answer or event can be older than the newest of them;
+   * the config on screen stays (two settings changed in a row both keep).
+   */
+  const sendingConfigs = new Map<string, Record<string, unknown>[]>();
   let framesTimer: ReturnType<typeof setTimeout> | null = null;
   const offs: Array<() => void> = [];
 
@@ -347,11 +353,20 @@ export function createBus(deps: BusDeps) {
         frames.set(to, f);
       }
     }
+    const configs = sendingConfigs.get(from);
+    if (configs) {
+      sendingConfigs.delete(from);
+      sendingConfigs.set(to, configs);
+    }
   }
 
+  /** The widget as the server sent it, with the frame and config this page changed and the server has not confirmed. */
   function withLocalFrame(w: Widget): Widget {
     const local = pendingFrames.get(w.id) ?? sendingFrames.get(w.id);
-    return local ? { ...w, position: { ...local } } : w;
+    const configs = sendingConfigs.get(w.id);
+    const config = configs?.[configs.length - 1];
+    if (!local && !config) return w;
+    return { ...w, ...(local ? { position: { ...local } } : {}), ...(config ? { config: { ...config } } : {}) };
   }
 
   function flushFrames(): void {
@@ -480,12 +495,22 @@ export function createBus(deps: BusDeps) {
         const position = patch.position ? { ...patch.position } : null;
         if (position && pendingFrames.has(id)) pendingFrames.set(id, position);
         if (position && sendingFrames.has(id)) sendingFrames.set(id, position);
+        const config = patch.config ? { ...patch.config } : null;
+        if (config) sendingConfigs.set(id, [...(sendingConfigs.get(id) ?? []), config]);
         return write(id, 'the widget', async () => {
           const group = patch.group_id ? await resolveId(patch.group_id) : patch.group_id;
           workspace.upsertWidget(withLocalFrame(await exec('widgets.update', { widget_id: await resolveId(id), ...patch, ...(group === undefined ? {} : { group_id: group }) })));
         }).finally(() => {
           // By value: the widget may have taken its server id meanwhile; a newer frame stays.
           if (position) for (const [key, frame] of sendingFrames) if (frame === position) sendingFrames.delete(key);
+          if (config) {
+            for (const [key, list] of sendingConfigs) {
+              const rest = list.filter((c) => c !== config);
+              if (rest.length === list.length) continue;
+              if (rest.length) sendingConfigs.set(key, rest);
+              else sendingConfigs.delete(key);
+            }
+          }
         });
       },
       /** New frames now; the server gets them in one batch after a pause (drag and resize end, raise). */

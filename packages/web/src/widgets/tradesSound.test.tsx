@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
 import type { Trade } from '@profitmaker/types/contract';
@@ -9,22 +9,44 @@ const blip = vi.hoisted(() => vi.fn());
 vi.mock('./trades/blip', () => ({ playTradeBlip: blip }));
 
 afterEach(cleanup);
+beforeEach(() => blip.mockClear());
 
-it('blips once for a new large print when asked to, not again on a re-render', async () => {
+const t = (id: string, ts: number, price: number, amount: number, side: 'buy' | 'sell'): Trade => ({ id, ts_us: ts as Trade['ts_us'], price, amount, side });
+
+async function step(f: ReturnType<typeof fakeData>, trades: Trade[]) {
+  f.setTrades(trades);
+  flush();
+  await tick();
+}
+
+it('stays silent for the prints on screen when the tape opens, then blips once per update for a new large print', async () => {
   const f = fakeData();
   const { env } = envFor('trades', { soundOnLarge: true, largeTradeValue: 100 }, f.data);
   render(() => <Trades {...env} />);
-  const print: Trade = { id: 'a', ts_us: 5 as Trade['ts_us'], price: 50, amount: 3, side: 'buy' };
-  f.setTrades([print]);
-  flush();
-  await tick();
-  f.setTrades([print]);
-  flush();
-  await tick();
+  const old = t('a', 5, 50, 3, 'buy');
+  await step(f, [old]);
+  expect(blip).not.toHaveBeenCalled();
+  await step(f, [old]);
+  expect(blip).not.toHaveBeenCalled();
+  // a large print followed by a newer small one in the same update: the large one sounds
+  await step(f, [old, t('b', 6, 50, 3, 'sell'), t('c', 7, 50, 1, 'buy')]);
   expect(blip).toHaveBeenCalledTimes(1);
-  expect(blip).toHaveBeenCalledWith('buy');
-  f.setTrades([print, { id: 'b', ts_us: 6 as Trade['ts_us'], price: 50, amount: 1, side: 'sell' }]);
+  expect(blip).toHaveBeenCalledWith('sell');
+  // two prints sharing a time are both new
+  await step(f, [old, t('b', 6, 50, 3, 'sell'), t('c', 7, 50, 1, 'buy'), t('d', 7, 50, 4, 'buy')]);
+  expect(blip).toHaveBeenCalledTimes(2);
+});
+
+it('does not blip for prints that came while the sound was off', async () => {
+  const f = fakeData();
+  const { env } = envFor('trades', { soundOnLarge: false, largeTradeValue: 100 }, f.data);
+  render(() => <Trades {...env} />);
+  await step(f, [t('a', 5, 50, 1, 'buy')]);
+  await step(f, [t('a', 5, 50, 1, 'buy'), t('b', 6, 50, 3, 'buy')]);
+  env.setConfig({ soundOnLarge: true });
   flush();
   await tick();
+  expect(blip).not.toHaveBeenCalled();
+  await step(f, [t('a', 5, 50, 1, 'buy'), t('b', 6, 50, 3, 'buy'), t('c', 7, 50, 3, 'buy')]);
   expect(blip).toHaveBeenCalledTimes(1);
 });

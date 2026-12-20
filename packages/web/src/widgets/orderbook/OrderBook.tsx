@@ -51,6 +51,12 @@ export default function OrderBook(props: WidgetEnv) {
     if (!r) return cfg().priceDecimals;
     return adaptivePriceDecimals([...r.asks.map((x) => x.price), ...r.bids.map((x) => x.price)], cfg().priceDecimals);
   });
+  // The depth chart draws the raw book: its decimals follow the raw prices, not the grouping step.
+  const depthDecimals = createMemo(() => {
+    const b = book();
+    if (!b || cfg().view !== 'depth') return cfg().priceDecimals;
+    return adaptivePriceDecimals([...b.bids.slice(0, TICK_SAMPLE_LEVELS), ...b.asks.slice(0, TICK_SAMPLE_LEVELS)].map((l) => l[0]), cfg().priceDecimals);
+  });
   const classic = () => look().book === 'classic';
   const price = (p: number) => p.toFixed(priceDecimals());
 
@@ -69,7 +75,7 @@ export default function OrderBook(props: WidgetEnv) {
           {(r) => (
             <Show
               when={cfg().view !== 'depth'}
-              fallback={<DepthChart bids={book()?.bids ?? []} asks={book()?.asks ?? []} priceDecimals={priceDecimals()} amountDecimals={cfg().amountDecimals} />}
+              fallback={<DepthChart bids={book()?.bids ?? []} asks={book()?.asks ?? []} priceDecimals={depthDecimals()} amountDecimals={cfg().amountDecimals} />}
             >
               <div class={['flex flex-1 flex-col', { 'space-y-1': classic() }]}>
                 <div

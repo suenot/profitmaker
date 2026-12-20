@@ -134,25 +134,27 @@ export function processTrades(raw: readonly Trade[], o: TradesViewOptions): Trad
       (minAmount === null || t.amount >= minAmount) &&
       (maxAmount === null || t.amount <= maxAmount),
   );
-  rows.sort((a, b) => {
-    const c = o.sortBy === 'price' ? a.price - b.price : o.sortBy === 'amount' ? a.amount - b.amount : a.ts_us - b.ts_us;
-    return o.sortOrder === 'asc' ? c : -c;
-  });
   // An exchange splits one aggressive order into one print per resting order
-  // it took; merging consecutive prints at one price and side shows the order
-  // the trader actually sent.
+  // it took; merging prints that follow each other in time at one price and
+  // side shows the order the trader actually sent. Merged before sorting, so
+  // a price or size order cannot join prints that were apart in time.
   if (o.mergeSamePrice && rows.length > 1) {
+    const chronological = [...rows].sort((a, b) => a.ts_us - b.ts_us);
     const merged: Trade[] = [];
-    for (const t of rows) {
+    for (const t of chronological) {
       const prev = merged[merged.length - 1];
       if (prev && prev.price === t.price && prev.side === t.side) {
         merged[merged.length - 1] = { ...prev, amount: prev.amount + t.amount, ts_us: Math.max(prev.ts_us, t.ts_us) as Trade['ts_us'] };
       } else {
-        merged.push({ ...t });
+        merged.push(t);
       }
     }
     rows = merged;
   }
+  rows.sort((a, b) => {
+    const c = o.sortBy === 'price' ? a.price - b.price : o.sortBy === 'amount' ? a.amount - b.amount : a.ts_us - b.ts_us;
+    return o.sortOrder === 'asc' ? c : -c;
+  });
   // An oldest-first tape keeps its newest end: the cap drops old prints.
   if (o.limit > 0 && rows.length > o.limit) {
     rows = newestEdge(o.sortBy, o.sortOrder) === 'bottom' ? rows.slice(-o.limit) : rows.slice(0, o.limit);

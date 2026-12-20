@@ -1,5 +1,6 @@
 import type { BookLevel } from '@profitmaker/types/contract';
 import { bool, number, oneOf, readConfig } from '../config';
+import { decimalsOf } from '../format';
 import { readLookOverride, type WidgetLookOverride } from '../look';
 
 /** Price steps offered, in ticks of the instrument. 1 shows the raw book. */
@@ -53,11 +54,9 @@ export function readOrderBookConfig(raw: Readonly<Record<string, unknown>> | nul
   });
 }
 
-/** Decimal places a step needs to print exactly (0.25 needs 2, 10 needs 0). */
+/** Decimal places a step needs to print exactly (0.25 needs 2, 10 needs 0, 2e-9 needs 9). */
 export function stepDecimals(step: number): number {
-  let decimals = 0;
-  while (decimals < 12 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-8) decimals++;
-  return decimals;
+  return decimalsOf(step, 12);
 }
 
 export const formatStep = (step: number): string => step.toFixed(stepDecimals(step));

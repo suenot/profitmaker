@@ -32,7 +32,7 @@ export function fakeData() {
         book: () => (version(), book ? { ...book, ts_us: 1, ts_precision: 'ms' } : null),
         bookRaw: () => book ?? { bids: [], asks: [] },
         trades: () => (version(), trades),
-        tradesPrecision: () => 'ms',
+        tradePrecision: () => 'ms',
         candles: () => [],
         release: () => void released.push(key),
       } as MarketHandle;

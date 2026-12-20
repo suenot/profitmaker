@@ -51,10 +51,12 @@ function DepthPlot(props: { series: DepthSeries; priceDecimals: number; amountDe
     const base = M.top + ph;
     const bids = s.points.filter((p) => p.bid !== undefined);
     const asks = s.points.filter((p) => p.ask !== undefined);
-    // stepBefore for bids, stepAfter for asks, closed down to the axis.
+    // stepBefore for bids, stepAfter for asks, closed down to the axis. The
+    // deepest step runs on to the window's edge: selling down to any price in
+    // the window below the last bid still fills every bid in it.
     let bidPath = '';
     if (bids.length) {
-      bidPath = `M${x(bids[0]!.price)},${base} L${x(bids[0]!.price)},${y(bids[0]!.bid!)}`;
+      bidPath = `M${x(d0)},${base} L${x(d0)},${y(bids[0]!.bid!)} L${x(bids[0]!.price)},${y(bids[0]!.bid!)}`;
       for (let i = 1; i < bids.length; i++) bidPath += ` L${x(bids[i - 1]!.price)},${y(bids[i]!.bid!)} L${x(bids[i]!.price)},${y(bids[i]!.bid!)}`;
       bidPath += ` L${x(bids[bids.length - 1]!.price)},${base} Z`;
     }
@@ -62,7 +64,7 @@ function DepthPlot(props: { series: DepthSeries; priceDecimals: number; amountDe
     if (asks.length) {
       askPath = `M${x(asks[0]!.price)},${base} L${x(asks[0]!.price)},${y(asks[0]!.ask!)}`;
       for (let i = 1; i < asks.length; i++) askPath += ` L${x(asks[i]!.price)},${y(asks[i - 1]!.ask!)} L${x(asks[i]!.price)},${y(asks[i]!.ask!)}`;
-      askPath += ` L${x(asks[asks.length - 1]!.price)},${base} Z`;
+      askPath += ` L${x(d1)},${y(asks[asks.length - 1]!.ask!)} L${x(d1)},${base} Z`;
     }
     const half = (d1 - d0) / 2;
     const xTicks = [-2 / 3, -1 / 3, 0, 1 / 3, 2 / 3].map((k) => s.mid + k * half);

@@ -1,4 +1,4 @@
-import { Loading, Show } from 'solid-js';
+import { Errored, Loading, Show } from 'solid-js';
 import { Dialog } from '@kobalte/core/dialog';
 import { X } from 'lucide';
 import type { Widget } from '@profitmaker/types/contract';
@@ -46,9 +46,21 @@ function SettingsBody(props: { widget: Widget; deps: WidgetEnvDeps }) {
       {(S) => {
         const Panel = S();
         return (
-          <Loading fallback={<div class="text-xs text-terminal-muted">Loading…</div>}>
-            <Panel {...env} />
-          </Loading>
+          <Errored
+            fallback={(err, reset) => (
+              <div class="space-y-2 text-sm" role="alert">
+                <div class="text-terminal-text">The settings could not load</div>
+                <div class="text-xs break-words text-terminal-muted">{err() instanceof Error ? (err() as Error).message : String(err())}</div>
+                <button type="button" class="rounded-ui border border-terminal-border px-3 py-1 text-xs text-terminal-text hover:bg-terminal-accent/60" onClick={() => reset()}>
+                  Retry
+                </button>
+              </div>
+            )}
+          >
+            <Loading fallback={<div class="text-xs text-terminal-muted">Loading…</div>}>
+              <Panel {...env} />
+            </Loading>
+          </Errored>
         );
       }}
     </Show>

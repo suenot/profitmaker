@@ -1,4 +1,4 @@
-import { For, Loading, Show, createSignal, lazy } from 'solid-js';
+import { Errored, For, Loading, Show, createSignal, lazy } from 'solid-js';
 import type { DataClient } from '../data/client';
 import type { TzValue } from '../lib/tz';
 import type { Groups } from '../state/groups';
@@ -120,9 +120,18 @@ export function Terminal(props: {
       </main>
       <CollapsedZone widgets={all} bus={props.bus} />
       <Show when={settingsUsed()}>
-        <Loading>
-          <SettingsDrawer open={settingsOpen() && settingsWidget() !== undefined} widget={settingsWidget()} deps={deps} onClose={() => setSettingsOpen(false)} />
-        </Loading>
+        {/* A drawer chunk that fails to load must not stop the terminal: the error shows with a retry. */}
+        <Errored
+          fallback={(err, reset) => (
+            <Show when={settingsOpen()}>
+              <LoadFailed what="The settings" error={err()} onRetry={reset} onClose={() => setSettingsOpen(false)} />
+            </Show>
+          )}
+        >
+          <Loading>
+            <SettingsDrawer open={settingsOpen() && settingsWidget() !== undefined} widget={settingsWidget()} deps={deps} onClose={() => setSettingsOpen(false)} />
+          </Loading>
+        </Errored>
       </Show>
       <Show when={popoverWidget('group')}>
         {(w) => <GroupMenu widget={w()} anchor={popover()!.anchor} groups={props.groups} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
@@ -164,6 +173,24 @@ export function Terminal(props: {
           }
         />
         <TimezoneToggle value={props.prefs.state.tz} onChange={(tz: TzValue) => props.prefs.set('tz', tz)} expandOnHover />
+      </div>
+    </div>
+  );
+}
+
+/** A part of the page whose code failed to load (a dropped connection, a new release): retry or close. */
+function LoadFailed(props: { what: string; error: unknown; onRetry: () => void; onClose: () => void }) {
+  return (
+    <div class="fixed top-4 right-4 z-[10003] w-80 rounded-ui border border-terminal-border bg-terminal-widget p-4 text-sm shadow-lg" role="alert">
+      <div class="font-medium text-terminal-text">{props.what} could not load</div>
+      <div class="mt-1 text-xs break-words text-terminal-muted">{props.error instanceof Error ? props.error.message : String(props.error)}</div>
+      <div class="mt-3 flex gap-2">
+        <button type="button" class="rounded-ui bg-brand px-3 py-1 text-xs text-brand-ink" onClick={() => props.onRetry()}>
+          Retry
+        </button>
+        <button type="button" class="rounded-ui border border-terminal-border px-3 py-1 text-xs text-terminal-text" onClick={() => props.onClose()}>
+          Close
+        </button>
       </div>
     </div>
   );

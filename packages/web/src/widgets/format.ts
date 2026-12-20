@@ -20,18 +20,6 @@ export function adaptivePriceDecimals(prices: readonly number[], minimumDecimals
   return Math.min(maximum, Math.max(minimum, magnitude, gapDecimals));
 }
 
-/**
- * Decimals for prices of one instrument by their size alone: two from 1 up,
- * more for small prices (0.000341 keeps its digits). For a trade tape, where
- * the gaps between prints say nothing about the tick.
- */
-export function magnitudeDecimals(prices: readonly number[], minimumDecimals = 2, maximumDecimals = 8): number {
-  let smallest = Infinity;
-  for (const p of prices) if (Number.isFinite(p) && p > 0 && p < smallest) smallest = p;
-  if (!Number.isFinite(smallest)) return minimumDecimals;
-  return Math.min(maximumDecimals, Math.max(minimumDecimals, Math.ceil(-Math.log10(smallest)) + 2));
-}
-
 /** 1.23K, 4.56M, or two decimals below a thousand. */
 export function formatCompact(value: number): string {
   if (value >= 1_000_000) return (value / 1_000_000).toFixed(2) + 'M';
@@ -61,7 +49,33 @@ export function sizeDecimals(amount: number): number {
   return Math.min(8, Math.max(2, Math.ceil(-Math.log10(a) - 1e-10) + 1));
 }
 
-/** A trade size with the digits it needs (see sizeDecimals). */
+/** A trade size with the digits it needs (see sizeDecimals); below 1e-8, two significant digits in exponent form. */
 export function formatSize(amount: number): string {
+  const a = Math.abs(amount);
+  if (a > 0 && a < 1e-8) return amount.toExponential(1);
   return formatGrouped(amount, 2, sizeDecimals(amount));
+}
+
+/**
+ * Decimal places a number needs to print exactly, at most `max` (0.25 needs
+ * 2, 10 needs 0, 2e-9 needs 9). The tolerance is relative, so float noise
+ * (0.30000000000000004) does not ask for more and a tiny step is not taken
+ * for zero.
+ */
+export function decimalsOf(value: number, max = 12): number {
+  const v = Math.abs(value);
+  if (!Number.isFinite(v) || v === 0) return 0;
+  for (let d = 0; d < max; d++) {
+    const x = v * 10 ** d;
+    const r = Math.round(x);
+    if (r !== 0 && Math.abs(x - r) <= 1e-9 * x) return d;
+  }
+  return max;
+}
+
+/** Decimals that print every given price exactly: at least `min`, at most `max` (trade prices carry the tick). */
+export function sourceDecimals(prices: readonly number[], min = 2, max = 8): number {
+  let d = min;
+  for (const p of prices) if (Number.isFinite(p) && p > 0) d = Math.max(d, decimalsOf(p, max));
+  return Math.min(max, d);
 }
