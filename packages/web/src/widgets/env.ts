@@ -2,6 +2,8 @@ import { createMemo } from 'solid-js';
 import type { Group, Market, Widget } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import type { Groups } from '../state/groups';
+import type { Hotkeys } from '../state/hotkeys';
+import type { NotificationType } from '../state/notifications';
 import type { Prefs } from '../state/prefs';
 import type { Bus } from '../sync/bus';
 import { plain } from './config';
@@ -28,6 +30,10 @@ export interface WidgetEnv {
   prefs: Prefs;
   /** Merges a patch into the widget's config (saved on the server). */
   setConfig: (patch: Record<string, unknown>) => void;
+  /** The trading hotkeys shared by the DOM Ladder and Scalper (kept in this browser). */
+  hotkeys: Hotkeys;
+  /** Adds a notice to the terminal's notifications (a toast and the list). */
+  notify: (n: { type: NotificationType; title: string; message?: string }) => void;
 }
 
 export interface WidgetEnvDeps {
@@ -36,6 +42,8 @@ export interface WidgetEnvDeps {
   bus: Bus;
   prefs: Prefs;
   look: () => WidgetLook;
+  hotkeys: Hotkeys;
+  notify: WidgetEnv['notify'];
 }
 
 export function instrumentOf(g: Group | undefined): MarketInstrument | null {
@@ -67,6 +75,8 @@ export function createWidgetEnv(widget: () => Widget, deps: WidgetEnvDeps): Widg
     data: deps.data,
     bus: deps.bus,
     prefs: deps.prefs,
+    hotkeys: deps.hotkeys,
+    notify: deps.notify,
     setConfig(patch) {
       const w = widget();
       deps.bus.widgets.update(w.id, { config: { ...plain(w.config), ...plain(patch) } });

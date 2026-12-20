@@ -2,6 +2,8 @@ import { Errored, For, Loading, Show, createSignal, lazy } from 'solid-js';
 import type { DataClient } from '../data/client';
 import type { TzValue } from '../lib/tz';
 import type { Groups } from '../state/groups';
+import type { Hotkeys } from '../state/hotkeys';
+import type { Notifications } from '../state/notifications';
 import type { Prefs } from '../state/prefs';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
@@ -39,6 +41,8 @@ export function Terminal(props: {
   data: DataClient;
   /** The look the active theme gives books and tapes. */
   look: () => WidgetLook;
+  hotkeys: Hotkeys;
+  notifications: Notifications;
 }) {
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   /** The group menu or instrument picker open next to a widget header. */
@@ -55,7 +59,15 @@ export function Terminal(props: {
     const id = settingsId();
     return id ? props.workspace.widget(id) : undefined;
   };
-  const deps: WidgetEnvDeps = { groups: props.groups, data: props.data, bus: props.bus, prefs: props.prefs, look: () => props.look() };
+  const deps: WidgetEnvDeps = {
+    groups: props.groups,
+    data: props.data,
+    bus: props.bus,
+    prefs: props.prefs,
+    look: () => props.look(),
+    hotkeys: props.hotkeys,
+    notify: (n) => void props.notifications.add(n),
+  };
   let main: HTMLElement | undefined;
   const all = () => props.workspace.active()?.widgets ?? [];
   const visible = () => all().filter((w) => w.is_visible);

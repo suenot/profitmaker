@@ -1,0 +1,153 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
+import { createSignal, flush } from 'solid-js';
+import type { Order, Trade } from '@profitmaker/types/contract';
+import DomLadder from './dom/DomLadder';
+import DomSettings from './dom/DomSettings';
+import { envFor, fakeData, tick } from './testing';
+
+afterEach(cleanup);
+
+const book = { bids: [[100, 1], [98.2, 2], [96.4, 1]] as [number, number][], asks: [[101.8, 1.5], [103.6, 1]] as [number, number][] };
+const prices = () => [...document.querySelectorAll('[data-pm-price]')].map((e) => Number(e.getAttribute('data-pm-price')));
+const row = (price: number) => document.querySelector(`[data-pm-price="${price}"]`)!;
+const cell = (price: number, kind: string) => row(price).querySelector(`[data-pm-cell="${kind}"]`) as HTMLButtonElement;
+
+function setup(opts: { account?: string | null; orders?: Order[] } = {}) {
+  const f = fakeData();
+  const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+    if (name === 'orders.place') return { id: 'n1', status: 'open', ...input };
+    if (name === 'orders.cancel') return { account_id: 'a1', order_id: input.order_id, order: null };
+    if (name === 'orders.cancelAll') return { account_id: 'a1', canceled: ['o1'], failed: [] };
+    throw new Error(name);
+  });
+  const { env, writes, notices } = envFor('dom', {}, f.data, { bus: { query } as never, group: { account: opts.account === undefined ? 'a1' : opts.account } });
+  render(() => <DomLadder {...env} />);
+  if (opts.orders) f.setOrders(opts.orders);
+  f.setBook(book);
+  flush();
+  return { f, query, writes, notices };
+}
+
+describe('DOM Ladder body', () => {
+  it('draws a grid on readable prices from the book, grouped from its gaps', async () => {
+    setup();
+    await tick();
+    // Tick 1 (the smallest gap, 1.8, to a power of ten), gaps of 1.8: the step is 2.
+    const p = prices();
+    expect(p.length).toBeGreaterThan(4);
+    expect(p.every((x) => x % 2 === 0)).toBe(true);
+    expect(cell(100, 'bid').textContent).toBe('1.00');
+    expect(cell(98, 'bid').textContent).toBe('2.00');
+    expect(cell(102, 'ask').textContent).toBe('1.50');
+    expect((screen.getByLabelText('Price step') as HTMLSelectElement).value).toBe('auto');
+  });
+
+  it('places a limit order on a click in a cell and reads the account again', async () => {
+    const { f, query } = setup();
+    await tick();
+    fireEvent.click(cell(98, 'bid'));
+    await tick();
+    expect(query).toHaveBeenCalledWith('orders.place', { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.001, price: 98 });
+    expect(f.refreshed).toContain('a1');
+    flush();
+    expect(document.querySelector('[data-pm-dom-status]')!.textContent).toContain('buy limit 0.001 @ 98: open');
+  });
+
+  it('only shows the market without an account, and says why on a trade click', async () => {
+    const { f, query, notices } = setup({ account: null });
+    await tick();
+    expect(f.accountKeys).toEqual([]);
+    expect(screen.getByText('no account: view only')).toBeTruthy();
+    fireEvent.click(cell(100, 'bid'));
+    fireEvent.click(screen.getByText('Buy'));
+    await tick();
+    expect(query).not.toHaveBeenCalled();
+    expect(notices.map((n) => n.title)).toEqual(['No account selected', 'No account selected']);
+  });
+
+  it('shows own orders on their rows and cancels them with a click', async () => {
+    const mine = [{ id: 'o1', symbol: 'BTC/USDT', side: 'buy', status: 'open', price: 98.2, amount: 0.5, filled: 0, remaining: 0.5 } as Order];
+    const { f, query } = setup({ orders: mine });
+    await tick();
+    expect(f.accountKeys).toEqual([{ account_id: 'a1', exchange: 'binance', market: 'spot', type: 'orders', symbol: 'BTC/USDT' }]);
+    expect(cell(98, 'my-bid').textContent).toBe('0.50');
+    expect(screen.getByText('1 working')).toBeTruthy();
+    fireEvent.click(cell(98, 'my-bid'));
+    await tick();
+    expect(query).toHaveBeenCalledWith('orders.cancel', { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', order_id: 'o1' });
+  });
+
+  it('runs the trading hotkeys while it has focus, not while typing the quantity', async () => {
+    const { query } = setup();
+    await tick();
+    const root = document.querySelector('[data-pm-dom]')!;
+    fireEvent.keyDown(screen.getByLabelText('Order quantity'), { code: 'KeyT', key: 't' });
+    await tick();
+    expect(query).not.toHaveBeenCalled();
+    fireEvent.keyDown(root, { code: 'KeyT', key: 't' });
+    await tick();
+    expect(query).toHaveBeenCalledWith('orders.place', expect.objectContaining({ side: 'buy', type: 'market', amount: 0.001 }));
+    expect(query.mock.calls[0]![1]).not.toHaveProperty('price');
+  });
+
+  it('changes the step with Ctrl+wheel and saves it when the wheel rests', async () => {
+    vi.useFakeTimers();
+    try {
+      const { writes } = setup();
+      await vi.advanceTimersByTimeAsync(1);
+      const host = document.querySelector('[data-pm-ladder]')!;
+      fireEvent.wheel(host, { deltaY: -100, ctrlKey: true });
+      flush();
+      expect((screen.getByLabelText('Price step') as HTMLSelectElement).value).toBe('5');
+      expect(prices().every((x) => x % 5 === 0)).toBe(true);
+      expect(writes).toEqual([]);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(writes).toEqual([{ stepMultiplier: 5, rowHeight: 20 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes the wheel when the instrument comes after mount', async () => {
+    const f = fakeData();
+    const { env, writes } = envFor('dom', {}, f.data, { group: { account: 'a1' } });
+    const [inst, setInst] = createSignal<ReturnType<typeof env.instrument>>(null);
+    render(() => <DomLadder {...env} instrument={inst} />);
+    flush();
+    expect(screen.getByText('No instrument selected')).toBeTruthy();
+    setInst({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' });
+    f.setBook(book);
+    flush();
+    await tick();
+    const wheel = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, cancelable: true });
+    document.querySelector('[data-pm-ladder]')!.dispatchEvent(wheel);
+    flush();
+    expect(wheel.defaultPrevented).toBe(true);
+    expect((screen.getByLabelText('Price step') as HTMLSelectElement).value).toBe('5');
+    expect(writes).toEqual([]);
+  });
+
+  it('keeps the volume column to recent prints', async () => {
+    const { f } = setup();
+    const t = (price: number, amount: number, side: 'buy' | 'sell', ts_us: number) => ({ id: String(ts_us), price, amount, side, ts_us }) as Trade;
+    f.setTrades([t(99.9, 5, 'sell', 1), t(99.9, 0.25, 'sell', 300_000_000)]);
+    flush();
+    await tick();
+    expect(row(98).lastElementChild!.textContent).toBe('0.25');
+  });
+});
+
+describe('DOM Ladder settings', () => {
+  it('rebinds a hotkey by pressing the new key', async () => {
+    const f = fakeData();
+    const { env } = envFor('dom', {}, f.data);
+    render(() => <DomSettings {...env} />);
+    fireEvent.click(screen.getByLabelText('Key for Buy at market'));
+    flush();
+    fireEvent.keyDown(window, { code: 'KeyB', key: 'b' });
+    flush();
+    expect(env.hotkeys.state.bindings.buyMarket).toBe('B');
+    expect(screen.getByLabelText('Key for Buy at market').textContent).toBe('B');
+  });
+});
