@@ -149,6 +149,95 @@ describe('command bus', () => {
     expect(server.widgets[0]?.position).toEqual({ x: 20, y: 20, width: 300, height: 200, z_index: 5 });
   });
 
+  it('keeps a raise that waits for the batch when an older answer arrives (rename right after a click)', async () => {
+    const { server, stores, bus, start } = await setup((s) => {
+      seedWorkspace(s);
+      s.widgets.push({ ...s.widgets[0]!, id: 'w2', position: { x: 400, y: 0, width: 300, height: 200, z_index: 2 } });
+    });
+    await start();
+    await tick(10);
+    flush();
+    bus.widgets.bringToFront('w1');
+    flush();
+    expect(stores.workspace.widget('w1')?.position.z_index).toBe(3);
+    // The server answers the rename with the frame it has (z 1): the raise is not there yet.
+    void bus.widgets.update('w1', { user_title: 'BTC 1h' });
+    await tick(2);
+    flush();
+    expect(stores.workspace.widget('w1')?.user_title).toBe('BTC 1h');
+    expect(stores.workspace.widget('w1')?.position.z_index).toBe(3);
+    // The batch reaches the server, which then agrees.
+    await tick(20);
+    flush();
+    expect(server.widgets.find((w) => w.id === 'w1')?.position.z_index).toBe(3);
+    expect(stores.workspace.widget('w1')?.position.z_index).toBe(3);
+  });
+
+  it('lets an update with a frame replace an older frame still on its way', async () => {
+    const { server, stores, bus, start } = await setup(seedWorkspace);
+    await start();
+    await tick(10);
+    flush();
+    const A = { x: 50, y: 60, width: 300, height: 200, z_index: 1 };
+    const B = { x: 800, y: 950, width: 200, height: 40, z_index: 1 };
+    server.hold.add('widgets.setFrames');
+    bus.widgets.setFrames([{ widget_id: 'w1', position: A }]);
+    await tick(20); // the batch is sent; its answer waits
+    void bus.widgets.update('w1', { is_minimized: true, position: B });
+    await tick(5);
+    flush();
+    expect(stores.workspace.widget('w1')?.position).toEqual(B);
+    server.hold.clear();
+    server.release();
+    await tick(5);
+    // Nothing waits any more: a change made elsewhere shows.
+    const C = { x: 10, y: 10, width: 300, height: 200, z_index: 1 };
+    const w = server.widgets.find((x) => x.id === 'w1')!;
+    w.position = C;
+    server.emit({ domain: 'widget', action: 'updated', id: 'w1', data: w, origin: 'other' } as never);
+    await tick(5);
+    flush();
+    expect(stores.workspace.widget('w1')?.position).toEqual(C);
+  });
+
+  it('sends a gesture made during the first import to the new id', async () => {
+    const { server, stores, bus, start } = await setup();
+    stores.workspace.setAll([{ id: 'local-d', title: 'Main', description: null, is_default: true, layout: {}, created_ts_us: T, updated_ts_us: T, widgets: [
+      { id: 'local-w1', dashboard_id: 'local-d', type: 'chart', default_title: 'Chart', user_title: null, position: { x: 0, y: 0, width: 300, height: 200, z_index: 1 }, pre_collapse_position: null, config: {}, group_id: null, show_group_selector: true, is_visible: true, is_minimized: false, created_ts_us: T, updated_ts_us: T },
+      { id: 'local-w2', dashboard_id: 'local-d', type: 'trades', default_title: 'Trades', user_title: null, position: { x: 400, y: 0, width: 300, height: 200, z_index: 2 }, pre_collapse_position: null, config: {}, group_id: null, show_group_selector: true, is_visible: true, is_minimized: false, created_ts_us: T, updated_ts_us: T },
+    ] }]);
+    flush();
+    server.hold.add('widgets.add');
+    await start();
+    await tick(10);
+    // The import waits for its first widget; the user drags the second one meanwhile.
+    bus.widgets.setFrames([{ widget_id: 'local-w2', position: { x: 420, y: 300, width: 300, height: 200, z_index: 2 } }]);
+    await tick(20);
+    server.hold.clear();
+    server.release();
+    await tick(40);
+    flush();
+    const trades = server.widgets.find((w) => w.type === 'trades');
+    expect(trades?.position).toMatchObject({ x: 420, y: 300 });
+    expect(stores.workspace.active()?.widgets.find((w) => w.type === 'trades')?.position).toMatchObject({ x: 420, y: 300 });
+  });
+
+  it('goes on with an import cut short: groups on the server, no dashboards', async () => {
+    const { server, stores, backend, start } = await setup((s) => {
+      s.groups.push({ id: 'g1', name: 'Red', color: '#F44336', trading_pair: null, account: null, exchange: null, market: null, description: null, created_ts_us: T, updated_ts_us: T });
+    });
+    stores.groups.setAll([{ id: 'local-g', name: 'Red', color: '#F44336', trading_pair: null, account: null, exchange: null, market: null, description: null, created_ts_us: T, updated_ts_us: T }]);
+    stores.workspace.setAll([{ id: 'local-d', title: 'Main Dashboard', description: null, is_default: true, layout: {}, created_ts_us: T, updated_ts_us: T, widgets: [] }]);
+    flush();
+    await start();
+    await tick(30);
+    flush();
+    expect(server.dashboards.map((d) => d.title)).toEqual(['Main Dashboard']);
+    expect(server.groups).toHaveLength(1);
+    expect(stores.workspace.state.dashboards.map((d) => d.title)).toEqual(['Main Dashboard']);
+    expect(await backend.getMeta(SYNC_IMPORTED_FLAG)).toBe(true);
+  });
+
   it('carries out commands an agent sends to the page and answers them', async () => {
     const { server, stores, start } = await setup((s) => {
       seedWorkspace(s);

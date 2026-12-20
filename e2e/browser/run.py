@@ -60,6 +60,9 @@ DEFAULT_TITLES = {
     'transactionHistory': 'Transaction History',
 }
 COLLAPSED_H = 'var(--widget-header-h)'
+# The client under test: 'react' (packages/client) or 'web' (packages/web, the
+# SolidJS client). Set from --client by main().
+CLIENT = 'react'
 
 # Runs in the page's own JavaScript world, before any page script.
 MAIN_WORLD_JS = """(() => {
@@ -176,6 +179,49 @@ PARK_JS = """() => {
   }
   return null;
 }"""
+
+# Boxes the SolidJS client marks [data-pm-pending]: content it has not ported
+# yet (widget bodies, the balance footer), relative to the top-left corner of
+# a screenshot. compare.py paints them over
+# in both the shot and the reference, so the frame around them is compared.
+# Each box comes with its stacking level, and the windows and overlays above it
+# are listed too: compare.py keeps what lies above a pending box in the
+# comparison (the header of a window over another window's body).
+PENDING_JS = """([ox, oy]) => {
+  const zOf = (el) => {
+    for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.position !== 'static' && s.zIndex !== 'auto') return Number(s.zIndex) || 0;
+    }
+    return 0;
+  };
+  const rel = (el) => { const r = el.getBoundingClientRect(); return [r.x - ox, r.y - oy, r.width, r.height].map((n) => Math.round(n * 100) / 100); };
+  const boxes = (sel) => [...document.querySelectorAll(sel)].map((el) => ({ box: rel(el), z: zOf(el) })).filter((b) => b.box[2] > 0 && b.box[3] > 0);
+  const pending = boxes('[data-pm-pending]');
+  if (!pending.length) return null;
+  // Opaque layers only: the collapsed strip is see-through, what lies under it shows.
+  const above = boxes('[data-pm-widget],[data-pm-widget-menu],[data-pm-submenu],' +
+    '[data-pm-group-menu],[data-pm-instrument-menu],[data-pm-settings-drawer]');
+  return { pending, above };
+}"""
+
+# Drops the browser's local copy of the dashboards, so a reload can only show
+# what the server kept. The React client keeps it in localStorage, the
+# SolidJS client in the 'workspace' document of its IndexedDB.
+DROP_LOCAL_JS = {
+    'react': "mw:localStorage.removeItem('dashboard-store')",
+    'web': """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open('profitmaker');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const tx = db.transaction('docs', 'readwrite');
+    tx.objectStore('docs').delete('workspace');
+    tx.oncomplete = () => { db.close(); resolve(true); };
+    tx.onerror = () => reject(tx.error);
+  };
+})""",
+}
 
 TOKENISH = re.compile(r'eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|[A-Za-z0-9+/_=-]{40,}')
 
@@ -355,6 +401,13 @@ class Scenario:
         self.page.wait_for_timeout(250)
         options = {'animations': 'disabled', 'caret': 'hide', 'scale': 'css',
                    'mask': [self.page.locator('[data-pm-volatile]')], 'mask_color': MASK_COLOR}
+        if target is not None:
+            box = target.bounding_box() or {'x': 0, 'y': 0}
+            origin = [box['x'], box['y']]
+        elif clip is not None:
+            origin = [clip['x'], clip['y']]
+        else:
+            origin = [0, 0]
         started = time.monotonic()
         prev, last, same, frames = None, None, 0, 0
         while True:
@@ -374,6 +427,9 @@ class Scenario:
         stable = same >= need
         (self.dir / f'{name}.png').write_bytes(last)
         self.shots[name] = {'stable': stable, 'frames': frames, 'ms': round(elapsed)}
+        pending = self.page.evaluate(PENDING_JS, origin)
+        if pending:
+            self.shots[name]['pending'] = pending
         if not stable:
             box = self.shots[name]['diffBox'] = diff_box(prev, last)
             print(f'  UNSTABLE {self.name}/{name}: still changing after {frames} frames, in {box}', flush=True)
@@ -520,7 +576,7 @@ def rename(s: Scenario) -> None:
     # the reload shows can only come from the server, so the rename and the
     # reset must have reached it (#205), not only the local store. (Production
     # builds drop console.log, so the bridge's "hydrated" line is not there.)
-    s.page.evaluate("mw:localStorage.removeItem('dashboard-store')")
+    s.page.evaluate(DROP_LOCAL_JS[CLIENT])
     s.page.reload(wait_until='load')
     try:
         s.part('portfolio', 'title').filter(has_text='Wallet').wait_for(timeout=30000)
@@ -577,6 +633,57 @@ def settings(s: Scenario) -> None:
         s.page.keyboard.press('Escape')
         drawer.wait_for(state='hidden')
     s.step('done', {'withSettings': with_settings})
+
+
+# ---------------------------------------------------------------- speed
+# Frame intervals and DOM writes during a gesture, measured in the page. The
+# perf scenarios run on both clients (`bun run e2e -- perf`); nothing is
+# compared with the reference.
+PERF_START_JS = """(frameSel) => {
+  const frame = document.querySelector(frameSel);
+  const body = frame && frame.querySelector('[data-pm-part=body]');
+  const p = { intervals: [], on: true, frameStyle: 0, frameOther: 0, body: 0, elsewhere: 0 };
+  let last = performance.now();
+  const loop = (t) => { p.intervals.push(t - last); last = t; if (p.on) requestAnimationFrame(loop); };
+  requestAnimationFrame((t) => { last = t; requestAnimationFrame(loop); });
+  p.observer = new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.target === frame && r.type === 'attributes' && r.attributeName === 'style') p.frameStyle += 1;
+      else if (r.target === frame) p.frameOther += 1;
+      else if (body && body.contains(r.target)) p.body += 1;
+      else p.elsewhere += 1;
+    }
+  });
+  p.observer.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+  window.__pmPerf = p;
+  return true;
+}"""
+PERF_STOP_JS = """() => {
+  const p = window.__pmPerf;
+  p.on = false;
+  p.observer.disconnect();
+  const xs = p.intervals.slice(1).sort((a, b) => a - b);
+  const q = (f) => xs.length ? Math.round(xs[Math.min(xs.length - 1, Math.floor(f * xs.length))] * 100) / 100 : null;
+  const mean = xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100 : null;
+  return { frames: xs.length, mean, p50: q(0.5), p95: q(0.95), max: q(1), over20: xs.filter((x) => x > 20).length,
+           frameStyleWrites: p.frameStyle, frameOtherWrites: p.frameOther, bodyWrites: p.body, otherWrites: p.elsewhere };
+}"""
+
+
+def measure(s: Scenario, name: str, action: Callable[[], None]) -> dict[str, Any]:
+    s.park()
+    s.page.wait_for_timeout(500)
+    sel = f'[data-pm-widget="{s.widget("chart").get_attribute("data-pm-widget")}"]'
+    s.page.evaluate(PERF_START_JS, sel)
+    s.page.wait_for_timeout(100)
+    started = time.monotonic()
+    action()
+    wall = round((time.monotonic() - started) * 1000)
+    s.page.wait_for_timeout(100)
+    result = s.page.evaluate(PERF_STOP_JS)
+    result['wallMs'] = wall
+    s.notes.setdefault('perf', {})[name] = result
+    return result
 
 
 MENU_ITEMS_JS = """(root) => [...root.querySelectorAll('[data-pm-menu-item]')].map((e) => e.dataset.pmMenuItem)"""
@@ -657,6 +764,37 @@ def widgets(s: Scenario) -> None:
         s.close(wtype)
 
 
+PERF_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
+
+
+def perf_scenario(fn: Callable[[Scenario], None]) -> Callable[[Scenario], None]:
+    PERF_SCENARIOS[fn.__name__.replace('_', '-')] = fn
+    return fn
+
+
+@perf_scenario
+def perf_drag(s: Scenario) -> None:
+    """Speed of window gestures: three header drags and three resizes of the Chart, 120 pointer moves each."""
+    for wtype in ('orderForm', 'transactionHistory'):
+        s.close(wtype)
+    steps = 120
+
+    def drags() -> None:
+        for dx, dy in ((400, -100), (-400, 100), (200, 50)):
+            point = s.widget('chart').evaluate(GRAB_JS)
+            s.gesture(point[0], point[1], dx, dy, steps=steps)
+
+    def resizes() -> None:
+        # The top-left corner: it lies over the header, which no widget content covers.
+        for dx, dy in ((150, 60), (-150, -60), (100, 40)):
+            point = s.widget('chart').evaluate(HANDLE_JS, 'nw')
+            s.gesture(point[0], point[1], dx, dy, steps=steps)
+
+    measure(s, 'drag', drags)
+    measure(s, 'resize', resizes)
+    s.step('done')
+
+
 # ------------------------------------------------------------------- runner
 def launch_options(proxy_port: int) -> dict[str, Any]:
     major = resolve_verstr().split('.', 1)[0]
@@ -702,7 +840,9 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
     page.set_default_timeout(20000)
     s = Scenario(page, name, out)
     try:
-        page.context.add_cookies([{'name': USER_COOKIE, 'value': name, 'url': base}])
+        # Perf scenarios run on both clients against one server: one user per client.
+        user = f'{name}-{CLIENT}' if name in PERF_SCENARIOS else name
+        page.context.add_cookies([{'name': USER_COOKIE, 'value': user, 'url': base}])
         seed = zlib.crc32(name.encode()) & 0xFFFFFFFF
         page.add_init_script('mw:' + MAIN_WORLD_JS % {'fixed': fixed_ms, 'seed': seed})
 
@@ -735,7 +875,7 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
         if s.failed:
             raise CheckFailed('the page clock is not frozen at the demo clock')
 
-        SCENARIOS[name](s)
+        (SCENARIOS.get(name) or PERF_SCENARIOS[name])(s)
         record['ok'] = not s.failed
     except Exception as error:  # one scenario failing must not stop the others
         record['error'] = redact(f'{type(error).__name__}: {error}')
@@ -765,27 +905,30 @@ def main() -> int:
     parser.add_argument('--out', type=Path, help='output folder')
     parser.add_argument('--demo-now', help='demo clock, ISO 8601 (PROFITMAKER_DEMO_NOW of the server)')
     parser.add_argument('--only', help='comma-separated scenario names')
+    parser.add_argument('--client', choices=['react', 'web'], default='react', help='the client under test')
     parser.add_argument('--list', action='store_true', help='print the scenario names and exit')
     args = parser.parse_args()
 
     if args.list:
-        for name, fn in SCENARIOS.items():
+        for name, fn in {**SCENARIOS, **PERF_SCENARIOS}.items():
             print(f'{name:14} {(fn.__doc__ or "").strip()}')
         return 0
     if not (args.base and args.proxy and args.out and args.demo_now):
         parser.error('--base, --proxy, --out and --demo-now are required')
+    global CLIENT
+    CLIENT = args.client
 
     names = list(SCENARIOS)
     if args.only:
         names = [n.strip() for n in args.only.split(',') if n.strip()]
-        unknown = [n for n in names if n not in SCENARIOS]
+        unknown = [n for n in names if n not in SCENARIOS and n not in PERF_SCENARIOS]
         if unknown:
-            parser.error(f'unknown scenario(s): {", ".join(unknown)}; known: {", ".join(SCENARIOS)}')
+            parser.error(f'unknown scenario(s): {", ".join(unknown)}; known: {", ".join([*SCENARIOS, *PERF_SCENARIOS])}')
 
     fixed_ms = int(datetime.fromisoformat(args.demo_now.replace('Z', '+00:00')).timestamp() * 1000)
     args.out.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
-        'demoNow': args.demo_now, 'viewport': VIEWPORT, 'complete': not args.only,
+        'demoNow': args.demo_now, 'viewport': VIEWPORT, 'complete': not args.only, 'client': args.client,
         'browser': resolve_verstr(), 'scenarios': {},
     }
     with Camoucat(**launch_options(args.proxy)) as browser:

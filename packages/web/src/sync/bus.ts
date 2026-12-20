@@ -69,7 +69,10 @@ export function createBus(deps: BusDeps) {
   const chains = new Map<string, Promise<unknown>>();
   /** Optimistic id -> the server's id, once its create is answered. */
   const created = new Map<string, Promise<string>>();
+  /** Frames changed here and not sent yet (they go in one batch after a pause). */
   const pendingFrames = new Map<string, WidgetPosition>();
+  /** Frames sent and not answered yet. */
+  const sendingFrames = new Map<string, WidgetPosition>();
   let framesTimer: ReturnType<typeof setTimeout> | null = null;
   const offs: Array<() => void> = [];
 
@@ -118,37 +121,75 @@ export function createBus(deps: BusDeps) {
 
   // ---- hydrate ------------------------------------------------------------
 
-  async function importLocal(): Promise<void> {
-    const groupIds = new Map<string, string>();
-    for (const g of groups.state.groups) {
-      const out = await exec('groups.create', {
-        name: g.name,
-        ...(g.color ? { color: g.color as never } : {}),
-        ...(g.trading_pair ? { trading_pair: g.trading_pair } : {}),
-        ...(g.exchange ? { exchange: g.exchange } : {}),
-        ...(g.market ? { market: g.market } : {}),
-        ...(g.account ? { account: g.account } : {}),
-        ...(g.description ? { description: g.description } : {}),
-      });
-      groupIds.set(g.id, out.id);
-    }
+  /**
+   * Copies the local workspace into a server with no dashboards. Every local
+   * item gets a promise of its server id first, so a command or a frame made
+   * while the import runs waits for it and goes to the new id. Groups the
+   * server has already (an import cut short earlier) are matched by name.
+   */
+  async function importLocal(serverGroups: readonly Group[]): Promise<void> {
+    const waiting = new Map<string, (id: string) => void>();
+    const expect = (localId: string) => {
+      if (!isLocal(localId) || created.has(localId)) return;
+      created.set(localId, new Promise<string>((resolve) => waiting.set(localId, resolve)));
+    };
+    const settle = (localId: string, id: string) => {
+      waiting.get(localId)?.(id);
+      waiting.delete(localId);
+      remapFrames(localId, id);
+    };
+    for (const g of groups.state.groups) expect(g.id);
     for (const d of workspace.state.dashboards) {
-      const dash = await exec('dashboards.create', { title: d.title, ...(d.description ? { description: d.description } : {}), is_default: d.is_default });
-      for (const w of d.widgets) {
-        await exec('widgets.add', {
-          dashboard_id: dash.id,
-          type: w.type,
-          position: { ...w.position },
-          default_title: w.default_title,
-          ...(w.user_title ? { user_title: w.user_title } : {}),
-          ...(w.group_id ? { group_id: groupIds.get(w.group_id) ?? w.group_id } : {}),
-          config: { ...w.config },
-          show_group_selector: w.show_group_selector,
-          is_visible: w.is_visible,
-        });
+      expect(d.id);
+      for (const w of d.widgets) expect(w.id);
+    }
+    try {
+      const byName = new Map(serverGroups.map((g) => [g.name, g.id]));
+      const groupIds = new Map<string, string>();
+      for (const g of groups.state.groups) {
+        const id =
+          byName.get(g.name) ??
+          (
+            await exec('groups.create', {
+              name: g.name,
+              ...(g.color ? { color: g.color as never } : {}),
+              ...(g.trading_pair ? { trading_pair: g.trading_pair } : {}),
+              ...(g.exchange ? { exchange: g.exchange } : {}),
+              ...(g.market ? { market: g.market } : {}),
+              ...(g.account ? { account: g.account } : {}),
+              ...(g.description ? { description: g.description } : {}),
+            })
+          ).id;
+        groupIds.set(g.id, id);
+        settle(g.id, id);
+      }
+      for (const d of workspace.state.dashboards) {
+        const dash = await exec('dashboards.create', { title: d.title, ...(d.description ? { description: d.description } : {}), is_default: d.is_default });
+        settle(d.id, dash.id);
+        for (const w of d.widgets) {
+          const out = await exec('widgets.add', {
+            dashboard_id: dash.id,
+            type: w.type,
+            // The frame on screen now: a gesture made during the import is in the store already.
+            position: { ...w.position },
+            default_title: w.default_title,
+            ...(w.user_title ? { user_title: w.user_title } : {}),
+            ...(w.group_id ? { group_id: groupIds.get(w.group_id) ?? w.group_id } : {}),
+            config: { ...w.config },
+            show_group_selector: w.show_group_selector,
+            is_visible: w.is_visible,
+          });
+          settle(w.id, out.id);
+        }
+      }
+      console.info('[bus] imported the local workspace into an empty server');
+    } finally {
+      // Cut short: what waits falls back to the local id, and the next import starts afresh for these items.
+      for (const [localId, resolve] of waiting) {
+        resolve(localId);
+        created.delete(localId);
       }
     }
-    console.info('[bus] imported the local workspace into an empty server');
   }
 
   async function load(): Promise<void> {
@@ -160,14 +201,15 @@ export function createBus(deps: BusDeps) {
     if (user) userSettings.setAll(user, settings.settings, identity);
     const serverHasData = dashList.dashboards.length > 0 || groupList.groups.length > 0;
     const localHasData = workspace.state.dashboards.length > 0 || groups.state.groups.length > 0;
-    if (!serverHasData && localHasData && !(await backend.getMeta(SYNC_IMPORTED_FLAG))) {
-      await importLocal();
+    // A server with groups but no dashboards can be an import cut short: it goes on.
+    if (dashList.dashboards.length === 0 && localHasData && !(await backend.getMeta(SYNC_IMPORTED_FLAG))) {
+      await importLocal(groupList.groups);
       await backend.setMeta(SYNC_IMPORTED_FLAG, true);
       return load();
     }
     if (!serverHasData) return;
     const full = await Promise.all(dashList.dashboards.map((d) => exec('dashboards.get', { dashboard_id: d.id })));
-    workspace.setAll(full as DashboardWithWidgets[]);
+    workspace.setAll((full as DashboardWithWidgets[]).map((d) => ({ ...d, widgets: d.widgets.map(withLocalFrame) })));
     groups.setAll(groupList.groups);
   }
 
@@ -210,7 +252,7 @@ export function createBus(deps: BusDeps) {
         if (e.action === 'deleted') return workspace.removeWidget(e.id);
         const dashboardId = isRow(e.data) && typeof e.data.dashboard_id === 'string' ? e.data.dashboard_id : '';
         const w = sanitizeWidget(e.data, dashboardId);
-        if (w) workspace.upsertWidget(w);
+        if (w) workspace.upsertWidget(withLocalFrame(w));
         return;
       }
       case 'group': {
@@ -284,6 +326,28 @@ export function createBus(deps: BusDeps) {
 
   // ---- frames -------------------------------------------------------------
 
+  /**
+   * A widget as the server sent it, with the frame this page changed and the
+   * server has not confirmed yet. A command answer or an event can be older
+   * than a raise or a drag that is still waiting for the batch (or on its
+   * way); the frame on screen stays, and the batch makes the server agree.
+   */
+  /** A widget took the server's id: its frames waiting for the server follow it. */
+  function remapFrames(from: string, to: string) {
+    for (const frames of [pendingFrames, sendingFrames]) {
+      const f = frames.get(from);
+      if (f) {
+        frames.delete(from);
+        frames.set(to, f);
+      }
+    }
+  }
+
+  function withLocalFrame(w: Widget): Widget {
+    const local = pendingFrames.get(w.id) ?? sendingFrames.get(w.id);
+    return local ? { ...w, position: { ...local } } : w;
+  }
+
   function flushFrames(): void {
     framesTimer = null;
     if (!online() || pendingFrames.size === 0) {
@@ -292,12 +356,17 @@ export function createBus(deps: BusDeps) {
     }
     const batch = [...pendingFrames.entries()];
     pendingFrames.clear();
+    for (const [id, position] of batch) sendingFrames.set(id, position);
     void write('frames', 'widget frames', async () => {
       const frames = await Promise.all(batch.map(async ([id, position]) => ({ widget_id: await resolveId(id), position })));
       const ready = frames.filter((f) => !isLocal(f.widget_id));
       for (let i = 0; i < ready.length; i += MAX_FRAMES_PER_WRITE) {
         await exec('widgets.setFrames', { frames: ready.slice(i, i + MAX_FRAMES_PER_WRITE) });
       }
+    }).finally(() => {
+      // By value: a widget may have taken its server id meanwhile, and a newer frame of it may be on its way already.
+      const sent = new Set(batch.map(([, position]) => position));
+      for (const [id, position] of sendingFrames) if (sent.has(position)) sendingFrames.delete(id);
     });
   }
 
@@ -401,9 +470,16 @@ export function createBus(deps: BusDeps) {
         workspace.patchWidget(id, (w) => {
           for (const [k, v] of Object.entries(patch)) if (v !== undefined) (w as unknown as Record<string, unknown>)[k] = v;
         });
+        // A frame in this update is newer than one waiting for the batch or on its way: it replaces them.
+        const position = patch.position ? { ...patch.position } : null;
+        if (position && pendingFrames.has(id)) pendingFrames.set(id, position);
+        if (position && sendingFrames.has(id)) sendingFrames.set(id, position);
         return write(id, 'the widget', async () => {
           const group = patch.group_id ? await resolveId(patch.group_id) : patch.group_id;
-          workspace.upsertWidget(await exec('widgets.update', { widget_id: await resolveId(id), ...patch, ...(group === undefined ? {} : { group_id: group }) }));
+          workspace.upsertWidget(withLocalFrame(await exec('widgets.update', { widget_id: await resolveId(id), ...patch, ...(group === undefined ? {} : { group_id: group }) })));
+        }).finally(() => {
+          // By value: the widget may have taken its server id meanwhile; a newer frame stays.
+          if (position) for (const [key, frame] of sendingFrames) if (frame === position) sendingFrames.delete(key);
         });
       },
       /** New frames now; the server gets them in one batch after a pause (drag and resize end, raise). */

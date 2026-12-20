@@ -1,0 +1,23 @@
+{
+  "$comment": "Deliberate differences of the SolidJS client (packages/web) from the React reference. compare.py --allow reports them and does not fail on them. Each one has a row in docs/port-solid/parity.md and a CHANGELOG line. Remove an entry when the reference no longer differs there (after the cutover the SolidJS client writes the reference). Geometry entries are value paths as compare.py prints them; [*] matches any index.",
+  "differences": [
+    {
+      "scenario": "context-menu",
+      "shots": [
+        "menu.png",
+        "diagnostics.png",
+        "corner.png"
+      ],
+      "geometry": [
+        "geometry.steps.open.workspace[1]",
+        "geometry.steps.open.widgets[*].box[1]",
+        "geometry.steps.open.menu[1]",
+        "geometry.steps.open.menu[3]",
+        "geometry.steps.open.submenu[1]",
+        "geometry.steps.corner.menu[1]",
+        "geometry.steps.corner.menu[3]"
+      ],
+      "reason": "The add menu fits the window and scrolls (3.23.0). The React menu runs past the bottom of the window (by 1 px here, by 391 px when opened in the corner) and scrolls the page up by 1 px: so the vertical offsets of the open step move by 1 px, and the menu heights differ."
+    }
+  ]
+}

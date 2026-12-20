@@ -24,6 +24,12 @@ export class FakeServer {
   refuse = false;
   /** Commands get no answer (a socket that hangs). */
   mute = false;
+  /** Commands whose answers wait for release() (the server has run them: an answer still on its way). */
+  hold = new Set<string>();
+  held: Array<() => void> = [];
+  release() {
+    for (const deliver of this.held.splice(0)) deliver();
+  }
   /** New sockets fail to open (the server is down). */
   down = false;
   subscribes: string[] = [];
@@ -213,13 +219,20 @@ export class FakeSocket {
         this.deliver({ op: 'command:result', id: m.id, ok: false, error: { code: 'UNAUTHORIZED', message: 'sign in first', retryable: false } });
         return;
       }
+      let answer: StreamServerMessage;
       try {
         const result = this.server.run(this.connectionId, m.name, (m.input ?? {}) as Row);
-        this.deliver({ op: 'command:result', id: m.id, ok: true, result });
+        answer = { op: 'command:result', id: m.id, ok: true, result } as StreamServerMessage;
       } catch (err) {
         const code = (err as { code?: string }).code ?? 'INTERNAL';
-        this.deliver({ op: 'command:result', id: m.id, ok: false, error: { code: code as never, message: (err as Error).message, retryable: false } });
+        answer = { op: 'command:result', id: m.id, ok: false, error: { code: code as never, message: (err as Error).message, retryable: false } };
       }
+      // A held answer is the state when the command ran, as on the wire.
+      if (this.server.hold.has(m.name)) {
+        const frozen = structuredClone(answer);
+        this.server.held.push(() => this.deliver(frozen));
+      }
+      else this.deliver(answer);
     } else if (m.op === 'ui:result') {
       this.server.uiResults.push({ command_id: m.command_id, ok: m.ok, ...(m.error ? { error: m.error } : {}), ...(m.data === undefined ? {} : { data: m.data }) });
     } else if (m.op === 'subscribe') {

@@ -17,16 +17,18 @@ The window rules live in `@profitmaker/wm-core` (table tests) and in the E2E sce
 
 | Behavior | Where it is proved | Status |
 |---|---|---|
-| Drag by the header; snap at 8 px to edges and widgets, the last match wins | wm-core tests, `drag-snap` | React |
-| Resize from 8 directions, minimum 250×150 | wm-core tests, `resize` | React |
-| Collapse to 200×40 in the bottom strip, restore, maximize (z-index 10001) | wm-core tests, `collapse` | React |
-| Rename on double click: Enter or blur saves, empty resets, Esc cancels | `rename` | React |
-| Group colors and the group selector in the header | `groups` | React |
-| Settings drawer per widget | `settings` | React |
-| Context menu on right click | `context-menu` | React |
-| Bring to front = max z-index + 1 | wm-core tests | React |
-| Bounds come from the work area, not the browser window | wm-core tests (`workArea`), `drag-snap` | Changed in wm-core 0.2.0 (3.24.0, #229): the React client uses it; the SolidJS frame takes it in Phase 3 |
-| Collapsed widgets do not take part in snapping | wm-core tests (`snapTargets`), legacy oracle | Changed in wm-core 0.2.0 (3.24.0, #229): the React client uses it; the SolidJS frame takes it in Phase 3 |
+| Drag by the header; snap at 8 px to edges and widgets, the last match wins | wm-core tests, `drag-snap` on both clients, `WidgetFrame.test.tsx` | Solid (3.25.0) |
+| Resize from 8 directions, minimum 250×150 | wm-core tests, `resize` on both clients | Solid (3.25.0) |
+| Collapse to 200×40 in the bottom strip, restore, maximize (z-index 10001) | wm-core tests, `collapse` on both clients | Solid (3.25.0) |
+| Rename on double click: Enter or blur saves, empty resets, Esc cancels | `rename` on both clients (with the reload from the server) | Solid (3.25.0) |
+| Group colors and the group selector in the header | `groups` | React (the selector button and its tooltip in 3.25.0; the group menu and the instrument picker next) |
+| Settings drawer per widget | `settings` | React (the settings button in 3.25.0; the drawer comes with the widgets, Phase 4) |
+| Context menu on right click, on the work area and on a widget | `context-menu` on both clients | Solid (3.25.0); the menu fits the window (row 6 below) |
+| Bring to front = max z-index + 1 | wm-core tests, z compared as stacking order in E2E | Changed (3.21.0): a widget already on top keeps its z-index, so a click on it writes nothing |
+| Error boundary per widget; a placeholder for an unknown type | `WidgetFrame.test.tsx` | Solid (3.25.0) |
+| Default dashboard and groups of a new user | `defaults.test.ts`, `default` on both clients | Solid (3.25.0) |
+| Bounds come from the work area, not the browser window | wm-core tests (`workArea`), `drag-snap` on both clients | Changed in wm-core 0.2.0 (3.24.0, #229), both clients (the SolidJS frame since 3.25.0) |
+| Collapsed widgets do not take part in snapping | wm-core tests (`snapTargets`), legacy oracle | Changed in wm-core 0.2.0 (3.24.0, #229), both clients (the SolidJS frame since 3.25.0) |
 
 ## Widgets
 
@@ -74,7 +76,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Sign-in chip: identities, switch, add login, log out | `sessions.test.ts` | Solid (3.23.0) |
 | Server gate: connecting screen, connection form, backend-down and token banners | browser smoke | Solid (3.23.0) |
 | "Manage accounts" (exchange accounts drawer) and the balance footer | needs the account widgets | React (Phase 4, batch B) |
-| Widget frames with window controls | Phase 3 | React (frames without controls in 3.23.0) |
+| Widget frames with window controls | E2E `default`, `drag-snap`, `resize`, `collapse`, `rename`, `context-menu` on the SolidJS client | Solid (3.25.0) |
 
 ## Widget settings
 
@@ -95,7 +97,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 
 | Setting | Where | Stored in | Status |
 |---|---|---|---|
-| Theme and mode | Appearance | `appearance.v2` (the React client folds its older `themeId` and `theme` keys into it; the SolidJS client moves `appearance.v2` once) | Changed (3.23.0): palettes come from the themes catalog (kind `terminal`: Graphite, Onyx, Gold, Dusk, Ladder); Gold and Dusk gained light palettes; saved React palette ids map to them |
+| Theme and mode | Appearance | `appearance.v2` (the React client folds its older `themeId` and `theme` keys into it; the SolidJS client moves `appearance.v2` once) | Changed (3.23.0): palettes come from the themes catalog (kind `terminal`: Graphite, Onyx, Gold, Dusk, Ladder); Gold and Dusk gained light palettes; saved React palette ids map to them. Graphite draws text in the system UI font, as the React default palette does (catalog 0.3.1) |
 | Film grain texture, reset to defaults | Appearance | `appearance.v2` | Solid (3.23.0) |
 | Time zone | status bar | `tz` | Solid (3.23.0) |
 | Time unit (µs or ms) | REST request log | `profitmaker.timeUnit` | React |
@@ -168,6 +170,8 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 3 | Place Order opens with "Amount must be greater than 0" before the user types anything. | A field shows its error once the user has edited it; Buy and Sell show every error of the form. | unit test and E2E `widgets/orderForm`, reference updated | Changed (to do, Phase 4, batch B) |
 | 4 | The default chart logs "[Chart] Failed to load initial data" and an exchanges-list error on load, and still shows candles. | The default dashboard opens with no console errors. The cause is found when the chart is ported. | E2E `default` fails on any console error in the SolidJS client | Changed (to do, Phase 4, batch A) |
 | 5 | Scalper and DOM Ladder trade only with the group's account and full instrument (#208, v3.15.0); without them they stay read-only and say what is missing. | Same. | unit tests of the trade gate | React (ported as is) |
+| 6 | The add menu runs past the bottom of the window and scrolls the page up by 1 px; opened near the bottom-right corner it ends 391 px below the window. | The menu fits the window and scrolls. | `e2e/web-differences.json` (`context-menu`) | Changed (3.23.0) |
+| 7 | Collapsing a maximized widget keeps it maximized: an empty frame without a restore button covers the dashboard until the widget is expanded and restored. | Collapsing leaves full screen first. | `WidgetFrame.test.tsx`, "collapsing a maximized widget leaves full screen" | Changed (3.25.0) |
 
 ## Third-party modules
 

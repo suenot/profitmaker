@@ -85,7 +85,6 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--ui-font);
-  -webkit-font-smoothing: antialiased;
 }
 
 .font-mono,
@@ -108,23 +107,98 @@ html.light[data-grain='on'] body::after {
   mix-blend-mode: multiply;
 }
 
-/* A window (widget frame): chrome from the theme. The window manager comes in Phase 3. */
-.pm-window {
+/*
+ * A widget frame (windows/WidgetFrame.tsx), as the React client's
+ * .widget-container: chrome from the theme. A transform is never animated, so
+ * a drag (which moves the frame by transform) follows the pointer exactly.
+ */
+:root {
+  --widget-header-h: var(--window-header-h, 40px);
+}
+.pm-frame {
   position: absolute;
   overflow: hidden;
   border-radius: var(--window-radius);
-  background: var(--window, var(--surface));
+  background-color: var(--window, var(--surface));
   border: var(--window-border-w, 1px) solid var(--border);
   box-shadow: var(--window-shadow, none);
+  backdrop-filter: blur(10px);
+  transition:
+    box-shadow 0.3s cubic-bezier(0.2, 0, 0.2, 1),
+    opacity 0.3s cubic-bezier(0.2, 0, 0.2, 1);
 }
-.pm-window-header {
-  height: var(--window-header-h, 40px);
+.pm-frame.border-0 {
+  border-width: 0;
+}
+/* A drag moves a layer; a resize repaints in place (a layer that changes size every frame would be re-rasterized). */
+.pm-frame.is-moving {
+  transition: none;
+  will-change: transform;
+}
+.pm-frame.is-resizing {
+  transition: none;
+}
+/*
+ * The backdrop blur behind a 95 % opaque window is barely visible, but with
+ * the shadow it makes every frame of a gesture repaint slowly (e2e perf: p95
+ * 16.7 ms instead of 9 ms on a 120 Hz clock). It is off while the window moves.
+ */
+.pm-frame.is-moving,
+.pm-frame.is-resizing {
+  backdrop-filter: none;
+}
+/* The default palette lifts a window under the pointer (the others draw no shadow). */
+:root[data-theme='graphite'] .pm-frame:hover {
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.12);
+}
+:root[data-theme='graphite'][data-mode='dark'] .pm-frame:hover {
+  box-shadow: 0 12px 42px rgb(0 0 0 / 0.25);
+}
+.widget-header {
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+  height: var(--widget-header-h);
   background: var(--window-header, color-mix(in srgb, var(--raised) 60%, transparent));
   color: var(--window-header-text, var(--text));
 }
-.pm-window-body {
-  height: calc(100% - var(--window-header-h, 40px));
+/* Widgets outside a color group: transparent header, unless the theme draws its own chrome. */
+.widget-header.is-transparent {
+  background: var(--window-header, transparent);
+}
+.widget-header .widget-title {
+  color: var(--window-header-text, var(--text));
+}
+.widget-header .widget-icon {
+  color: var(--window-header-muted, var(--muted));
+}
+.widget-header .widget-icon:hover {
+  color: var(--window-header-text, var(--text));
+}
+/* Header controls shrink with short title bars, so a theme's header height holds. */
+.widget-header button {
+  padding: clamp(0px, calc((var(--widget-header-h) - 22px) / 2), 4px);
+}
+.widget-header button > svg {
+  width: clamp(10px, calc(var(--widget-header-h) - 8px), 14px);
+  height: clamp(10px, calc(var(--widget-header-h) - 8px), 14px);
+}
+.widget-body {
+  height: calc(100% - var(--widget-header-h));
+}
+.widget-body.is-padded {
   padding: var(--window-pad, 12px);
+}
+.pm-resize {
+  touch-action: none;
+}
+
+@keyframes pm-fade-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in {
+  animation: pm-fade-in 0.3s ease-out;
 }
 
 @keyframes pm-logo-spin {

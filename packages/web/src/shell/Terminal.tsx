@@ -6,16 +6,18 @@ import type { Prefs } from '../state/prefs';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
 import { widgetInfo } from '../widgets/catalog';
-import { Icon } from '../ui/Icon';
+import { CollapsedZone } from '../windows/CollapsedZone';
+import { PendingBody, UnknownWidget } from '../windows/placeholders';
+import { WidgetFrame } from '../windows/WidgetFrame';
 import type { Health } from './health';
 import { ConnectionIndicator, SecondsAgo, StatusClock, TimezoneToggle } from './status';
 import { WidgetMenu } from './WidgetMenu';
 
 /**
- * The work area: the widgets of the active dashboard, the add menu on right
- * click, and the status bar (clock, connection, time zone). Until the window
- * manager lands (Phase 3) a widget is a frame at its saved place, and
- * collapsed widgets are not drawn.
+ * The work area: the widgets of the active dashboard in their window frames,
+ * the strip of collapsed widgets, the add menu on right click (on the work
+ * area and on a widget alike), and the status bar (clock, connection, time
+ * zone). Widget bodies come with the widgets (Phase 4).
  */
 export function Terminal(props: {
   workspace: Workspace;
@@ -25,9 +27,13 @@ export function Terminal(props: {
   health: () => Health;
   offWidgets: () => readonly string[];
   header: import('@solidjs/web').JSX.Element;
+  /** A widget's settings button (the settings drawer comes with the widgets, Phase 4). */
+  onWidgetSettings?: (widget: Widget) => void;
 }) {
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
-  const visible = () => (props.workspace.active()?.widgets ?? []).filter((w) => w.is_visible && !w.is_minimized);
+  let main: HTMLElement | undefined;
+  const all = () => props.workspace.active()?.widgets ?? [];
+  const visible = () => all().filter((w) => w.is_visible);
   const conn = () => {
     const s = props.health().status;
     return s === 'checking' ? 'warning' : s;
@@ -42,9 +48,18 @@ export function Terminal(props: {
       }}
     >
       {props.header}
-      <main data-pm-workspace="" class="relative flex-1 p-0" style={{ height: 'calc(100vh - 86px)' }}>
-        <For each={visible()}>{(w) => <WidgetFrame widget={w} groups={props.groups} onFocus={() => props.bus.widgets.bringToFront(w.id)} onRemove={() => void props.bus.widgets.remove(w.id)} />}</For>
+      <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0" style={{ height: 'calc(100vh - 86px)' }}>
+        <For each={visible()}>
+          {(w) => (
+            <WidgetFrame widget={w} siblings={all} groups={props.groups} bus={props.bus} area={() => main} onSettings={props.onWidgetSettings} pending={widgetInfo(w.type) !== undefined}>
+              <Show when={widgetInfo(w.type)} fallback={<UnknownWidget type={w.type} onRemove={() => void props.bus.widgets.remove(w.id)} />}>
+                {(info) => <PendingBody info={info()} />}
+              </Show>
+            </WidgetFrame>
+          )}
+        </For>
       </main>
+      <CollapsedZone widgets={all} bus={props.bus} />
       <Show when={menuAt()}>
         {(at) => <WidgetMenu x={at().x} y={at().y} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} />}
       </Show>
@@ -81,41 +96,5 @@ export function Terminal(props: {
         <TimezoneToggle value={props.prefs.state.tz} onChange={(tz: TzValue) => props.prefs.set('tz', tz)} expandOnHover />
       </div>
     </div>
-  );
-}
-
-/** A widget's frame until Phase 3 ports the window manager and Phase 4 the widgets. */
-function WidgetFrame(props: { widget: Widget; groups: Groups; onFocus: () => void; onRemove: () => void }) {
-  const info = () => widgetInfo(props.widget.type);
-  const group = () => props.groups.get(props.widget.group_id);
-  return (
-    <section
-      class="pm-window"
-      data-widget-id={props.widget.id}
-      data-widget-type={props.widget.type}
-      style={{
-        left: `${props.widget.position.x}px`,
-        top: `${props.widget.position.y}px`,
-        width: `${props.widget.position.width}px`,
-        height: `${props.widget.position.height}px`,
-        'z-index': props.widget.position.z_index ?? 1,
-      }}
-      onMouseDown={() => props.onFocus()}
-      onContextMenu={(e) => e.stopPropagation()}
-    >
-      <header class="pm-window-header flex items-center gap-2 px-3 text-sm">
-        <Show when={group() && group()!.color !== 'transparent'}>
-          <span class="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: group()!.color }} />
-        </Show>
-        <Show when={info()}>{(i) => <Icon icon={i().icon} size={14} class="shrink-0 text-terminal-muted" />}</Show>
-        <h2 class="truncate font-medium">{props.widget.user_title ?? props.widget.default_title}</h2>
-        <button type="button" class="ml-auto rounded-ui px-1.5 text-terminal-muted hover:text-terminal-negative" aria-label="Remove widget" onClick={() => props.onRemove()}>
-          ×
-        </button>
-      </header>
-      <div class="pm-window-body flex items-center justify-center text-xs text-terminal-muted">
-        <span>{info()?.title ?? props.widget.type}</span>
-      </div>
-    </section>
   );
 }
