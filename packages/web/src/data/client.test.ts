@@ -156,6 +156,76 @@ describe('data client', () => {
     c.release();
   });
 
+  it('reads older candles before the oldest one on request, once at a time, until the source has none', async () => {
+    const MIN = 60_000_000;
+    const candle = (i: number) => ({ ts_us: TS + i * MIN, open: 1, high: 2, low: 1, close: 2, volume: i });
+    const calls: string[] = [];
+    let olderPages = [[candle(-3), candle(-2), candle(-1), candle(0)], [] as ReturnType<typeof candle>[]];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = new URL(url);
+      calls.push(u.pathname + u.search);
+      const base = { ...inst, ts_precision: 'ms', timeframe: '1m' };
+      if (u.searchParams.has('since_us')) return Response.json({ ...base, candles: olderPages.shift() ?? [] });
+      return Response.json({ ...base, candles: [candle(0), candle(1)] });
+    });
+    const { data, runFrame } = setup();
+    const c = data.market({ ...inst, type: 'candles', timeframe: '1m' });
+    await tick(10);
+    runFrame();
+    expect(c.candles().map((x) => x.volume)).toEqual([0, 1]);
+    const [a, b] = [c.loadEarlier(), c.loadEarlier()];
+    expect(await a).toBe(3);
+    expect(await b).toBe(3);
+    runFrame();
+    expect(c.candles().map((x) => x.volume)).toEqual([-3, -2, -1, 0, 1]);
+    const older = calls.filter((x) => x.includes('since_us'));
+    expect(older).toHaveLength(1);
+    expect(older[0]).toContain(`since_us=${TS - 500 * MIN}`);
+    expect(older[0]).toContain('limit=500');
+    expect(await c.loadEarlier()).toBe(0);
+    expect(await c.loadEarlier()).toBe(0);
+    expect(calls.filter((x) => x.includes('since_us'))).toHaveLength(2);
+    olderPages = [];
+    c.release();
+  });
+
+  it('keeps the older candles it read past the live cap, up to the history cap', async () => {
+    const MIN = 60_000_000;
+    const candle = (i: number) => ({ ts_us: TS + i * MIN, open: 1, high: 2, low: 1, close: 2, volume: i });
+    let olderReads = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = new URL(url);
+      if (u.searchParams.has('since_us')) olderReads++;
+      const base = { ...inst, ts_precision: 'ms', timeframe: '1m' };
+      if (u.searchParams.has('since_us')) return Response.json({ ...base, candles: [candle(-2), candle(-1)] });
+      return Response.json({ ...base, candles: [candle(0), candle(1), candle(2)] });
+    });
+    const server = new FakeServer();
+    const stream = createStream({ url: () => 'wss://x/api/v2/stream', token: () => 'good', WebSocketImpl: server.WebSocket, tokenCheckMs: 1_000_000, retryMs: [5, 5, 5], slowRetryMs: 50 });
+    const frames: Array<() => void> = [];
+    const data = createDataClient({
+      stream,
+      target: { baseUrl: () => 'https://server.test', token: () => 'good' },
+      fetchSettings: () => structuredClone(DEFAULT_FETCH),
+      frame: (fn) => void frames.push(fn),
+      candlesMax: 3,
+      candlesHistoryMax: 4,
+    });
+    data.start();
+    stops.push(() => { data.stop(); stream.stop(); });
+    const c = data.market({ ...inst, type: 'candles', timeframe: '1m' });
+    await tick(10);
+    // Room for one more: the newest of the older candles comes in, and stays.
+    expect(await c.loadEarlier()).toBe(1);
+    for (const f of frames.splice(0)) f();
+    flush();
+    expect(c.candles().map((x) => x.volume)).toEqual([-1, 0, 1, 2]);
+    // Full: no more reads.
+    expect(await c.loadEarlier()).toBe(0);
+    expect(olderReads).toBe(1);
+    c.release();
+  });
+
   it('polls REST as a fallback once the quick retries are spent, and goes back to the stream', async () => {
     const calls = restStub();
     const { server, stream, data } = setup({ rest_intervals_ms: { ...DEFAULT_FETCH.rest_intervals_ms, ticker: 1000 } });

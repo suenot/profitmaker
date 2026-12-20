@@ -1,6 +1,6 @@
 // Test helpers for widget bodies: a DataClient that serves set data, and a WidgetEnv around one widget.
 import { createSignal } from 'solid-js';
-import type { BookLevel, Group, Trade, Widget } from '@profitmaker/types/contract';
+import type { BookLevel, Candle, Group, Trade, Widget } from '@profitmaker/types/contract';
 import type { DataClient, MarketHandle, MarketKey } from '../data/client';
 import type { Prefs } from '../state/prefs';
 import type { Bus } from '../sync/bus';
@@ -14,12 +14,14 @@ export function fakeData() {
   const [version, setVersion] = createSignal(0);
   let book: { bids: BookLevel[]; asks: BookLevel[] } | null = null;
   let trades: Trade[] = [];
+  let candles: Candle[] = [];
+  let earlierCalls = 0;
   const keys: MarketKey[] = [];
   const released: string[] = [];
   const data = {
     market(k: MarketKey): MarketHandle {
       keys.push(k);
-      const key = [k.exchange, k.market, k.symbol, k.type].join(':');
+      const key = [k.exchange, k.market, k.symbol, k.type, ...(k.timeframe ? [k.timeframe] : [])].join(':');
       return {
         key,
         version,
@@ -33,7 +35,11 @@ export function fakeData() {
         bookRaw: () => book ?? { bids: [], asks: [] },
         trades: () => (version(), trades),
         tradePrecision: () => 'ms',
-        candles: () => [],
+        candles: () => (version(), candles),
+        loadEarlier: () => {
+          earlierCalls++;
+          return Promise.resolve(0);
+        },
         release: () => void released.push(key),
       } as MarketHandle;
     },
@@ -50,6 +56,11 @@ export function fakeData() {
       trades = t;
       setVersion((v) => v + 1);
     },
+    setCandles(c: Candle[]) {
+      candles = c;
+      setVersion((v) => v + 1);
+    },
+    earlierCalls: () => earlierCalls,
   };
 }
 

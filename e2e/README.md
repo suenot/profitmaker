@@ -88,10 +88,15 @@ already, while a change of which window covers which still fails.
 - `e2e/web-differences.json` lists the deliberate differences (each with a
   row in `docs/port-solid/parity.md` and a CHANGELOG line): the shots and
   geometry values named there are reported, not failed.
-- As of 3.27.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
+- Content that differs on purpose inside a shot carries
+  `data-pm-differs="<id>"` (the chart canvas, drawn in the theme's colors:
+  `chart-canvas`). Its box is painted over like a pending one, but only when
+  `regions` in `e2e/web-differences.json` documents the id; an undocumented
+  id is compared and named in the report.
+- As of 3.28.0 the SolidJS client passes `default`, `drag-snap`, `resize`,
   `collapse`, `rename`, `groups`, `settings` and `context-menu`. In
-  `widgets` the Order Book and Trades are ported (Trades with a documented
-  difference); only Place Order still differs: its placeholder body does not
+  `widgets` the Chart, Order Book and Trades are ported (Trades with a
+  documented difference, the chart canvas as a documented region); only Place Order still differs: its placeholder body does not
   ask for an instrument, so the scenario does not pick one and the title stays
   (until Place Order is ported, Phase 4 batch B).
 
@@ -128,6 +133,7 @@ classes. A client that runs these scenarios keeps them:
 | `data-pm-settings-drawer` | The settings drawer. |
 | `data-pm-volatile="live\|env"` | Masked in screenshots (see Determinism). |
 | `data-pm-pending="port"` | Not ported yet in the SolidJS client: painted over in both images when compared. |
+| `data-pm-differs="<id>"` | Differs from the React client on purpose: painted over in both images when `e2e/web-differences.json` documents the id under `regions`. |
 
 ## Expected noise
 

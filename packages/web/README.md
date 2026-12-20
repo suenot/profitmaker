@@ -50,9 +50,10 @@ Themes come from the themes catalog (themes.marketmaker.cc, kind `terminal`): `v
 - `useMarketHandle` (`widgets/market.ts`) takes a DataClient handle for the instrument and releases it when the instrument changes or the widget closes.
 - The look of books and tapes (classic rows, depth bars or ladder; soft tint, coloured text or tinted rows; row height) comes from the terminal theme (`terminal.style` of the catalog); a widget can override it in its Style settings. The classic look keeps the React colors and follows the price colors setting.
 
-Ported (3.27.0):
+Ported (3.27.0, 3.28.0):
 
 - **Order Book** (`widgets/orderbook`): asks above the spread, bids below; total or cumulative column; price grouping by the instrument tick read off the book (it only shrinks); a depth chart view in SVG; the Book/Depth switch in the header. Rows are positional, so a new book updates them in place.
+- **Chart** (`widgets/chart`, 3.28.0): candles with volume on NightVision (the default, as in React) or TradingView Lightweight Charts, chosen in the settings; each engine is its own build chunk, loaded on first use. Timeframe in the corner, indicators (SMA 20, EMA 50, Bollinger 20/2, RSI 14, MACD 12/26/9; `widgets/chart/indicators.ts`), colors from the theme and the price colors setting, the time axis in the terminal's zone. Scrolling to the oldest candle asks the DataClient for an older page. Timeframe, engine and indicators live in the widget config.
 - **Trades** (`widgets/trades`): the public tape, newest first; filters, sort, merge of consecutive prints at one price and side, a cap; large prints emphasized and, when asked, a blip; auto-scroll; header and statistics on request. Only the visible rows are in the DOM. Times follow the terminal's zone and show the precision the source measured (per trade); prices print with the digits they carry, sizes keep two significant digits under 1. A blip sounds for a large print that just arrived, never for the ones on screen when the tape opened or the sound was switched on.
 
 ## Live sync
@@ -71,7 +72,7 @@ Sign-ins (`src/session`) are the React client's: several identities, one active,
 
 `src/data/client.ts` serves the widgets; it talks only to the server, which picks the providers.
 
-- `data.market({ exchange, market, symbol, type, timeframe? })` returns a handle with accessors (`ticker`, `book`, `trades`, `tradesPrecision`, `candles`, `status`, `provider`, `transport`, `isFallback`); call `release()` when done. One entry per key is shared and counted; the last release unsubscribes.
+- `data.market({ exchange, market, symbol, type, timeframe? })` returns a handle with accessors (`ticker`, `book`, `trades`, `tradesPrecision`, `candles`, `status`, `provider`, `transport`, `isFallback`); call `release()` when done. On a candles handle `loadEarlier()` reads one more page of history before the oldest candle (calls share a running read; the entry keeps up to 10 000 candles then). One entry per key is shared and counted; the last release unsubscribes.
 - Messages change raw data in place (sorted book sides, a ring of trades, merged candles); `version` moves at most once per animation frame. `book()`, `trades()` and `candles()` copy at most once per version; `bookRaw()` gives the live sides for a widget that draws them itself.
 - Book deltas are checked by `seq`; a gap asks for a fresh snapshot.
 - When the stream is down past its quick retries (1, 2, 4 s), entries poll REST v2 at the intervals of the `connection` document and say `isFallback`; the stream retries every 60 s and every entry subscribes again when it is back. Trade and candle history comes over REST when an entry starts.

@@ -32,6 +32,7 @@ export const LEGACY_KEYS = {
   providers: 'data-provider-store',
   hotkeys: 'profitmaker-hotkeys',
   notifications: 'notification-store',
+  chartIndicators: 'chart-indicators-store',
   tz: 'tz',
   timeUnit: 'profitmaker.timeUnit',
   appearance: 'appearance.v2',
@@ -67,8 +68,27 @@ function readPersisted(storage: Storage, key: string): { state: Row; version: nu
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const us = (v: unknown): number => usFromLegacyTime(v) ?? 0;
 
-/** A React dashboard (camelCase, ISO times) in contract shape. */
-export function legacyDashboard(v: unknown): { dashboard?: DashboardWithWidgets; dropped: number } {
+/**
+ * The indicators each React chart draws (`chart-indicators-store`, a zustand
+ * map of widget id to { settings: { sma: true, ... } }): widget id to the ids
+ * switched on. The SolidJS chart keeps them in its widget config.
+ */
+export function legacyChartIndicators(state: Row | undefined): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const list = state?.widgets;
+  if (!Array.isArray(list)) return out;
+  for (const pair of list) {
+    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    const [id, entry] = pair as [unknown, unknown];
+    if (typeof id !== 'string' || !isRow(entry) || !isRow(entry.settings)) continue;
+    const on = Object.entries(entry.settings).filter(([, v]) => v === true).map(([k]) => k);
+    if (on.length > 0) out.set(id, on);
+  }
+  return out;
+}
+
+/** A React dashboard (camelCase, ISO times) in contract shape; a chart gets its indicators from `chartIndicators`. */
+export function legacyDashboard(v: unknown, chartIndicators: ReadonlyMap<string, string[]> = new Map()): { dashboard?: DashboardWithWidgets; dropped: number } {
   if (!isRow(v)) return { dropped: 1 };
   const widgets = Array.isArray(v.widgets) ? v.widgets : [];
   const mapped = widgets.map((w) =>
@@ -80,7 +100,9 @@ export function legacyDashboard(v: unknown): { dashboard?: DashboardWithWidgets;
           user_title: str(w.userTitle),
           position: w.position,
           pre_collapse_position: w.preCollapsePosition,
-          config: w.config,
+          config: w.type === 'chart' && typeof w.id === 'string' && chartIndicators.has(w.id)
+            ? { ...(isRow(w.config) ? w.config : {}), indicators: chartIndicators.get(w.id) }
+            : w.config,
           group_id: str(w.groupId),
           show_group_selector: w.showGroupSelector,
           is_visible: w.isVisible,
@@ -132,14 +154,16 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
   const dash = fresh('workspace') ? readPersisted(storage, LEGACY_KEYS.dashboards) : undefined;
   if (dash) {
     const list = Array.isArray(dash.state.dashboards) ? dash.state.dashboards : [];
+    const indicators = legacyChartIndicators(readPersisted(storage, LEGACY_KEYS.chartIndicators)?.state);
     const dashboards: DashboardWithWidgets[] = [];
     for (const d of list) {
-      const r = legacyDashboard(d);
+      const r = legacyDashboard(d, indicators);
       report.dropped += r.dropped;
       if (r.dashboard) dashboards.push(r.dashboard);
     }
     stores.workspace.doc.replace({ dashboards, active_dashboard_id: pickActive(dashboards, str(dash.state.activeDashboardId)) });
     report.moved.push(LEGACY_KEYS.dashboards);
+    if (indicators.size > 0) report.moved.push(LEGACY_KEYS.chartIndicators);
   }
 
   const groups = fresh('groups') ? readPersisted(storage, LEGACY_KEYS.groups) : undefined;

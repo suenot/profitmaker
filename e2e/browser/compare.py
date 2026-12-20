@@ -16,7 +16,9 @@ For each scenario of the run (the folders that <actual>/browser.json lists):
 
 Content a client has not ported yet is marked [data-pm-pending] in it; the
 run records those boxes per screenshot, and both images get them painted
-over before the comparison.
+over before the comparison. Content that differs on purpose is marked
+[data-pm-differs="<id>"]; its boxes are painted over only when the --allow
+file documents the id under "regions", so the rest of the shot still counts.
 
 A differing screenshot gets a diff image in <actual>/_diff/<scenario>/: the
 actual shot dimmed to grey, differing pixels in red. The summary goes to
@@ -61,10 +63,12 @@ def box_mask(shape: tuple[int, ...], box: list[float], outward: bool) -> np.ndar
     return mask
 
 
-def pending_mask(shape: tuple[int, ...], pending: dict[str, Any]) -> np.ndarray:
-    """The pending boxes minus what windows and overlays stacked above each of them cover."""
+def pending_mask(shape: tuple[int, ...], pending: dict[str, Any], regions: set[str] | None = None) -> np.ndarray:
+    """The pending boxes and the documented differing ones, minus what windows and overlays stacked above each of them cover."""
     mask = np.zeros(shape[:2], dtype=bool)
-    for p in pending['pending']:
+    boxes = list(pending.get('pending', []))
+    boxes += [d for d in pending.get('differs', []) if regions and d.get('id') in regions]
+    for p in boxes:
         own = box_mask(shape, p['box'], True)
         for other in pending.get('above', []):
             if other['z'] > p['z']:
@@ -80,14 +84,14 @@ def paint_pending(image: np.ndarray, mask: np.ndarray) -> int:
 
 
 def compare_png(ref: Path, act: Path, channel: int, max_ratio: float, diff_path: Path,
-                pending: dict[str, Any] | None = None) -> dict[str, Any]:
+                pending: dict[str, Any] | None = None, regions: set[str] | None = None) -> dict[str, Any]:
     a, b = load_rgba(ref), load_rgba(act)
     if a.shape != b.shape:
         return {'ok': False, 'reason': f'size {a.shape[1]}x{a.shape[0]} in reference, {b.shape[1]}x{b.shape[0]} now'}
     masked = 0
     if pending:
         a, b = a.copy(), b.copy()
-        mask = pending_mask(a.shape, pending)
+        mask = pending_mask(a.shape, pending, regions)
         masked = paint_pending(a, mask)
         paint_pending(b, mask)
     differs = np.abs(a - b).max(axis=2) > channel
@@ -96,6 +100,10 @@ def compare_png(ref: Path, act: Path, channel: int, max_ratio: float, diff_path:
     result: dict[str, Any] = {'ok': ratio <= max_ratio, 'pixels': count, 'ratio': round(ratio, 6)}
     if masked:
         result['pendingPixels'] = masked
+    ids = sorted({d.get('id') for d in (pending or {}).get('differs', [])})
+    if ids:
+        result['regions'] = {'documented': [i for i in ids if regions and i in regions],
+                             'undocumented': [i for i in ids if not regions or i not in regions]}
     if count:
         ys, xs = np.nonzero(differs)
         result['bbox'] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
@@ -191,7 +199,8 @@ def compare_scenario(name: str, ref_dir: Path, act_dir: Path, diff_dir: Path, op
             entry = {'ok': False, 'reason': 'not in the reference'}
         else:
             pending = ((meta or {}).get(shot.removesuffix('.png')) or {}).get('pending')
-            entry = compare_png(ref_dir / shot, act_dir / shot, opts.channel, opts.max_ratio, diff_dir / shot, pending)
+            entry = compare_png(ref_dir / shot, act_dir / shot, opts.channel, opts.max_ratio, diff_dir / shot, pending,
+                                opts.regions)
         result['shots'][shot] = entry
         result['ok'] &= entry['ok']
     ref_geo, act_geo = ref_dir / 'geometry.json', act_dir / 'geometry.json'
@@ -237,9 +246,12 @@ def main() -> int:
     opts = parser.parse_args()
 
     allowed: dict[str, dict[str, Any]] = {}
+    opts.regions = set()
     if opts.allow:
-        for entry in json.loads(opts.allow.read_text())['differences']:
+        documented = json.loads(opts.allow.read_text())
+        for entry in documented['differences']:
             allowed[entry['scenario']] = entry
+        opts.regions = {r['id'] for r in documented.get('regions', [])}
     browser = json.loads((opts.actual / 'browser.json').read_text())
     names = list(browser['scenarios'])
     complete = bool(browser.get('complete'))
@@ -265,6 +277,9 @@ def main() -> int:
         for shot, entry in result.get('shots', {}).items():
             if not entry['ok']:
                 detail = entry.get('reason') or f"{entry['pixels']} px ({entry['ratio']:.4%}) in {entry.get('bbox')}"
+                undocumented = entry.get('regions', {}).get('undocumented')
+                if undocumented:
+                    detail += f"; data-pm-differs not in the --allow regions: {', '.join(undocumented)}"
                 print(f'  {shot}: {detail}')
         for line in result.get('geometry', [])[:20]:
             print(f'  {line}')
