@@ -1,0 +1,133 @@
+import { createEffect, createSignal, onSettled } from 'solid-js';
+import { NightVision } from 'night-vision';
+import { tzOffsetHours } from '../../lib/time';
+import { EARLIER_BUFFER, type ChartEngineProps } from './engine';
+import { refreshIndicators, withIndicators, type IndicatorId, type NvPane, type OhlcvRow } from './indicators';
+import { readPalette, withAlpha, type ChartPalette } from './palette';
+import { onRangeUpdate, type NightVisionEventBus } from './rangeListener';
+import { syncRows } from './series';
+
+let seq = 0;
+
+/** NightVision's color slots from the theme palette. */
+function nvColors(p: ChartPalette): Record<string, string> {
+  return {
+    back: p.back,
+    grid: p.grid,
+    text: p.text,
+    textHL: p.textStrong,
+    textLG: p.textStrong,
+    llValue: p.text,
+    llBack: withAlpha(p.back, 0.47),
+    scale: p.border,
+    cross: p.text,
+    candleUp: p.up,
+    candleDw: p.down,
+    wickUp: p.up,
+    wickDw: p.down,
+    volUp: withAlpha(p.up, 0.5),
+    volDw: withAlpha(p.down, 0.5),
+  };
+}
+
+function candleProps(p: ChartPalette): Record<string, string> {
+  return {
+    colorCandleUp: p.up,
+    colorCandleDw: p.down,
+    colorWickUp: p.up,
+    colorWickDw: p.down,
+    colorVolUp: withAlpha(p.up, 0.5),
+    colorVolDw: withAlpha(p.down, 0.5),
+  };
+}
+
+/** The chart's size as the React widget measured it: the box, at least 300 × 200. */
+function sizeOf(el: HTMLElement): { width: number; height: number } {
+  const r = el.getBoundingClientRect();
+  return { width: Math.max(r.width || 600, 300), height: Math.max(r.height || 400, 200) };
+}
+
+/**
+ * The NightVision engine: candles with volume in the main pane, price
+ * indicators over them, RSI and MACD in panes below. NightVision reads the
+ * rows array in place, so live candles change it in place too.
+ */
+export default function NightVisionChart(props: ChartEngineProps) {
+  let host: HTMLDivElement | undefined;
+  const [chart, setChart] = createSignal<NightVision | null>(null);
+  const rows: OhlcvRow[] = [];
+  let palette: ChartPalette | undefined;
+  let drawn: string | null = null;
+  let started = false;
+
+  onSettled(() => {
+    if (!host) return;
+    const el = host;
+    const id = `pm-nv-${++seq}`;
+    el.id = id;
+    palette = readPalette(el);
+    const size = sizeOf(el);
+    const nv = new NightVision(id, {
+      id,
+      width: size.width,
+      height: size.height,
+      colors: nvColors(palette),
+      timezone: tzOffsetHours(props.tz),
+      data: { panes: [] },
+    } as ConstructorParameters<typeof NightVision>[1]);
+    const detach = onRangeUpdate(nv as unknown as { events: NightVisionEventBus }, (range) => {
+      const oldest = rows[0]?.[0];
+      if (oldest !== undefined && range[0] - oldest <= (range[1] - range[0]) * EARLIER_BUFFER) props.onNeedEarlier();
+    });
+    let frame = 0;
+    const resize = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const next = sizeOf(el);
+        if (next.width !== nv.width) nv.width = next.width;
+        if (next.height !== nv.height) nv.height = next.height;
+      });
+    });
+    resize.observe(el);
+    setChart(nv);
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      detach();
+      (nv as unknown as { destroy?: () => void }).destroy?.();
+    };
+  });
+
+  createEffect(
+    () => ({ nv: chart(), candles: props.candles(), ids: props.indicators() }),
+    ({ nv, candles, ids }) => {
+      if (!nv || !palette) return;
+      const change = syncRows(rows, candles);
+      const key = ids.join();
+      if (!started) {
+        // NightVision picks its first view from the data it gets first and
+        // keeps it: with fewer than two candles (the stream's open candle came
+        // before the history) that view is empty for good, so wait.
+        if (rows.length < 2) return;
+        started = true;
+        const panes: NvPane[] = [{ overlays: [{ name: props.title, type: 'Candles', data: rows, main: true, props: candleProps(palette) }] }];
+        nv.data = { panes: withIndicators(panes, rows, ids as IndicatorId[]) } as NightVision['data'];
+        drawn = key;
+        nv.update('data');
+        return;
+      }
+      const panes = (nv.data as { panes?: NvPane[] }).panes ?? [];
+      if (key !== drawn) {
+        nv.data = { ...nv.data, panes: withIndicators(panes, rows, ids as IndicatorId[]) } as NightVision['data'];
+        drawn = key;
+        nv.update('data');
+        return;
+      }
+      if (change.kind === 'none') return;
+      refreshIndicators(panes, rows);
+      nv.update('data');
+    },
+  );
+
+  return <div ref={(e) => (host = e)} class="absolute inset-0 h-full w-full" style={{ 'min-height': '300px' }} data-pm-chart-engine="nightvision" data-pm-differs="chart-canvas" />;
+}

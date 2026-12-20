@@ -184,6 +184,9 @@ PARK_JS = """() => {
 # yet (widget bodies, the balance footer), relative to the top-left corner of
 # a screenshot. compare.py paints them over
 # in both the shot and the reference, so the frame around them is compared.
+# Boxes marked [data-pm-differs="<id>"] hold content that differs from the
+# React client on purpose (the chart drawn in the theme's colors); compare.py
+# paints them over only when web-differences.json documents the id.
 # Each box comes with its stacking level, and the windows and overlays above it
 # are listed too: compare.py keeps what lies above a pending box in the
 # comparison (the header of a window over another window's body).
@@ -198,11 +201,14 @@ PENDING_JS = """([ox, oy]) => {
   const rel = (el) => { const r = el.getBoundingClientRect(); return [r.x - ox, r.y - oy, r.width, r.height].map((n) => Math.round(n * 100) / 100); };
   const boxes = (sel) => [...document.querySelectorAll(sel)].map((el) => ({ box: rel(el), z: zOf(el) })).filter((b) => b.box[2] > 0 && b.box[3] > 0);
   const pending = boxes('[data-pm-pending]');
-  if (!pending.length) return null;
+  const differs = [...document.querySelectorAll('[data-pm-differs]')]
+    .map((el) => ({ id: el.getAttribute('data-pm-differs'), box: rel(el), z: zOf(el) }))
+    .filter((b) => b.box[2] > 0 && b.box[3] > 0);
+  if (!pending.length && !differs.length) return null;
   // Opaque layers only: the collapsed strip is see-through, what lies under it shows.
   const above = boxes('[data-pm-widget],[data-pm-widget-menu],[data-pm-submenu],' +
     '[data-pm-group-menu],[data-pm-instrument-menu],[data-pm-settings-drawer]');
-  return { pending, above };
+  return { pending, differs, above };
 }"""
 
 # Drops the browser's local copy of the dashboards, so a reload can only show

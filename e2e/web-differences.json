@@ -29,12 +29,26 @@
       "reason": "Parity fix 2: the group menu names the Red group's account (Paper Binance) where the React client shows its id. Parity fix 8: the instrument picker reads symbols per market from API v2, so 'paper spot btc/usdt' finds the one spot pair; the React picker lists the perpetual and dated futures symbols under spot too (4 rows)."
     },
     {
+      "scenario": "settings",
+      "shots": [
+        "chart.png"
+      ],
+      "geometry": [],
+      "reason": "Chart settings (3.28.0): data source, timeframe, engine and indicators; the React drawer has exchange, market and pair fields and a Connect button instead of the data source (parity table, Chart row)."
+    },
+    {
       "scenario": "widgets",
       "shots": [
         "trades.png"
       ],
       "geometry": [],
       "reason": "Parity fix 10: the tape shows trade times in the terminal zone with the measured precision (11:59:56.223) where the React tape shows 11:59:56 AM, and sizes with two significant digits (0.0026) where it shows 0.00. Rows, prices, totals and colors are the same."
+    }
+  ],
+  "regions": [
+    {
+      "id": "chart-canvas",
+      "reason": "Parity fix 15: the chart draws in the colors of the terminal theme and of the price colors setting; the React chart has a black background and fixed green and red. Checked when the chart was ported (3.28.0): with the React colors the NightVision chart matched the React reference pixel for pixel (widgets/chart.png, default/dashboard.png). The box is painted over in both images, the rest of each shot is compared."
     }
   ]
 }

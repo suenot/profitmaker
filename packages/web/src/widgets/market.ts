@@ -1,4 +1,5 @@
 import { createMemo, onCleanup, type Accessor } from 'solid-js';
+import type { Timeframe } from '@profitmaker/types/contract';
 import type { DataClient, MarketHandle, MarketKind } from '../data/client';
 import type { MarketInstrument } from './env';
 
@@ -7,11 +8,17 @@ import type { MarketInstrument } from './env';
  * changes or the widget unmounts. Widgets on the same key share one
  * subscription (the DataClient counts references).
  */
-export function useMarketHandle(data: DataClient, instrument: () => MarketInstrument | null, type: MarketKind): Accessor<MarketHandle | null> {
+export function useMarketHandle(
+  data: DataClient,
+  instrument: () => MarketInstrument | null,
+  type: MarketKind,
+  timeframe?: () => Timeframe,
+): Accessor<MarketHandle | null> {
   return createMemo(() => {
     const i = instrument();
     if (!i) return null;
-    const handle = data.market({ exchange: i.exchange, market: i.market, symbol: i.symbol, type });
+    const tf = type === 'candles' ? timeframe?.() : undefined;
+    const handle = data.market({ exchange: i.exchange, market: i.market, symbol: i.symbol, type, ...(tf ? { timeframe: tf } : {}) });
     onCleanup(() => handle.release());
     return handle;
   });

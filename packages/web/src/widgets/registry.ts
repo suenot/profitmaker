@@ -25,6 +25,10 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     Body: lazy(() => import('./trades/Trades')),
     Settings: lazy(() => import('./trades/TradesSettings')),
   },
+  chart: {
+    Body: lazy(() => import('./chart/Chart')),
+    Settings: lazy(() => import('./chart/ChartSettings')),
+  },
 };
 
 export function widgetModule(type: string): WidgetModule | undefined {

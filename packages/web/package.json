@@ -1,7 +1,7 @@
 {
   "name": "@profitmaker/web",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "description": "Profitmaker terminal on SolidJS 2 (replaces packages/client after the cutover).",
   "scripts": {
@@ -19,7 +19,9 @@
     "@solidjs/router": "2.0.1",
     "@solidjs/web": "2.0.5",
     "idb": "8.0.4",
+    "lightweight-charts": "5.4.0",
     "lucide": "1.94.0",
+    "night-vision": "0.4.0",
     "solid-js": "2.0.5",
     "solid-sonner": "1.0.0"
   },

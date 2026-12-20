@@ -1,4 +1,14 @@
-import type { BookLevel, Candle, Trade } from '@profitmaker/types/contract';
+import type { BookLevel, Candle, Timeframe, Trade } from '@profitmaker/types/contract';
+
+const MINUTE_US = 60_000_000;
+const TIMEFRAME_MINUTES: Record<Timeframe, number> = {
+  '1m': 1, '3m': 3, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '6h': 360, '12h': 720, '1d': 1440, '1w': 10_080, '1M': 43_200,
+};
+
+/** Length of one candle in µs; a month counts as 30 days (a page boundary, not a calendar). */
+export function timeframeUs(tf: Timeframe): number {
+  return TIMEFRAME_MINUTES[tf] * MINUTE_US;
+}
 
 /**
  * Data structures the data client changes in place, so a burst of messages

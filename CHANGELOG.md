@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.28.0] - 2026-12-20
+
+### Added
+- Chart in the SolidJS client (#237): candles with volume, the timeframe switch in the corner, indicators SMA 20, EMA 50, Bollinger 20/2, RSI 14 and MACD 12/26/9, and older candles loaded while scrolling left. With the React colors its NightVision drawing matched the React reference pixel for pixel in E2E.
+- TradingView Lightweight Charts as a second chart engine, chosen in the chart settings (NightVision stays the default). It draws the same candles, volume and indicators, with a legend of the values under the cursor. Each engine loads on first use.
+- DataClient `loadEarlier()` on a candles handle: one more page of history before the oldest candle, shared by the widgets on the same key, up to 10 000 candles.
+- E2E: content that differs from the React client on purpose can carry `data-pm-differs="<id>"`; its box is painted over only when `e2e/web-differences.json` documents the id under `regions`, so the rest of the shot is still compared.
+
+### Changed
+- The chart draws in the colors of the terminal theme and of the price colors setting, and redraws when they change; the React chart is black with fixed green and red (parity fix 15).
+- Chart settings are kept: timeframe, engine and indicators live in the widget config. The React chart lost its timeframe on reload and kept indicators in one browser; those indicators move into the config with the dashboards (parity fix 16).
+- The chart's time axis follows the terminal's time zone; the React chart is always UTC (parity fix 17).
+- The chart settings show where the data comes from instead of exchange, market and pair fields and a Connect button: the instrument comes from the window's group, and the subscription opens and closes with the widget.
+
+### Fixed
+- The default dashboard opens with no console errors from the chart (parity fix 4).
+
 ## [3.27.0] - 2026-12-20
 
 ### Added

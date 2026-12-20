@@ -49,6 +49,14 @@ function reactStorage(): Storage {
     dataFetchSettings: { method: 'rest', restIntervals: { trades: 2000, candles: 5000, orderbook: 500, balance: 30000, ticker: 600000 } },
   }, 2);
   put(LEGACY_KEYS.hotkeys, { bindings: { buyMarket: 'B', sellMarket: 'S' } }, 1);
+  put(LEGACY_KEYS.chartIndicators, {
+    widgets: [
+      ['w1', { widgetId: 'w1', settings: { sma: true, ema: false, bb: false, rsi: true, macd: false } }],
+      ['w2', { widgetId: 'w2', settings: { sma: true } }],
+      ['gone', { widgetId: 'gone', settings: { macd: true } }],
+      ['bad'],
+    ],
+  }, 1);
   put(LEGACY_KEYS.notifications, {
     unreadCount: 1,
     notifications: [{ id: 'n1', type: 'error', title: 'Order failed', message: 'x', timestamp: Date.parse(ISO), read: false, persistent: true }],
@@ -76,8 +84,8 @@ describe('moving the React client state', () => {
     expect(ws.dashboards.map((d) => d.id)).toEqual(['d1', 'd2']);
     expect(ws.dashboards[0]).toMatchObject({ title: 'Main', is_default: true, created_ts_us: US });
     expect(ws.dashboards[0]!.widgets).toEqual([
-      expect.objectContaining({ id: 'w1', dashboard_id: 'd1', user_title: 'BTC', group_id: 'g1', position: { x: 10, y: 20, width: 650, height: 330, z_index: 3 }, config: { timeframe: '1m' } }),
-      expect.objectContaining({ id: 'w2', is_minimized: true, user_title: null, pre_collapse_position: { x: 5, y: 6, width: 600, height: 550, z_index: 2 } }),
+      expect.objectContaining({ id: 'w1', dashboard_id: 'd1', user_title: 'BTC', group_id: 'g1', position: { x: 10, y: 20, width: 650, height: 330, z_index: 3 }, config: { timeframe: '1m', indicators: ['sma', 'rsi'] } }),
+      expect.objectContaining({ id: 'w2', config: {}, is_minimized: true, user_title: null, pre_collapse_position: { x: 5, y: 6, width: 600, height: 550, z_index: 2 } }),
     ]);
 
     expect(stores.groups.state.selected_group_id).toBe('g1');

@@ -18,7 +18,7 @@ import { randomId } from '../lib/ids';
 import { ApiError, request, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
 import type { FetchSettings } from '../state/connection';
-import { BookSide, mergeCandles, TradeRing } from './structures';
+import { BookSide, mergeCandles, timeframeUs, TradeRing } from './structures';
 
 /**
  * The data client: market and account data for the widgets, from the server
@@ -81,6 +81,13 @@ export interface MarketHandle {
   tradePrecision: (t: Trade) => TsPrecision | undefined;
   /** Oldest first; the last one may still be open. */
   candles: Accessor<Candle[]>;
+  /**
+   * Candles only: reads one more page of history before the oldest candle
+   * (a chart scrolled to its left edge). Resolves the number of candles
+   * added; 0 when the source has nothing older. Calls made while a read is
+   * running share it.
+   */
+  loadEarlier(): Promise<number>;
   release(): void;
 }
 
@@ -109,6 +116,8 @@ export interface DataClientOptions {
   frame?: (fn: () => void) => void;
   tradesCapacity?: number;
   candlesMax?: number;
+  /** Most candles an entry keeps once older pages were read (loadEarlier). */
+  candlesHistoryMax?: number;
   /** Initial history asked over REST when a candles or trades entry starts. */
   historyLimits?: { candles: number; trades: number };
 }
@@ -133,6 +142,11 @@ interface MarketEntry {
   bookMeta: { ts_us: number; ts_precision: TsPrecision } | null;
   ring: TradeRing;
   candles: Candle[];
+  /** How many candles the entry keeps: candlesMax, raised by older pages. */
+  candlesCap: number;
+  earlier: Promise<number> | null;
+  /** The source had nothing older than the oldest candle. */
+  noEarlier: boolean;
   ticker: Ticker | null;
   poll: ReturnType<typeof setTimeout> | null;
   historyLoaded: boolean;
@@ -179,6 +193,7 @@ export function createDataClient(opts: DataClientOptions) {
     for (const t of trades) tradePrecisions.set(t, p);
   };
   const candlesMax = opts.candlesMax ?? 2000;
+  const candlesHistoryMax = Math.max(candlesMax, opts.candlesHistoryMax ?? 10_000);
   const history = opts.historyLimits ?? { candles: 500, trades: 100 };
 
   const entries = new Map<string, MarketEntry>();
@@ -290,7 +305,7 @@ export function createDataClient(opts: DataClientOptions) {
       case 'candles': {
         const e = byTopic.get(m.topic);
         if (!e) return;
-        mergeCandles(e.candles, m.data.candles, candlesMax);
+        mergeCandles(e.candles, m.data.candles, e.candlesCap);
         touch(e);
         return;
       }
@@ -375,11 +390,43 @@ export function createDataClient(opts: DataClientOptions) {
         const c = await request<Candles>(target, 'GET', '/api/v2/market/candles', undefined, {
           query: query(e, { timeframe: e.channel.timeframe ?? '1m', limit: historyRead || e.candles.length === 0 ? history.candles : 10 }),
         });
-        mergeCandles(e.candles, c.candles, candlesMax);
+        mergeCandles(e.candles, c.candles, e.candlesCap);
         break;
       }
     }
     touch(e);
+  }
+
+  /** One page of candles before the oldest one; see MarketHandle.loadEarlier. */
+  function loadEarlier(e: MarketEntry): Promise<number> {
+    // At the history cap an older page would only push itself out again.
+    if (e.channel.type !== 'candles' || e.noEarlier || e.candles.length === 0 || e.candles.length >= candlesHistoryMax) return Promise.resolve(0);
+    if (e.earlier) return e.earlier;
+    const oldest = e.candles[0]!.ts_us;
+    const timeframe = e.channel.timeframe ?? '1m';
+    const run = async (): Promise<number> => {
+      const c = await request<Candles>(target, 'GET', '/api/v2/market/candles', undefined, {
+        query: query(e, { timeframe, since_us: Math.max(0, oldest - history.candles * timeframeUs(timeframe)), limit: history.candles }),
+      });
+      // The entry may have closed while the read ran.
+      if (entries.get(e.key) !== e) return 0;
+      // The newest of the older candles, as many as the cap leaves room for.
+      const older = c.candles.filter((x) => x.ts_us < oldest).slice(-Math.max(0, candlesHistoryMax - e.candles.length));
+      if (older.length === 0) {
+        e.noEarlier = true;
+        return 0;
+      }
+      e.candlesCap = Math.min(candlesHistoryMax, Math.max(e.candlesCap, e.candles.length + older.length));
+      const before = e.candles.length;
+      mergeCandles(e.candles, older, e.candlesCap);
+      touch(e);
+      return e.candles.length - before;
+    };
+    const p = run().finally(() => {
+      e.earlier = null;
+    });
+    e.earlier = p;
+    return p;
   }
 
   /** History the stream does not send: recent trades and candles, once per entry. */
@@ -469,6 +516,9 @@ export function createDataClient(opts: DataClientOptions) {
         bookMeta: null,
         ring: new TradeRing(tradesCapacity),
         candles: [],
+        candlesCap: candlesMax,
+        earlier: null,
+        noEarlier: false,
         ticker: null,
         poll: null,
         historyLoaded: false,
@@ -524,6 +574,7 @@ export function createDataClient(opts: DataClientOptions) {
         }
         return entry.cache.candles;
       },
+      loadEarlier: () => loadEarlier(entry),
       release() {
         if (released) return;
         released = true;
