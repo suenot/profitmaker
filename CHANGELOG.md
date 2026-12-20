@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.31.0] - 2026-12-20
+
+### Added
+- AssetFeed Mentions in the SolidJS client (#243): how often the group's coin is talked about and how bullish the talk is, from the AssetFeed API with the user's own key through the server's CORS proxy, once an hour and on demand. A key saved in the React client keeps working. E2E `widgets/assetfeedMentions.png` matches the React reference except the redrawn title icon (documented region `lucide-icon`).
+- The command bus can call an outside API through the server's CORS proxy (`bus.proxy`), reading the upstream status as it is (`requestAny` in `server/http.ts`).
+
+### Changed
+- AssetFeed Mentions takes the price colors for Bullish and Bearish (parity fix 32), shows its update time in the terminal's zone (parity fix 33), asks for a pair instead of showing BTC (parity fix 34) and keeps its 7/30/90-day window per widget (parity fix 35).
+
 ## [3.30.0] - 2026-12-20
 
 ### Added

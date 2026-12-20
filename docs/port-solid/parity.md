@@ -41,7 +41,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `trades` | Trades | public | 600×550 | yes | yes | no | widgets/trades.png | fixes 9, 10 and 11 | Changed (3.27.0) |
 | `footprint` | Footprint | public | 820×560 | yes | no | no | widgets/footprint.png | candles built from the trade tape (500 prints read at start, as in React); with the React numbers and colors the canvas matched the reference pixel for pixel; fixes 24 to 30 | Changed (3.30.0) |
 | `heatmap` | Heatmap | public | 760×520 | yes | no | no | widgets/heatmap.png | the book sampled into the widget's own history; the plot is live content, painted over on both sides as in React; fixes 25, 27, 28 and 31 | Changed (3.30.0) |
-| `assetfeedMentions` | AssetFeed Mentions | public | 420×300 | yes | no | no | widgets/assetfeedMentions.png |  | React |
+| `assetfeedMentions` | AssetFeed Mentions | public | 420×300 | yes | no | no | widgets/assetfeedMentions.png | AssetFeed through the server's CORS proxy (`bus.proxy`); the key stays in this browser under the React key; the title icon is a documented region (lucide 1.x redrew it); fixes 32 to 35 | Changed (3.31.0) |
 | `futuresStats` | Futures Stats | public | 440×400 | yes | no | no | widgets/futuresStats.png | read through the `market.futuresStats` command every 15 s, as in React; fixes 18 and 19 | Changed (3.29.0) |
 | `userBalances` | User Balances | private | 700×600 | no | yes | yes | widgets/userBalances.png |  | React |
 | `userTradingData` | User Trading Data | private | 800×650 | no | yes | yes | widgets/userTradingData.png |  | React |
@@ -195,6 +195,10 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 29 | A footprint whose whole tape printed at one sub-cent price gets a step of at least 0.0005, so every level rounds to 0. | The step is 0.05% of that price. | `footprint.test.ts`, "scales with the traded range…" | Changed (3.30.0) |
 | 30 | Footprint imbalances look up the diagonal level by price ± step, which misses it on a float step (0.15000000000000002 − 0.05), so an imbalance goes unmarked. | Levels are looked up by step index. | `footprint.test.ts`, "finds the diagonal neighbor on a float step" | Changed (3.30.0) |
 | 31 | The heatmap takes new prints from the shared tape only on its sampling tick; at 2 s a busy market passes the tape's 1000 prints between two ticks and the prints in between never show. | Every tape update goes into the heatmap's own tape at once; the interval paces the book slices only. | `marketCharts.test.tsx`, "samples the book…" (two updates between samples) | Changed (3.30.0) |
+| 32 | AssetFeed Mentions colors Bullish and Bearish with fixed green and red, ignoring the price colors setting. | They take the terminal's price colors. | `assetfeedBody.test.tsx`, "asks for a key…" (`pm-up-text`) | Changed (3.31.0) |
+| 33 | Its update time uses the browser's zone. | It follows the terminal's time zone. | `AssetFeedMentions.tsx` passes `formatHourMinute(us, prefs.tz)`; `assetfeedBody.test.tsx` | Changed (3.31.0) |
+| 34 | A group without a pair shows BTC mentions anyway. | It asks for a pair and sends no request. | `assetfeedBody.test.tsx`, "asks for a pair instead of showing BTC…" | Changed (3.31.0) |
+| 35 | The 7/30/90-day window is one browser-wide choice in localStorage. | Each widget keeps its window in its config; the old browser-wide choice is the default. | `assetfeedBody.test.tsx`, "keeps the window in the widget config" | Changed (3.31.0) |
 | 17 | The chart's time axis is always UTC, whatever the terminal's time zone. | The time axis follows the terminal's time zone (one offset for the whole chart). | `chartBody.test.tsx` (the engine gets `prefs.tz`) | Changed (3.28.0) |
 
 ## Third-party modules

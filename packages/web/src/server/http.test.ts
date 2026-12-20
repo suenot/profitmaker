@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTRACT_MAJOR } from '@profitmaker/types/contract/version';
 import { runCommand } from './commands';
-import { ApiError, CLIENT_ID, request } from './http';
+import { ApiError, CLIENT_ID, request, requestAny } from './http';
 import { loadRuntime, needsReload } from './runtime';
 
 const target = { baseUrl: () => 'https://server.test/', token: () => 'tok' };
@@ -26,6 +26,18 @@ describe('server requests', () => {
     expect(calls[0]!.init.method).toBe('POST');
     expect(calls[0]!.init.headers).toMatchObject({ authorization: 'Bearer tok', 'x-client-id': CLIENT_ID, 'content-type': 'application/json' });
     expect(calls[0]!.init.body).toBe('{}');
+  });
+
+  it('reads any status for the proxy, and still throws when nothing answers', async () => {
+    const calls = stubFetch(() => Response.json({ success: false, status: 401, data: { error: 'bad key' } }, { status: 401 }));
+    await expect(requestAny(target, 'POST', '/api/proxy/request', { url: 'https://api.example/x' })).resolves.toEqual({ status: 401, body: { success: false, status: 401, data: { error: 'bad key' } } });
+    expect(calls[0]!.init.headers).toMatchObject({ authorization: 'Bearer tok' });
+    stubFetch(() => new Response('<html>', { status: 502 }));
+    await expect(requestAny(target, 'POST', '/api/proxy/request', {})).resolves.toEqual({ status: 502, body: null });
+    stubFetch(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(requestAny(target, 'POST', '/api/proxy/request', {})).rejects.toMatchObject({ code: 'NETWORK' });
   });
 
   it('turns contract errors into codes', async () => {

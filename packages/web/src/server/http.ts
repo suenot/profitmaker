@@ -77,6 +77,22 @@ export function canSendToken(url: string, pageOrigin: string | undefined = globa
 }
 
 export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
+  return send(target, method, path, body, opts, async (res) => {
+    if (!res.ok) throw await errorOf(res);
+    return (await res.json()) as T;
+  });
+}
+
+/**
+ * A request whose answer is read whatever its status: the server's CORS proxy
+ * passes the upstream status through with its own envelope. The body is null
+ * when it is not JSON. Network failures and timeouts still throw ApiError.
+ */
+export async function requestAny(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions = {}): Promise<{ status: number; body: unknown }> {
+  return send(target, method, path, body, opts, async (res) => ({ status: res.status, body: await res.json().catch(() => null) }));
+}
+
+async function send<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body: unknown, opts: RequestOptions, read: (res: Response) => Promise<T>): Promise<T> {
   const url = urlOf(target.baseUrl(), path, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', 'x-client-id': CLIENT_ID };
   const token = target.token();
@@ -98,8 +114,7 @@ export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', p
       signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!res.ok) throw await errorOf(res);
-    return (await res.json()) as T;
+    return await read(res);
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if (opts.signal?.aborted) throw err;
