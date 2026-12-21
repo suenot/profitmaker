@@ -18,13 +18,18 @@ dashboards are saved to your account and follow you to any browser.
 
 ## 3. Connect an exchange account
 
-Open the user drawer (your name in the top right), find **Exchange accounts**
-and click **Add account**. Pick the exchange, give the account a label, paste
-the API key and secret.
+Click the key button in the header to open **Exchange accounts**. Pick the
+exchange, give the account a name, paste the API key and secret (and the
+passphrase, for an exchange that has one), and save.
 
-The keys go to the MarketMaker vault, not to the browser. The terminal server
-fetches them only when it needs to sign a request for you. Start with a
-read-only key, and turn on trading only when you are ready.
+The keys go to the MarketMaker vault and are not kept in the browser. The
+terminal server fetches them only when it needs to sign a request for you.
+Start with a read-only key, and turn on trading only when you are ready.
+
+The same panel renames an account, replaces its keys, makes it read only,
+removes it, and shares it with another MarketMaker user by email. Somebody you
+share with never sees your keys. To let them read balances and orders without
+trading, add a read-only key pair to the account first.
 
 Once the account is added, the portfolio, balances and order widgets can use
 it.
