@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryBackend } from '../persist/backend';
 import { initState } from './index';
-import { API_TOKEN_KEY, LEGACY_FLAG, LEGACY_KEYS, SYNC_IMPORTED_FLAG } from './legacy';
+import { API_TOKEN_KEY, LEGACY_FLAG, LEGACY_KEYS, SYNC_IMPORTED_FLAG, legacyWidgetBackfill, missingKeys } from './legacy';
 
 const ISO = '2026-12-01T10:00:00.000Z';
 const US = Date.parse(ISO) * 1000;
@@ -191,3 +191,18 @@ function reactStorageEmpty(): Storage {
   s.clear();
   return s;
 }
+
+describe('legacy backfill (#274)', () => {
+  it('reads the React per-widget stores again, by widget id and type', () => {
+    const patches = legacyWidgetBackfill(reactStorage());
+    expect(patches.get('w1')).toEqual([{ type: 'chart', patch: { indicators: expect.arrayContaining(['sma', 'rsi']) } }]);
+    expect(patches.get('w3')?.[0]).toMatchObject({ type: 'orderForm', patch: { confirm: true, timeInForce: 'IOC' } });
+    expect(patches.has('bad')).toBe(false);
+    expect(legacyWidgetBackfill(null).size).toBe(0);
+  });
+
+  it('keeps only the keys the server config lacks', () => {
+    expect(missingKeys({ timeframe: '1h', indicators: [] }, { indicators: ['ema'], style: 'line' })).toEqual({ style: 'line' });
+    expect(missingKeys(null, { a: 1 })).toEqual({ a: 1 });
+  });
+});
