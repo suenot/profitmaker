@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.5.0",
+  "contract_version": "1.6.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -5066,6 +5066,503 @@
       }
     },
     {
+      "name": "account.leverageMarkets",
+      "title": "Leverage limits",
+      "description": "Get the leverage bounds the exchange publishes for every derivatives pair of a central exchange account. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "futures",
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "market_type": {
+            "description": "swap: perpetuals; future: dated futures; both by default.",
+            "type": "string",
+            "enum": [
+              "swap",
+              "future"
+            ]
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/LeverageMarkets",
+        "$defs": {
+          "LeverageMarkets": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "markets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LeverageMarket"
+                }
+              }
+            },
+            "required": [
+              "account_id",
+              "exchange",
+              "markets"
+            ],
+            "additionalProperties": false
+          },
+          "LeverageMarket": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "market_type": {
+                "type": "string",
+                "enum": [
+                  "swap",
+                  "future"
+                ]
+              },
+              "min_leverage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max_leverage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "symbol",
+              "market_type",
+              "min_leverage",
+              "max_leverage"
+            ],
+            "additionalProperties": false,
+            "description": "Leverage bounds the exchange publishes for one derivatives pair."
+          }
+        }
+      }
+    },
+    {
+      "name": "account.leverages",
+      "title": "Leverage settings",
+      "description": "Get the leverage a central exchange account has set for some pairs. With no pairs named, what the provider reports for the account: the settings a batch call returns (every listed contract on the demo account), else those of the open positions. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "futures",
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbols": {
+            "description": "Up to 50 pairs.",
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+            }
+          },
+          "refresh": {
+            "description": "Read from the exchange, not from the provider cache.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Leverages",
+        "$defs": {
+          "Leverages": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "leverages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LeverageSetting"
+                }
+              }
+            },
+            "required": [
+              "account_id",
+              "exchange",
+              "leverages"
+            ],
+            "additionalProperties": false
+          },
+          "LeverageSetting": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "leverage": {
+                "description": "Leverage of a one-way account; null in hedge mode.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "long_leverage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "short_leverage": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "margin_mode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "cross",
+                      "isolated"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "fetchLeverages",
+                  "fetchLeverage",
+                  "position"
+                ],
+                "description": "Where the value came from: a batch read, a per-pair read, or an open position."
+              }
+            },
+            "required": [
+              "symbol",
+              "leverage",
+              "long_leverage",
+              "short_leverage",
+              "margin_mode",
+              "source"
+            ],
+            "additionalProperties": false,
+            "description": "The leverage an account has set for one pair."
+          }
+        }
+      }
+    },
+    {
+      "name": "account.transferWallets",
+      "title": "Transfer wallets",
+      "description": "List the wallets of a central exchange account that funds can move between (spot, funding, futures...). Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/TransferWallets",
+        "$defs": {
+          "TransferWallets": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "supported": {
+                "type": "boolean",
+                "description": "The exchange moves funds between its own wallets through this provider."
+              },
+              "wallets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TransferWallet"
+                }
+              }
+            },
+            "required": [
+              "account_id",
+              "exchange",
+              "supported",
+              "wallets"
+            ],
+            "additionalProperties": false
+          },
+          "TransferWallet": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The wallet as the exchange names it for a transfer (spot, funding, linear...)."
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "account.transferBalances",
+      "title": "Transfer balances",
+      "description": "Get the free amounts of one wallet of a central exchange account, by the wallet id of account.transferWallets. Needs an SSO sign-in.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wallet": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "wallet"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/TransferBalances",
+        "$defs": {
+          "TransferBalances": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "wallet": {
+                "type": "string",
+                "minLength": 1
+              },
+              "balances": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "free": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "free"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Free amounts, zero ones left out."
+              }
+            },
+            "required": [
+              "account_id",
+              "wallet",
+              "balances"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
       "name": "orders.place",
       "title": "Place an order",
       "description": "Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price.",
@@ -5797,6 +6294,298 @@
       }
     },
     {
+      "name": "account.setLeverage",
+      "title": "Set leverage",
+      "description": "Set the leverage of up to 20 pairs of a central exchange account that has trade access, one after another; \"max\" takes each pair's published cap. Needs an SSO sign-in in the terminal.",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "futures",
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbols": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+            }
+          },
+          "leverage": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              {
+                "type": "string",
+                "const": "max"
+              }
+            ]
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "symbols",
+          "leverage"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/LeverageResults",
+        "$defs": {
+          "LeverageResults": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LeverageResult"
+                }
+              }
+            },
+            "required": [
+              "account_id",
+              "results"
+            ],
+            "additionalProperties": false
+          },
+          "LeverageResult": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "leverage": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The leverage asked for (0 when \"max\" found no published cap)."
+              },
+              "success": {
+                "type": "boolean"
+              },
+              "unchanged": {
+                "type": "boolean",
+                "description": "The exchange said the pair already had this leverage."
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol",
+              "leverage",
+              "success",
+              "unchanged",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "account.transfer",
+      "title": "Transfer",
+      "description": "Move funds between two wallets of a central exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs an SSO sign-in in the terminal.",
+      "access": "trade",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "currency",
+          "amount",
+          "from",
+          "to"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/TransferResult",
+        "$defs": {
+          "TransferResult": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account (central accounts credential id)."
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              }
+            },
+            "required": [
+              "account_id",
+              "transfer"
+            ],
+            "additionalProperties": false
+          },
+          "Transfer": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "ok, pending or failed, as the exchange reports it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1
+              },
+              "amount": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ts_us": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "currency",
+              "amount",
+              "from",
+              "to",
+              "ts_us"
+            ],
+            "additionalProperties": false,
+            "description": "A move of funds between two wallets of one exchange account."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
       "name": "settings.list",
       "title": "List settings",
       "description": "List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store).",
@@ -6095,7 +6884,9 @@
               "orders",
               "positions",
               "my_trades",
-              "ledger"
+              "ledger",
+              "leverage",
+              "transfers"
             ],
             "description": "Any data type of the contract: market data or account data."
           },

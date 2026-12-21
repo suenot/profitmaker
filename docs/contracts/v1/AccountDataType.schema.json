@@ -7,6 +7,8 @@
     "orders",
     "positions",
     "my_trades",
-    "ledger"
+    "ledger",
+    "leverage",
+    "transfers"
   ]
 }

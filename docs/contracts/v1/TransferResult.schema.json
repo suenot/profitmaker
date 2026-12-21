@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "TransferResult.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account (central accounts credential id)."
+    },
+    "transfer": {
+      "$ref": "Transfer.schema.json"
+    }
+  },
+  "required": [
+    "account_id",
+    "transfer"
+  ]
+}

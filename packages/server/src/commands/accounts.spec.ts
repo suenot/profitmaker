@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
-import { balancesSchema, ledgerSchema } from '@profitmaker/types/contract';
+import { balancesSchema, ledgerSchema, leverageMarketsSchema, leveragesSchema, transferBalancesSchema, transferWalletsSchema } from '@profitmaker/types/contract';
 
 /**
  * Account reads through commands (contract 1.5.0): the wallet of
@@ -62,5 +62,22 @@ describe('account commands', () => {
     expect(usdt.entries.every((e) => e.currency === 'USDT')).toBe(true);
     const fut = ledgerSchema.parse(await run('account.ledger', { ...acc, market: 'spot', wallet: 'future' }));
     expect(fut.entries.every((e) => e.wallet === 'future')).toBe(true);
+  });
+
+  it('reads leverage bounds and settings (contract 1.6.0)', async () => {
+    const markets = leverageMarketsSchema.parse(await run('account.leverageMarkets', { ...acc }));
+    expect(markets.markets.length).toBeGreaterThan(0);
+    const btc = markets.markets.find((m) => m.symbol === 'BTC/USDT:USDT')!;
+    expect(btc).toMatchObject({ market_type: 'swap', max_leverage: 125 });
+    const set = leveragesSchema.parse(await run('account.leverages', { ...acc, symbols: ['BTC/USDT:USDT'] }));
+    expect(set.leverages.map((l) => l.symbol)).toEqual(['BTC/USDT:USDT']);
+  });
+
+  it('lists the transfer wallets and the free amounts of one', async () => {
+    const w = transferWalletsSchema.parse(await run('account.transferWallets', acc));
+    expect(w.supported).toBe(true);
+    expect(w.wallets.map((x) => x.id)).toEqual(expect.arrayContaining(['spot', 'funding']));
+    const b = transferBalancesSchema.parse(await run('account.transferBalances', { ...acc, wallet: 'spot' }));
+    expect(b.balances.find((x) => x.currency === 'USDT')!.free).toBeGreaterThan(0);
   });
 });

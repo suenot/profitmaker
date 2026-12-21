@@ -35,8 +35,8 @@ describe('command catalog', () => {
 
   test('destructive and operator flags, access levels', () => {
     const flagged = COMMAND_NAMES.filter((n) => COMMANDS[n].destructive === true);
-    expect([...flagged].sort()).toEqual(['dashboards.delete', 'modules.install', 'orders.cancelAll', 'orders.place']);
-    expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll']);
+    expect([...flagged].sort()).toEqual(['account.transfer', 'dashboards.delete', 'modules.install', 'orders.cancelAll', 'orders.place']);
+    expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll', 'account.setLeverage', 'account.transfer']);
   });
 
   test('an order: a limit one needs a price, a market one does not', () => {
@@ -47,6 +47,10 @@ describe('command catalog', () => {
     expect(COMMANDS['orders.place'].input.safeParse({ ...base, type: 'market', amount: 0 }).success).toBe(false);
     expect(COMMANDS['orders.place'].input.parse({ ...base, type: 'limit', price: 100, time_in_force: 'IOC' })).toMatchObject({ time_in_force: 'IOC' });
     expect(COMMANDS['orders.place'].input.safeParse({ ...base, type: 'limit', price: 100, time_in_force: 'DAY' }).success).toBe(false);
+    expect(COMMANDS['account.setLeverage'].input.parse({ account_id: 'a1', exchange: 'binance', symbols: ['BTC/USDT:USDT'], leverage: 'max' })).toMatchObject({ market: 'futures', leverage: 'max' });
+    expect(COMMANDS['account.setLeverage'].input.safeParse({ account_id: 'a1', exchange: 'binance', symbols: [], leverage: 5 }).success).toBe(false);
+    expect(COMMANDS['account.setLeverage'].input.safeParse({ account_id: 'a1', exchange: 'binance', symbols: ['X/Y'], leverage: 0.5 }).success).toBe(false);
+    expect(COMMANDS['account.transfer'].input.safeParse({ account_id: 'a1', exchange: 'binance', currency: 'USDT', amount: 0, from: 'spot', to: 'funding' }).success).toBe(false);
     expect(COMMANDS['account.ledger'].input.parse({ account_id: 'a1', exchange: 'binance', wallet: 'funding', limit: 50 })).toEqual({ account_id: 'a1', exchange: 'binance', wallet: 'funding', limit: 50 });
     expect(isCommandName('widgets.move')).toBe(true);
     expect(isCommandName('toString')).toBe(false);

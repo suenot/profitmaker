@@ -30,7 +30,9 @@ export function renderToolTable(): string {
     const flags = [c.access, c.target === 'ui' ? 'page' : null, c.destructive ? 'destructive' : null, c.operator ? 'operator' : null]
       .filter(Boolean)
       .join(', ');
-    return `| \`${toolNameOf(name)}\` | \`${cli}\` | ${flags} | ${fields || '—'} | ${withToolNames(c.description).replace(/\|/g, '\\|')} |`;
+    // Trade commands are not MCP tools (an agent will propose orders, the user places them); they need a terminal page's SSO sign-in.
+    const tool = c.access === 'trade' ? `— (terminal only, not an MCP tool)` : `\`${toolNameOf(name)}\``;
+    return `| ${tool} | \`${cli}\` | ${flags} | ${fields || '—'} | ${withToolNames(c.description).replace(/\|/g, '\\|')} |`;
   });
   return [
     TABLE_START,
@@ -39,7 +41,7 @@ export function renderToolTable(): string {
     '|---|---|---|---|---|',
     ...rows,
     '',
-    `_${COMMAND_NAMES.length} tools._`,
+    `_${COMMAND_NAMES.filter((n) => COMMANDS[n].access !== 'trade').length} MCP tools. ${COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade').length} trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._`,
     '',
     TABLE_END,
   ].join('\n');

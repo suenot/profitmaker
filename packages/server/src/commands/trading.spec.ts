@@ -71,6 +71,28 @@ describe('trading commands', () => {
     await expect(runCommand('orders.place', { ...order, time_in_force: 'DAY' }, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
   });
 
+  it('sets leverage, to a number and to the published cap (contract 1.6.0)', async () => {
+    const base = { account_id: 'paper-4', exchange: 'binance' };
+    const five = (await runCommand('account.setLeverage', { ...base, symbols: ['BTC/USDT:USDT'], leverage: 5 }, as('sso'))).value as { results: unknown[] };
+    expect(five.results).toEqual([expect.objectContaining({ symbol: 'BTC/USDT:USDT', leverage: 5, success: true })]);
+    const max = (await runCommand('account.setLeverage', { ...base, symbols: ['BTC/USDT:USDT'], leverage: 'max' }, as('sso'))).value as { results: unknown[] };
+    expect(max.results).toEqual([expect.objectContaining({ leverage: 125, success: true })]);
+    const read = (await runCommand('account.leverages', { ...base, symbols: ['BTC/USDT:USDT'] }, as('sso'))).value as { leverages: { leverage: number | null; long_leverage: number | null }[] };
+    expect(read.leverages[0]!.leverage ?? read.leverages[0]!.long_leverage).toBe(125);
+    await expect(runCommand('account.setLeverage', { ...base, symbols: ['BTC/USDT:USDT'], leverage: 5 }, as('token'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN' } });
+  });
+
+  it('moves funds between two wallets and refuses an unknown wallet', async () => {
+    const base = { account_id: 'paper-5', exchange: 'binance' };
+    const before = (await runCommand('account.transferBalances', { ...base, wallet: 'funding' }, as('sso'))).value as { balances: { currency: string; free: number }[] };
+    const was = before.balances.find((b) => b.currency === 'USDT')?.free ?? 0;
+    const out = (await runCommand('account.transfer', { ...base, currency: 'usdt', amount: 10, from: 'spot', to: 'funding' }, as('sso'))).value as { transfer: unknown };
+    expect(out.transfer).toMatchObject({ currency: 'USDT', amount: 10, from: 'spot', to: 'funding' });
+    const after = (await runCommand('account.transferBalances', { ...base, wallet: 'funding' }, as('sso'))).value as { balances: { currency: string; free: number }[] };
+    expect(after.balances.find((b) => b.currency === 'USDT')!.free).toBeCloseTo(was + 10);
+    await expect(runCommand('account.transfer', { ...base, currency: 'USDT', amount: 10, from: 'spot', to: 'margin' }, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+  });
+
   it('refuses an account that can only read, and a limit order without a price', async () => {
     await expect(runCommand('orders.place', { ...order, account_id: 'read-only' }, as('sso'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN' } });
     const { price: _price, ...noPrice } = order;

@@ -40,6 +40,10 @@ const ordersQuery = accountQuery.extend({
 });
 const positionsQuery = accountQuery.extend({ symbols: z.string().max(4096).optional() });
 const myTradesQuery = accountQuery.extend({ symbol: symbolSchema.optional(), since_us: sinceParam, limit: limitParam });
+const futuresAccountQuery = accountQuery.extend({ market: marketSchema.default('futures') });
+const leverageMarketsQuery = futuresAccountQuery.extend({ market_type: z.enum(['swap', 'future']).optional() });
+const leveragesQuery = futuresAccountQuery.extend({ symbols: z.string().max(4096).optional(), refresh: z.enum(['true', 'false']).optional() });
+const transferBalancesQuery = accountQuery.extend({ wallet: z.string().min(1).max(32) });
 const ledgerQuery = accountQuery.extend({
   wallet: z.string().min(1).max(32).optional(),
   currency: z.string().min(1).max(32).optional(),
@@ -94,4 +98,19 @@ export const v2Routes = new Elysia({ prefix: '/api/v2' })
   .get('/account/my-trades', ({ query, request, set }) =>
     respond(set, () => accountQueries.myTrades(request, parseInput(myTradesQuery, query))),
   )
-  .get('/account/ledger', ({ query, request, set }) => respond(set, () => accountQueries.ledger(request, parseInput(ledgerQuery, query))));
+  .get('/account/ledger', ({ query, request, set }) => respond(set, () => accountQueries.ledger(request, parseInput(ledgerQuery, query))))
+  .get('/account/leverage-markets', ({ query, request, set }) =>
+    respond(set, () => accountQueries.leverageMarkets(request, parseInput(leverageMarketsQuery, query))),
+  )
+  .get('/account/leverages', ({ query, request, set }) =>
+    respond(set, async () => {
+      const { symbols: list, refresh, ...q } = parseInput(leveragesQuery, query);
+      const symbols = list?.split(',').map((s) => s.trim()).filter(Boolean);
+      if (symbols && symbols.length > 50) throw ContractError.of('BAD_REQUEST', 'symbols: at most 50');
+      return accountQueries.leverages(request, { ...q, ...(symbols?.length ? { symbols } : {}), ...(refresh === 'true' ? { refresh: true } : {}) });
+    }),
+  )
+  .get('/account/transfer-wallets', ({ query, request, set }) => respond(set, () => accountQueries.transferWallets(request, parseInput(accountQuery, query))))
+  .get('/account/transfer-balances', ({ query, request, set }) =>
+    respond(set, () => accountQueries.transferBalances(request, parseInput(transferBalancesQuery, query))),
+  );

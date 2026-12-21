@@ -26,7 +26,7 @@ describe('tools from the command catalog', () => {
   it('one tool per command with hints from the catalog, trade commands left out', () => {
     const defs = toolDefinitions();
     const tradable = COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade');
-    expect(tradable).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll']);
+    expect(tradable).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll', 'account.setLeverage', 'account.transfer']);
     expect(defs).toHaveLength(COMMAND_NAMES.length - tradable.length);
     expect(defs.some((d) => d.command.startsWith('orders.'))).toBe(false);
     expect(def('dashboards_delete').annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
