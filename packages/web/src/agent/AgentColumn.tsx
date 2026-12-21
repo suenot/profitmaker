@@ -1,7 +1,7 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
+import { Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { RotateCw, SlidersHorizontal, X, type IconNode } from 'lucide';
 import type { ServerTarget } from '../server/http';
-import { ProposalCard } from '../shell/OrderProposals';
+import { ProposalCards } from '../shell/OrderProposals';
 import type { Prefs } from '../state/prefs';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
@@ -84,10 +84,15 @@ export default function AgentColumn(props: {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   });
-  createEffect(width, (w) => void document.documentElement.style.setProperty('--pm-dock', `${w}px`));
+  const page = document.documentElement;
+  createEffect(width, (w) => {
+    page.style.setProperty('--pm-dock', `${w}px`);
+    page.dataset.pmDocked = '';
+  });
   onCleanup(() => {
     stopDrag?.();
-    document.documentElement.style.removeProperty('--pm-dock');
+    page.style.removeProperty('--pm-dock');
+    delete page.dataset.pmDocked;
   });
 
   // ---- what the agent sees: the visible candles move without a signal, so it is read every second ----
@@ -164,7 +169,7 @@ export default function AgentColumn(props: {
       </div>
       <Show when={props.bus.proposals().length > 0}>
         <div class="max-h-1/2 shrink-0 space-y-2 overflow-y-auto border-b border-terminal-border p-2" data-pm-proposals="">
-          <For each={props.bus.proposals()}>{(p) => <ProposalCard bus={props.bus} p={p} fluid />}</For>
+          <ProposalCards bus={props.bus} fluid />
         </div>
       </Show>
       <div class="relative min-h-0 flex-1">

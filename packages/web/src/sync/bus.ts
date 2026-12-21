@@ -13,6 +13,7 @@ import type {
 } from '@profitmaker/types/contract';
 import { randomId } from '../lib/ids';
 import { nowUs } from '../lib/time';
+import { freeViewport } from '../lib/viewport';
 import type { Backend } from '../persist/backend';
 import { runCommand } from '../server/commands';
 import { ApiError, requestAny, type ServerTarget } from '../server/http';
@@ -458,7 +459,7 @@ export function createBus(deps: BusDeps) {
           if (w.is_minimized === (type === 'collapse_widget')) return { ok: true };
           // Slots of the widget's own dashboard, which may not be the active one.
           const siblings = workspace.dashboard(w.dashboard_id)?.widgets ?? [w];
-          api.widgets.update(id, collapsePatch(w, siblings, { width: globalThis.innerWidth ?? 1440, height: globalThis.innerHeight ?? 900 }));
+          api.widgets.update(id, collapsePatch(w, siblings, freeViewport()));
           return { ok: true };
         }
         case 'propose_order': {

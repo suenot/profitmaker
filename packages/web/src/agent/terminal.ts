@@ -96,6 +96,8 @@ export async function mountTerminal(el: HTMLElement, cb: TerminalCallbacks): Pro
     fontSize: 13,
     lineHeight: 1.2,
     scrollback: 5000,
+    // A program picks its colors for its own idea of the background: keep them readable on this one.
+    minimumContrastRatio: 4.5,
     theme: readTheme(el),
     linkHandler: { activate: openLink },
   });

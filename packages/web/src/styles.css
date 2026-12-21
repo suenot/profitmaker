@@ -340,6 +340,10 @@ html.light[data-grain='on'] body::after {
 @media (max-width: 767px) {
   :root { --pm-dock: 0px !important; }
 }
+/* What the column covers is a scroll away; without it the work area never scrolls. */
+@media (min-width: 768px) {
+  html[data-pm-docked] [data-pm-workspace] { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+}
 .pm-agent-edge::after {
   content: '';
   position: absolute;

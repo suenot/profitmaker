@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { Maximize2, Minimize2, Minus, Plus, Search, Settings, X } from 'lucide';
 import type { Widget, WidgetPosition } from '@profitmaker/types/contract';
 import { dragTo, frameStyle, grabOffset, resizeTo, snapTargets, workArea, type Area, type Point, type Rect, type ResizeDirection } from '@profitmaker/wm-core';
+import { freeViewport } from '../lib/viewport';
 import type { Groups } from '../state/groups';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
@@ -182,7 +183,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
       preMaximize = null;
       setMaximized(false);
     }
-    void props.bus.widgets.update(id(), collapsePatch(props.widget, props.siblings(), { width: window.innerWidth, height: window.innerHeight }));
+    void props.bus.widgets.update(id(), collapsePatch(props.widget, props.siblings(), freeViewport()));
   };
 
   // ---- rename -------------------------------------------------------------

@@ -26,6 +26,7 @@ function fakeBus(query: (name: string, input: unknown) => Promise<unknown>) {
       query,
     } as never,
     list,
+    settle: (status: string) => setList((l) => l.map((x) => ({ ...x, status }))),
   };
 }
 
@@ -44,6 +45,32 @@ describe('order proposals', () => {
     flush();
     expect(query).toHaveBeenCalledWith('orders.confirmProposal', { proposal_id: 'p1' });
     expect(card.textContent).toContain('Placed: order o-9.');
+  });
+
+  it('keeps the answer when the server announces the end of the proposal first', async () => {
+    const { bus, list, settle } = fakeBus(async () => {
+      // As the page gets it: proposal_settled over the stream, then the answer of the command.
+      settle('failed');
+      flush();
+      return { status: 'failed', message: 'no such account' };
+    });
+    render(() => <OrderProposals bus={bus} />);
+    fireEvent.click(screen.getByText('Confirm and place'));
+    await new Promise((r) => setTimeout(r, 0));
+    flush();
+    expect(list()[0]!.status).toBe('failed');
+    expect(document.body.textContent).toContain('no such account');
+    expect(screen.queryByText('Confirm and place')).toBeNull();
+    // The column opens or closes meanwhile: the card is made anew and must not offer the order again.
+    cleanup();
+    render(() => <OrderProposals bus={bus} />);
+    expect(screen.queryByText('Confirm and place')).toBeNull();
+    expect(document.body.textContent).toContain('already answered');
+    fireEvent.click(screen.getByText('Close'));
+    await vi.waitFor(() => {
+      flush();
+      expect(list()).toHaveLength(0);
+    });
   });
 
   it('rejects, and shows the exchange refusal of a confirmed order', async () => {
@@ -67,9 +94,10 @@ describe('order proposals', () => {
     const { bus, list } = fakeBus(vi.fn(async () => ({ status: 'rejected' })));
     render(() => <OrderProposals bus={bus} />);
     fireEvent.click(screen.getByText('Reject'));
-    await new Promise((r) => setTimeout(r, 5));
-    flush();
-    expect(list()).toEqual([]);
+    await vi.waitFor(() => {
+      flush();
+      expect(list()).toEqual([]);
+    });
   });
 
   it('says a page without trade access cannot place it', async () => {

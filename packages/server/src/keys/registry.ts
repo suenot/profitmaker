@@ -48,7 +48,7 @@ export function canonicalAccountId(accountId: string): string {
 /** The keys of one account for its owner. Throws KeyError. */
 export async function resolveKeys(owner: KeyOwner, accountId: string, want: KeyAccess): Promise<ExchangeKeys> {
   const { source, localId } = sourceOf(accountId);
-  if (!source.accepts(owner)) throw new KeyError('FORBIDDEN', `${source.label} accounts are not available to this sign-in`);
+  if (!source.accepts(owner)) throw new KeyError('FORBIDDEN', `this sign-in cannot use exchange accounts kept in: ${source.label}`);
   return source.resolve(owner, localId, want);
 }
 
