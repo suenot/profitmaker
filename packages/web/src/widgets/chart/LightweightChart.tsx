@@ -85,7 +85,15 @@ export default function LightweightChart(props: ChartEngineProps) {
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     chart.subscribeCrosshairMove(onMove);
     setApi({ chart, candles, volume, palette: p });
+    props.exposeView(() => {
+      const r = chart.timeScale().getVisibleLogicalRange();
+      // The view is counted in candles and may reach past both ends of them.
+      const first = r && rows[Math.max(0, Math.ceil(r.from))];
+      const last = r && rows[Math.min(rows.length - 1, Math.floor(r.to))];
+      return first && last && first[0]! <= last[0]! ? [first[0]!, last[0]!] : null;
+    });
     return () => {
+      props.exposeView(null);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
       chart.unsubscribeCrosshairMove(onMove);
       chart.remove();

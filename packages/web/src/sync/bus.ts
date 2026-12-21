@@ -386,7 +386,18 @@ export function createBus(deps: BusDeps) {
     proposalsOwner = uid;
   };
 
-  /** What the user looks at: the active dashboard, the widget in front, its group and a chart's timeframe. */
+  // Charts on screen: each knows its widget (an id changes when the server names the widget) and reads its view when asked.
+  const charts = new Set<{ widgetId: () => string; view: () => readonly [number, number] | null }>();
+  function chartRange(widgetId: string): { from_ts_us: number; to_ts_us: number } | null {
+    for (const c of charts) {
+      if (c.widgetId() !== widgetId) continue;
+      const v = c.view();
+      return v && { from_ts_us: v[0] * 1000, to_ts_us: v[1] * 1000 };
+    }
+    return null;
+  }
+
+  /** What the user looks at: the active dashboard, the widget in front, its group, and a chart's timeframe and visible candles. */
   function focusState() {
     const d = workspace.active();
     const shown = (d?.widgets ?? []).filter((w) => w.is_visible && !w.is_minimized);
@@ -398,7 +409,7 @@ export function createBus(deps: BusDeps) {
       widget: front ? { id: front.id, type: front.type, title: front.user_title ?? front.default_title } : null,
       group: g ? { id: g.id, name: g.name, color: g.color, account: g.account, exchange: g.exchange, market: g.market, symbol: g.trading_pair } : null,
       // The timeframe the chart shows (its defaults and fallbacks), not the raw config.
-      chart: front?.type === 'chart' ? { timeframe: readChartConfig(front.config).timeframe } : null,
+      chart: front?.type === 'chart' ? { timeframe: readChartConfig(front.config).timeframe, range: chartRange(front.id) } : null,
     };
   }
 
@@ -782,8 +793,16 @@ export function createBus(deps: BusDeps) {
      */
     proxy: (req: { url: string; method: 'GET' | 'POST'; headers?: Record<string, string>; timeout?: number }) =>
       requestAny(target, 'POST', '/api/proxy/request', req, { timeoutMs: (req.timeout ?? 20_000) + 5_000, carriesSecret: true }),
-    /** The answer to ui.getState, for tests and the agent column. */
+    /** The answer to ui.getState, for tests. */
     uiState,
+    /** The answer to ui.getFocus: the agent column shows it. Everything in it is reactive but the chart's range, which is read at the call. */
+    focus: focusState,
+    /** A chart on screen tells what it shows, in ms, when asked; returns the unregister. */
+    registerChart: (widgetId: () => string, view: () => readonly [number, number] | null) => {
+      const chart = { widgetId, view };
+      charts.add(chart);
+      return () => void charts.delete(chart);
+    },
     start() {
       offs.push(
         stream.on('hello', () => {
@@ -818,6 +837,9 @@ export function createBus(deps: BusDeps) {
 }
 
 export type { Group, Widget };
+
+/** What the user looks at, as ui.getFocus answers it. */
+export type Focus = ReturnType<Bus['focus']>;
 
 /** An order proposal as the page holds it (orders.propose). */
 export interface ProposalView {

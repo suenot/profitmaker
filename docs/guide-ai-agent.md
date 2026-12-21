@@ -76,7 +76,7 @@ you watch the widgets appear. Then:
 
 > Switch the left group to SOL/USDT and set its chart to 5-minute candles.
 
-That is `groups_set_context` and `ui_set_widget_settings`. "This chart" means the widget in front: the agent asks `ui_get_focus`.
+That is `groups_set_context` and `ui_set_widget_settings`. "This chart" means the widget in front: the agent asks `ui_get_focus`, which also tells the dates the chart shows.
 
 > Buy 0.01 BTC at 88,000 if you think the breakout holds.
 

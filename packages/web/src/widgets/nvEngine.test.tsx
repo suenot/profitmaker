@@ -2,14 +2,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import type { Candle } from '@profitmaker/types/contract';
+import type { ReadView } from './chart/engine';
 import type { IndicatorId, NvPane } from './chart/indicators';
 
 // NightVision draws on canvas, which jsdom has not: a stand-in records what the engine gives it.
-const nv = vi.hoisted(() => ({ instances: [] as Array<{ dataSets: unknown[]; updates: string[]; data: { panes?: unknown[] } }> }));
+const nv = vi.hoisted(() => ({ instances: [] as Array<{ dataSets: unknown[]; updates: string[]; range: [number, number]; data: { panes?: unknown[] } }> }));
 vi.mock('night-vision', () => ({
   NightVision: class {
     dataSets: unknown[] = [];
     updates: string[] = [];
+    range: [number, number] = [0, 0];
     width: number;
     height: number;
     events = { on() {}, off() {} };
@@ -58,7 +60,8 @@ const settle = async () => {
 it('hands NightVision its data once there are two candles, then changes the rows in place', async () => {
   const [candles, setCandles] = createSignal<readonly Candle[]>([]);
   const [indicators, setIndicators] = createSignal<readonly IndicatorId[]>([]);
-  render(() => <NightVisionChart candles={candles} indicators={indicators} title="BTC/USDT (Binance:Spot)" tz="utc" onNeedEarlier={() => {}} />);
+  let view: ReadView | null = null;
+  const { unmount } = render(() => <NightVisionChart candles={candles} indicators={indicators} title="BTC/USDT (Binance:Spot)" tz="utc" onNeedEarlier={() => {}} exposeView={(read) => (view = read)} />);
   await settle();
   const chart = nv.instances[0]!;
   expect(nv.instances).toHaveLength(1);
@@ -82,4 +85,10 @@ it('hands NightVision its data once there are two candles, then changes the rows
   await settle();
   expect(chart.dataSets).toHaveLength(2);
   expect((chart.data.panes as NvPane[]).map((p) => p.overlays.map((o) => o.type))).toEqual([['Candles'], ['Range']]);
+  // The view spans past the last candle: only the candles in it count.
+  const openMs = (i: number) => candle(i).ts_us / 1000;
+  chart.range = [openMs(5) - 1000, openMs(9)];
+  expect((view as ReadView | null)?.()).toEqual([openMs(5), openMs(6)]);
+  unmount();
+  expect(view).toBeNull();
 });

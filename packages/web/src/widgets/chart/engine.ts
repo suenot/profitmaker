@@ -18,7 +18,12 @@ export interface ChartEngineProps {
   tz: string;
   /** The view reached the oldest loaded candles. */
   onNeedEarlier: () => void;
+  /** Hands over how to read the candles on screen, once the chart is drawn; null when the chart goes away. */
+  exposeView: (read: ReadView | null) => void;
 }
+
+/** The open times (ms) of the first and the last candle on screen; null while none is. */
+export type ReadView = () => readonly [number, number] | null;
 
 /** Load older candles when the view comes this close to the oldest one (share of the visible range). */
 export const EARLIER_BUFFER = 0.2;

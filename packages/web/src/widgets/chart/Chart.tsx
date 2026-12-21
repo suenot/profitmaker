@@ -1,4 +1,4 @@
-import { For, Loading, Show, createMemo, lazy } from 'solid-js';
+import { For, Loading, Show, createMemo, lazy, onCleanup } from 'solid-js';
 import { Clock, RefreshCw } from 'lucide';
 import type { Timeframe } from '@profitmaker/types/contract';
 import { Icon } from '../../ui/Icon';
@@ -6,7 +6,7 @@ import type { WidgetEnv } from '../env';
 import { useMarketHandle } from '../market';
 import { NoInstrument } from '../parts';
 import { CHART_TIMEFRAMES, readChartConfig, type ChartEngine } from './config';
-import type { ChartEngineProps } from './engine';
+import type { ChartEngineProps, ReadView } from './engine';
 import { themeVersion } from './palette';
 import { seriesTitle } from './series';
 
@@ -51,6 +51,9 @@ export default function Chart(props: WidgetEnv) {
     const err = h.error();
     return h.status() === 'error' && err ? { kind: 'error', message: err.message } : { kind: 'loading' };
   });
+  // What this chart shows, for an agent that asks what is on screen (ui.getFocus).
+  let view: ReadView | null = null;
+  onCleanup(props.bus.registerChart(() => props.widget().id, () => view?.() ?? null));
   const loadEarlier = () => void handle()?.loadEarlier().catch((err: unknown) => console.warn('[chart] older candles failed', err));
 
   return (
@@ -78,7 +81,7 @@ export default function Chart(props: WidgetEnv) {
               const Engine = ENGINES[m.engine] as (p: ChartEngineProps) => ReturnType<typeof NoInstrument>;
               return (
                 <Loading>
-                  <Engine candles={candles} indicators={indicators} title={m.title} tz={m.tz} onNeedEarlier={loadEarlier} />
+                  <Engine candles={candles} indicators={indicators} title={m.title} tz={m.tz} onNeedEarlier={loadEarlier} exposeView={(read) => (view = read)} />
                 </Loading>
               );
             }}

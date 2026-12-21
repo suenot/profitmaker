@@ -87,6 +87,25 @@ export function syncRows(rows: OhlcvRow[], candles: readonly Candle[]): RowsChan
   return from < 0 ? { kind: 'none' } : { kind: 'tail', from };
 }
 
+/** Index of the first row that opens at `ms` or later (rows are oldest first). */
+function firstFrom(rows: readonly OhlcvRow[], ms: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid]![0]! < ms) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** The open times (ms) of the first and the last loaded candle between two times (ms); null when none lies there. */
+export function candlesBetween(rows: readonly OhlcvRow[], fromMs: number, toMs: number): [number, number] | null {
+  const first = rows[firstFrom(rows, fromMs)];
+  const last = rows[firstFrom(rows, toMs + 1) - 1];
+  return first && last && first[0]! <= last[0]! ? [first[0]!, last[0]!] : null;
+}
+
 /** A time in ms moved into the terminal's time zone, for charts that draw UTC. */
 export function zonedMs(ms: number, tz: string): number {
   return ms + tzOffsetHours(tz, new Date(ms)) * 3_600_000;
