@@ -430,6 +430,11 @@ With Solid, `@profitmaker/module-sdk/solid` turns a component into `mount`
 | `market(key, onData)` | Live ticker, order book, trades or candles. The subscription is shared with every widget on the same key and closed by the returned function or with the widget. |
 | `fetch(path, init)` | The module's own backend under `/api/modules/<id>`, with the user's sign-in. The module never sees the token. |
 | `theme.mode()`, `theme.onChange(fn)` | `dark` or `light`. The terminal's CSS variables (`var(--…)`) apply inside the widget, so a widget can follow the theme without reading it. |
+| `notify(kind, title, message?)` | A toast and an entry in the terminal's notifications. |
+| `reveal()` | Brings the widget's window back when it is collapsed, for an alert the user should see. |
+
+A definition may also have `settings(el, ctx)`, mounted the same way in the
+settings drawer. Only widgets that have it show a settings button in the header.
 
 Everything a widget opens through `ctx` closes when the widget closes: group
 listeners (their signals abort), config and theme listeners, and market

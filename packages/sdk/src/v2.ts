@@ -84,6 +84,10 @@ export interface WidgetContext {
     mode(): 'dark' | 'light';
     onChange(fn: (mode: 'dark' | 'light') => void): () => void;
   };
+  /** A notice in the terminal: a toast and the notifications list. */
+  notify(kind: 'info' | 'success' | 'warning' | 'error', title: string, message?: string): void;
+  /** Brings the widget's window back when it is collapsed (for an alert the user should see). */
+  reveal(): void;
 }
 
 export interface WidgetInstance {
@@ -99,6 +103,8 @@ export interface WidgetDefinition {
   /** Show the group circle in the header (default true). */
   showGroupSelector?: boolean;
   mount(el: HTMLElement, ctx: WidgetContext): WidgetInstance | (() => void) | void;
+  /** The widget's panel in the settings drawer, mounted the same way; without it the header has no settings button. */
+  settings?(el: HTMLElement, ctx: WidgetContext): WidgetInstance | (() => void) | void;
 }
 
 /** A module bundle's default export. */

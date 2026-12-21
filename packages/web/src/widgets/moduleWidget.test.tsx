@@ -96,6 +96,34 @@ describe('module widget (SDK 2)', () => {
     expect(f.released).toEqual(['binance:spot:BTC/USDT:orderbook']);
   });
 
+  it('notifies, reveals a collapsed window and mounts the settings panel', async () => {
+    let ctx!: WidgetContext;
+    const def = {
+      type: 'news.feed',
+      title: 'News',
+      defaultSize: { width: 300, height: 200 },
+      mount: (_el: HTMLElement, c: WidgetContext) => void (ctx = c),
+      settings: (el: HTMLElement) => void (el.textContent = 'news settings'),
+    };
+    setModuleWidgets(new Map([['news.feed', { moduleId: 'news', def }]]));
+    const f = fakeData();
+    const update = vi.fn(async () => undefined);
+    const r = envFor('news.feed', {}, f.data, { bus: { widgets: { update } } as never });
+    const notices: unknown[] = [];
+    const env = { ...r.env, notify: (n: unknown) => void notices.push(n), widget: () => ({ ...r.env.widget(), is_minimized: true, pre_collapse_position: { x: 10, y: 20, width: 300, height: 200, z_index: 1 } }) };
+    render(() => <ModuleWidgetBody {...env} />);
+    flush();
+    await tick();
+    ctx.notify('info', 'Listing: XYZ', 'on binance');
+    expect(notices).toEqual([{ type: 'info', title: 'Listing: XYZ', message: 'on binance' }]);
+    ctx.reveal();
+    expect(update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ is_minimized: false }));
+    cleanup();
+    render(() => <ModuleWidgetBody {...env} part="settings" />);
+    flush();
+    expect(document.body.textContent).toContain('news settings');
+  });
+
   it('says the module is not loaded when no module registered the type', () => {
     const f = fakeData();
     const r = envFor('gone.widget', {}, f.data);

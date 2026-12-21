@@ -2,6 +2,7 @@ import { Show, createEffect, createRoot, createSignal, onCleanup, untrack } from
 import { COMMANDS, type CommandName } from '@profitmaker/types/contract';
 import type { GroupSnapshot, MarketKey, MarketSnapshot, WidgetContext, WidgetInstance } from '@profitmaker/module-sdk/v2';
 import { canSendToken } from '../../server/http';
+import { collapsePatch } from '../../windows/frames';
 import type { WidgetEnv } from '../env';
 import { moduleWidget } from '../moduleRegistry';
 
@@ -24,8 +25,9 @@ const themeMode = (): 'dark' | 'light' => (document.documentElement.dataset.mode
  * with the widget. Group listeners get a fresh AbortSignal per change (#207);
  * everything the widget opened (market data, listeners) closes with it.
  */
-export default function ModuleWidgetBody(props: WidgetEnv) {
+export default function ModuleWidgetBody(props: WidgetEnv & { part?: 'body' | 'settings' }) {
   const entry = () => moduleWidget(props.widget().type);
+  const mountOf = (e: NonNullable<ReturnType<typeof entry>>) => (props.part === 'settings' ? e.def.settings : e.def.mount);
   const [error, setError] = createSignal<string | null>(null);
   let el: HTMLDivElement | undefined;
 
@@ -158,17 +160,25 @@ export default function ModuleWidgetBody(props: WidgetEnv) {
         return () => themeListeners.delete(fn);
       },
     },
+    notify(kind, title, text) {
+      props.notify({ type: kind, title, ...(text ? { message: text } : {}) });
+    },
+    reveal() {
+      const w = untrack(() => props.widget());
+      if (w.is_minimized) void props.bus.widgets.update(w.id, collapsePatch(w, [w], { width: window.innerWidth, height: window.innerHeight }));
+    },
   });
 
   createEffect(
     () => entry(),
     (e) => {
       const host = el;
-      if (!e || !host) return;
+      const mount = e ? mountOf(e) : undefined;
+      if (!e || !host || !mount) return;
       setError(null);
       let instance: WidgetInstance | (() => void) | void;
       try {
-        instance = e.def.mount(host, ctxFor(e.moduleId));
+        instance = mount.call(e.def, host, ctxFor(e.moduleId));
       } catch (err) {
         setError(message(err));
       }

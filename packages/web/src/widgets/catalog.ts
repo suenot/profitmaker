@@ -73,6 +73,7 @@ function moduleInfo(e: ModuleWidgetEntry): WidgetInfo {
     category: 'modules',
     defaultSize: e.def.defaultSize,
     showGroupSelector: e.def.showGroupSelector ?? true,
+    ...(e.def.settings ? { hasSettings: true } : {}),
   };
 }
 

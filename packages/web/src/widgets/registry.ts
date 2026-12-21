@@ -82,12 +82,16 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     : {}),
 };
 
-/** The body of every module widget (SDK 2): it mounts the module's definition. */
-const MODULE_WIDGET: WidgetModule = { Body: lazy(() => import('./module/ModuleWidget')) };
+/** The body of every module widget (SDK 2): it mounts the module's definition; the settings panel likewise. */
+const MODULE_BODY = lazy(() => import('./module/ModuleWidget'));
+const MODULE_SETTINGS = lazy(() => import('./module/ModuleSettings'));
+const MODULE_WIDGET: WidgetModule = { Body: MODULE_BODY };
+const MODULE_WIDGET_WITH_SETTINGS: WidgetModule = { Body: MODULE_BODY, Settings: MODULE_SETTINGS };
 
 export function widgetModule(type: string): WidgetModule | undefined {
   const t = ALIASES[type] ?? type;
-  return MODULES[t] ?? (moduleWidget(t) ? MODULE_WIDGET : undefined);
+  const m = moduleWidget(t);
+  return MODULES[t] ?? (m ? (m.def.settings ? MODULE_WIDGET_WITH_SETTINGS : MODULE_WIDGET) : undefined);
 }
 
 /** Types with a ported body (tests, diagnostics). */
