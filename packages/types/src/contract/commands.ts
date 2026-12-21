@@ -5,6 +5,7 @@ import {
   balancesSchema,
   exchangeAccountSchema,
   exchangeAccountsSchema,
+  accountGrantSchema,
   ledgerSchema,
   leverageMarketsSchema,
   leverageResultsSchema,
@@ -498,7 +499,7 @@ export const COMMANDS = {
   'accounts.list': spec({
     name: 'accounts.list',
     title: 'Exchange accounts',
-    description: "List the caller's central exchange accounts (own and shared): id, exchange, name, read-only, access. Never key material. Empty without an SSO sign-in. Use an id as account_id of the account.* commands and as a group's account.",
+    description: "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
     input: empty,
     output: exchangeAccountsSchema,
     access: 'read',
@@ -507,16 +508,16 @@ export const COMMANDS = {
   'accounts.sources': spec({
     name: 'accounts.sources',
     title: 'Where exchange keys can live',
-    description: 'The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) and whether accounts can be added to them from the terminal.',
+    description: 'The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.',
     input: empty,
-    output: z.object({ sources: z.array(z.object({ id: z.string(), label: z.string(), writable: z.boolean() })) }).meta({ id: 'KeySources' }),
+    output: z.object({ sources: z.array(z.object({ id: z.string(), label: z.string(), writable: z.boolean(), shareable: z.boolean().optional().describe('Its accounts can be shared with other users (1.12.0).') })) }).meta({ id: 'KeySources' }),
     access: 'read',
     target: 'server',
   }),
   'accounts.create': spec({
     name: 'accounts.create',
     title: 'Add an exchange account',
-    description: 'Keep the API keys of an exchange account in a writable key source (keychain on a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.',
+    description: 'Keep the API keys of an exchange account in a writable key source (auth: the MarketMaker account of an SSO sign-in; keychain: a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.',
     input: z.object({
       source: z.string().min(1).describe('A writable source from accounts.sources.'),
       exchange: exchangeIdSchema,
@@ -525,6 +526,27 @@ export const COMMANDS = {
       secret: z.string().min(1).max(4096),
       password: z.string().max(512).optional().describe('The passphrase some exchanges add (OKX, KuCoin).'),
       read_only: z.boolean().default(false).describe('The keys can only read: the terminal never trades through them.'),
+    }),
+    output: exchangeAccountSchema,
+    access: 'trade',
+    target: 'server',
+  }),
+  'accounts.update': spec({
+    name: 'accounts.update',
+    title: 'Edit an exchange account',
+    description: 'Rename an account, replace its keys or change whether it can only read. Fields left out stay as they are. Own accounts only. Needs trade access (the terminal page).',
+    input: z.object({
+      account_id: z.string().min(1),
+      label: z.string().max(64).optional().describe('An empty name clears it.'),
+      api_key: z.string().min(1).max(512).optional().describe('A new API key: together with its secret.'),
+      secret: z.string().min(1).max(4096).optional(),
+      password: z.string().max(512).optional().describe('A new passphrase; an empty one removes it.'),
+      read_only: z.boolean().optional(),
+      read_key: z
+        .object({ api_key: z.string().min(1).max(512), secret: z.string().min(1).max(4096), password: z.string().max(512).optional() })
+        .nullable()
+        .optional()
+        .describe('A separate read-only key for the people the account is shared with (auth accounts); null removes it.'),
     }),
     output: exchangeAccountSchema,
     access: 'trade',
@@ -539,6 +561,37 @@ export const COMMANDS = {
     access: 'trade',
     target: 'server',
     destructive: true,
+  }),
+  'accounts.grants': spec({
+    name: 'accounts.grants',
+    title: 'Who an account is shared with',
+    description: 'List the users an own account is shared with. Needs trade access (the terminal page), as it names other people.',
+    input: z.object({ account_id: z.string().min(1) }),
+    output: z.object({ account_id: z.string(), grants: z.array(accountGrantSchema) }).meta({ id: 'AccountGrants' }),
+    access: 'trade',
+    target: 'server',
+  }),
+  'accounts.share': spec({
+    name: 'accounts.share',
+    title: 'Share an exchange account',
+    description: 'Let another MarketMaker user read or trade through an own account; sharing again changes the access. The keys are never shown to them. Needs trade access (the terminal page).',
+    input: z.object({
+      account_id: z.string().min(1),
+      email: z.string().min(3).max(254).describe('The email the other user signs in with.'),
+      access_level: z.enum(['read', 'trade']),
+    }),
+    output: z.object({ account_id: z.string(), grant: accountGrantSchema }).meta({ id: 'AccountShared' }),
+    access: 'trade',
+    target: 'server',
+  }),
+  'accounts.revoke': spec({
+    name: 'accounts.revoke',
+    title: 'Stop sharing an exchange account',
+    description: "End another user's access to an own account. Needs trade access (the terminal page).",
+    input: z.object({ account_id: z.string().min(1), grant_id: z.string().min(1) }),
+    output: z.object({ account_id: z.string(), grant_id: z.string() }).meta({ id: 'AccountRevoked' }),
+    access: 'trade',
+    target: 'server',
   }),
   'account.balances': spec({
     name: 'account.balances',

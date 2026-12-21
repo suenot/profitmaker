@@ -1,5 +1,5 @@
-import type { ExchangeAccount } from '@profitmaker/types/contract';
-import { KeyError, type ExchangeKeys, type KeyAccess, type KeyOwner, type KeySource, type NewKeyAccount } from './types';
+import { asTsUs, type ExchangeAccount } from '@profitmaker/types/contract';
+import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type KeyOwner, type KeySource, type NewKeyAccount } from './types';
 
 /**
  * The OS keychain of a local install (macOS Keychain, libsecret, Windows
@@ -59,6 +59,8 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
   const newId = opts.newId ?? (() => crypto.randomUUID());
   const audit = opts.audit ?? ((line) => console.info(JSON.stringify(line)));
   const cache = new Map<string, { keys: ExchangeKeys; until: number }>();
+  /** Grows with each change of kept keys: a read that began before it does not fill the cache with the old ones. */
+  let changes = 0;
   let chain: Promise<unknown> = Promise.resolve();
   // Writes of one index go one after another.
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
@@ -95,7 +97,18 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
     access_level: null,
     shared: false,
     source: 'keychain',
+    ...(Number.isSafeInteger(e.created_ts_us) && e.created_ts_us >= 0 ? { created_ts_us: asTsUs(e.created_ts_us) } : {}),
   });
+  const parseKeys = (raw: string): ExchangeKeys => {
+    try {
+      const p = JSON.parse(raw) as Partial<ExchangeKeys>;
+      if (typeof p.apiKey !== 'string' || typeof p.secret !== 'string') throw new Error('shape');
+      return { apiKey: p.apiKey, secret: p.secret, ...(typeof p.password === 'string' && p.password ? { password: p.password } : {}) };
+    } catch {
+      throw new KeyError('UPSTREAM_UNAVAILABLE', 'the keychain item of this account is damaged; add the account again');
+    }
+  };
+  const labelOf = (label: string | null | undefined) => (label?.trim() ? label.trim().slice(0, 64) : null);
 
   return {
     id: 'keychain',
@@ -119,18 +132,12 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
       for (const [k, v] of cache) if (v.until <= at) cache.delete(k);
       const hit = cache.get(key);
       if (hit && hit.until > now()) return hit.keys;
+      const before = changes;
       const raw = await s.get(`account:${localId}`);
       audit({ event: 'keys.resolve', source: 'keychain', account_id: `keychain:${localId}`, want, owner: 'local', found: raw !== null, ts_us: now() * 1000 });
       if (!raw) throw new KeyError('NOT_FOUND', 'the keychain holds no keys for this account');
-      let keys: ExchangeKeys;
-      try {
-        const p = JSON.parse(raw) as Partial<ExchangeKeys>;
-        if (typeof p.apiKey !== 'string' || typeof p.secret !== 'string') throw new Error('shape');
-        keys = { apiKey: p.apiKey, secret: p.secret, ...(typeof p.password === 'string' && p.password ? { password: p.password } : {}) };
-      } catch {
-        throw new KeyError('UPSTREAM_UNAVAILABLE', 'the keychain item of this account is damaged; add the account again');
-      }
-      cache.set(key, { keys, until: now() + ttl });
+      const keys = parseKeys(raw);
+      if (before === changes) cache.set(key, { keys, until: now() + ttl });
       return keys;
     },
     async create(owner: KeyOwner, input: NewKeyAccount) {
@@ -141,7 +148,7 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
       const apiKey = input.apiKey.trim();
       const secret = input.secret.trim();
       if (!apiKey || !secret) throw new KeyError('BAD_REQUEST', 'an API key and a secret are needed');
-      const label = input.label?.trim() ? input.label.trim().slice(0, 64) : null;
+      const label = labelOf(input.label);
       return serial(async () => {
         const id = newId();
         const keys: ExchangeKeys = { apiKey, secret, ...(input.password?.trim() ? { password: input.password.trim() } : {}) };
@@ -158,6 +165,48 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
         return toAccount(entry);
       });
     },
+    async update(owner: KeyOwner, localId: string, edit: KeyAccountEdit) {
+      const userId = userOf(owner);
+      const s = need();
+      if (edit.readKey !== undefined) throw new KeyError('NOT_SUPPORTED', 'keychain accounts are not shared, so they need no read-only key');
+      if (edit.keys && (!edit.keys.apiKey.trim() || !edit.keys.secret.trim())) throw new KeyError('BAD_REQUEST', 'an API key and a secret are needed');
+      return serial(async () => {
+        const list = await readIndex(s, userId);
+        const old = list.find((e) => e.id === localId);
+        if (!old) throw new KeyError('NOT_FOUND', 'no such keychain account');
+        const item = `account:${localId}`;
+        let kept: string | null = null;
+        if (edit.keys || edit.password !== undefined) {
+          kept = await s.get(item);
+          // New keys repair a damaged item; a new passphrase alone needs the keys it goes with.
+          const base = edit.keys ? { apiKey: edit.keys.apiKey.trim(), secret: edit.keys.secret.trim() } : kept ? parseKeys(kept) : null;
+          if (!base) throw new KeyError('NOT_FOUND', 'the keychain holds no keys for this account');
+          let password = edit.password?.trim();
+          if (password === undefined && kept) {
+            try {
+              password = parseKeys(kept).password;
+            } catch {
+              // Nothing readable to keep.
+            }
+          }
+          const { apiKey, secret } = base;
+          await s.set(item, JSON.stringify({ apiKey, secret, ...(password ? { password } : {}) } satisfies ExchangeKeys));
+          changes += 1;
+          cache.delete(`${userId}|${localId}`);
+        }
+        const next: Entry = { ...old, ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }), ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }) };
+        try {
+          await s.set(indexName(userId), JSON.stringify(list.map((e) => (e.id === localId ? next : e))));
+        } catch (error) {
+          // The edit is one change: the keys go back to what the list still describes.
+          if (kept) await s.set(item, kept).catch(() => undefined);
+          changes += 1;
+          cache.delete(`${userId}|${localId}`);
+          throw error;
+        }
+        return toAccount(next);
+      });
+    },
     async remove(owner: KeyOwner, localId: string) {
       const userId = userOf(owner);
       const s = need();
@@ -167,6 +216,8 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
         // The keys go first: if that fails, the account stays listed, so removing it again retries.
         cache.delete(`${userId}|${localId}`);
         await s.delete(`account:${localId}`);
+        changes += 1;
+        cache.delete(`${userId}|${localId}`);
         const rest = list.filter((e) => e.id !== localId);
         // The last account gone: no index item stays behind in the keychain.
         if (rest.length) await s.set(indexName(userId), JSON.stringify(rest));

@@ -1,4 +1,4 @@
-import type { ExchangeAccount } from '@profitmaker/types/contract';
+import type { AccountGrant, ExchangeAccount } from '@profitmaker/types/contract';
 
 /**
  * Where exchange keys live (#190): a source lists accounts (metadata only) and
@@ -27,21 +27,39 @@ export interface NewKeyAccount {
   readOnly: boolean;
 }
 
+/** What an edit changes; a field left out stays as it is. */
+export interface KeyAccountEdit {
+  label?: string | null;
+  keys?: { apiKey: string; secret: string };
+  /** An empty passphrase removes it. */
+  password?: string;
+  readOnly?: boolean;
+  /** The read-only key pair for people the account is shared with; null removes it. */
+  readKey?: { apiKey: string; secret: string; password?: string } | null;
+}
+
 export interface KeySource {
   /** The id prefix of its accounts (`<id>:<account>`); `auth` also takes bare ids. */
   id: string;
   label: string;
   /** Whether this owner's accounts can live here. */
   accepts(owner: KeyOwner): boolean;
-  /** Whether new accounts can be added from the terminal. */
+  /** Whether accounts can be added, edited and removed from the terminal. */
   writable(owner: KeyOwner): boolean;
   list(owner: KeyOwner): Promise<ExchangeAccount[]>;
   resolve(owner: KeyOwner, localId: string, want: KeyAccess): Promise<ExchangeKeys>;
   create?(owner: KeyOwner, input: NewKeyAccount): Promise<ExchangeAccount>;
+  update?(owner: KeyOwner, localId: string, edit: KeyAccountEdit): Promise<ExchangeAccount>;
   remove?(owner: KeyOwner, localId: string): Promise<void>;
+  /** Sharing with other users, where the source has other users. */
+  sharing?: {
+    grants(owner: KeyOwner, localId: string): Promise<AccountGrant[]>;
+    share(owner: KeyOwner, localId: string, email: string, access: KeyAccess): Promise<AccountGrant>;
+    revoke(owner: KeyOwner, localId: string, grantId: string): Promise<void>;
+  };
 }
 
-export type KeyErrorCode = 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'BAD_REQUEST' | 'NOT_SUPPORTED' | 'UPSTREAM_UNAVAILABLE';
+export type KeyErrorCode = 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'BAD_REQUEST' | 'NOT_SUPPORTED' | 'UPSTREAM_UNAVAILABLE';
 
 /** A refusal of a key source; its message never holds key material. */
 export class KeyError extends Error {

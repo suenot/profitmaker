@@ -170,7 +170,11 @@ describe('agent tokens', () => {
       ['orders.cancel', { account_id: accountId, exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', order_id: '1' }],
       ['conditional.create', { ...order(), kind: 'stop_loss' }],
       ['accounts.create', { source: 'keychain', exchange: 'binance', api_key: 'a'.repeat(12), secret: 'b'.repeat(12) }],
+      ['accounts.update', { account_id: accountId, label: 'mine' }],
       ['accounts.remove', { account_id: accountId }],
+      ['accounts.grants', { account_id: accountId }],
+      ['accounts.share', { account_id: accountId, email: 'a@example.com', access_level: 'trade' }],
+      ['accounts.revoke', { account_id: accountId, grant_id: 'g1' }],
     ] as const) {
       expect((await command(name, input, token)).body.error, name).toMatchObject({ code: 'FORBIDDEN' });
     }

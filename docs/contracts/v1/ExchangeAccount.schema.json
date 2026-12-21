@@ -47,6 +47,19 @@
     "source": {
       "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
       "type": "string"
+    },
+    "key_suffix": {
+      "description": "Last characters of the API key, to tell keys apart; own accounts only, absent when not reported (1.12.0).",
+      "type": "string",
+      "maxLength": 8
+    },
+    "has_read_key": {
+      "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
+      "type": "boolean"
+    },
+    "created_ts_us": {
+      "description": "When the account was added (1.12.0).",
+      "$ref": "TsUs.schema.json"
     }
   },
   "required": [

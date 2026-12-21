@@ -27,7 +27,7 @@ describe('tools from the command catalog', () => {
     const defs = toolDefinitions();
     const tradable = COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade');
     // Keys and trading stay out of MCP: an agent never sees an exchange key or places an order.
-    expect(tradable).toEqual(['accounts.create', 'accounts.remove', 'orders.place', 'orders.cancel', 'orders.cancelAll', 'orders.confirmProposal', 'conditional.create', 'conditional.cancel', 'account.setLeverage', 'account.transfer']);
+    expect(tradable).toEqual(['accounts.create', 'accounts.update', 'accounts.remove', 'accounts.grants', 'accounts.share', 'accounts.revoke', 'orders.place', 'orders.cancel', 'orders.cancelAll', 'orders.confirmProposal', 'conditional.create', 'conditional.cancel', 'account.setLeverage', 'account.transfer']);
     // An agent proposes orders; the owner confirms them in the page.
     expect(defs.some((d) => d.tool === 'orders_propose')).toBe(true);
     expect(defs.some((d) => d.tool === 'orders_confirm_proposal')).toBe(false);

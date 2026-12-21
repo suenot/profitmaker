@@ -34,7 +34,10 @@ describe('accounts.list', () => {
         id: 'a1', exchange: 'binance', label: 'Paper Binance', read_only: false, has_ro_keys: false, owner_user_id: 'u1',
         access_level: 'trade', shared: false, created_at: '2026-12-01T00:00:00.000Z', api_key_suffix: 'E2E1',
       }),
-    ).toEqual({ id: 'a1', exchange: 'binance', label: 'Paper Binance', read_only: false, access_level: 'trade', shared: false });
+    ).toEqual({
+      id: 'a1', exchange: 'binance', label: 'Paper Binance', read_only: false, access_level: 'trade', shared: false,
+      key_suffix: 'E2E1', has_read_key: false, created_ts_us: Date.parse('2026-12-01T00:00:00.000Z') * 1000,
+    });
     expect(toExchangeAccount({ id: 'a2', exchange: 'okx', label: '  ' })).toEqual({ id: 'a2', exchange: 'okx', label: null, read_only: false, access_level: null, shared: false });
     expect(toExchangeAccount({ exchange: 'okx' })).toBeNull();
   });

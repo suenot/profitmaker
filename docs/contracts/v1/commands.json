@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.11.0",
+  "contract_version": "1.12.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -4116,7 +4116,7 @@
     {
       "name": "accounts.list",
       "title": "Exchange accounts",
-      "description": "List the caller's central exchange accounts (own and shared): id, exchange, name, read-only, access. Never key material. Empty without an SSO sign-in. Use an id as account_id of the account.* commands and as a group's account.",
+      "description": "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -4193,6 +4193,19 @@
               "source": {
                 "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
                 "type": "string"
+              },
+              "key_suffix": {
+                "description": "Last characters of the API key, to tell keys apart; own accounts only, absent when not reported (1.12.0).",
+                "type": "string",
+                "maxLength": 8
+              },
+              "has_read_key": {
+                "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "description": "When the account was added (1.12.0).",
+                "$ref": "#/$defs/TsUs"
               }
             },
             "required": [
@@ -4205,6 +4218,12 @@
             ],
             "additionalProperties": false,
             "description": "An exchange account the caller can use: metadata only, never key material."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
           }
         }
       }
@@ -4212,7 +4231,7 @@
     {
       "name": "accounts.sources",
       "title": "Where exchange keys can live",
-      "description": "The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) and whether accounts can be added to them from the terminal.",
+      "description": "The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -4242,6 +4261,10 @@
                     },
                     "writable": {
                       "type": "boolean"
+                    },
+                    "shareable": {
+                      "description": "Its accounts can be shared with other users (1.12.0).",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -4264,7 +4287,7 @@
     {
       "name": "accounts.create",
       "title": "Add an exchange account",
-      "description": "Keep the API keys of an exchange account in a writable key source (keychain on a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.",
+      "description": "Keep the API keys of an exchange account in a writable key source (auth: the MarketMaker account of an SSO sign-in; keychain: a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.",
       "access": "trade",
       "target": "server",
       "destructive": false,
@@ -4367,6 +4390,19 @@
               "source": {
                 "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
                 "type": "string"
+              },
+              "key_suffix": {
+                "description": "Last characters of the API key, to tell keys apart; own accounts only, absent when not reported (1.12.0).",
+                "type": "string",
+                "maxLength": 8
+              },
+              "has_read_key": {
+                "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "description": "When the account was added (1.12.0).",
+                "$ref": "#/$defs/TsUs"
               }
             },
             "required": [
@@ -4379,6 +4415,174 @@
             ],
             "additionalProperties": false,
             "description": "An exchange account the caller can use: metadata only, never key material."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts.update",
+      "title": "Edit an exchange account",
+      "description": "Rename an account, replace its keys or change whether it can only read. Fields left out stay as they are. Own accounts only. Needs trade access (the terminal page).",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "description": "An empty name clears it.",
+            "type": "string",
+            "maxLength": 64
+          },
+          "api_key": {
+            "description": "A new API key: together with its secret.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "password": {
+            "description": "A new passphrase; an empty one removes it.",
+            "type": "string",
+            "maxLength": 512
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "read_key": {
+            "description": "A separate read-only key for the people the account is shared with (auth accounts); null removes it.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "secret": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "api_key",
+                  "secret"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "account_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/ExchangeAccount",
+        "$defs": {
+          "ExchangeAccount": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "label": {
+                "description": "The name the user gave the account; null when none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_only": {
+                "type": "boolean",
+                "description": "The keys can only read: no trading through this account."
+              },
+              "access_level": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "trade"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The caller's access through a share; null when not reported."
+              },
+              "shared": {
+                "type": "boolean",
+                "description": "Another user shared the account with the caller."
+              },
+              "source": {
+                "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
+                "type": "string"
+              },
+              "key_suffix": {
+                "description": "Last characters of the API key, to tell keys apart; own accounts only, absent when not reported (1.12.0).",
+                "type": "string",
+                "maxLength": 8
+              },
+              "has_read_key": {
+                "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "description": "When the account was added (1.12.0).",
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "exchange",
+              "label",
+              "read_only",
+              "access_level",
+              "shared"
+            ],
+            "additionalProperties": false,
+            "description": "An exchange account the caller can use: metadata only, never key material."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
           }
         }
       }
@@ -4416,6 +4620,239 @@
           "account_id"
         ],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "accounts.grants",
+      "title": "Who an account is shared with",
+      "description": "List the users an own account is shared with. Needs trade access (the terminal page), as it names other people.",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "account_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/AccountGrants",
+        "$defs": {
+          "AccountGrants": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "grants": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/AccountGrant"
+                }
+              }
+            },
+            "required": [
+              "account_id",
+              "grants"
+            ],
+            "additionalProperties": false
+          },
+          "AccountGrant": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "email": {
+                "description": "Who has the access; null when not reported.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "access_level": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "trade"
+                ]
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "access_level"
+            ],
+            "additionalProperties": false,
+            "description": "Another user's access to an exchange account of the caller (1.12.0)."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts.share",
+      "title": "Share an exchange account",
+      "description": "Let another MarketMaker user read or trade through an own account; sharing again changes the access. The keys are never shown to them. Needs trade access (the terminal page).",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "The email the other user signs in with."
+          },
+          "access_level": {
+            "type": "string",
+            "enum": [
+              "read",
+              "trade"
+            ]
+          }
+        },
+        "required": [
+          "account_id",
+          "email",
+          "access_level"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/AccountShared",
+        "$defs": {
+          "AccountShared": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "grant": {
+                "$ref": "#/$defs/AccountGrant"
+              }
+            },
+            "required": [
+              "account_id",
+              "grant"
+            ],
+            "additionalProperties": false
+          },
+          "AccountGrant": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "email": {
+                "description": "Who has the access; null when not reported.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "access_level": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "trade"
+                ]
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "access_level"
+            ],
+            "additionalProperties": false,
+            "description": "Another user's access to an exchange account of the caller (1.12.0)."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts.revoke",
+      "title": "Stop sharing an exchange account",
+      "description": "End another user's access to an own account. Needs trade access (the terminal page).",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "grant_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "account_id",
+          "grant_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/AccountRevoked",
+        "$defs": {
+          "AccountRevoked": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "grant_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "account_id",
+              "grant_id"
+            ],
+            "additionalProperties": false
+          }
+        }
       }
     },
     {

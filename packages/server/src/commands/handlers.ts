@@ -8,8 +8,8 @@ import { claim, createProposal, getProposal, onProposalSettled, settle, view, wa
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
 import { repos } from '../db';
 import { accountRequestForOwner, ownerOf } from '../market/queries';
-import { createAccount, keySourcesFor, removeAccount } from '../keys/registry';
-import { KeyError, ownerKey } from '../keys/types';
+import { accountGrants, createAccount, keySourcesFor, removeAccount, revokeAccount, shareAccount, updateAccount } from '../keys/registry';
+import { KeyError, ownerKey, type KeyOwner } from '../keys/types';
 import { emitStateChanged } from '../services/stateEvents';
 import { conditionalEngine, toConditionalOrder } from '../services/conditional';
 import { internalJson, type CallerHeaders } from './internal';
@@ -67,6 +67,18 @@ async function putWidget(ctx: CommandContext, widgetId: string, patch: Record<st
 async function moduleLifecycle(ctx: CommandContext, path: string, body: unknown) {
   const result = await internalJson(ctx.caller, 'POST', path, body, { operator: true });
   return { value: { ok: true as const, result } };
+}
+
+/** One change of the caller's exchange accounts. A key source's refusal names no key; anything else is reported without the input. */
+async function withAccounts<T>(ctx: CommandContext, failed: string, run: (owner: KeyOwner) => Promise<T>): Promise<{ value: T }> {
+  const owner = await ownerOf(ctx.request);
+  if (!owner) throw ContractError.of('UNAUTHORIZED', 'exchange accounts are managed from the terminal page');
+  try {
+    return { value: await run(owner) };
+  } catch (error) {
+    if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
+    throw ContractError.of('UPSTREAM_UNAVAILABLE', `the key source ${failed}`);
+  }
 }
 
 export const handlers: CommandHandlers = {
@@ -235,36 +247,43 @@ export const handlers: CommandHandlers = {
 
   'accounts.list': (ctx) => accountQueries.list(ctx.request),
   'accounts.sources': async (ctx) => ({ value: { sources: keySourcesFor(await ownerOf(ctx.request)) } }),
-  'accounts.create': async (ctx, i) => {
-    const owner = await ownerOf(ctx.request);
-    if (!owner) throw ContractError.of('UNAUTHORIZED', 'adding an account needs the terminal page');
-    try {
-      const value = await createAccount(owner, i.source, {
+  'accounts.create': async (ctx, i) =>
+    withAccounts(ctx, 'did not keep the account', (owner) =>
+      createAccount(owner, i.source, {
         exchange: i.exchange,
         label: i.label ?? null,
         apiKey: i.api_key,
         secret: i.secret,
         ...(i.password ? { password: i.password } : {}),
         readOnly: i.read_only,
-      });
-      return { value };
-    } catch (error) {
-      // A key source's refusal names no key; anything else is reported without the input.
-      if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
-      throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the key source did not keep the account');
-    }
+      }),
+    ),
+  'accounts.update': async (ctx, i) => {
+    if ((i.api_key === undefined) !== (i.secret === undefined)) throw ContractError.of('BAD_REQUEST', 'a new API key needs its secret, and a new secret its key');
+    return withAccounts(ctx, 'did not change the account', (owner) =>
+      updateAccount(owner, i.account_id, {
+        ...(i.label === undefined ? {} : { label: i.label }),
+        ...(i.api_key !== undefined && i.secret !== undefined ? { keys: { apiKey: i.api_key, secret: i.secret } } : {}),
+        ...(i.password === undefined ? {} : { password: i.password }),
+        ...(i.read_only === undefined ? {} : { readOnly: i.read_only }),
+        ...(i.read_key === undefined ? {} : { readKey: i.read_key && { apiKey: i.read_key.api_key, secret: i.read_key.secret, ...(i.read_key.password ? { password: i.read_key.password } : {}) } }),
+      }),
+    );
   },
-  'accounts.remove': async (ctx, i) => {
-    const owner = await ownerOf(ctx.request);
-    if (!owner) throw ContractError.of('UNAUTHORIZED', 'removing an account needs the terminal page');
-    try {
+  'accounts.remove': async (ctx, i) =>
+    withAccounts(ctx, 'did not remove the account', async (owner) => {
       await removeAccount(owner, i.account_id);
-      return { value: { account_id: i.account_id } };
-    } catch (error) {
-      if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
-      throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the key source did not remove the account');
-    }
-  },
+      return { account_id: i.account_id };
+    }),
+  'accounts.grants': async (ctx, i) =>
+    withAccounts(ctx, 'did not say who has access', async (owner) => ({ account_id: i.account_id, grants: await accountGrants(owner, i.account_id) })),
+  'accounts.share': async (ctx, i) =>
+    withAccounts(ctx, 'did not share the account', async (owner) => ({ account_id: i.account_id, grant: await shareAccount(owner, i.account_id, i.email, i.access_level) })),
+  'accounts.revoke': async (ctx, i) =>
+    withAccounts(ctx, 'did not end the access', async (owner) => {
+      await revokeAccount(owner, i.account_id, i.grant_id);
+      return { account_id: i.account_id, grant_id: i.grant_id };
+    }),
   'account.balances': (ctx, i) => accountQueries.balances(ctx.request, i),
   'account.orders': (ctx, i) => accountQueries.orders(ctx.request, i),
   'account.positions': (ctx, i) => accountQueries.positions(ctx.request, i),
