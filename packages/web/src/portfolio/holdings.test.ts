@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Balances, ExchangeAccount } from '@profitmaker/types/contract';
-import { assetRows, holdingsOf, sameWallet, type WalletRead } from './holdings';
+import { walletAbsent, assetRows, holdingsOf, sameWallet, type WalletRead } from './holdings';
+import { ApiError } from '../server/http';
 
 const acc = (id: string, label: string | null = 'Main', exchange = 'binance'): ExchangeAccount => ({ id, exchange, label, read_only: false, access_level: 'trade', shared: false });
 const bal = (rows: [string, number, number?][]): Balances =>
@@ -32,6 +33,14 @@ describe('holdings', () => {
       { account: acc('a1'), wallet: 'derivatives', balances: bal([['BTC', 1], ['USDT', 100]]) },
     ];
     expect(holdingsOf(reads).map((h) => h.key)).toEqual(['a1:spot:USDT', 'a1:spot:BTC']);
+  });
+
+  it('takes only a refusal for a missing wallet, not a timeout or an internal error', () => {
+    expect(walletAbsent(new ApiError('NOT_SUPPORTED', 'no funding wallet', 400, false))).toBe(true);
+    expect(walletAbsent(new ApiError('EXCHANGE_ACCESS_DENIED', 'futures not enabled', 403, false))).toBe(true);
+    expect(walletAbsent(new ApiError('TIMEOUT', 'slow', 504, true))).toBe(false);
+    expect(walletAbsent(new ApiError('INTERNAL', 'bad JSON', 500, false))).toBe(false);
+    expect(walletAbsent(new Error('no futures'))).toBe(false);
   });
 
   it('skips a funding read that repeats the spot or the derivatives wallet, keeps a funding wallet of its own', () => {

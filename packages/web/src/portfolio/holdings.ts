@@ -29,13 +29,19 @@ export const WALLETS: readonly WalletSpec[] = [
 ];
 
 /**
- * A failed wallet read that a retry will not mend: the exchange has no such
- * wallet for this account, or refuses to read it. A timeout, a rate limit or a
- * lost connection (retryable) is not that: the wallet may exist, so its read
- * stays due.
+ * Error codes by which the exchange says it has no such wallet for the
+ * account, or refuses to read it: ccxt NotSupported and BadRequest, a key
+ * without access to that wallet, an account the server cannot find.
+ */
+const ABSENT_CODES: ReadonlySet<string> = new Set(['NOT_SUPPORTED', 'BAD_REQUEST', 'EXCHANGE_ACCESS_DENIED', 'FORBIDDEN', 'NOT_FOUND']);
+
+/**
+ * A failed wallet read that says the wallet is not there. Anything else (a
+ * timeout, a rate limit, a lost connection, an internal error) leaves the
+ * wallet possibly there, so its read stays due and blocks a snapshot.
  */
 export function walletAbsent(err: unknown): boolean {
-  return err instanceof ApiError && !err.retryable;
+  return err instanceof ApiError && ABSENT_CODES.has(err.code);
 }
 
 /** The query of one wallet read. */
