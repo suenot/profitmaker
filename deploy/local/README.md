@@ -15,7 +15,7 @@ bash deploy/local/install.sh
 open http://127.0.0.1:8770
 ```
 
-The page connects by itself. The server hands it its token at `GET /local-config`, and only to a same-origin page of this server on loopback.
+The page connects by itself. The server hands it its tokens at `GET /local-config`, and only to a same-origin page of this server on loopback: the API token and the page's own token (`PROFITMAKER_PAGE_TOKEN`), which alone trades. Exchange accounts are added in the page (the key button in the header): their keys go to this computer's keychain. See docs/security.md, "Key Sources and Local Mode".
 
 To update after a release: `git pull`, then run `bash deploy/local/install.sh` again. Options:
 - `--dry-run` shows the steps without changing anything.

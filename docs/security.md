@@ -156,11 +156,43 @@ to the server **inline per request**, inside the `config` object of an
 - Requires inline `apiKey` + `secret` for any private operation when no
   `accountId` is present (`requireCreds`).
 
-> **Note on at-rest storage.** The server has no at-rest key store of its own:
-> self-host credentials are supplied inline at call time and held only in
-> memory. The unused `exchange_accounts` table was dropped in #112. Pluggable
-> key sources (encrypted instance DB, env/file, Cloudflare, KeyBook, custom) are
-> planned in #190.
+> **Note on at-rest storage.** A self-host server (not local mode) has no
+> at-rest key store of its own: credentials are supplied inline at call time and
+> held only in memory. The unused `exchange_accounts` table was dropped in #112.
+> More key sources (encrypted instance DB, env/file, Cloudflare, KeyBook,
+> custom) are planned in #190.
+
+## Key Sources and Local Mode (3.58.0)
+
+The API v2 paths resolve keys through a key-source registry
+(`packages/server/src/keys`, phase 1 of #190). An account id names its source:
+`keychain:<id>`, or a bare id for `auth` (central accounts, unchanged).
+
+- **auth:** central accounts of an SSO identity, as described above.
+- **keychain (local mode):** the OS keychain of the owner's machine (macOS
+  Keychain, libsecret, Windows Credential Manager) through `Bun.secrets`,
+  service `cc.marketmaker.profitmaker`. Each account's keys are one item
+  (`account:<id>`); the list of accounts, metadata only, is another
+  (`accounts:<userId>`). Keys are added from the terminal page
+  (`accounts.create`), read from the inputs once and never sent back. The
+  server keeps resolved keys in memory for 60 s and writes one audit line per
+  keychain read (`keys.resolve`: account id, source, access, no key material).
+  Read-only accounts never trade.
+
+**Who trades in local mode.** `GET /local-config` hands the page two tokens:
+the API token (the CLI and an agent use it too) and a page token of its own
+(`PROFITMAKER_PAGE_TOKEN` in `state/env`, written by `profitmaker setup`;
+random per start when absent). Only the page token and an SSO session get trade
+access and account data; the API token reads and writes the terminal, and an
+agent places nothing: it proposes orders (`orders.propose`) that the owner
+confirms in the page. `accounts.create` and `accounts.remove` need trade
+access, so they are never MCP tools.
+
+**Threat model.** The keychain protects keys at rest and from other users of
+the machine. A program running as the owner (an agent with a shell included)
+can read `state/env` and so the page token; run agents in the agent host with
+its own restricted token, not in the owner's shell, when that matters. Use
+exchange keys without withdrawal rights.
 
 ### Legacy browser-side encryption (being phased out)
 

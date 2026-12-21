@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../middleware/requireUser', () => ({
+  isLocalPageRequest: () => false,
   getUserFromRequest: async () => ({ id: 'user-1', email: 'u@example.com', name: null }),
 }));
 

@@ -5,6 +5,7 @@ let answer: { status: number; body: unknown } = { status: 200, body: [] };
 const calls: unknown[] = [];
 
 vi.mock('../middleware/requireUser', () => ({
+  isLocalPageRequest: () => false,
   getSsoContextFromRequest: async () => sso,
   getUserFromRequest: async () => null,
 }));

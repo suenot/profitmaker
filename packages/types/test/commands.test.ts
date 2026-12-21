@@ -35,8 +35,8 @@ describe('command catalog', () => {
 
   test('destructive and operator flags, access levels', () => {
     const flagged = COMMAND_NAMES.filter((n) => COMMANDS[n].destructive === true);
-    expect([...flagged].sort()).toEqual(['account.transfer', 'conditional.create', 'dashboards.delete', 'modules.install', 'orders.cancelAll', 'orders.confirmProposal', 'orders.place']);
-    expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll', 'orders.confirmProposal', 'conditional.create', 'conditional.cancel', 'account.setLeverage', 'account.transfer']);
+    expect([...flagged].sort()).toEqual(['account.transfer', 'accounts.remove', 'conditional.create', 'dashboards.delete', 'modules.install', 'orders.cancelAll', 'orders.confirmProposal', 'orders.place']);
+    expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual(['accounts.create', 'accounts.remove', 'orders.place', 'orders.cancel', 'orders.cancelAll', 'orders.confirmProposal', 'conditional.create', 'conditional.cancel', 'account.setLeverage', 'account.transfer']);
   });
 
   test('an order: a limit one needs a price, a market one does not', () => {

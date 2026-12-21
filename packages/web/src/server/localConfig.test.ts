@@ -14,6 +14,12 @@ describe('adoptLocalConfig', () => {
     expect(apiToken()).toBe('local-1');
   });
 
+  it('prefers the page token, which alone trades', async () => {
+    const f = vi.fn(async () => json({ token: 'api-1', page_token: 'page-1' }));
+    expect(await adoptLocalConfig({ hostname: 'localhost' }, f as never)).toBe(true);
+    expect(apiToken()).toBe('page-1');
+  });
+
   it('does nothing on a public origin, a 404 or a page that is not JSON', async () => {
     const f = vi.fn(async () => json({ token: 'x' }));
     expect(await adoptLocalConfig({ hostname: 'terminal.marketmaker.cc' }, f as never)).toBe(false);

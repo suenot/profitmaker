@@ -9,6 +9,7 @@ import { EXPECT_MODE_HEADER } from '@profitmaker/types';
 
 const ssoMock = vi.fn(async (): Promise<{ ssoUserId: string } | null> => null);
 vi.mock('../middleware/requireUser', () => ({
+  isLocalPageRequest: () => false,
   getSsoContextFromRequest: () => ssoMock(),
   getBearerToken: () => null,
   getUserFromRequest: async () => null,

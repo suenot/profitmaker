@@ -731,6 +731,13 @@ export function createBus(deps: BusDeps) {
     synced,
     accounts,
     accountsOwner,
+    /** Reads the exchange accounts again: after one was added or removed (accounts.create, accounts.remove). */
+    reloadAccounts: async () => {
+      const owner = deps.identity?.(stream.ready() ? stream.authToken() : target.token()) ?? null;
+      const r = await exec('accounts.list', {});
+      setAccounts(r.accounts);
+      setAccountsOwner(owner);
+    },
     /** Active conditional orders the server keeps (take profit, stop loss, trailing stop, stop entries). */
     conditionals,
     /** Called for every change of a conditional order (fired, failed, canceled); returns the unsubscribe. */

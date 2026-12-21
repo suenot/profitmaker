@@ -1,7 +1,10 @@
 import { asTsUs, type ExchangeAccount, type Market, type Timeframe } from '@profitmaker/types/contract';
 import { withCentralAccount } from '../providers/centralAccount';
-import { getSsoContextFromRequest } from '../middleware/requireUser';
-import { AuthAccountsError, fetchCredentials, proxyMeExchanges } from '../services/authAccounts';
+import { getBootstrapUser } from '../services/bootstrapUser';
+import { getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requireUser';
+import { listAccounts, resolveKeys } from '../keys/registry';
+import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
+export { toExchangeAccount } from '../keys/authSource';
 import { ContractError } from './errors';
 import { marketRegistry } from './index';
 import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
@@ -71,27 +74,40 @@ interface AccountScope {
   provider?: string;
 }
 
-/** The keys of a central account, resolved for the caller's SSO identity (read access). */
-async function accountRequest(request: Request, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
-  const ctx = await getSsoContextFromRequest(request);
-  if (!ctx) throw ContractError.of('UNAUTHORIZED', 'account data needs an SSO sign-in');
-  return accountRequestFor(ctx.ssoUserId, q, want);
+/**
+ * Whose exchange accounts a request may use: an SSO identity (central
+ * accounts), or the owner of a local install when its own page asks (keychain
+ * accounts). Null for anyone else: an API token reads no account data.
+ */
+export async function ownerOf(request: Request): Promise<KeyOwner | null> {
+  if (isLocalPageRequest(request)) return { kind: 'local', userId: (await getBootstrapUser()).id };
+  const sso = await getSsoContextFromRequest(request);
+  return sso ? { kind: 'sso', ssoUserId: sso.ssoUserId, bearer: sso.bearer } : null;
 }
 
-/** The account's keys for an SSO identity, fetched server-to-server (also with no request: conditional orders firing). */
-export async function accountRequestFor(ssoUserId: string, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
+/** The keys of an account for the caller (read access unless asked). */
+async function accountRequest(request: Request, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
+  const owner = await ownerOf(request);
+  if (!owner) throw ContractError.of('UNAUTHORIZED', 'account data needs an SSO sign-in, or the page of a local install');
+  return accountRequestForOwner(owner, q, want);
+}
+
+/** The account's keys for a stored owner (conditional orders firing with no request): an SSO id, or local:<userId>. */
+export function accountRequestFor(ownerKeyValue: string, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
+  return accountRequestForOwner(ownerFromKey(ownerKeyValue), q, want);
+}
+
+/** The account's keys from its key source, as a provider config. Key material never reaches an error text. */
+export async function accountRequestForOwner(owner: KeyOwner, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
   try {
-    const creds = await fetchCredentials({ ssoUserId, credentialId: q.account_id, want });
+    const creds = await resolveKeys(owner, q.account_id, want);
     const config = withCentralAccount(
       { exchangeId: q.exchange, marketType: q.market, apiKey: creds.apiKey, secret: creds.secret, password: creds.password },
       q.account_id,
     );
     return { exchange: q.exchange, ...(q.market ? { market: q.market } : {}), accountId: q.account_id, config };
   } catch (error) {
-    if (error instanceof AuthAccountsError) {
-      const code = error.status === 401 ? 'UNAUTHORIZED' : error.status === 403 ? 'FORBIDDEN' : error.status === 404 ? 'NOT_FOUND' : 'UPSTREAM_UNAVAILABLE';
-      throw ContractError.of(code, error.message);
-    }
+    if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
     throw ContractError.of('UPSTREAM_UNAVAILABLE', 'failed to resolve account credentials');
   }
 }
@@ -103,32 +119,17 @@ const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 
   provider: q.provider,
 });
 
-/** One row of auth's /api/v1/me/exchanges as a contract account (metadata only); null without an id or exchange. */
-export function toExchangeAccount(v: unknown): ExchangeAccount | null {
-  const r = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  const id = typeof r.id === 'string' && r.id ? r.id : null;
-  const exchange = typeof r.exchange === 'string' && r.exchange ? r.exchange : null;
-  if (!id || !exchange) return null;
-  return {
-    id,
-    exchange,
-    label: typeof r.label === 'string' && r.label.trim() ? r.label : null,
-    read_only: r.read_only === true,
-    access_level: r.access_level === 'read' || r.access_level === 'trade' ? r.access_level : null,
-    shared: r.shared === true,
-  };
-}
-
 export const accountQueries = {
-  /** The caller's central accounts from auth (own and shared); empty without an SSO sign-in. */
+  /** The caller's accounts from every key source it has (metadata only); empty for an API token. */
   async list(request: Request): Promise<{ value: { accounts: ExchangeAccount[] } }> {
-    const sso = await getSsoContextFromRequest(request);
-    if (!sso) return { value: { accounts: [] } };
-    const { status, body } = await proxyMeExchanges({ bearer: sso.bearer, method: 'GET' });
-    if (status === 401 || status === 403) throw ContractError.of('UNAUTHORIZED', 'The accounts service did not accept the sign-in.');
-    if (status >= 400) throw ContractError.of('UPSTREAM_UNAVAILABLE', `The accounts service answered ${status}.`);
-    const rows = Array.isArray(body) ? body : body && typeof body === 'object' && Array.isArray((body as { accounts?: unknown }).accounts) ? (body as { accounts: unknown[] }).accounts : [];
-    return { value: { accounts: rows.flatMap((row) => toExchangeAccount(row) ?? []) } };
+    const owner = await ownerOf(request);
+    if (!owner) return { value: { accounts: [] } };
+    try {
+      return { value: { accounts: await listAccounts(owner) } };
+    } catch (error) {
+      if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
+      throw error;
+    }
   },
 
   async balances(request: Request, q: AccountScope & { wallet?: string }) {

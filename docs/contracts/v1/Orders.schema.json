@@ -6,7 +6,7 @@
     "account_id": {
       "type": "string",
       "minLength": 1,
-      "description": "Id of the exchange account (central accounts credential id)."
+      "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
     },
     "orders": {
       "type": "array",

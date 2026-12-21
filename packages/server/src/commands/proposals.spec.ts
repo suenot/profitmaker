@@ -7,6 +7,7 @@ import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
  */
 
 vi.mock('../middleware/requireUser', () => ({
+  isLocalPageRequest: () => false,
   getUserFromRequest: async (r: Request) => (/^Bearer (token|sso)$/.test(r.headers.get('authorization') ?? '') ? { id: 'u1', email: 'u@x', name: null } : null),
   getSsoContextFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer sso' ? { ssoUserId: 'sso-u1', bearer: 'sso' } : null),
 }));

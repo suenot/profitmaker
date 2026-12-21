@@ -103,6 +103,9 @@ down. Agents can branch on the code.
 | `market_candles` | `market candles` | read | `exchange`, market?, `symbol`, provider?, timeframe?, since_us?, limit? | Get OHLCV candles of a symbol, oldest first; the last one may still be open. |
 | `market_futures_stats` | `market futures-stats` | read | `exchange`, market?, `symbol`, provider? | Get mark and index price, funding and open interest of the derivatives market behind a pair (a spot pair resolves to its perpetual). |
 | `accounts_list` | `accounts list` | read | — | List the caller's central exchange accounts (own and shared): id, exchange, name, read-only, access. Never key material. Empty without an SSO sign-in. Use an id as account_id of the account.* commands and as a group's account. |
+| `accounts_sources` | `accounts sources` | read | — | The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) and whether accounts can be added to them from the terminal. |
+| — (terminal only, not an MCP tool) | `accounts create` | trade | `source`, `exchange`, label?, `api_key`, `secret`, password?, read_only? | Keep the API keys of an exchange account in a writable key source (keychain on a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent. |
+| — (terminal only, not an MCP tool) | `accounts remove` | trade, destructive | `account_id` | Delete an account and its keys from a writable key source. Needs trade access (the terminal page). |
 | `account_balances` | `account balances` | read | `account_id`, `exchange`, market?, provider?, wallet? | Get the balances of a central exchange account. Needs an SSO sign-in. |
 | `account_orders` | `account orders` | read | `account_id`, `exchange`, market?, provider?, symbol?, status?, since_us?, limit? | Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in. |
 | `account_positions` | `account positions` | read | `account_id`, `exchange`, market?, provider?, symbols? | Get the open derivatives positions of a central exchange account. Needs an SSO sign-in. |
@@ -140,7 +143,7 @@ down. Agents can branch on the code.
 | `ui_expand_widget` | `ui expand-widget` | write, page | `widget_id` | Bring a collapsed widget back to where it was in the open page. Needs a connected page. |
 | `ui_get_focus` | `ui get-focus` | read, page | — | Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe. Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page. |
 
-_59 MCP tools. 8 trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._
+_60 MCP tools. 10 trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._
 
 <!-- tools:end -->
 

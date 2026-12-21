@@ -7,8 +7,9 @@ import { broadcastUiCommand, dispatchUiCommand } from '../services/uiCommands';
 import { claim, createProposal, getProposal, onProposalSettled, settle, view, waitFor } from '../services/proposals';
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
 import { repos } from '../db';
-import { getSsoContextFromRequest } from '../middleware/requireUser';
-import { accountRequestFor } from '../market/queries';
+import { accountRequestForOwner, ownerOf } from '../market/queries';
+import { createAccount, keySourcesFor, removeAccount } from '../keys/registry';
+import { KeyError, ownerKey } from '../keys/types';
 import { emitStateChanged } from '../services/stateEvents';
 import { conditionalEngine, toConditionalOrder } from '../services/conditional';
 import { internalJson, type CallerHeaders } from './internal';
@@ -233,6 +234,37 @@ export const handlers: CommandHandlers = {
   'market.futuresStats': (_ctx, i) => marketQueries.futuresStats(i),
 
   'accounts.list': (ctx) => accountQueries.list(ctx.request),
+  'accounts.sources': async (ctx) => ({ value: { sources: keySourcesFor(await ownerOf(ctx.request)) } }),
+  'accounts.create': async (ctx, i) => {
+    const owner = await ownerOf(ctx.request);
+    if (!owner) throw ContractError.of('UNAUTHORIZED', 'adding an account needs the terminal page');
+    try {
+      const value = await createAccount(owner, i.source, {
+        exchange: i.exchange,
+        label: i.label ?? null,
+        apiKey: i.api_key,
+        secret: i.secret,
+        ...(i.password ? { password: i.password } : {}),
+        readOnly: i.read_only,
+      });
+      return { value };
+    } catch (error) {
+      // A key source's refusal names no key; anything else is reported without the input.
+      if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
+      throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the key source did not keep the account');
+    }
+  },
+  'accounts.remove': async (ctx, i) => {
+    const owner = await ownerOf(ctx.request);
+    if (!owner) throw ContractError.of('UNAUTHORIZED', 'removing an account needs the terminal page');
+    try {
+      await removeAccount(owner, i.account_id);
+      return { value: { account_id: i.account_id } };
+    } catch (error) {
+      if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
+      throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the key source did not remove the account');
+    }
+  },
   'account.balances': (ctx, i) => accountQueries.balances(ctx.request, i),
   'account.orders': (ctx, i) => accountQueries.orders(ctx.request, i),
   'account.positions': (ctx, i) => accountQueries.positions(ctx.request, i),
@@ -246,16 +278,16 @@ export const handlers: CommandHandlers = {
   'account.transfer': (ctx, i) => tradeQueries.transfer(ctx.request, i),
   'orders.place': (ctx, i) => tradeQueries.place(ctx.request, i),
   'conditional.create': async (ctx, i) => {
-    const sso = await getSsoContextFromRequest(ctx.request);
-    if (!sso) throw ContractError.of('UNAUTHORIZED', 'conditional orders need an SSO sign-in');
+    const owner = await ownerOf(ctx.request);
+    if (!owner) throw ContractError.of('UNAUTHORIZED', 'conditional orders need an SSO sign-in, or the page of a local install');
     if ((await repos.conditional.countActive(ctx.userId)) >= MAX_ACTIVE_CONDITIONAL) {
       throw ContractError.of('CONFLICT', `at most ${MAX_ACTIVE_CONDITIONAL} active conditional orders; cancel some first`);
     }
     // The keys with trade access now: a read-only account is refused before anything is kept.
-    await accountRequestFor(sso.ssoUserId, i, 'trade');
+    await accountRequestForOwner(owner, i, 'trade');
     const row = await repos.conditional.create({
       userId: ctx.userId,
-      ssoUserId: sso.ssoUserId,
+      ssoUserId: ownerKey(owner),
       accountId: i.account_id,
       exchange: i.exchange,
       market: i.market,

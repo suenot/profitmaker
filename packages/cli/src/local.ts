@@ -66,6 +66,8 @@ export function setup(opts: { home?: string; port?: number; dryRun?: boolean }):
     PROFITMAKER_MODE: () => 'local',
     PORT: () => String(port),
     API_TOKEN: () => secret(24),
+    // The page's own token: it alone trades (the API token is the CLI's and an agent's).
+    PROFITMAKER_PAGE_TOKEN: () => secret(32),
   };
   const missing = Object.keys(wanted).filter((k) => !env[k]);
   if (missing.length > 0) {

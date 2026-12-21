@@ -26,6 +26,7 @@ vi.mock('../services/apiToken', () => ({
 vi.mock('../db', () => ({ repos: {} }));
 
 const { authGate } = await import('./authGate');
+const { initPageToken } = await import('../local');
 const { peekRequestIdentity } = await import('../modules/requestIdentity');
 
 /** Run the gate against a synthetic request; returns result + the request (to peek identity). */
@@ -120,5 +121,20 @@ describe('SSO JWT', () => {
       authUserId: 'auth-1',
       roles: { profitmaker: 'admin' },
     });
+  });
+});
+
+
+describe('local page token', () => {
+  it('lets a local install\'s page token through without minting an identity, and nothing else that looks like it', async () => {
+    initPageToken({ PROFITMAKER_PAGE_TOKEN: 'q'.repeat(64) }, true);
+    const ok = await gate('/api/v2/commands/accounts.list', { authorization: `Bearer ${'q'.repeat(64)}` });
+    expect(ok.result).toBeUndefined();
+    expect(peekRequestIdentity(ok.request)).toBeUndefined();
+    const bad = await gate('/api/v2/commands/accounts.list', { authorization: `Bearer ${'q'.repeat(63)}r` });
+    expect(bad.set.status).toBe(403);
+    initPageToken({}, false);
+    const off = await gate('/api/v2/commands/accounts.list', { authorization: `Bearer ${'q'.repeat(64)}` });
+    expect(off.set.status).toBe(403);
   });
 });

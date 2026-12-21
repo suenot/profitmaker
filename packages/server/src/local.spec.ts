@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostAllowed, localConfigResponse, loopbackListenHost } from './local';
+import { hostAllowed, initPageToken, isPageToken, localConfigResponse, loopbackListenHost } from './local';
 
 const req = (headers: Record<string, string>) => new Request('http://127.0.0.1:8770/local-config', { headers });
 
@@ -36,5 +36,19 @@ describe('local mode guards', () => {
       expect(localConfigResponse(req(h), { port: 8770, token: 't0k' }).status).toBe(404);
     }
     expect(localConfigResponse(req({ host: '127.0.0.1:8770' }), { port: 8770, token: null }).status).toBe(404);
+  });
+
+  it('hands the page its own page token next to the API token; only that token is the page', async () => {
+    const page = initPageToken({ PROFITMAKER_PAGE_TOKEN: 'p'.repeat(64) }, true);
+    expect(page).toBe('p'.repeat(64));
+    const res = localConfigResponse(new Request('http://127.0.0.1:8771/local-config', { headers: { host: '127.0.0.1:8771', 'sec-fetch-site': 'same-origin' } }), { port: 8771, token: 't'.repeat(40), pageToken: page });
+    expect(await res.json()).toEqual({ token: 't'.repeat(40), page_token: 'p'.repeat(64) });
+    expect(isPageToken('p'.repeat(64))).toBe(true);
+    expect(isPageToken('t'.repeat(40))).toBe(false);
+    expect(isPageToken('p'.repeat(63))).toBe(false);
+    // A short configured token is ignored: a random one of 64 hex digits instead.
+    expect(initPageToken({ PROFITMAKER_PAGE_TOKEN: 'short' }, true)).toMatch(/^[0-9a-f]{64}$/);
+    expect(initPageToken({}, false)).toBeNull();
+    expect(isPageToken('p'.repeat(64))).toBe(false);
   });
 });

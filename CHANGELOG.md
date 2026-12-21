@@ -6,6 +6,18 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.58.0] - 2026-12-21
+
+Contract 1.10.0, server 0.19.0, SolidJS client 1.7.0, MCP and CLI 2.9.0 (#305, phase 1 of #190).
+
+### Added
+- **Local trading.** A local install keeps exchange keys in this computer's keychain (macOS Keychain, libsecret, Windows Credential Manager). The key button in the header opens Exchange accounts: add an account with its API key and secret, or remove it. The page then trades and reads balances, orders and positions with those keys, and conditional orders fire with them too.
+- `accounts.sources`, `accounts.create` and `accounts.remove`; `ExchangeAccount.source`; runtime `features.keychain`.
+- The local page gets a token of its own (`PROFITMAKER_PAGE_TOKEN`, written by `profitmaker setup`). Only it trades: the API token of the CLI and agents reads and writes the terminal, and agents still only propose orders.
+
+### Changed
+- The server resolves exchange keys through a key-source registry (`auth` for central accounts, `keychain` locally). Central accounts work as before.
+
 ## [3.57.0] - 2026-12-21
 
 Contract 1.9.0, server 0.18.0, SolidJS client 1.6.0, MCP and CLI 2.8.0, demo exchange 0.2.0 (#275).

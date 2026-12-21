@@ -28,6 +28,8 @@ describe('local install', () => {
     expect(env.PROFITMAKER_MODE).toBe('local');
     expect(env.PORT).toBe('8799');
     expect(env.API_TOKEN).toMatch(/^[0-9a-f]{48}$/);
+    expect(env.PROFITMAKER_PAGE_TOKEN).toMatch(/^[0-9a-f]{64}$/);
+    expect(env.PROFITMAKER_PAGE_TOKEN).not.toBe(env.API_TOKEN);
     const again = setup({ home, port: 1234 });
     expect(readEnvFile(join(home, 'state', 'env'))).toEqual(env);
     expect(again.every((s) => !s.done)).toBe(true);

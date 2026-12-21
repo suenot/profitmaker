@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { exchangeIdSchema, instrumentSchema, marketSchema, sideSchema, symbolSchema } from './common';
 import { tsPrecisionSchema, tsUsSchema } from './time';
 
-const accountIdSchema = z.string().min(1).describe('Id of the exchange account (central accounts credential id).');
+const accountIdSchema = z.string().min(1).describe('Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0).');
 
 export const exchangeAccountSchema = z
   .object({
@@ -12,13 +12,14 @@ export const exchangeAccountSchema = z
     read_only: z.boolean().describe('The keys can only read: no trading through this account.'),
     access_level: z.enum(['read', 'trade']).nullable().describe("The caller's access through a share; null when not reported."),
     shared: z.boolean().describe('Another user shared the account with the caller.'),
+    source: z.string().optional().describe('Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).'),
   })
-  .meta({ id: 'ExchangeAccount', description: 'A central exchange account the caller can use: metadata only, never key material.' });
+  .meta({ id: 'ExchangeAccount', description: 'An exchange account the caller can use: metadata only, never key material.' });
 export type ExchangeAccount = z.infer<typeof exchangeAccountSchema>;
 
 export const exchangeAccountsSchema = z
   .object({ accounts: z.array(exchangeAccountSchema) })
-  .meta({ id: 'ExchangeAccounts', description: "The caller's own and shared central exchange accounts. Empty without an SSO sign-in." });
+  .meta({ id: 'ExchangeAccounts', description: "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install." });
 export type ExchangeAccounts = z.infer<typeof exchangeAccountsSchema>;
 const nullableNumber = z.number().nullable();
 
