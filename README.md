@@ -17,7 +17,7 @@ Modular, widget-based trading terminal with support for **100+ crypto exchanges*
 
 Profitmaker is an **API-managed project**. All functionality is exposed through a REST/WebSocket API on the backend, backed by **PostgreSQL** for persistent storage. This design enables:
 
-- **LLM Integration** -- AI agents (Claude Code, etc.) can manage the entire platform via API: register users, create dashboards, arrange widgets, place orders, manage exchange accounts
+- **LLM Integration** -- AI agents (Claude Code, etc.) can manage the entire platform via API: register users, create dashboards, arrange widgets, read the market and accounts, and propose orders that the owner confirms in the terminal
 - **Headless Mode** -- run the backend without the browser UI for automated trading, data collection, or bot integration
 - **Multi-Client** -- the same API serves the SolidJS frontend, the CLI, MCP agents, mobile apps, or third-party integrations
 - **Per-User Persistence** -- every user gets their own dashboards, widgets, groups, exchange accounts, and settings stored in PostgreSQL
@@ -42,7 +42,7 @@ UI verbs (switch tab, focus widget, read UI state) are executable over an API.
 Run `bun scripts/control-demo.ts` to see it end to end.
 
 AI agents drive the terminal over **MCP**, and humans/scripts over a
-**`profitmaker` CLI** — both on one shared command catalog (51 MCP tools; trade commands stay in the terminal). See
+**`profitmaker` CLI** — both on one shared command catalog (58 MCP tools; trade commands stay in the terminal, an agent proposes an order with `orders_propose` and the owner confirms it). See
 [docs/mcp.md](docs/mcp.md) and [docs/cli.md](docs/cli.md).
 
 ---

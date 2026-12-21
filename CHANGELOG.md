@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.52.0] - 2026-12-21
+
+Contract 1.7.0, server 0.16.0, SolidJS client 1.2.0, MCP and CLI 2.6.0. What an agent needs to work beside the owner (#291, Phase 7).
+
+### Added
+- **Agents propose orders; the owner places them.** `orders.propose` (MCP `orders_propose`) shows an order on a card in the open terminal, with the agent's note and the time left. The owner places it with Confirm or drops it with Reject.
+  - Confirm is `orders.confirmProposal`. It needs the terminal's trade access, as `orders.place` does, and places the order exactly once: a second Confirm from another tab is refused, and the other tabs close their card.
+  - The agent can wait for the answer (`wait_s`, up to 300 s).
+  - A proposal nobody answers lapses after 10 minutes.
+  - An agent still has no trade tools.
+- `ui.getFocus` (`ui_get_focus`): what the user looks at. It returns the active dashboard, the widget in front, its group (account, exchange, market, pair) and a chart's timeframe, so an agent can resolve "this chart".
+- `widgets.rename` and `widgets.duplicate`.
+- `ui.collapseWidget` and `ui.expandWidget`: the page computes the frame, as a click on the header does.
+
+### Changed
+- A page without trade access says "This page cannot trade" on a Confirm, instead of naming the command.
+
 ## [3.51.0] - 2026-12-21
 
 Server 0.15.0, SolidJS client 1.1.0, CLI 2.5.0. Local mode, the first step of Phase 7 (#289).

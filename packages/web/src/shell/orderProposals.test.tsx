@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import type { ProposalView } from '../sync/bus';
+import { ApiError } from '../server/http';
 import { OrderProposals } from './OrderProposals';
 
 afterEach(cleanup);
@@ -53,6 +54,29 @@ describe('order proposals', () => {
     await Promise.resolve();
     flush();
     expect(document.body.textContent).toContain('insufficient balance');
+    fireEvent.click(screen.getByText('Reject'));
+    await new Promise((r) => setTimeout(r, 5));
+    flush();
+    expect(list()).toEqual([]);
+  });
+
+  it('says a page without trade access cannot place it', async () => {
+    const query = vi.fn(async () => {
+      throw new ApiError('FORBIDDEN', 'orders.confirmProposal needs trade access', 403, false);
+    });
+    const { bus, list } = fakeBus(query);
+    render(() => <OrderProposals bus={bus} />);
+    fireEvent.click(screen.getByText('Confirm and place'));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(document.body.textContent).toContain('This page cannot trade: placing an order needs a MarketMaker sign-in in the terminal.');
+    expect(list()).toHaveLength(1);
+  });
+
+  it('drops the card when the owner rejects it', async () => {
+    const { bus, list } = fakeBus(vi.fn(async () => ({ status: 'rejected' })));
+    render(() => <OrderProposals bus={bus} />);
     fireEvent.click(screen.getByText('Reject'));
     await new Promise((r) => setTimeout(r, 5));
     flush();

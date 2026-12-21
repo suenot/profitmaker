@@ -4,7 +4,11 @@ import type { Bus, ProposalView } from '../sync/bus';
 import { ApiError } from '../server/http';
 import { Icon } from '../ui/Icon';
 
-const message = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : String(err));
+const message = (err: unknown) => {
+  // No trade grant here (an API token, local mode without exchange keys): say what is missing, not the command name.
+  if (err instanceof ApiError && err.code === 'FORBIDDEN') return 'This page cannot trade: placing an order needs a MarketMaker sign-in in the terminal.';
+  return err instanceof Error ? err.message : String(err);
+};
 
 /**
  * Orders an agent proposed (orders.propose): one card each, on top of the
