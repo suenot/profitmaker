@@ -1,5 +1,6 @@
 import { lazy, type Component } from 'solid-js';
 import { ALIASES } from './catalog';
+import { moduleWidget } from './moduleRegistry';
 import type { WidgetEnv } from './env';
 import { OrderBookHeaderActions } from './orderbook/HeaderActions';
 
@@ -81,8 +82,12 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     : {}),
 };
 
+/** The body of every module widget (SDK 2): it mounts the module's definition. */
+const MODULE_WIDGET: WidgetModule = { Body: lazy(() => import('./module/ModuleWidget')) };
+
 export function widgetModule(type: string): WidgetModule | undefined {
-  return MODULES[ALIASES[type] ?? type];
+  const t = ALIASES[type] ?? type;
+  return MODULES[t] ?? (moduleWidget(t) ? MODULE_WIDGET : undefined);
 }
 
 /** Types with a ported body (tests, diagnostics). */

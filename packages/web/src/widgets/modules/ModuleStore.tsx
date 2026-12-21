@@ -96,6 +96,8 @@ export default function ModuleStoreBody(props: WidgetEnv) {
     } finally {
       setBusy(null);
       setReload((x) => x + 1);
+      // The module's widgets come and go with it in this page too.
+      void s.modules.reload();
     }
   }
 
@@ -181,6 +183,13 @@ export default function ModuleStoreBody(props: WidgetEnv) {
                       </Show>
                       <Show when={m.error}>
                         <p class="mt-1 text-red-500">{m.error}</p>
+                      </Show>
+                      <Show when={!m.error && m.enabled && s.modules.errors()[m.id]}>
+                        {(why) => (
+                          <p class="mt-1 text-amber-500" data-pm-module-load-error="">
+                            Its widgets do not load in this terminal: {why()}
+                          </p>
+                        )}
                       </Show>
                       <Show when={canManage()}>
                         <div class="mt-2 flex gap-2">

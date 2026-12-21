@@ -57,6 +57,8 @@ export interface SystemEnv {
   runtime: () => RuntimeInfo | null;
   /** HTTP to the server of the page (routes outside the command catalog: /api/modules, /api/v2/commands). */
   target: ServerTarget;
+  /** The frontends of the server's modules: load errors by module id, loaded ids, and a reload after a change. */
+  modules: { errors: () => Readonly<Record<string, string>>; loaded: () => readonly string[]; reload: () => Promise<void> };
   /** The user's server-side settings the Module Store edits. */
   settings: { builtinOff: () => readonly string[]; modulesOff: () => readonly string[]; set: (key: string, value: unknown) => void };
 }

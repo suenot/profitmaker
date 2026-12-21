@@ -6,6 +6,20 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.48.0] - 2026-12-21
+
+SolidJS client 0.25.0, module SDK 2.0.0 (#280, #207).
+
+### Added
+- Module SDK 2: framework-free module widgets for the SolidJS terminal (`@profitmaker/module-sdk/v2`). A widget is `mount(el, ctx)`. Its context gives the config, the group, the command catalog, shared market data, the module's backend and the theme.
+- Each group change passes the module an `AbortSignal`, so an answer for the previous symbol never shows under the new one. This is the acceptance test from #207.
+- `@profitmaker/module-sdk/solid` has helpers for widgets written in Solid 2.
+- The SolidJS terminal loads module widgets after the sign-in and lists them in the add menu under Modules. It does not load SDK 1 (React) bundles or ranges that exclude 2.0.0, and the Module Store shows why.
+- docs/modules.md has the SDK 2 reference and a guide to moving a module from SDK 1.
+
+### Security
+- Modules cannot place orders or move funds: the context refuses trade commands. A module's backend calls carry the user's sign-in, but the module code never sees the token.
+
 ## [3.47.1] - 2026-12-21
 
 SolidJS client 0.24.1.

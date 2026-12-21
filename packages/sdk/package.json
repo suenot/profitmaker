@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/module-sdk",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "scripts": {
     "typecheck": "bun check"
   },
@@ -17,7 +17,9 @@
     "./runtime/jsx-runtime": "./runtime/jsx-runtime.js",
     "./runtime/jsx-dev-runtime": "./runtime/jsx-dev-runtime.js",
     "./runtime/zustand": "./runtime/zustand.js",
-    "./runtime/sdk": "./runtime/sdk.js"
+    "./runtime/sdk": "./runtime/sdk.js",
+    "./v2": "./src/v2.ts",
+    "./solid": "./src/solid.ts"
   },
   "files": [
     "src",
@@ -36,10 +38,18 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "react": "^18.0.0"
+    "react": "^18.0.0",
+    "solid-js": "^2.0.0",
+    "@solidjs/web": "^2.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    },
+    "@solidjs/web": {
       "optional": true
     }
   }
