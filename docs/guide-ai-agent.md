@@ -3,7 +3,7 @@
 Profitmaker has one list of commands (create a dashboard, add a widget, read a
 ticker, install a module) and exposes it three ways: REST, the `profitmaker`
 CLI and an MCP server. An agent such as Claude Code connects over MCP and gets
-31 tools. Whatever it changes shows up live in the open browser.
+one tool per command ([the list](mcp.md#tool-reference)). Whatever it changes shows up live in the open browser.
 
 ## 1. Run a server
 

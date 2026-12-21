@@ -9,6 +9,8 @@ import { healthRoutes } from './routes/health';
 import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
 import { hostAllowed, initPageToken, isPageToken, localConfigResponse, loopbackListenHost } from './local';
 import { createRemoteMcp } from './services/remoteMcp';
+import { initAgentHost } from './services/agentHost';
+import { agentRoutes } from './routes/agent';
 import { configuredApiToken } from './services/apiToken';
 import { repos } from './db';
 import { tradeQueries } from './market/queries';
@@ -77,6 +79,8 @@ const RUNTIME_MODE = readRuntimeMode();
 const LOCAL = RUNTIME_MODE === 'local';
 // The local page's own token (state/env): it alone trades; `profitmaker open` hands it to the owner's page.
 initPageToken(process.env, LOCAL);
+// The local agent host announces itself in PROFITMAKER_HOME/agent/host.json (services/agentHost.ts).
+initAgentHost(LOCAL ? profitmakerHome(process.env) : null);
 // Its tool calls go to this server's own command route with the caller's token.
 const remoteMcp = createRemoteMcp({ selfUrl: `http://127.0.0.1:${PORT}` });
 // Local mode listens on loopback only (refusing anything else); other modes listen where LISTEN_HOST says.
@@ -172,6 +176,7 @@ const app = new Elysia()
   .use(exchangeRoutes)
   .use(v2Routes)
   .use(commandRoutes)
+  .use(agentRoutes)
   .use(proxyRoutes)
   .use(uiRoutes)
   .use(moduleRoutes)

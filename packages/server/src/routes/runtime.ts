@@ -9,6 +9,7 @@ import {
 import { isDemoMode } from '../providers/demoMode';
 import { localKeychainStore } from '../keys/registry';
 import { hasPageToken } from '../local';
+import { readAgentHost } from '../services/agentHost';
 import { RELEASE_VERSION } from '../version';
 
 type Env = Record<string, string | undefined>;
@@ -29,7 +30,7 @@ export function readRuntimeMode(env: Env = process.env): RuntimeMode {
 /**
  * The answer of GET /api/runtime. Features name what this build serves:
  * the keychain (exchange keys in the OS keychain) on a local install whose OS
- * has one; the agent column and local files arrive later in Phase 7.
+ * has one, the agent column while the local agent host runs. Local files arrive later.
  */
 export function runtimeInfo(env: Env = process.env): RuntimeInfo {
   const mode = readRuntimeMode(env);
@@ -39,7 +40,7 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
     contract: { version: CONTRACT_VERSION, major: CONTRACT_MAJOR },
     demo: isDemoMode(env),
     features: {
-      agent_dock: false,
+      agent_dock: mode === 'local' && hasPageToken() && readAgentHost() !== null,
       local_files: false,
       keychain: mode === 'local' && localKeychainStore() !== null && hasPageToken(),
       sso: mode !== 'local',

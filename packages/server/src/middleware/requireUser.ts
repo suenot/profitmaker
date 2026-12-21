@@ -3,6 +3,7 @@ import { getBootstrapUser } from '../services/bootstrapUser';
 import { getSsoUserFromToken, verifySsoToken } from '../services/ssoAuth';
 import { matchesApiToken } from '../services/apiToken';
 import { isPageToken } from '../local';
+import { agentGrantOf } from '../services/agentTokens';
 
 export type AuthUser = { id: string; email: string; name: string | null };
 
@@ -21,7 +22,8 @@ export const getUserFromRequest = async (request: Request): Promise<AuthUser | n
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return null;
   // Local mode: the page's own token is the install's owner, as the API token is.
-  if (isPageToken(token) || matchesApiToken(token)) return await getBootstrapUser();
+  // An agent session acts in the owner's terminal too; authGate and grantedAccess limit it.
+  if (isPageToken(token) || matchesApiToken(token) || agentGrantOf(token)) return await getBootstrapUser();
   const session = await validateSession(token);
   if (session) return session;
   return await getSsoUserFromToken(token);

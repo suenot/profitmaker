@@ -22,10 +22,12 @@ const ACCESS_NOTE: Record<CommandSpec['access'], string> = {
 /**
  * The tools, built from the command catalog of @profitmaker/types. Trade
  * commands are left out: the server gives API tokens no trade grant, and an
- * agent will propose orders for the user to confirm (Phase 7), not place them.
+ * agent proposes orders for the user to confirm, it does not place them. With
+ * `readOnly` the commands that change the terminal are left out too.
  */
-export function toolDefinitions(): ToolDefinition[] {
-  return COMMAND_NAMES.filter((command) => COMMANDS[command].access !== 'trade').map((command) => {
+export function toolDefinitions({ readOnly = false }: { readOnly?: boolean } = {}): ToolDefinition[] {
+  const offered = (command: CommandName) => COMMANDS[command].access === 'read' || (!readOnly && COMMANDS[command].access === 'write');
+  return COMMAND_NAMES.filter(offered).map((command) => {
     const spec: CommandSpec = COMMANDS[command];
     const notes = [ACCESS_NOTE[spec.access]];
     if (spec.target === 'ui') notes.push('Needs an open terminal page.');
@@ -68,7 +70,7 @@ export async function callTool(api: ApiClient, def: ToolDefinition, args: unknow
  * command is one tool with its input and output schema; the tool calls
  * `POST /api/v2/commands/:name` on the terminal server.
  */
-export function createMcpServer(api: ApiClient = new ApiClient()): McpServer {
+export function createMcpServer(api: ApiClient = new ApiClient(), opts: { readOnly?: boolean } = {}): McpServer {
   const server = new McpServer(
     { name: 'profitmaker', version: pkg.version },
     {
@@ -76,7 +78,7 @@ export function createMcpServer(api: ApiClient = new ApiClient()): McpServer {
         'Drive a Profitmaker trading terminal: dashboards, widgets, instrument groups, market data and the open page. Read before you change: dashboards_list, widgets_list, ui_get_state. Ask the user before destructive tools.',
     },
   );
-  for (const def of toolDefinitions()) {
+  for (const def of toolDefinitions(opts)) {
     server.registerTool(
       def.tool,
       {

@@ -72,5 +72,9 @@ saved in the provider settings, the token typed into the **Enter token** form
 2. a local session from `/api/auth/login` (valid 30 days),
 3. a MarketMaker sign-in token, checked against the auth service's keys.
 
+A local install knows two more: the page token (`profitmaker open`), which
+trades, and agent tokens, which work through commands and `/mcp` only and never
+trade. See [security.md](security.md#key-sources-and-local-mode-3580).
+
 No token gives `401 Access token required`. A token that matches none of
 these gives `403 Invalid token`.

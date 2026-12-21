@@ -20,7 +20,8 @@ itself.
 
 ## Authentication
 
-The server accepts three kinds of bearer token, checked in order on every
+The server accepts three kinds of bearer token (a local install adds the page
+token and agent tokens, see [Key Sources and Local Mode](#key-sources-and-local-mode-3580)), checked in order on every
 `/api/*` and `/ws` request (`packages/server/src/index.ts` `onBeforeHandle`):
 
 1. **`API_TOKEN`** — a server-to-server secret (env `API_TOKEN`). Maps to the
@@ -193,11 +194,35 @@ terminal, and an agent places nothing: it proposes orders (`orders.propose`)
 that the owner confirms in the page. `accounts.create` and `accounts.remove`
 need trade access, so they are never MCP tools.
 
+**Agent sessions (3.60.0).** The agent host of a local install runs the owner's
+Claude Code or Codex beside the terminal. It writes
+`PROFITMAKER_HOME/agent/host.json` (mode 600) with its loopback address and a
+random key of that run, and removes it when it stops. The server ignores the
+file when it belongs to another user, is readable by others or names another
+host than 127.0.0.1.
+
+- The page asks `POST /api/v2/agent/dock` with its page token and gets the
+  host's address and a dock token: an expiry time and its HMAC under the host
+  key, good for 15 minutes. The page token never goes to the host, so a process
+  that took the host's port learns nothing it can use on the server.
+- The host asks `POST /api/v2/agent/tokens` with its key and gets one token per
+  session. The owner's policy sets `access` (`read` or `write`) and `accounts`
+  (whether the session reads the local exchange accounts). `trade` does not
+  exist for these tokens.
+- An agent token opens commands (`/api/v2/commands`) and `/mcp`, nothing else:
+  no v1 route, no stream, no dock. It proposes orders; it cannot place, confirm
+  or cancel one, nor add or remove an account.
+- Tokens are kept in memory as hashes, at most 32 at a time. One ends when it is
+  revoked, when it expires (12 hours by default, a week at most), and with the
+  host run or the server run that made it.
+
 **Threat model.** The keychain protects keys at rest and from other users of
 the machine; the page token keeps other users and the API token from trading.
 A program running as the owner (an agent with a shell included) can read
-`state/env` and so the page token; run agents in the agent host with its own
-restricted token, not in the owner's shell, when that matters. The API token is
+`state/env` and so the page token. An agent token limits what a session does
+through the server; it does not fence a shell. Run agents in the agent host,
+which also keeps their shell and file tools away from the state directory, not
+in the owner's shell, when that matters. The API token is
 still served to any local process: it reads and writes the terminal layout and
 can propose orders, which only the owner's page confirms. Use exchange keys
 without withdrawal rights.

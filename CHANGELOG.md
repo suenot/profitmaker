@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.60.0] - 2026-12-22
+
+Contract 1.11.0, server 0.21.0, MCP 2.10.0 (#316, part 1 of #309).
+
+### Added
+- **Agent tokens for a local install.** The agent host (`profitmaker-agent`, the next part of #309) asks the server for one token per Claude Code or Codex session, limited by the owner: reading only or also changing the terminal and proposing orders, with or without the local exchange accounts. Such a token never trades, works through commands and `/mcp` only, and ends when the session is closed, when it expires, or when the host or the server stops. An agent with a reading token is not even offered the writing tools.
+- `POST /api/v2/agent/dock`: the terminal page learns where the agent host is and gets a 15-minute token for it. The page's own token, which trades, never goes to the host.
+- `features.agent_dock` in `GET /api/runtime` is true while an agent host runs on this computer.
+
 ## [3.59.0] - 2026-12-21
 
 Server 0.20.0 (#307).

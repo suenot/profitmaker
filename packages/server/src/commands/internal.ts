@@ -1,4 +1,5 @@
 import { ContractError } from '../market/errors';
+import { markInternal } from '../middleware/internalRequest';
 import type { ErrorCode } from '@profitmaker/types/contract';
 
 /**
@@ -49,7 +50,7 @@ export async function internalJson<T = any>(
   if (caller.clientId) headers['x-client-id'] = caller.clientId;
   if (opts.operator && caller.modulesAdminToken) headers['x-modules-admin-token'] = caller.modulesAdminToken;
   const res = await handler(
-    new Request(`http://internal${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+    markInternal(new Request(`http://internal${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })),
   );
   const text = await res.text();
   let parsed: any;

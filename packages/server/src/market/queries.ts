@@ -2,6 +2,7 @@ import { asTsUs, type ExchangeAccount, type Market, type Timeframe } from '@prof
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requireUser';
+import { agentGrantOfRequest } from '../services/agentTokens';
 import { canonicalAccountId, listAccounts, resolveKeys } from '../keys/registry';
 import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
 export { toExchangeAccount } from '../keys/authSource';
@@ -77,16 +78,21 @@ interface AccountScope {
 /**
  * Whose exchange accounts a request may use: an SSO identity (central
  * accounts), or the owner of a local install when its own page asks (keychain
- * accounts). Null for anyone else: an API token reads no account data.
+ * accounts), or its agent session when the owner's policy lets it read
+ * accounts. Null for anyone else: an API token reads no account data.
  */
 export async function ownerOf(request: Request): Promise<KeyOwner | null> {
-  if (isLocalPageRequest(request)) return { kind: 'local', userId: (await getBootstrapUser()).id };
+  if (isLocalPageRequest(request) || agentGrantOfRequest(request)?.accounts) return { kind: 'local', userId: (await getBootstrapUser()).id };
   const sso = await getSsoContextFromRequest(request);
   return sso ? { kind: 'sso', ssoUserId: sso.ssoUserId, bearer: sso.bearer } : null;
 }
 
 /** The keys of an account for the caller (read access unless asked). */
 async function accountRequest(request: Request, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
+  const agent = agentGrantOfRequest(request);
+  // Its token has no trade access to begin with (grantedAccess); keys for trading are refused here as well.
+  if (agent && want === 'trade') throw ContractError.of('FORBIDDEN', 'an agent proposes orders; the owner places them');
+  if (agent && !agent.accounts) throw ContractError.of('FORBIDDEN', 'the agent policy gives this session no exchange accounts');
   const owner = await ownerOf(request);
   if (!owner) throw ContractError.of('UNAUTHORIZED', 'account data needs an SSO sign-in, or the page of a local install');
   return accountRequestForOwner(owner, q, want);

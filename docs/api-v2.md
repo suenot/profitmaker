@@ -21,7 +21,17 @@ for the React client until the cutover.
 }
 ```
 
-`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload.
+`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload. `agent_dock` is true on a local install while its agent host runs.
+
+## Agent host (local install, contract 1.11.0)
+
+| Route | Bearer token | What it does |
+|---|---|---|
+| `POST /api/v2/agent/dock` | the page token | Answers `{ url, token, expires_ts_us }`: the agent host's address and a 15-minute token for it. `NOT_FOUND` when no host runs. |
+| `POST /api/v2/agent/tokens` | the key in `agent/host.json` | Takes `{ access: "read" \| "write", accounts, ttl_s? }` and answers a token for one agent session. |
+| `DELETE /api/v2/agent/tokens/self` | the agent token | Ends that token. |
+
+An agent token works on `/api/v2/commands` and `/mcp` only and never has trade access. The rules are in [security.md](security.md#key-sources-and-local-mode-3580).
 
 ## HTTP
 
