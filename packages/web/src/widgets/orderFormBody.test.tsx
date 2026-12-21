@@ -120,6 +120,57 @@ describe('Place Order body', () => {
     expect(document.querySelector('[data-pm-order-outcome="ok"]')!.textContent).toContain('Order placed');
   });
 
+  it('sends the time in force of a limit order, never with post only', async () => {
+    const { query } = setup({ config: { timeInForce: 'IOC' }, status: 'canceled' });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: 'Limit' }));
+    flush();
+    const tifSelect = screen.getByLabelText('Time in force') as HTMLSelectElement;
+    expect(tifSelect.value).toBe('IOC');
+    type('100', 'price');
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)[0]).toMatchObject({ type: 'limit', time_in_force: 'IOC' });
+    expect(document.querySelector('[data-pm-order-outcome="failed"]')!.textContent).toContain('nothing could be filled at once');
+    // Post only rests on the book: the select shows GTC and nothing else is sent.
+    fireEvent.click(screen.getByLabelText('Post only'));
+    flush();
+    expect(tifSelect.disabled).toBe(true);
+    expect(tifSelect.value).toBe('GTC');
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)[1]).toMatchObject({ post_only: true });
+    expect(placed(query)[1]).not.toHaveProperty('time_in_force');
+  });
+
+  it('does not explain a rejected IOC order as missing liquidity', async () => {
+    setup({ config: { timeInForce: 'IOC', defaultType: 'limit' }, status: 'rejected' });
+    await ready();
+    type('100', 'price');
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    const text = document.querySelector('[data-pm-order-outcome="failed"]')!.textContent;
+    expect(text).toContain('the exchange answered rejected');
+    expect(text).not.toContain('filled at once');
+  });
+
+  it('turns post only off when an order must fill at once', async () => {
+    setup({ config: { postOnly: true, defaultType: 'limit' } });
+    await ready();
+    const tifSelect = screen.getByLabelText('Time in force') as HTMLSelectElement;
+    expect(tifSelect.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('Post only'));
+    flush();
+    tifSelect.selectedIndex = 2;
+    fireEvent.change(tifSelect);
+    flush();
+    expect(tifSelect.value).toBe('FOK');
+    expect(screen.getByRole('switch', { name: 'Post only' }).getAttribute('aria-checked')).toBe('false');
+  });
+
   it('puts the largest buy or the holdings into the amount with a click', async () => {
     setup();
     await ready();
@@ -276,6 +327,10 @@ describe('Place Order settings', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Confirm before sending' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Post only' }));
     flush();
-    expect(writes).toEqual([{ defaultType: 'limit' }, { confirm: true }, { postOnly: true }]);
+    const tifDefault = screen.getByLabelText('Time in force of limit orders') as HTMLSelectElement;
+    tifDefault.selectedIndex = 1;
+    fireEvent.change(tifDefault);
+    flush();
+    expect(writes).toEqual([{ defaultType: 'limit' }, { confirm: true }, { postOnly: true }, { timeInForce: 'IOC' }]);
   });
 });

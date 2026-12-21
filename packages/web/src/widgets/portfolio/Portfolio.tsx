@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { ChevronRight, LoaderCircle, RefreshCw, User, Wallet } from 'lucide';
 import { STALE_PRICE_HINT } from '../../portfolio/prices';
 import type { AssetRow } from '../../portfolio/holdings';
+import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
 import { readPortfolioConfig } from './config';
@@ -21,7 +22,7 @@ export function fmtAmount(n: number): string {
 
 export const fmtUsd = (n: number): string => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const WALLET_LABEL = { spot: 'spot', derivatives: 'derivatives' } as const;
+const WALLET_LABEL = { spot: 'spot', derivatives: 'derivatives', funding: 'funding' } as const;
 
 /**
  * Balance (React: Portfolio): the total USD value of every exchange account of
@@ -56,7 +57,12 @@ export default function PortfolioBody(props: WidgetEnv) {
     const out: string[] = [];
     const missing = p.missing();
     if (missing.length > 0) out.push(`${missing.length} of ${p.accounts().length} accounts not loaded${missing[0]?.error ? `: ${missing[0].error}` : ''}`);
-    for (const f of p.failures().filter((x) => x.cached)) out.push(`Refresh failed for ${f.account.label || f.account.exchange} (${f.wallet}): ${f.error}. Showing the last balances.`);
+    for (const f of p.failures()) {
+      const who = f.account.label || f.account.exchange;
+      // A spot wallet never read is in the missing note above.
+      if (f.cached) out.push(`Refresh failed for ${who} (${f.wallet}): ${f.error}. Showing the last balances.`);
+      else if (f.wallet !== 'spot') out.push(`Could not read ${who} (${f.wallet}): ${f.error}. The total leaves it out.`);
+    }
     if (total().unpriced > 0) out.push(`${total().unpriced} holdings without a USD price are not counted`);
     const hidden = rows().length - shown().length;
     if (hidden > 0) out.push(`${hidden} assets under $${cfg().minUsd} hidden`);
@@ -66,11 +72,11 @@ export default function PortfolioBody(props: WidgetEnv) {
   return (
     <Show
       when={p.signedIn()}
-      fallback={<Empty icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view your portfolio" />}
+      fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view your portfolio" />}
     >
       <Show
         when={p.accounts().length > 0}
-        fallback={<Empty icon={Wallet} title="No exchange accounts" text="Add an exchange account to your MarketMaker profile to view your portfolio" />}
+        fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account to your MarketMaker profile to view your portfolio" />}
       >
         <div class="@container flex h-full min-h-0 flex-col text-terminal-text" data-pm-portfolio="" data-pm-differs="portfolio">
           <div class="mb-3 flex items-center justify-between">
@@ -193,16 +199,6 @@ export default function PortfolioBody(props: WidgetEnv) {
         </div>
       </Show>
     </Show>
-  );
-}
-
-function Empty(props: { icon: typeof User; title: string; text: string }) {
-  return (
-    <div class="flex h-full flex-col items-center justify-center p-4 text-center">
-      <Icon icon={props.icon} size={48} class="mb-4 text-terminal-text/80" />
-      <h3 class="mb-2 text-lg font-medium text-terminal-text">{props.title}</h3>
-      <p class="text-terminal-muted">{props.text}</p>
-    </div>
   );
 }
 

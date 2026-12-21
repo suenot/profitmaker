@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import type { ExchangeAccount } from '@profitmaker/types/contract';
 import { createPortfolio } from '../portfolio/service';
+import { ApiError } from '../server/http';
 import { createMemorySnapshotStore } from '../portfolio/snapshots';
 import { BalanceFooter } from '../shell/BalanceFooter';
 import PortfolioBody from './portfolio/Portfolio';
@@ -15,9 +16,14 @@ afterEach(cleanup);
 const A1: ExchangeAccount = { id: 'a1', exchange: 'binance', label: 'Paper Binance', read_only: false, access_level: 'trade', shared: false };
 const bal = (rows: [string, number][]) => ({ account_id: 'a1', exchange: 'binance', wallet: null, ts_us: 1, ts_precision: 'ms', balances: rows.map(([currency, total]) => ({ currency, free: total, used: 0, total })) });
 
-function fakeBus(o: { spot?: [string, number][]; futures?: [string, number][] | Error; spotFails?: boolean } = {}) {
+/** An exchange whose funding wallet is not separate answers the funding read with the spot wallet (the default here). */
+function fakeBus(o: { spot?: [string, number][]; futures?: [string, number][] | Error; funding?: [string, number][] | Error; spotFails?: boolean } = {}) {
   return vi.fn(async (name: string, input: Record<string, unknown>) => {
     if (name === 'account.balances') {
+      if (input.wallet === 'funding' && o.funding) {
+        if (o.funding instanceof Error) throw o.funding;
+        return bal(o.funding);
+      }
       if (input.market === 'futures') {
         if (o.futures instanceof Error) throw o.futures;
         return bal(o.futures ?? [['USDT', 50]]);
@@ -51,7 +57,8 @@ function setup(o: { accounts?: ExchangeAccount[]; signedIn?: boolean; config?: R
   return { query, writes, setAccounts, setOwner };
 }
 
-const reads = (q: ReturnType<typeof fakeBus>) => q.mock.calls.filter(([n]) => n === 'account.balances').map(([, i]) => (i as { market: string }).market);
+const reads = (q: ReturnType<typeof fakeBus>) =>
+  q.mock.calls.filter(([n]) => n === 'account.balances').map(([, i]) => (i as { market: string; wallet?: string }).wallet ?? (i as { market: string }).market);
 
 describe('Balance body', () => {
   it('asks to sign in, then for an account', async () => {
@@ -62,10 +69,11 @@ describe('Balance body', () => {
     expect(screen.getByText('No exchange accounts')).toBeTruthy();
   });
 
-  it('reads the spot and derivatives wallets and values them in USD', async () => {
+  it('reads the spot, derivatives and funding wallets and values them in USD', async () => {
     const { query } = setup();
     await settle();
-    expect(reads(query).sort()).toEqual(['futures', 'spot']);
+    // The funding read repeats the spot wallet here, so it is not counted.
+    expect(reads(query).sort()).toEqual(['funding', 'futures', 'spot']);
     // BTC 0.2 × 1000 + USDT 100 + 50 + DUST 1 × 0.5.
     expect(document.querySelector('[data-pm-portfolio-total]')!.textContent).toBe('$350.50');
     expect([...document.querySelectorAll('[data-pm-asset]')].map((e) => e.getAttribute('data-pm-asset'))).toEqual(['BTC', 'USDT', 'DUST']);
@@ -98,7 +106,36 @@ describe('Balance body', () => {
     expect(screen.getByText('1 of 1 accounts not loaded: keys revoked')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Refresh balances'));
     await settle();
-    expect(reads(query)).toHaveLength(4);
+    expect(reads(query)).toHaveLength(6);
+  });
+
+  it('waits for a wallet whose first read timed out, and skips one the exchange does not have', async () => {
+    const timeout = new ApiError('TIMEOUT', 'the exchange did not answer', 504, true);
+    const absentWallet = new ApiError('NOT_SUPPORTED', 'no funding wallet', 400, false);
+    const late = mk(fakeBus({ funding: timeout }), () => [A1]);
+    await late.refresh(Infinity);
+    flush();
+    expect(late.complete()).toBe(false);
+    expect(late.readyAt(Date.now(), 60_000)).toBe(false);
+    expect(late.failures().map((f) => [f.wallet, f.cached])).toEqual([['funding', false]]);
+    const none = mk(fakeBus({ funding: absentWallet }), () => [A1]);
+    await none.refresh(Infinity);
+    flush();
+    expect(none.complete()).toBe(true);
+    expect(none.readyAt(Date.now(), 60_000)).toBe(true);
+    expect(none.failures()).toEqual([]);
+    setup({ bus: fakeBus({ funding: timeout }) });
+    await settle();
+    expect(screen.getByText('Could not read Paper Binance (funding): the exchange did not answer. The total leaves it out.')).toBeTruthy();
+  });
+
+  it('counts a funding wallet of its own and names it', async () => {
+    setup({ bus: fakeBus({ funding: [['USDC', 25]] }) });
+    await settle();
+    expect(document.querySelector('[data-pm-portfolio-total]')!.textContent).toBe('$375.50');
+    fireEvent.click(document.querySelector('[data-pm-asset="USDC"] button')!);
+    flush();
+    expect(document.querySelector('[data-pm-asset-source]')!.textContent).toContain('funding');
   });
 
   it('shows no accounts of another identity after a switch', async () => {

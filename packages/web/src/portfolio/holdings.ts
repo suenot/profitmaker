@@ -1,20 +1,51 @@
 import type { Balance, Balances, ExchangeAccount, Market } from '@profitmaker/types/contract';
+import { ApiError } from '../server/http';
 import type { UsdValue } from './prices';
 
 /**
- * What the user holds, account by account. Each account is read in two
- * wallets through API v2: spot (`market: 'spot'`) and derivatives
- * (`market: 'futures'`). A unified account answers both reads with the same
- * wallet, and it is counted once. (The React client read "trading" and
- * "funding", which both returned the spot wallet, and summed them.)
+ * What the user holds, account by account. Each account is read in three
+ * wallets through API v2: spot (`market: 'spot'`), derivatives
+ * (`market: 'futures'`) and funding (`wallet: 'funding'`, contract 1.5.0).
+ * A unified account answers several reads with the same wallet, and an
+ * exchange that has no funding wallet may answer with the spot one: such a
+ * repeat is counted once. (The React client read "trading" and "funding",
+ * which both returned the spot wallet, and summed them.)
  */
 
-export type WalletKind = 'spot' | 'derivatives';
+export type WalletKind = 'spot' | 'derivatives' | 'funding';
 
-export const WALLETS: readonly { kind: WalletKind; market: Market }[] = [
+export interface WalletSpec {
+  kind: WalletKind;
+  market: Market;
+  /** The wallet named to the exchange; none reads the wallet of the market. */
+  wallet?: string;
+}
+
+/** In this order: a later read equal to an earlier one of the same account is a repeat. */
+export const WALLETS: readonly WalletSpec[] = [
   { kind: 'spot', market: 'spot' },
   { kind: 'derivatives', market: 'futures' },
+  { kind: 'funding', market: 'spot', wallet: 'funding' },
 ];
+
+/**
+ * Error codes by which the exchange says it has no such wallet for the
+ * account, or refuses to read it: ccxt NotSupported and BadRequest, a key
+ * without access to that wallet, an account the server cannot find.
+ */
+const ABSENT_CODES: ReadonlySet<string> = new Set(['NOT_SUPPORTED', 'BAD_REQUEST', 'EXCHANGE_ACCESS_DENIED', 'FORBIDDEN', 'NOT_FOUND']);
+
+/**
+ * A failed wallet read that says the wallet is not there. Anything else (a
+ * timeout, a rate limit, a lost connection, an internal error) leaves the
+ * wallet possibly there, so its read stays due and blocks a snapshot.
+ */
+export function walletAbsent(err: unknown): boolean {
+  return err instanceof ApiError && ABSENT_CODES.has(err.code);
+}
+
+/** The query of one wallet read. */
+export const walletQuery = (w: WalletSpec) => ({ market: w.market, ...(w.wallet ? { wallet: w.wallet } : {}) });
 
 export interface WalletRead {
   account: ExchangeAccount;
@@ -54,13 +85,20 @@ export function sameWallet(a: Balances, b: Balances): boolean {
   return list(a) === list(b);
 }
 
+const ORDER: Record<WalletKind, number> = { spot: 0, derivatives: 1, funding: 2 };
+
 export function holdingsOf(reads: readonly WalletRead[]): Holding[] {
-  const spot = new Map<string, Balances>();
-  for (const r of reads) if (r.wallet === 'spot') spot.set(r.account.id, r.balances);
+  // A read equal to an earlier wallet of the same account (in WALLETS order) is a repeat.
+  const repeats = new Set<WalletRead>();
+  const kept = new Map<string, Balances[]>();
+  for (const r of [...reads].sort((a, b) => ORDER[a.wallet] - ORDER[b.wallet])) {
+    const earlier = kept.get(r.account.id) ?? [];
+    if (earlier.some((b) => sameWallet(b, r.balances))) repeats.add(r);
+    else kept.set(r.account.id, [...earlier, r.balances]);
+  }
   const out: Holding[] = [];
   for (const r of reads) {
-    const s = spot.get(r.account.id);
-    if (r.wallet === 'derivatives' && s && sameWallet(s, r.balances)) continue;
+    if (repeats.has(r)) continue;
     for (const b of r.balances.balances) {
       const total = totalOf(b);
       if (!(total > 0)) continue;

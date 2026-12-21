@@ -104,7 +104,8 @@ already, while a change of which window covers which still fails.
   React). The scenario picks an instrument for Place Order on both clients, as
   both show "No Trading Instrument Selected" without one. On the default dashboard the
   Balance body and the bottom-left corner (balance footer and version label)
-  are documented regions as of 3.37.0.
+  are documented regions as of 3.37.0, the Transaction History body as of
+  3.39.0.
 
 ## Updating the reference
 

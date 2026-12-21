@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.39.0] - 2026-12-21
+
+SolidJS client 0.17.0 on contract 1.5.0.
+
+### Added
+- Transaction History in the SolidJS client: the deposits, withdrawals, transfers, trades, fees and funding of every exchange account, newest first and grouped by day, with a search. Each movement names its account and wallet; the React widget showed the account id and read only the spot ledger, one account at a time, and dropped a failed account without a word.
+- Place Order: a time in force for limit orders (GTC, IOC or FOK) beside Post only, opening on the default from the settings, which the React setting moves into. An IOC or FOK order that could not fill says why.
+
+### Changed
+- Balance counts the funding wallet. The React client never did, and on the demo stack the total grows by the 1,000 USDT moved there: $55,063.10. An exchange that answers the funding read with its spot wallet is still counted once.
+
 ## [3.38.0] - 2026-12-21
 
 Contract 1.5.0; server 0.12.0, types 0.11.0, MCP 2.4.0, CLI 2.3.0.

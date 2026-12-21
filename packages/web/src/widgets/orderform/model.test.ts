@@ -145,15 +145,20 @@ describe('prepare', () => {
 
 describe('config', () => {
   it('reads the saved settings field by field over the defaults', () => {
-    expect(readOrderFormConfig(undefined)).toEqual({ defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false });
-    expect(readOrderFormConfig({ defaultType: 'stop_loss', confirm: 'yes', postOnly: true })).toEqual({ defaultType: 'market', confirm: false, postOnly: true, reduceOnly: false });
+    expect(readOrderFormConfig(undefined)).toEqual({ defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC' });
+    expect(readOrderFormConfig({ defaultType: 'stop_loss', confirm: 'yes', postOnly: true, timeInForce: 'DAY' })).toEqual({
+      defaultType: 'market', confirm: false, postOnly: true, reduceOnly: false, timeInForce: 'GTC',
+    });
+    expect(readOrderFormConfig({ timeInForce: 'IOC' }).timeInForce).toBe('IOC');
     expect(readOrderFormConfig({ defaultType: 'limit' }).defaultType).toBe('limit');
   });
 
   it('turns the React settings into a config patch', () => {
     expect(legacyOrderFormConfig({ defaultOrderType: 'limit', defaultTimeInForce: 'FOK', confirmBeforeSubmit: true, postOnly: false, reduceOnly: true })).toEqual({
-      defaultType: 'limit', confirm: true, postOnly: false, reduceOnly: true,
+      defaultType: 'limit', confirm: true, postOnly: false, reduceOnly: true, timeInForce: 'FOK',
     });
+    // DAY is not in the contract: the form opens on GTC.
+    expect(legacyOrderFormConfig({ defaultTimeInForce: 'DAY' })).toEqual({});
     expect(legacyOrderFormConfig({ defaultOrderType: 'stop_loss' })).toEqual({ defaultType: 'market' });
     expect(legacyOrderFormConfig('x')).toEqual({});
   });
