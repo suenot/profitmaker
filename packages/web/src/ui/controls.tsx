@@ -47,7 +47,7 @@ export function Switch(props: { checked: boolean; onChange: (v: boolean) => void
       role="switch"
       aria-checked={props.checked ? 'true' : 'false'}
       aria-label={props.label}
-      class={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${props.checked ? 'bg-brand' : 'bg-terminal-accent'}`}
+      class={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${props.checked ? 'bg-brand' : 'bg-terminal-muted/40'}`}
       onClick={() => props.onChange(!props.checked)}
     >
       <span class={`absolute left-0 top-0.5 h-4 w-4 rounded-full shadow transition-transform ${props.checked ? 'translate-x-4 bg-brand-ink' : 'translate-x-0.5 bg-white'}`} />

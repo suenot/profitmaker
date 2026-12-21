@@ -13,7 +13,9 @@ export function createChange(onSignedOut?: () => void) {
   return {
     busy,
     error,
-    fail: (text: string | null) => void setError(text),
+    fail: (text: string) => void setError(text),
+    /** What the user types answers the error shown. */
+    clear: () => void setError(null),
     async run(job: () => Promise<void>): Promise<void> {
       if (running) return;
       running = true;

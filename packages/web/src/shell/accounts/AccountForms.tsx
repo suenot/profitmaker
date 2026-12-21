@@ -48,7 +48,7 @@ export function AddAccount(props: {
   };
 
   return (
-    <form class="space-y-2 rounded-ui border border-terminal-border p-3" onSubmit={submit} autocomplete="off" data-pm-add-account="">
+    <form class="space-y-2 rounded-ui border border-terminal-border p-3" onSubmit={submit} onInput={change.clear} autocomplete="off" data-pm-add-account="">
       <div class="flex items-center gap-2 font-medium text-terminal-text">
         <Icon icon={KeyRound} size={14} class="text-terminal-muted" />
         Add an account
@@ -130,7 +130,7 @@ export function EditAccount(props: {
   };
 
   return (
-    <form class="space-y-2 border-t border-terminal-border/60 pt-2" onSubmit={submit} autocomplete="off" data-pm-edit-account="">
+    <form class="space-y-2 border-t border-terminal-border/60 pt-2" onSubmit={submit} onInput={change.clear} autocomplete="off" data-pm-edit-account="">
       <Field label="Name">
         <input class={field} value={label()} maxlength={64} onInput={(e) => setLabel(e.currentTarget.value)} aria-label="New account name" />
       </Field>

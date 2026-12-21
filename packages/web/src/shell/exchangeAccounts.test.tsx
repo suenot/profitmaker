@@ -286,6 +286,9 @@ describe('Exchange accounts of a MarketMaker sign-in', () => {
     await submit('[data-pm-share-account]');
     expect(screen.getByRole('alert').textContent).toBe('No MarketMaker user signs in with this email.');
     expect(input('Email to share with').value).toBe('nobody@example.com');
+    // The next thing typed answers the error.
+    type('Email to share with', 'somebody@example.com');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('offers only reading for a read-only account, whatever was granted', async () => {

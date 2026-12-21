@@ -73,7 +73,7 @@ export function ShareAccount(props: { bus: Bus; account: ExchangeAccount; onClos
     });
 
   return (
-    <form class="space-y-3 border-t border-terminal-border/60 pt-2" onSubmit={submit} autocomplete="off" data-pm-share-account="">
+    <form class="space-y-3 border-t border-terminal-border/60 pt-2" onSubmit={submit} onInput={change.clear} autocomplete="off" data-pm-share-account="">
       <Show
         when={!unread()}
         fallback={
