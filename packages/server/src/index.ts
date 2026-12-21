@@ -7,6 +7,9 @@ import { createServer } from 'node:http';
 
 import { healthRoutes } from './routes/health';
 import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
+import { hostAllowed, localConfigResponse, loopbackListenHost } from './local';
+import { configuredApiToken } from './services/apiToken';
+import { profitmakerHome } from './db';
 import { v2Routes } from './routes/v2';
 import { commandRoutes } from './commands/routes';
 import { setInternalHandler } from './commands/internal';
@@ -65,8 +68,13 @@ const RUNTIME_MODE = readRuntimeMode();
 // The address the API and Socket.IO listen on. Unset: every interface, as
 // before (Docker publishes the ports). 127.0.0.1 keeps the server off the
 // network, for a reverse proxy on the same host or the browser tests.
-const LISTEN_HOST = process.env.LISTEN_HOST || undefined;
-const STATIC_DIR = process.env.STATIC_DIR || join(import.meta.dir, '../../client/dist');
+const LOCAL = RUNTIME_MODE === 'local';
+// Local mode listens on loopback only (refusing anything else); other modes listen where LISTEN_HOST says.
+const LISTEN_HOST = LOCAL ? loopbackListenHost(process.env.LISTEN_HOST) : process.env.LISTEN_HOST || undefined;
+// The web client this server can serve: STATIC_DIR, else (local mode) the pinned build in PROFITMAKER_HOME/app/web, else this repo's SolidJS build.
+const STATIC_DIR =
+  process.env.STATIC_DIR ||
+  (LOCAL && existsSync(join(profitmakerHome(process.env), 'app', 'web')) ? join(profitmakerHome(process.env), 'app', 'web') : join(import.meta.dir, '../../web/dist'));
 
 // Browser origins allowed to reach the REST API and the Socket.IO server (which
 // always runs cross-origin from the SPA — it listens on PORT + 1). Unset ⇒ local
@@ -183,10 +191,12 @@ async function runStreamCommand(token: string, connectionId: string, name: strin
 // Helper: serve static file
 function serveStatic(pathname: string): Response | null {
   const filePath = join(STATIC_DIR, pathname);
+  if (!filePath.startsWith(STATIC_DIR)) return null;
   const ext = extname(filePath);
   if (ext && existsSync(filePath)) {
+    // Hashed assets never change; anything else is fetched fresh so a new build is seen.
     return new Response(Bun.file(filePath), {
-      headers: { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' },
+      headers: { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream', 'Cache-Control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' },
     });
   }
   return null;
@@ -196,7 +206,7 @@ function serveIndex(): Response {
   const indexPath = join(STATIC_DIR, 'index.html');
   if (existsSync(indexPath)) {
     return new Response(Bun.file(indexPath), {
-      headers: { 'Content-Type': 'text/html' },
+      headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' },
     });
   }
   return new Response('Not Found', { status: 404 });
@@ -255,6 +265,12 @@ bunServer = Bun.serve({
   websocket: streamSocket.websocket,
   async fetch(req, server) {
     const pathname = new URL(req.url).pathname;
+
+    if (LOCAL) {
+      // Only this machine, by this server's own name: a rebinding page arrives with its own host name.
+      if (!hostAllowed(req, PORT)) return new Response('host not allowed', { status: 403 });
+      if (pathname === '/local-config') return localConfigResponse(req, { port: PORT, token: configuredApiToken() });
+    }
 
     if (pathname === STREAM_PATH) return streamSocket.upgrade(req, server);
 

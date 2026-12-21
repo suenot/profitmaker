@@ -1,0 +1,40 @@
+# Run Profitmaker on your Mac
+
+The local terminal runs on your own computer: the server and the web client
+listen on 127.0.0.1 only, start with macOS (launchd), and keep your data on
+your disk in `~/.profitmaker`. No cloud account is needed.
+
+## Install
+
+You need macOS, git and [Bun](https://bun.sh) 1.3 or newer.
+
+```bash
+git clone https://github.com/suenot/profitmaker.git
+cd profitmaker
+bash deploy/local/install.sh
+open http://127.0.0.1:8770
+```
+
+The page connects by itself. The server hands it its token at `GET /local-config`, and only to a same-origin page of this server on loopback.
+
+To update after a release: `git pull`, then run `bash deploy/local/install.sh` again. Options:
+- `--dry-run` shows the steps without changing anything.
+- `--no-launchd` installs without starting the service; start it with `run-server.sh`.
+- `--port N` picks the port (default 8770).
+- `PROFITMAKER_HOME=/path` picks another home.
+
+## How it runs
+
+- **Server and page:** http://127.0.0.1:8770, one origin, launchd agent `com.suenot.profitmaker-server`.
+- **Mode:** `PROFITMAKER_MODE=local`. The server refuses any request whose Host is not its own loopback name, which protects against DNS rebinding. It stores data in SQLite (`data/profitmaker.sqlite`).
+- **Home** (`~/.profitmaker`, mode 700):
+  - `state/env` holds the generated secrets (600);
+  - `config/`, `data/` and `logs/server.log`;
+  - `app/` is a pinned copy of the committed checkout (`git archive HEAD`) with its dependencies and the built web client, so editing the checkout never changes the running service;
+  - `agent/work` and `agent/sessions` are for the agent host.
+- **Commands** (`bun ~/.profitmaker/app/packages/cli/src/bin.ts …`, or `profitmaker …` when the CLI is installed):
+  - `setup` creates the home and secrets and is safe to run again;
+  - `doctor` checks the install;
+  - `up` and `down` start and stop the launchd agent. `down` keeps your data.
+
+On Linux the installer skips launchd: start `deploy/local/run-server.sh` with your own service manager.

@@ -99,6 +99,7 @@ export function App(props: AppProps) {
               appearance={appearance}
               sso={props.sso}
               sessions={props.sessions}
+              ssoEnabled={() => runtime()?.features.sso !== false}
               onOpenNotifications={() => {
                 setHistoryUsed(true);
                 setNotificationsOpen(true);

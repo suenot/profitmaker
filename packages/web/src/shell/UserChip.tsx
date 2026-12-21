@@ -23,10 +23,11 @@ function Avatar(props: { user: SsoUser; size?: number }) {
  * The one sign-in control of the navbar: "Login with MarketMaker" when no
  * identity is signed in, else the active identity's avatar with a menu of
  * every identity (switch, sign in again when expired), add login and log out.
- * Hidden while the auth service was not reached and nothing is saved.
+ * Hidden while the auth service was not reached and nothing is saved, and on
+ * a server without SSO (local mode: the page uses the server's own token).
  * Exchange accounts ("Manage accounts") come with the account widgets.
  */
-export function UserChip(props: { sso: Sso; sessions: Sessions }) {
+export function UserChip(props: { sso: Sso; sessions: Sessions; enabled?: () => boolean }) {
   const [open, setOpen] = createSignal(false);
   let root: HTMLDivElement | undefined;
   onSettled(() => {
@@ -39,7 +40,7 @@ export function UserChip(props: { sso: Sso; sessions: Sessions }) {
   const all = () => props.sessions.state().sessions;
   const activeId = () => props.sessions.active()?.id ?? null;
   return (
-    <Show when={!(props.sso.status() === 'unknown' && all().length === 0)}>
+    <Show when={(props.enabled?.() ?? true) && !(props.sso.status() === 'unknown' && all().length === 0)}>
       <Show
         when={props.sessions.active()}
         fallback={

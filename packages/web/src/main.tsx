@@ -7,6 +7,7 @@ import { createDataClient } from './data/client';
 import { createSessions, SESSIONS_KEY } from './session/sessions';
 import { createSso } from './session/sso';
 import { apiToken } from './server/credentials';
+import { adoptLocalConfig } from './server/localConfig';
 import { CLIENT_ID } from './server/http';
 import { createStream, streamUrlOf } from './server/stream';
 import { initState } from './state';
@@ -15,6 +16,8 @@ import { legacyWidgetBackfill } from './state/legacy';
 
 // Read the saved state before the first render: the page opens as it was left.
 const app = await initState();
+// A local server (PROFITMAKER_MODE=local) gives this page its token: before any request uses one.
+await adoptLocalConfig();
 app.host.flushOnHide();
 if (app.legacy?.moved.length) console.info('[persist] moved the React client state to IndexedDB', app.legacy);
 

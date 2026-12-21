@@ -23,6 +23,8 @@ export function TabNavigation(props: {
   appearance: AppearanceState;
   sso: Sso;
   sessions: Sessions;
+  /** False on a server without SSO (local mode): no sign-in control. */
+  ssoEnabled?: () => boolean;
   onOpenNotifications: () => void;
   onOpenAppearance: () => void;
 }) {
@@ -196,7 +198,7 @@ export function TabNavigation(props: {
             </Show>
           </button>
           <AppearanceMenu appearance={props.appearance} onCustomize={() => props.onOpenAppearance()} icon={modeIcon()} />
-          <UserChip sso={props.sso} sessions={props.sessions} />
+          <UserChip sso={props.sso} sessions={props.sessions} {...(props.ssoEnabled ? { enabled: props.ssoEnabled } : {})} />
         </div>
       </div>
     </div>

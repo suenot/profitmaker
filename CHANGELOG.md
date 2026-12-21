@@ -6,6 +6,27 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.51.0] - 2026-12-21
+
+Server 0.15.0, SolidJS client 1.1.0, CLI 2.5.0. Local mode, the first step of Phase 7 (#289).
+
+### Added
+- `bash deploy/local/install.sh` installs the terminal on your Mac for one person, on 127.0.0.1 only:
+  - It builds the web client and pins a copy of the committed checkout in `~/.profitmaker/app`.
+  - It generates the secrets once and starts a launchd agent.
+  - It has `--dry-run`, `--no-launchd` and `--port`, needs no sudo and is safe to run again.
+- In local mode (`PROFITMAKER_MODE=local`) the server:
+  - listens on loopback only;
+  - refuses any request whose Host is not its own loopback name, which protects against DNS rebinding;
+  - serves the web client from its own origin;
+  - hands the page its token at `GET /local-config`, to same-origin requests only and with no CORS.
+- The web client on a loopback origin takes its token from the local server, so nobody pastes it.
+- `profitmaker setup`, `doctor`, `up` and `down`. Setup creates `PROFITMAKER_HOME` with private modes and never prints a secret. Doctor checks Bun, the permissions, the pinned app, the running server and the launchd agent.
+
+### Changed
+- Without SSO on the server (local mode) the navbar has no "Login with MarketMaker" control.
+- The server serves the SolidJS build (`packages/web/dist`) by default. Hashed assets are cached for good, and the page itself is always fetched fresh.
+
 ## [3.50.0] - 2026-12-21
 
 SolidJS client 1.0.0. terminal.marketmaker.cc now serves the SolidJS client (#286, Phase 6 of #196).
