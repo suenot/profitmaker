@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "LeverageResult.schema.json",
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "leverage": {
+      "type": "number",
+      "minimum": 0,
+      "description": "The leverage asked for (0 when \"max\" found no published cap)."
+    },
+    "success": {
+      "type": "boolean"
+    },
+    "unchanged": {
+      "type": "boolean",
+      "description": "The exchange said the pair already had this leverage."
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "symbol",
+    "leverage",
+    "success",
+    "unchanged",
+    "message"
+  ]
+}

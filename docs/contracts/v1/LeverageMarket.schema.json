@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "LeverageMarket.schema.json",
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "market_type": {
+      "type": "string",
+      "enum": [
+        "swap",
+        "future"
+      ]
+    },
+    "min_leverage": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "max_leverage": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "symbol",
+    "market_type",
+    "min_leverage",
+    "max_leverage"
+  ],
+  "description": "Leverage bounds the exchange publishes for one derivatives pair."
+}

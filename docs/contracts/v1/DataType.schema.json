@@ -12,7 +12,9 @@
     "orders",
     "positions",
     "my_trades",
-    "ledger"
+    "ledger",
+    "leverage",
+    "transfers"
   ],
   "description": "Any data type of the contract: market data or account data."
 }

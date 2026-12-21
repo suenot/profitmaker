@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { exchangeIdSchema, instrumentSchema, marketSchema, sideSchema } from './common';
+import { exchangeIdSchema, instrumentSchema, marketSchema, sideSchema, symbolSchema } from './common';
 import { tsPrecisionSchema, tsUsSchema } from './time';
 
 const accountIdSchema = z.string().min(1).describe('Id of the exchange account (central accounts credential id).');
@@ -163,6 +163,94 @@ export const ledgerSchema = z
   })
   .meta({ id: 'Ledger', description: 'Balance movements of one account: deposits, withdrawals, transfers, trades, fees.' });
 export type Ledger = z.infer<typeof ledgerSchema>;
+
+export const leverageMarketSchema = z
+  .object({
+    symbol: symbolSchema,
+    market_type: z.enum(['swap', 'future']),
+    min_leverage: nullableNumber,
+    max_leverage: nullableNumber,
+  })
+  .meta({ id: 'LeverageMarket', description: 'Leverage bounds the exchange publishes for one derivatives pair.' });
+export type LeverageMarket = z.infer<typeof leverageMarketSchema>;
+
+export const leverageMarketsSchema = z
+  .object({ account_id: accountIdSchema, exchange: exchangeIdSchema, markets: z.array(leverageMarketSchema) })
+  .meta({ id: 'LeverageMarkets' });
+export type LeverageMarkets = z.infer<typeof leverageMarketsSchema>;
+
+export const leverageSettingSchema = z
+  .object({
+    symbol: symbolSchema,
+    leverage: nullableNumber.describe('Leverage of a one-way account; null in hedge mode.'),
+    long_leverage: nullableNumber,
+    short_leverage: nullableNumber,
+    margin_mode: z.enum(['cross', 'isolated']).nullable(),
+    source: z.enum(['fetchLeverages', 'fetchLeverage', 'position']).describe('Where the value came from: a batch read, a per-pair read, or an open position.'),
+  })
+  .meta({ id: 'LeverageSetting', description: 'The leverage an account has set for one pair.' });
+export type LeverageSetting = z.infer<typeof leverageSettingSchema>;
+
+export const leveragesSchema = z
+  .object({ account_id: accountIdSchema, exchange: exchangeIdSchema, leverages: z.array(leverageSettingSchema) })
+  .meta({ id: 'Leverages' });
+export type Leverages = z.infer<typeof leveragesSchema>;
+
+export const leverageResultSchema = z
+  .object({
+    symbol: symbolSchema,
+    leverage: z.number().nonnegative().describe('The leverage asked for (0 when "max" found no published cap).'),
+    success: z.boolean(),
+    unchanged: z.boolean().describe('The exchange said the pair already had this leverage.'),
+    message: z.string(),
+  })
+  .meta({ id: 'LeverageResult' });
+export type LeverageResult = z.infer<typeof leverageResultSchema>;
+
+export const leverageResultsSchema = z
+  .object({ account_id: accountIdSchema, results: z.array(leverageResultSchema) })
+  .meta({ id: 'LeverageResults' });
+export type LeverageResults = z.infer<typeof leverageResultsSchema>;
+
+export const transferWalletSchema = z
+  .object({ id: z.string().min(1).describe('The wallet as the exchange names it for a transfer (spot, funding, linear...).'), label: z.string() })
+  .meta({ id: 'TransferWallet' });
+export type TransferWallet = z.infer<typeof transferWalletSchema>;
+
+export const transferWalletsSchema = z
+  .object({
+    account_id: accountIdSchema,
+    exchange: exchangeIdSchema,
+    supported: z.boolean().describe('The exchange moves funds between its own wallets through this provider.'),
+    wallets: z.array(transferWalletSchema),
+  })
+  .meta({ id: 'TransferWallets' });
+export type TransferWallets = z.infer<typeof transferWalletsSchema>;
+
+export const transferBalancesSchema = z
+  .object({
+    account_id: accountIdSchema,
+    wallet: z.string().min(1),
+    balances: z.array(z.object({ currency: z.string().min(1), free: z.number().nonnegative() })).describe('Free amounts, zero ones left out.'),
+  })
+  .meta({ id: 'TransferBalances' });
+export type TransferBalances = z.infer<typeof transferBalancesSchema>;
+
+export const transferSchema = z
+  .object({
+    id: z.string().nullable(),
+    status: z.string().nullable().describe('ok, pending or failed, as the exchange reports it.'),
+    currency: z.string().min(1),
+    amount: z.number().positive(),
+    from: z.string().min(1),
+    to: z.string().min(1),
+    ts_us: tsUsSchema.nullable(),
+  })
+  .meta({ id: 'Transfer', description: 'A move of funds between two wallets of one exchange account.' });
+export type Transfer = z.infer<typeof transferSchema>;
+
+export const transferResultSchema = z.object({ account_id: accountIdSchema, transfer: transferSchema }).meta({ id: 'TransferResult' });
+export type TransferResult = z.infer<typeof transferResultSchema>;
 
 /** Market filter shared by the account endpoints. */
 export const accountScopeSchema = z

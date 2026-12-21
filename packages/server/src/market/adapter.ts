@@ -8,6 +8,8 @@ import {
   type TsUs,
 } from '@profitmaker/types/contract';
 import { ContractError } from './errors';
+import { LEVERAGE_WRITE_DELAY_MS, toLeverageMarket, toLeverageSetting } from './leverage';
+import { validateTransfer } from '../providers/transfers';
 import { STREAM_BOOK_DEPTH } from './book';
 import {
   inMarket,
@@ -76,7 +78,7 @@ function capabilitiesOf(factory: ServerProviderFactory): ProviderCapabilities {
       trades: pushed,
       candles: pushed,
       futures_stats: fetched,
-      ...(trading ? { balances: fetched, orders: fetched, positions: fetched, my_trades: fetched, ledger: fetched } : {}),
+      ...(trading ? { balances: fetched, orders: fetched, positions: fetched, my_trades: fetched, ledger: fetched, leverage: fetched, transfers: fetched } : {}),
     },
     trading,
   };
@@ -172,6 +174,62 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const { trading } = await tradingOf(req);
       const raw = await trading.cancelOrder(req.order_id, req.symbol);
       return raw && typeof raw === 'object' ? toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now()) : null;
+    },
+    async leverageMarkets(req) {
+      const { trading } = await tradingOf(req);
+      const markets = (await trading.leverageMarkets(req.market_type)).map(toLeverageMarket).sort((a, b) => a.symbol.localeCompare(b.symbol));
+      return { account_id: req.accountId, exchange: req.exchange, markets };
+    },
+    async leverages(req) {
+      const { trading } = await tradingOf(req);
+      const leverages = (await trading.fetchLeverages(req.symbols, { refresh: req.refresh === true })).map(toLeverageSetting);
+      return { account_id: req.accountId, exchange: req.exchange, leverages };
+    },
+    async setLeverage(req) {
+      const { trading } = await tradingOf(req);
+      // "max" takes each pair's published cap.
+      const caps = req.leverage === 'max' ? new Map((await trading.leverageMarkets()).filter((m) => m.maxLeverage).map((m) => [m.symbol, Math.floor(m.maxLeverage!)])) : null;
+      // Each provider sets its own pause between writes: an exchange needs one, the in-memory demo none.
+      const pause = trading.leverageWriteDelayMs ?? LEVERAGE_WRITE_DELAY_MS;
+      const results = [];
+      for (const [i, symbol] of req.symbols.entries()) {
+        const target = req.leverage === 'max' ? caps?.get(symbol) : req.leverage;
+        if (!target || target < 1) {
+          results.push({ symbol, leverage: 0, success: false, unchanged: false, message: 'No max leverage published for this pair' });
+          continue;
+        }
+        const r = await trading.setLeverage(target, symbol);
+        results.push({ symbol, leverage: target, success: r.success, unchanged: r.unchanged === true, message: r.message });
+        if (pause > 0 && i < req.symbols.length - 1) await new Promise((done) => setTimeout(done, pause));
+      }
+      return { account_id: req.accountId, results };
+    },
+    async transferWallets(req) {
+      const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
+      const accounts = inst.transferAccounts ? await inst.transferAccounts() : { supported: false, accounts: [] };
+      return { account_id: req.accountId, exchange: req.exchange, supported: accounts.supported, wallets: accounts.accounts.map((a) => ({ id: a.id, label: a.label })) };
+    },
+    async transferBalances(req) {
+      const { trading } = await tradingOf(req);
+      if (!trading.fetchTransferBalances) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} does not move funds between wallets`);
+      const free = await trading.fetchTransferBalances(req.wallet);
+      const balances = Object.entries(free)
+        .filter(([, v]) => Number.isFinite(v) && v > 0)
+        .map(([currency, v]) => ({ currency, free: v }))
+        .sort((a, b) => a.currency.localeCompare(b.currency));
+      return { account_id: req.accountId, wallet: req.wallet, balances };
+    },
+    async transfer(req) {
+      const { inst, trading } = await tradingOf(req);
+      if (!inst.transferAccounts || !trading.transfer) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} does not move funds between wallets`);
+      const request = { code: req.currency.trim().toUpperCase(), amount: req.amount, fromAccount: req.from, toAccount: req.to };
+      const problem = validateTransfer(request, await inst.transferAccounts());
+      if (problem) throw ContractError.of('BAD_REQUEST', problem);
+      const r = await trading.transfer(request);
+      return {
+        account_id: req.accountId,
+        transfer: { id: r.id ?? null, status: r.status ?? null, currency: r.code, amount: r.amount, from: r.fromAccount, to: r.toAccount, ts_us: r.timestampUs === undefined ? null : (r.timestampUs as TsUs) },
+      };
     },
   };
 

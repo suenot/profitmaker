@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "LeverageSetting.schema.json",
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "leverage": {
+      "description": "Leverage of a one-way account; null in hedge mode.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "long_leverage": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "short_leverage": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "margin_mode": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "cross",
+            "isolated"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "fetchLeverages",
+        "fetchLeverage",
+        "position"
+      ],
+      "description": "Where the value came from: a batch read, a per-pair read, or an open position."
+    }
+  },
+  "required": [
+    "symbol",
+    "leverage",
+    "long_leverage",
+    "short_leverage",
+    "margin_mode",
+    "source"
+  ],
+  "description": "The leverage an account has set for one pair."
+}

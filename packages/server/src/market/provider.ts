@@ -6,7 +6,13 @@ import type {
   Market,
   MarketInfo,
   Ledger,
+  LeverageMarkets,
+  LeverageResults,
+  Leverages,
   MyTrades,
+  TransferBalances,
+  TransferResult,
+  TransferWallets,
   Order,
   OrderBook,
   Orders,
@@ -87,6 +93,18 @@ export interface AccountApi {
   myTrades(req: AccountRequest & { symbol?: string; since_us?: TsUs; limit?: number }): Promise<MyTrades>;
   /** Balance movements; absent for providers that do not read a ledger. */
   ledger?(req: AccountRequest & { wallet?: string; currency?: string; since_us?: TsUs; limit?: number }): Promise<Ledger>;
+  /** Leverage bounds of every derivatives pair (contract 1.6.0). */
+  leverageMarkets?(req: AccountRequest & { market_type?: 'swap' | 'future' }): Promise<LeverageMarkets>;
+  /** Leverage set for some pairs, or for those of the open positions. */
+  leverages?(req: AccountRequest & { symbols?: string[]; refresh?: boolean }): Promise<Leverages>;
+  /** Sets the leverage of up to 20 pairs, one after another. */
+  setLeverage?(req: AccountRequest & { symbols: string[]; leverage: number | 'max' }): Promise<LeverageResults>;
+  /** Wallets funds can move between. */
+  transferWallets?(req: AccountRequest): Promise<TransferWallets>;
+  /** Free amounts of one transfer wallet. */
+  transferBalances?(req: AccountRequest & { wallet: string }): Promise<TransferBalances>;
+  /** Moves funds between two wallets of the account. */
+  transfer?(req: AccountRequest & { currency: string; amount: number; from: string; to: string }): Promise<TransferResult>;
   /** Places an order; absent for providers that only read accounts. */
   placeOrder?(req: AccountRequest & { order: OrderRequest }): Promise<Order>;
   /** Cancels an order; the order as the exchange reports it after, or null when it did not say. */

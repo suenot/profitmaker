@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "TransferBalances.schema.json",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account (central accounts credential id)."
+    },
+    "wallet": {
+      "type": "string",
+      "minLength": 1
+    },
+    "balances": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "minLength": 1
+          },
+          "free": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "currency",
+          "free"
+        ]
+      },
+      "description": "Free amounts, zero ones left out."
+    }
+  },
+  "required": [
+    "account_id",
+    "wallet",
+    "balances"
+  ]
+}

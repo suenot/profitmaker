@@ -1,7 +1,21 @@
 import { z } from 'zod';
 import { BUILTIN_WIDGET_TYPES } from '../dashboard';
 import { GroupColors } from '../groups';
-import { balancesSchema, exchangeAccountsSchema, ledgerSchema, myTradesSchema, orderSchema, ordersSchema, positionsSchema } from './account';
+import {
+  balancesSchema,
+  exchangeAccountsSchema,
+  ledgerSchema,
+  leverageMarketsSchema,
+  leverageResultsSchema,
+  leveragesSchema,
+  myTradesSchema,
+  orderSchema,
+  ordersSchema,
+  positionsSchema,
+  transferBalancesSchema,
+  transferResultSchema,
+  transferWalletsSchema,
+} from './account';
 import { exchangeIdSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
 import {
   candlesSchema,
@@ -477,6 +491,54 @@ export const COMMANDS = {
     target: 'server',
   }),
 
+  'account.leverageMarkets': spec({
+    name: 'account.leverageMarkets',
+    title: 'Leverage limits',
+    description: 'Get the leverage bounds the exchange publishes for every derivatives pair of a central exchange account. Needs an SSO sign-in.',
+    input: account.extend({
+      market: marketSchema.default('futures'),
+      market_type: z.enum(['swap', 'future']).optional().describe('swap: perpetuals; future: dated futures; both by default.'),
+    }),
+    output: leverageMarketsSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
+  'account.leverages': spec({
+    name: 'account.leverages',
+    title: 'Leverage settings',
+    description:
+      'Get the leverage a central exchange account has set for some pairs (or for the pairs of its open positions when none are named). Needs an SSO sign-in.',
+    input: account.extend({
+      market: marketSchema.default('futures'),
+      symbols: z.array(symbolSchema).max(50).optional().describe('Up to 50 pairs.'),
+      refresh: z.boolean().optional().describe('Read from the exchange, not from the provider cache.'),
+    }),
+    output: leveragesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
+  'account.transferWallets': spec({
+    name: 'account.transferWallets',
+    title: 'Transfer wallets',
+    description: 'List the wallets of a central exchange account that funds can move between (spot, funding, futures...). Needs an SSO sign-in.',
+    input: account,
+    output: transferWalletsSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
+  'account.transferBalances': spec({
+    name: 'account.transferBalances',
+    title: 'Transfer balances',
+    description: 'Get the free amounts of one wallet of a central exchange account, by the wallet id of account.transferWallets. Needs an SSO sign-in.',
+    input: account.extend({ wallet: z.string().min(1).max(32) }),
+    output: transferBalancesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+
   // --- trading ----------------------------------------------------------------
   // Trade access belongs to a signed-in terminal page (an SSO session): API
   // tokens (CLI, MCP, an agent) cannot trade. The server never retries an
@@ -535,6 +597,38 @@ export const COMMANDS = {
         failed: z.array(z.object({ order_id: z.string(), message: z.string() })).describe('Orders the exchange did not cancel, with its reason.'),
       })
       .meta({ id: 'CanceledOrders' }),
+    access: 'trade',
+    target: 'server',
+    destructive: true,
+  }),
+
+  'account.setLeverage': spec({
+    name: 'account.setLeverage',
+    title: 'Set leverage',
+    description:
+      'Set the leverage of up to 20 pairs of a central exchange account that has trade access, one after another; "max" takes each pair\'s published cap. Needs an SSO sign-in in the terminal.',
+    input: account.extend({
+      market: marketSchema.default('futures'),
+      symbols: z.array(symbolSchema).min(1).max(20),
+      leverage: z.union([z.number().min(1).max(1000), z.literal('max')]),
+    }),
+    output: leverageResultsSchema,
+    access: 'trade',
+    target: 'server',
+  }),
+
+  'account.transfer': spec({
+    name: 'account.transfer',
+    title: 'Transfer',
+    description:
+      'Move funds between two wallets of a central exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs an SSO sign-in in the terminal.',
+    input: account.extend({
+      currency: z.string().min(1).max(32),
+      amount: z.number().positive(),
+      from: z.string().min(1).max(32),
+      to: z.string().min(1).max(32),
+    }),
+    output: transferResultSchema,
     access: 'trade',
     target: 'server',
     destructive: true,

@@ -91,7 +91,7 @@ async function accountRequest(request: Request, q: AccountScope, want: 'read' | 
   }
 }
 
-const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 'my_trades' | 'ledger', fallback: Market) => ({
+const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 'my_trades' | 'ledger' | 'leverage' | 'transfers', fallback: Market) => ({
   exchange: q.exchange,
   market: q.market ?? fallback,
   dataType,
@@ -165,6 +165,30 @@ export const accountQueries = {
     });
   },
 
+  async leverageMarkets(request: Request, q: AccountScope & { market_type?: 'swap' | 'future' }) {
+    const req = await accountRequest(request, q);
+    return marketRegistry.call(scope(q, 'leverage', 'futures'), (p) =>
+      need(p, 'leverageMarkets').leverageMarkets!({ ...req, ...(q.market_type ? { market_type: q.market_type } : {}) }),
+    );
+  },
+
+  async leverages(request: Request, q: AccountScope & { symbols?: string[]; refresh?: boolean }) {
+    const req = await accountRequest(request, q);
+    return marketRegistry.call(scope(q, 'leverage', 'futures'), (p) =>
+      need(p, 'leverages').leverages!({ ...req, ...(q.symbols?.length ? { symbols: q.symbols } : {}), ...(q.refresh ? { refresh: true } : {}) }),
+    );
+  },
+
+  async transferWallets(request: Request, q: AccountScope) {
+    const req = await accountRequest(request, q);
+    return marketRegistry.call(scope(q, 'transfers', 'spot'), (p) => need(p, 'transferWallets').transferWallets!(req));
+  },
+
+  async transferBalances(request: Request, q: AccountScope & { wallet: string }) {
+    const req = await accountRequest(request, q);
+    return marketRegistry.call(scope(q, 'transfers', 'spot'), (p) => need(p, 'transferBalances').transferBalances!({ ...req, wallet: q.wallet }));
+  },
+
   async myTrades(request: Request, q: AccountScope & { symbol?: string; since_us?: number; limit?: number }) {
     const req = await accountRequest(request, q);
     return marketRegistry.call(scope(q, 'my_trades', 'spot'), (p) =>
@@ -179,6 +203,12 @@ export const accountQueries = {
 };
 
 type OrderInput = AccountScope & OrderRequest;
+
+/** The provider's account API when it has `what`, or NOT_SUPPORTED. */
+function need(p: MarketProvider, what: keyof AccountApi): AccountApi {
+  if (!p.account?.[what]) throw ContractError.of('NOT_SUPPORTED', `provider ${p.id} cannot ${what}`);
+  return p.account;
+}
 
 /** The trading account of a provider, or NOT_SUPPORTED. */
 function tradingOf(p: MarketProvider, what: 'placeOrder' | 'cancelOrder'): Required<Pick<AccountApi, typeof what>> {
@@ -231,5 +261,19 @@ export const tradeQueries = {
       }
     }
     return { value: { account_id: q.account_id, canceled, failed }, provider: open.provider };
+  },
+
+  /** Leverage of up to 20 pairs; keys with trade access, one provider only. */
+  async setLeverage(request: Request, q: AccountScope & { symbols: string[]; leverage: number | 'max' }) {
+    const req = await accountRequest(request, q, 'trade');
+    return marketRegistry.callOnce(scope(q, 'leverage', 'futures'), (p) => need(p, 'setLeverage').setLeverage!({ ...req, symbols: q.symbols, leverage: q.leverage }));
+  },
+
+  /** A move between two wallets; keys with trade access, one provider only (never repeated elsewhere). */
+  async transfer(request: Request, q: AccountScope & { currency: string; amount: number; from: string; to: string }) {
+    const req = await accountRequest(request, q, 'trade');
+    return marketRegistry.callOnce(scope(q, 'transfers', 'spot'), (p) =>
+      need(p, 'transfer').transfer!({ ...req, currency: q.currency, amount: q.amount, from: q.from, to: q.to }),
+    );
   },
 };

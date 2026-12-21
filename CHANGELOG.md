@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.42.0] - 2026-12-21
+
+Contract 1.6.0; server 0.13.0, types 0.12.0, MCP 2.5.0, CLI 2.4.0.
+
+### Added
+- API v2 reads leverage and transfer data of a central account: `account.leverageMarkets` (the leverage bounds per derivatives pair), `account.leverages` (the leverage set per pair), `account.transferWallets` and `account.transferBalances` (wallets funds can move between, and the free amounts of one). They are available through HTTP, MCP and CLI.
+- Two trade commands, which need an SSO sign-in in the terminal: `account.setLeverage` sets up to 20 pairs one after another, to a number or to each pair's published maximum. `account.transfer` moves funds between two wallets of the account, after checking both wallet names against the exchange's list. They carry the logic of the v1 routes that the React client used, so the SolidJS Leverages and Transfer widgets can follow.
+
 ## [3.41.0] - 2026-12-21
 
 SolidJS client 0.19.0.
