@@ -4,6 +4,8 @@ import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Tick
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
 import type { Portfolio } from '../portfolio/service';
 import { createDeals, type Deals } from '../state/deals';
+import { createConnection } from '../state/connection';
+import type { SystemEnv } from './env';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
 import { createHotkeys } from '../state/hotkeys';
@@ -132,7 +134,7 @@ export function envFor(
   type: string,
   config: Record<string, unknown>,
   data: DataClient,
-  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio; deals?: Deals } = {},
+  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio; deals?: Deals; system?: SystemEnv } = {},
 ) {
   const [cfg, setCfg] = createSignal(config);
   const writes: Record<string, unknown>[] = [];
@@ -159,6 +161,11 @@ export function envFor(
     notify: (n) => void notices.push(n),
     portfolio: opts.portfolio ?? emptyPortfolio(),
     deals: opts.deals ?? createDeals(createDocHost({ backend: memoryBackend() })),
+    system: opts.system ?? {
+      connection: createConnection(createDocHost({ backend: memoryBackend() })),
+      stream: { state: () => 'open', failures: () => 0, connectionId: () => 'c1', reconnect: () => undefined },
+      runtime: () => null,
+    },
   };
   return { env, writes, notices };
 }

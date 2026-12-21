@@ -41,10 +41,12 @@
     {
       "scenario": "widgets",
       "shots": [
-        "trades.png"
+        "trades.png",
+        "dataProviderSettings.png",
+        "dataProviderSetup.png"
       ],
       "geometry": [],
-      "reason": "Parity fix 10: the tape shows trade times in the terminal zone with the measured precision (11:59:56.223) where the React tape shows 11:59:56 AM, and sizes with two significant digits (0.0026) where it shows 0.00. Rows, prices, totals and colors are the same."
+      "reason": "Parity fix 10: the tape shows trade times in the terminal zone with the measured precision (11:59:56.223) where the React tape shows 11:59:56 AM, and sizes with two significant digits (0.0026) where it shows 0.00. Rows, prices, totals and colors are the same. Data Provider Settings and Setup (3.44.0): the bodies are documented regions (data-provider-settings, data-provider-setup), but the React bodies run past the visible body into its 12 px bottom padding (they scroll), so their last line shows below the painted region."
     }
   ],
   "regions": [
@@ -103,6 +105,14 @@
     {
       "id": "transfer",
       "reason": "Transfer (parity fixes 89 and 90): the From and To wallets sit side by side with the swap between them, the asset select carries the source wallet's free amount, the confirmation and the outcome are inline; the React widget stacks the wallets and prints the available amount with all its digits (10,006.80916418 USDT). Data through account.transferWallets, account.transferBalances and account.transfer (contract 1.6.0). The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "data-provider-settings",
+      "reason": "Data Provider Settings (parity fix 91): a two-way choice of the fetching method (the server stream with REST fallback, or REST polling) where React has a WebSocket switch, the REST intervals of trades, candles, order book and balances always shown with Apply (React shows them only in REST mode), and the open subscriptions with their transport, state and number of users. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "data-provider-setup",
+      "reason": "Data Provider Setup (parity fixes 92 and 93): the SolidJS widget shows the server the page uses (address, version, contract, stream) with a tested change of server, and the server's providers with kind, priority, markets and health; the React widget builds per-browser CCXT server providers (type, name, exchanges, URL, token, priority), which the v2 server owns now. The body is painted over in both images; the window frame and title bar are compared."
     },
     {
       "id": "balance-footer",

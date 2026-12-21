@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.44.0] - 2026-12-21
+
+SolidJS client 0.21.0.
+
+### Added
+- Data Provider Settings in the SolidJS client: choose the stream or REST polling, set the REST intervals, and see every open subscription with its transport and state.
+- Data Provider Setup: shows the server the page uses and its providers with their health, and changes the server with a tested address and token. The React widget built CCXT providers in the browser. The server now decides which provider serves each request.
+- Data Provider Debug, in dev builds: lists the subscriptions and reconnects the stream.
+
 ## [3.43.0] - 2026-12-21
 
 SolidJS client 0.20.0 on contract 1.6.0.

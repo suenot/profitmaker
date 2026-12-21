@@ -107,7 +107,7 @@ already, while a change of which window covers which still fails.
   are documented regions as of 3.37.0, the Transaction History body as of
   3.39.0; the User Balances and User Trading Data bodies (widgets scenario) as
   of 3.40.0, the Deals body as of 3.41.0, the Leverages and Transfer bodies as
-  of 3.43.0.
+  of 3.43.0, the Data Provider Settings and Setup bodies as of 3.44.0.
 
 ## Updating the reference
 
