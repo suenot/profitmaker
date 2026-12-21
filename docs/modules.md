@@ -379,7 +379,88 @@ publishing standalone, pin a real version (e.g. `^1.0.0`).
 
 ---
 
-## Frontend modules
+## Frontend modules for the SolidJS terminal (SDK 2)
+
+The SolidJS client (`packages/web`, the terminal from 4.0) loads module widgets
+through `@profitmaker/module-sdk/v2`. A widget is a `mount(el, ctx)` function.
+It draws into a plain element with any framework, or none, and returns how to
+dispose. The host shares no React, no stores and no globals with it, so a
+module bundles what it uses (Solid, Preact, lit, plain DOM).
+
+**Manifest:** ask for the widget API with `"minTerminalApi": ">=2.0.0"`. The
+SolidJS terminal loads only frontends whose range admits 2.0.0. The React
+client (1.x) refuses them, and the SolidJS terminal refuses SDK 1 bundles. The
+Module Store names the reason on the module's row.
+
+```ts
+// src/frontend/index.ts — the bundle's default export
+import { defineModule, defineWidget } from '@profitmaker/module-sdk/v2';
+
+const ticker = defineWidget({
+  type: 'example.ticker',          // always '<moduleId>.<name>'
+  title: 'Ticker',
+  defaultSize: { width: 320, height: 160 },
+  mount(el, ctx) {
+    // Called at once and on every group change; signal aborts on the next change and on close.
+    return ctx.group.subscribe((group, signal) => {
+      if (!group?.symbol || !group.exchange) return void (el.textContent = 'Pick an instrument');
+      el.textContent = 'Loading…';
+      ctx.command<{ last: number | null }>('market.ticker', { exchange: group.exchange, market: group.market ?? 'spot', symbol: group.symbol }, { signal })
+        .then((t) => (el.textContent = `${group.symbol}: ${t.last ?? '—'}`))
+        .catch(() => undefined); // aborted: a newer group is on screen
+    });
+  },
+});
+
+export default defineModule({ id: 'example', widgets: [ticker] });
+```
+
+With Solid, `@profitmaker/module-sdk/solid` turns a component into `mount`
+(`solidWidget(Component)`) and gives the group as a signal with the current
+`AbortSignal` (`useGroup(ctx)`). The module bundles its own `solid-js` 2.
+
+### `WidgetContext`
+
+| Member | What it does |
+|---|---|
+| `moduleId`, `widgetId`, `type` | Who is asking. |
+| `config()`, `setConfig(patch)`, `onConfig(fn)` | The widget's saved config. It is synced to the server and other tabs, and `onConfig` hears those changes too. |
+| `group.current`, `group.subscribe((group, signal) => …)` | The group's exchange, market, symbol and account. `signal` aborts when the group changes and when the widget closes. Pass it to every request made for that group (#207). |
+| `command(name, input, { signal })` | Runs a command of the catalog (`GET /api/v2/commands`, the MCP tools) as the user. **Trade commands are refused** (orders, leverage, transfers). A module proposes; the user places orders in the terminal. |
+| `market(key, onData)` | Live ticker, order book, trades or candles. The subscription is shared with every widget on the same key and closed by the returned function or with the widget. |
+| `fetch(path, init)` | The module's own backend under `/api/modules/<id>`, with the user's sign-in. The module never sees the token. |
+| `theme.mode()`, `theme.onChange(fn)` | `dark` or `light`. The terminal's CSS variables (`var(--…)`) apply inside the widget, so a widget can follow the theme without reading it. |
+| `notify(kind, title, message?)` | A toast and an entry in the terminal's notifications. |
+| `reveal()` | Brings the widget's window back when it is collapsed, for an alert the user should see. |
+
+A definition may also have `settings(el, ctx)`, mounted the same way in the
+settings drawer. Only widgets that have it show a settings button in the header.
+
+Everything a widget opens through `ctx` closes when the widget closes: group
+listeners (their signals abort), config and theme listeners, and market
+subscriptions. A `mount` that throws shows its error in the window and leaves
+the rest of the terminal running.
+
+### Build
+
+A module's frontend is an ES module bundle with one default export. Build it
+with Vite in library mode (`build.lib`, `formats: ['es']`, entry
+`src/frontend/index.ts`). Add `@solidjs/vite-plugin` for Solid 2. Do not mark
+anything external: the bundle carries its framework. A stylesheet next to it
+is listed as `frontend.style` and loaded once per module version.
+
+### Moving a module from SDK 1 (React) to SDK 2
+
+1. Import `defineModule` and `defineWidget` from `@profitmaker/module-sdk/v2` instead of the package root. Give each widget a `mount` instead of `Component`.
+2. Replace the hooks with the context:
+   - `useWidgetGroup` becomes `ctx.group.subscribe`, which also gives you the abort signal;
+   - `useMarketData` becomes `ctx.market`;
+   - `api.fetch` becomes `ctx.fetch`;
+   - `updateConfig` becomes `ctx.setConfig`.
+3. Drop the vite preset that aliases React to the host's copy, and bundle your framework instead.
+4. Set `"minTerminalApi": ">=2.0.0"`. A module meant for both clients during the switch needs two builds: the React client goes away with the cutover (4.0).
+
+## Frontend modules (SDK 1, the React client)
 
 A frontend module is an ESM bundle whose **default export is a `FrontendModule`**.
 Build it with `defineModule` from `@profitmaker/module-sdk`:

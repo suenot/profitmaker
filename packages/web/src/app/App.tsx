@@ -1,4 +1,4 @@
-import { Loading, Show, createSignal, lazy, onSettled } from 'solid-js';
+import { createEffect, Loading, Show, createSignal, lazy, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
@@ -22,6 +22,7 @@ import { Terminal } from '../shell/Terminal';
 import type { AppState } from '../state';
 import type { Bus } from '../sync/bus';
 import { themeLook } from '../widgets/look';
+import { createModuleHost } from '../modules/host';
 
 export interface AppProps {
   app: AppState;
@@ -52,6 +53,19 @@ export function App(props: AppProps) {
   const offWidgets = () => stores.userSettings.builtinOff(owner());
   // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
   const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => props.sessions.user() !== null });
+  // Server modules (SDK 2): loaded once the user is known, again when the user hides or shows one.
+  const modulesOff = () => stores.userSettings.modulesOff(owner());
+  const moduleHost = createModuleHost({ target: { baseUrl: () => stores.connection.serverUrl(), token: props.token }, hidden: modulesOff });
+  createEffect(
+    () => {
+      // Only once this user's settings are in: before that, modulesOff() may be another user's or empty.
+      const user = props.stream.userId();
+      return user && stores.userSettings.state.owner === user ? `${user}|${stores.connection.serverUrl()}|${modulesOff().join(',')}` : null;
+    },
+    (key) => {
+      if (key) void moduleHost.reload();
+    },
+  );
 
   return (
     <>
@@ -73,7 +87,8 @@ export function App(props: AppProps) {
             stream: props.stream,
             runtime,
             target: { baseUrl: () => stores.connection.serverUrl(), token: props.token },
-            settings: { builtinOff: offWidgets, modulesOff: () => stores.userSettings.modulesOff(owner()), set: (key, value) => void props.bus.settings.set(key, value) },
+            settings: { builtinOff: offWidgets, modulesOff, set: (key, value) => void props.bus.settings.set(key, value) },
+            modules: moduleHost,
           }}
           look={() => themeLook(TERMINAL_THEMES.find((t) => t.id === appearance.active().id))}
           header={

@@ -1,4 +1,5 @@
-import { ArrowLeftRight, ArrowUpDown, BookOpen, Bug, ChartColumn, ChartLine, ChartPie, Columns3, FileText, Gauge, Globe, Grid3x3, Handshake, Layers, MessageSquareText, Package, Percent, Rows3, Server, Settings, TrendingUp, Wallet, type IconNode } from 'lucide';
+import { ArrowLeftRight, ArrowUpDown, BookOpen, Bug, ChartColumn, ChartLine, ChartPie, Columns3, FileText, Gauge, Globe, Grid3x3, Handshake, Layers, MessageSquareText, Package, Percent, Puzzle, Rows3, Server, Settings, TrendingUp, Wallet, type IconNode } from 'lucide';
+import { moduleWidget, moduleWidgets, type ModuleWidgetEntry } from './moduleRegistry';
 
 /**
  * The built-in widget types (as in the React client's builtinWidgets): what
@@ -62,9 +63,27 @@ export const BUILTIN_WIDGETS: readonly WidgetInfo[] = [
 /** The legacy camelCase alias of the order book: rendered from saved layouts, not offered in the menu. */
 export const ALIASES: Readonly<Record<string, string>> = { orderBook: 'orderbook' };
 
+/** A loaded module's widget as the menu and the frame see it. */
+function moduleInfo(e: ModuleWidgetEntry): WidgetInfo {
+  return {
+    type: e.def.type,
+    title: e.def.title,
+    ...(e.def.description ? { description: e.def.description } : {}),
+    icon: Puzzle,
+    category: 'modules',
+    defaultSize: e.def.defaultSize,
+    showGroupSelector: e.def.showGroupSelector ?? true,
+    ...(e.def.settings ? { hasSettings: true } : {}),
+  };
+}
+
+/** A built-in widget, or a widget of a loaded module (reactive: modules load after the sign-in). */
 export function widgetInfo(type: string): WidgetInfo | undefined {
   const t = ALIASES[type] ?? type;
-  return BUILTIN_WIDGETS.find((x) => x.type === t);
+  const builtin = BUILTIN_WIDGETS.find((x) => x.type === t);
+  if (builtin) return builtin;
+  const m = moduleWidget(t);
+  return m ? moduleInfo(m) : undefined;
 }
 
 /**
@@ -74,5 +93,6 @@ export function widgetInfo(type: string): WidgetInfo | undefined {
  */
 export function offeredWidgets(opts: { off: readonly string[]; dev: boolean }): WidgetInfo[] {
   const off = new Set(opts.off);
-  return BUILTIN_WIDGETS.filter((x) => (opts.dev || !x.dev) && (x.locked || !off.has(x.type)));
+  const builtins = BUILTIN_WIDGETS.filter((x) => (opts.dev || !x.dev) && (x.locked || !off.has(x.type)));
+  return [...builtins, ...[...moduleWidgets().values()].map(moduleInfo)];
 }

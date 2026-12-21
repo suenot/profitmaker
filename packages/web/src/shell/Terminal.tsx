@@ -100,9 +100,10 @@ export function Terminal(props: {
       <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0" style={{ height: 'calc(100vh - 86px)' }}>
         <For each={visible()}>
           {(w) => {
-            const mod = widgetModule(w.type);
+            // Reactive: a module widget gets its body once its module has loaded.
+            const mod = () => widgetModule(w.type);
             const env = createWidgetEnv(() => w, deps);
-            const Actions = mod?.HeaderActions;
+            const Actions = widgetModule(w.type)?.HeaderActions;
             return (
               <WidgetFrame
                 widget={w}
@@ -117,11 +118,11 @@ export function Terminal(props: {
                 }}
                 onGroupMenu={(widget, anchor) => setPopover({ kind: 'group', widgetId: widget.id, anchor })}
                 onInstrumentMenu={(widget, anchor) => setPopover({ kind: 'instrument', widgetId: widget.id, anchor })}
-                pending={!mod && widgetInfo(w.type) !== undefined}
+                pending={!mod() && widgetInfo(w.type) !== undefined}
                 headerActions={Actions ? <Actions {...env} /> : undefined}
               >
                 <Show
-                  when={mod}
+                  when={mod()}
                   fallback={
                     <Show when={widgetInfo(w.type)} fallback={<UnknownWidget type={w.type} onRemove={() => void props.bus.widgets.remove(w.id)} />}>
                       {(info) => <PendingBody info={info()} />}
