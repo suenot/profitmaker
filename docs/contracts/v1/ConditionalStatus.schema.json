@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ConditionalStatus.schema.json",
+  "type": "string",
+  "enum": [
+    "active",
+    "triggered",
+    "placed",
+    "failed",
+    "canceled"
+  ],
+  "description": "active: watching the price; triggered: the price crossed and the order is being placed; placed: the exchange took it; failed: the exchange refused it (see message); canceled: by the owner, or by a sibling of its oco_group that fired."
+}

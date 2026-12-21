@@ -6,6 +6,19 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.54.0] - 2026-12-21
+
+Contract 1.8.0, server 0.17.0, MCP and CLI 2.7.0 (#297).
+
+### Added
+- **Conditional orders kept and fired by the server:** take profit, stop loss, trailing stop (percent or amount behind the best price) and trigger entries. They work on every exchange and fire while no page is open (`conditional.create`, `conditional.list`, `conditional.cancel`; [docs](docs/conditional-orders.md)).
+  - Each order watches its symbol's ticker through the stream hub and fires once (claimed in one database statement).
+  - It is placed with the owner's keys fetched server-to-server, as a market or limit order, optionally reduce-only.
+  - A placed order cancels the rest of its OCO group; a failed one leaves them on guard.
+  - Active orders live in the new `conditional_orders` table and are watched again after a restart.
+  - Changes reach the pages as `state:changed` with the domain `conditional_order`.
+- A refused trade path for code without a request (`tradeQueries.placeFor`), and `StreamHub.watch` for subscribers inside the server.
+
 ## [3.53.0] - 2026-12-21
 
 SolidJS client 1.3.0 (#295).

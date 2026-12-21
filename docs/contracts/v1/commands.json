@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.7.0",
+  "contract_version": "1.8.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -7566,6 +7566,873 @@
               "us"
             ],
             "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "conditional.create",
+      "title": "Add a conditional order",
+      "description": "Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).",
+      "access": "trade",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "side": {
+            "$ref": "#/$defs/Side"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "kind": {
+            "$ref": "#/$defs/ConditionalKind"
+          },
+          "when": {
+            "description": "Required except for a trailing stop, whose direction follows its side (a sell trails below the peak).",
+            "type": "string",
+            "enum": [
+              "above",
+              "below"
+            ]
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trail_percent": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 50
+          },
+          "trail_amount": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "order_type": {
+            "default": "market",
+            "type": "string",
+            "enum": [
+              "market",
+              "limit"
+            ]
+          },
+          "limit_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "reduce_only": {
+            "default": false,
+            "type": "boolean"
+          },
+          "oco_group": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "symbol",
+          "side",
+          "amount",
+          "kind"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "ConditionalKind": {
+            "type": "string",
+            "enum": [
+              "take_profit",
+              "stop_loss",
+              "trailing_stop",
+              "trigger"
+            ],
+            "description": "take_profit and stop_loss close a position at a price; trailing_stop follows the best price and fires when the price turns back by the trail; trigger opens an order when the price crosses a level."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/ConditionalOrder",
+        "$defs": {
+          "ConditionalOrder": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "account_id": {
+                "type": "string"
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "side": {
+                "description": "The side of the order placed when it fires.",
+                "$ref": "#/$defs/Side"
+              },
+              "amount": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "kind": {
+                "$ref": "#/$defs/ConditionalKind"
+              },
+              "when": {
+                "type": "string",
+                "enum": [
+                  "above",
+                  "below"
+                ],
+                "description": "Fires when the last price is at or above, or at or below, the trigger price (for a trailing stop: the trailing level)."
+              },
+              "trigger_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Fixed level; null for a trailing stop."
+              },
+              "trail_percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "trail_amount": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "peak_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Trailing stop: the best price seen since it started."
+              },
+              "order_type": {
+                "type": "string",
+                "enum": [
+                  "market",
+                  "limit"
+                ]
+              },
+              "limit_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reduce_only": {
+                "type": "boolean"
+              },
+              "oco_group": {
+                "description": "Orders of one group cancel each other: the first to fire cancels the rest (take profit plus stop loss).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/ConditionalStatus"
+              },
+              "order_id": {
+                "description": "The exchange order once placed.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updated_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "fired_ts_us": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "account_id",
+              "exchange",
+              "market",
+              "symbol",
+              "side",
+              "amount",
+              "kind",
+              "when",
+              "trigger_price",
+              "trail_percent",
+              "trail_amount",
+              "peak_price",
+              "order_type",
+              "limit_price",
+              "reduce_only",
+              "oco_group",
+              "status",
+              "order_id",
+              "message",
+              "created_ts_us",
+              "updated_ts_us",
+              "fired_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "ConditionalKind": {
+            "type": "string",
+            "enum": [
+              "take_profit",
+              "stop_loss",
+              "trailing_stop",
+              "trigger"
+            ],
+            "description": "take_profit and stop_loss close a position at a price; trailing_stop follows the best price and fires when the price turns back by the trail; trigger opens an order when the price crosses a level."
+          },
+          "ConditionalStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "triggered",
+              "placed",
+              "failed",
+              "canceled"
+            ],
+            "description": "active: watching the price; triggered: the price crossed and the order is being placed; placed: the exchange took it; failed: the exchange refused it (see message); canceled: by the owner, or by a sibling of its oco_group that fired."
+          }
+        }
+      }
+    },
+    {
+      "name": "conditional.list",
+      "title": "Conditional orders",
+      "description": "List your conditional orders: the active ones, or all of the last days with how they ended.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "status": {
+            "default": "active",
+            "type": "string",
+            "enum": [
+              "active",
+              "all"
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/ConditionalOrders",
+        "$defs": {
+          "ConditionalOrders": {
+            "type": "object",
+            "properties": {
+              "orders": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ConditionalOrder"
+                }
+              }
+            },
+            "required": [
+              "orders"
+            ],
+            "additionalProperties": false
+          },
+          "ConditionalOrder": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "account_id": {
+                "type": "string"
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "side": {
+                "description": "The side of the order placed when it fires.",
+                "$ref": "#/$defs/Side"
+              },
+              "amount": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "kind": {
+                "$ref": "#/$defs/ConditionalKind"
+              },
+              "when": {
+                "type": "string",
+                "enum": [
+                  "above",
+                  "below"
+                ],
+                "description": "Fires when the last price is at or above, or at or below, the trigger price (for a trailing stop: the trailing level)."
+              },
+              "trigger_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Fixed level; null for a trailing stop."
+              },
+              "trail_percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "trail_amount": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "peak_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Trailing stop: the best price seen since it started."
+              },
+              "order_type": {
+                "type": "string",
+                "enum": [
+                  "market",
+                  "limit"
+                ]
+              },
+              "limit_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reduce_only": {
+                "type": "boolean"
+              },
+              "oco_group": {
+                "description": "Orders of one group cancel each other: the first to fire cancels the rest (take profit plus stop loss).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/ConditionalStatus"
+              },
+              "order_id": {
+                "description": "The exchange order once placed.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updated_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "fired_ts_us": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "account_id",
+              "exchange",
+              "market",
+              "symbol",
+              "side",
+              "amount",
+              "kind",
+              "when",
+              "trigger_price",
+              "trail_percent",
+              "trail_amount",
+              "peak_price",
+              "order_type",
+              "limit_price",
+              "reduce_only",
+              "oco_group",
+              "status",
+              "order_id",
+              "message",
+              "created_ts_us",
+              "updated_ts_us",
+              "fired_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "ConditionalKind": {
+            "type": "string",
+            "enum": [
+              "take_profit",
+              "stop_loss",
+              "trailing_stop",
+              "trigger"
+            ],
+            "description": "take_profit and stop_loss close a position at a price; trailing_stop follows the best price and fires when the price turns back by the trail; trigger opens an order when the price crosses a level."
+          },
+          "ConditionalStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "triggered",
+              "placed",
+              "failed",
+              "canceled"
+            ],
+            "description": "active: watching the price; triggered: the price crossed and the order is being placed; placed: the exchange took it; failed: the exchange refused it (see message); canceled: by the owner, or by a sibling of its oco_group that fired."
+          }
+        }
+      }
+    },
+    {
+      "name": "conditional.cancel",
+      "title": "Cancel a conditional order",
+      "description": "Stop watching a conditional order; nothing is sent to the exchange. Needs trade access (the terminal page).",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Conditional order id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/ConditionalOrder",
+        "$defs": {
+          "ConditionalOrder": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "account_id": {
+                "type": "string"
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "side": {
+                "description": "The side of the order placed when it fires.",
+                "$ref": "#/$defs/Side"
+              },
+              "amount": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "kind": {
+                "$ref": "#/$defs/ConditionalKind"
+              },
+              "when": {
+                "type": "string",
+                "enum": [
+                  "above",
+                  "below"
+                ],
+                "description": "Fires when the last price is at or above, or at or below, the trigger price (for a trailing stop: the trailing level)."
+              },
+              "trigger_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Fixed level; null for a trailing stop."
+              },
+              "trail_percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "trail_amount": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "peak_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Trailing stop: the best price seen since it started."
+              },
+              "order_type": {
+                "type": "string",
+                "enum": [
+                  "market",
+                  "limit"
+                ]
+              },
+              "limit_price": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reduce_only": {
+                "type": "boolean"
+              },
+              "oco_group": {
+                "description": "Orders of one group cancel each other: the first to fire cancels the rest (take profit plus stop loss).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/ConditionalStatus"
+              },
+              "order_id": {
+                "description": "The exchange order once placed.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updated_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "fired_ts_us": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "account_id",
+              "exchange",
+              "market",
+              "symbol",
+              "side",
+              "amount",
+              "kind",
+              "when",
+              "trigger_price",
+              "trail_percent",
+              "trail_amount",
+              "peak_price",
+              "order_type",
+              "limit_price",
+              "reduce_only",
+              "oco_group",
+              "status",
+              "order_id",
+              "message",
+              "created_ts_us",
+              "updated_ts_us",
+              "fired_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "ConditionalKind": {
+            "type": "string",
+            "enum": [
+              "take_profit",
+              "stop_loss",
+              "trailing_stop",
+              "trigger"
+            ],
+            "description": "take_profit and stop_loss close a position at a price; trailing_stop follows the best price and fires when the price turns back by the trail; trigger opens an order when the price crosses a level."
+          },
+          "ConditionalStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "triggered",
+              "placed",
+              "failed",
+              "canceled"
+            ],
+            "description": "active: watching the price; triggered: the price crossed and the order is being placed; placed: the exchange took it; failed: the exchange refused it (see message); canceled: by the owner, or by a sibling of its oco_group that fired."
           }
         }
       }

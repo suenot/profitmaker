@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ConditionalOrder.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "account_id": {
+      "type": "string"
+    },
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "side": {
+      "description": "The side of the order placed when it fires.",
+      "$ref": "Side.schema.json"
+    },
+    "amount": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "kind": {
+      "$ref": "ConditionalKind.schema.json"
+    },
+    "when": {
+      "type": "string",
+      "enum": [
+        "above",
+        "below"
+      ],
+      "description": "Fires when the last price is at or above, or at or below, the trigger price (for a trailing stop: the trailing level)."
+    },
+    "trigger_price": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Fixed level; null for a trailing stop."
+    },
+    "trail_percent": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trail_amount": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "peak_price": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Trailing stop: the best price seen since it started."
+    },
+    "order_type": {
+      "type": "string",
+      "enum": [
+        "market",
+        "limit"
+      ]
+    },
+    "limit_price": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reduce_only": {
+      "type": "boolean"
+    },
+    "oco_group": {
+      "description": "Orders of one group cancel each other: the first to fire cancels the rest (take profit plus stop loss).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "$ref": "ConditionalStatus.schema.json"
+    },
+    "order_id": {
+      "description": "The exchange order once placed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "created_ts_us": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "updated_ts_us": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "fired_ts_us": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "account_id",
+    "exchange",
+    "market",
+    "symbol",
+    "side",
+    "amount",
+    "kind",
+    "when",
+    "trigger_price",
+    "trail_percent",
+    "trail_amount",
+    "peak_price",
+    "order_type",
+    "limit_price",
+    "reduce_only",
+    "oco_group",
+    "status",
+    "order_id",
+    "message",
+    "created_ts_us",
+    "updated_ts_us",
+    "fired_ts_us"
+  ]
+}

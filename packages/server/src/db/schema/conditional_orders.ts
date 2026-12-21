@@ -1,0 +1,41 @@
+import { boolean, doublePrecision, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { users } from './users';
+
+/**
+ * Conditional orders the server keeps and fires itself (services/conditional).
+ * sso_user_id is the identity whose trade keys place the order when it fires;
+ * it is the SSO session that created it, which had trade access then.
+ */
+export const conditionalOrders = pgTable(
+  'conditional_orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    ssoUserId: text('sso_user_id').notNull(),
+    accountId: text('account_id').notNull(),
+    exchange: text('exchange').notNull(),
+    market: text('market').notNull(),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    amount: doublePrecision('amount').notNull(),
+    kind: text('kind').notNull(),
+    when: text('when').notNull(),
+    triggerPrice: doublePrecision('trigger_price'),
+    trailPercent: doublePrecision('trail_percent'),
+    trailAmount: doublePrecision('trail_amount'),
+    peakPrice: doublePrecision('peak_price'),
+    orderType: text('order_type').notNull(),
+    limitPrice: doublePrecision('limit_price'),
+    reduceOnly: boolean('reduce_only').notNull().default(false),
+    ocoGroup: text('oco_group'),
+    status: text('status').notNull().default('active'),
+    orderId: text('order_id'),
+    message: text('message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    firedAt: timestamp('fired_at', { withTimezone: true }),
+  },
+  (t) => [index('conditional_orders_status_idx').on(t.status), index('conditional_orders_user_id_idx').on(t.userId)],
+);

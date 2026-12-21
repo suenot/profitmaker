@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.7.0",
+  "contract_version": "1.8.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountScope.schema.json",
@@ -12,6 +12,10 @@
     "Candle.schema.json",
     "Candles.schema.json",
     "CommandAccess.schema.json",
+    "ConditionalKind.schema.json",
+    "ConditionalOrder.schema.json",
+    "ConditionalOrders.schema.json",
+    "ConditionalStatus.schema.json",
     "Dashboard.schema.json",
     "DashboardWithWidgets.schema.json",
     "DataSupport.schema.json",

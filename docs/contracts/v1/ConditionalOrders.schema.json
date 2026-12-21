@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ConditionalOrders.schema.json",
+  "type": "object",
+  "properties": {
+    "orders": {
+      "type": "array",
+      "items": {
+        "$ref": "ConditionalOrder.schema.json"
+      }
+    }
+  },
+  "required": [
+    "orders"
+  ]
+}

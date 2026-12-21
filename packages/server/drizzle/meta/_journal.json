@@ -15,6 +15,13 @@
       "when": 1797416643667,
       "tag": "0001_drop_exchange_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797829191623,
+      "tag": "0002_conditional_orders",
+      "breakpoints": true
     }
   ]
 }

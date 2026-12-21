@@ -28,6 +28,7 @@ import {
   tradesSchema,
 } from './market';
 import { providersSchema } from './providers';
+import { conditionalKindSchema, conditionalOrderSchema, conditionalOrdersSchema } from './conditional';
 import { runtimeInfoSchema } from './runtime';
 import { dashboardSchema, dashboardWithWidgetsSchema, groupSchema, widgetPositionSchema, widgetSchema } from './state';
 
@@ -667,6 +668,56 @@ export const COMMANDS = {
     input: z.object({ proposal_id: id('Proposal') }),
     output: orderProposalSchema,
     access: 'write',
+    target: 'server',
+  }),
+
+  // --- conditional orders (kept and fired by the server) ---------------------
+  'conditional.create': spec({
+    name: 'conditional.create',
+    title: 'Add a conditional order',
+    description:
+      'Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).',
+    input: account
+      .extend({
+        market: marketSchema.default('spot'),
+        symbol: symbolSchema,
+        side: sideSchema,
+        amount: z.number().positive(),
+        kind: conditionalKindSchema,
+        when: z.enum(['above', 'below']).optional().describe('Required except for a trailing stop, whose direction follows its side (a sell trails below the peak).'),
+        trigger_price: z.number().positive().optional(),
+        trail_percent: z.number().positive().max(50).optional(),
+        trail_amount: z.number().positive().optional(),
+        order_type: z.enum(['market', 'limit']).default('market'),
+        limit_price: z.number().positive().optional(),
+        reduce_only: z.boolean().default(false),
+        oco_group: z.string().min(1).max(64).optional(),
+      })
+      .refine((o) => (o.kind === 'trailing_stop' ? (o.trail_percent !== undefined) !== (o.trail_amount !== undefined) : o.trigger_price !== undefined && o.when !== undefined), {
+        message: 'a trailing stop needs trail_percent or trail_amount; the other kinds need trigger_price and when',
+      })
+      .refine((o) => o.order_type === 'market' || o.limit_price !== undefined, { message: 'a limit order needs limit_price', path: ['limit_price'] }),
+    output: conditionalOrderSchema,
+    access: 'trade',
+    target: 'server',
+    destructive: true,
+  }),
+  'conditional.list': spec({
+    name: 'conditional.list',
+    title: 'Conditional orders',
+    description: 'List your conditional orders: the active ones, or all of the last days with how they ended.',
+    input: z.object({ status: z.enum(['active', 'all']).default('active') }),
+    output: conditionalOrdersSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'conditional.cancel': spec({
+    name: 'conditional.cancel',
+    title: 'Cancel a conditional order',
+    description: 'Stop watching a conditional order; nothing is sent to the exchange. Needs trade access (the terminal page).',
+    input: z.object({ id: id('Conditional order') }),
+    output: conditionalOrderSchema,
+    access: 'trade',
     target: 'server',
   }),
 

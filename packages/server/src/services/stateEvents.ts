@@ -1,6 +1,6 @@
 import type { Server as SocketIOServer } from 'socket.io';
 
-export type StateDomain = 'dashboard' | 'widget' | 'group' | 'settings' | 'provider';
+export type StateDomain = 'dashboard' | 'widget' | 'group' | 'settings' | 'provider' | 'conditional_order';
 export type StateAction = 'created' | 'updated' | 'deleted';
 
 export interface StateChangedEvent {

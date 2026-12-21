@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as pgSchema from './schema';
 import {
@@ -204,6 +204,63 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
           await db.delete(t.dataProviders).where(and(eq(t.dataProviders.id, id), eq(t.dataProviders.userId, userId))).returning(),
         );
       },
+    },
+
+    conditional: {
+      async create(values) {
+        const [row] = await db.insert(t.conditionalOrders).values(values).returning();
+        return row!;
+      },
+      listActive: () => db.select().from(t.conditionalOrders).where(eq(t.conditionalOrders.status, 'active')),
+      list: (userId, all) =>
+        db
+          .select()
+          .from(t.conditionalOrders)
+          .where(all ? eq(t.conditionalOrders.userId, userId) : and(eq(t.conditionalOrders.userId, userId), eq(t.conditionalOrders.status, 'active')))
+          .orderBy(desc(t.conditionalOrders.createdAt))
+          .limit(500),
+      async countActive(userId) {
+        const [r] = await db
+          .select({ n: count() })
+          .from(t.conditionalOrders)
+          .where(and(eq(t.conditionalOrders.userId, userId), eq(t.conditionalOrders.status, 'active')));
+        return Number(r?.n ?? 0);
+      },
+      async claim(id) {
+        // One statement: of two processes (or two price ticks) only one moves it.
+        return first(
+          await db
+            .update(t.conditionalOrders)
+            .set({ status: 'triggered', firedAt: new Date(), updatedAt: new Date() })
+            .where(and(eq(t.conditionalOrders.id, id), eq(t.conditionalOrders.status, 'active')))
+            .returning(),
+        );
+      },
+      async update(id, patch) {
+        return first(await db.update(t.conditionalOrders).set({ ...patch, updatedAt: new Date() }).where(eq(t.conditionalOrders.id, id)).returning());
+      },
+      async cancel(userId, id) {
+        return first(
+          await db
+            .update(t.conditionalOrders)
+            .set({ status: 'canceled', updatedAt: new Date() })
+            .where(and(eq(t.conditionalOrders.id, id), eq(t.conditionalOrders.userId, userId), eq(t.conditionalOrders.status, 'active')))
+            .returning(),
+        );
+      },
+      cancelGroup: (userId, group, exceptId) =>
+        db
+          .update(t.conditionalOrders)
+          .set({ status: 'canceled', message: 'another order of its group fired', updatedAt: new Date() })
+          .where(
+            and(
+              eq(t.conditionalOrders.userId, userId),
+              eq(t.conditionalOrders.ocoGroup, group),
+              ne(t.conditionalOrders.id, exceptId),
+              eq(t.conditionalOrders.status, 'active'),
+            ),
+          )
+          .returning(),
     },
 
     settings: {

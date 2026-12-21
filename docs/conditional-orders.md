@@ -1,0 +1,25 @@
+# Conditional orders
+
+The server keeps take profit, stop loss, trailing stop and trigger orders and places them itself when the price crosses (contract 1.8.0). The exchange sees nothing until an order fires. They therefore work on every exchange, also one without such order types, and they fire while no terminal page is open.
+
+## Commands
+
+| Command | Access | What it does |
+|---|---|---|
+| `conditional.create` | trade (terminal page) | Keeps an order: `kind` is `take_profit`, `stop_loss`, `trailing_stop` or `trigger`. The other fields: `side` and `amount` of the order placed on fire, `order_type` (`market`, or `limit` with `limit_price`), `reduce_only` and `oco_group`. A fixed level takes `trigger_price` and `when` (`above` or `below`). A trailing stop takes `trail_percent` or `trail_amount`: a sell trails below the highest price since it started, a buy above the lowest. |
+| `conditional.list` | read | Your orders: `status: "active"` (the default) or `"all"`, newest first. |
+| `conditional.cancel` | trade (terminal page) | Stops watching an active order; nothing goes to the exchange. |
+
+An agent can list conditional orders (MCP `conditional_list`) but cannot create or cancel them. For an order it uses `orders_propose` (see [mcp.md](mcp.md)).
+
+## How it works
+
+- **Prices:** every active order watches the last price of its symbol's ticker through the server's stream hub. The pages share that one upstream source.
+- **Firing once:** when the price crosses, the order moves from `active` to `triggered` in one database statement. It therefore fires once, even with two server processes or two quick ticks. The server then places it with the owner's keys, fetched from the account service server-to-server with trade access, and marks it `placed` (with the exchange order id) or `failed` (with the exchange's reason). The client order id is `pm` plus the order id, so the order can be traced on the exchange.
+- **OCO:** an order that is placed cancels the active orders of its `oco_group`, such as a take profit and a stop loss on one position. A failed take profit leaves the stop loss on guard.
+- **Restarts:** active orders live in the `conditional_orders` table and are watched again at start. A trailing stop's best price is saved at most every 5 seconds.
+- **Owner:** an order keeps the SSO identity that created it. That identity's keys place it, so the account must still allow trading when it fires.
+- **Pages:** every change arrives as `state:changed` with the domain `conditional_order` and a `ConditionalOrder`.
+- **Limit:** at most 50 active orders per user.
+
+Exchange-native take profit, stop loss and trigger orders, placed with the entry, are a separate option of `orders.place` (#275).

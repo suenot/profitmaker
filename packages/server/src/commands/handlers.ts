@@ -5,6 +5,12 @@ import { accountQueries, marketQueries, tradeQueries } from '../market/queries';
 import { runtimeInfo } from '../routes/runtime';
 import { broadcastUiCommand, dispatchUiCommand } from '../services/uiCommands';
 import { claim, createProposal, getProposal, onProposalSettled, settle, view, waitFor } from '../services/proposals';
+import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
+import { repos } from '../db';
+import { getSsoContextFromRequest } from '../middleware/requireUser';
+import { accountRequestFor } from '../market/queries';
+import { emitStateChanged } from '../services/stateEvents';
+import { conditionalEngine, toConditionalOrder } from '../services/conditional';
 import { internalJson, type CallerHeaders } from './internal';
 import { fromPosition, toDashboard, toGroup, toWidget } from './mappers';
 
@@ -239,6 +245,53 @@ export const handlers: CommandHandlers = {
   'account.setLeverage': (ctx, i) => tradeQueries.setLeverage(ctx.request, i),
   'account.transfer': (ctx, i) => tradeQueries.transfer(ctx.request, i),
   'orders.place': (ctx, i) => tradeQueries.place(ctx.request, i),
+  'conditional.create': async (ctx, i) => {
+    const sso = await getSsoContextFromRequest(ctx.request);
+    if (!sso) throw ContractError.of('UNAUTHORIZED', 'conditional orders need an SSO sign-in');
+    if ((await repos.conditional.countActive(ctx.userId)) >= MAX_ACTIVE_CONDITIONAL) {
+      throw ContractError.of('CONFLICT', `at most ${MAX_ACTIVE_CONDITIONAL} active conditional orders; cancel some first`);
+    }
+    // The keys with trade access now: a read-only account is refused before anything is kept.
+    await accountRequestFor(sso.ssoUserId, i, 'trade');
+    const row = await repos.conditional.create({
+      userId: ctx.userId,
+      ssoUserId: sso.ssoUserId,
+      accountId: i.account_id,
+      exchange: i.exchange,
+      market: i.market,
+      symbol: i.symbol,
+      side: i.side,
+      amount: i.amount,
+      kind: i.kind,
+      // A trailing stop's direction follows its side: a sell trails below the best price.
+      when: i.kind === 'trailing_stop' ? (i.side === 'sell' ? 'below' : 'above') : i.when!,
+      triggerPrice: i.kind === 'trailing_stop' ? null : (i.trigger_price ?? null),
+      trailPercent: i.kind === 'trailing_stop' ? (i.trail_percent ?? null) : null,
+      trailAmount: i.kind === 'trailing_stop' ? (i.trail_amount ?? null) : null,
+      peakPrice: null,
+      orderType: i.order_type,
+      limitPrice: i.order_type === 'limit' ? (i.limit_price ?? null) : null,
+      reduceOnly: i.reduce_only,
+      ocoGroup: i.oco_group ?? null,
+    });
+    conditionalEngine()?.add(row);
+    const value = toConditionalOrder(row);
+    emitStateChanged({ userId: ctx.userId, domain: 'conditional_order', action: 'created', id: row.id, data: value });
+    return { value };
+  },
+  'conditional.list': async (ctx, i) => ({ value: { orders: (await repos.conditional.list(ctx.userId, i.status === 'all')).map(toConditionalOrder) } }),
+  'conditional.cancel': async (ctx, i) => {
+    const row = await repos.conditional.cancel(ctx.userId, i.id);
+    if (!row) {
+      const mine = (await repos.conditional.list(ctx.userId, true)).find((r) => r.id === i.id);
+      if (!mine) throw ContractError.of('NOT_FOUND', `no conditional order ${i.id}`);
+      throw ContractError.of('BAD_REQUEST', `the conditional order is already ${mine.status}`);
+    }
+    conditionalEngine()?.remove(row.id);
+    const value = toConditionalOrder(row);
+    emitStateChanged({ userId: ctx.userId, domain: 'conditional_order', action: 'updated', id: row.id, data: value });
+    return { value };
+  },
   'orders.propose': async (ctx, i) => {
     const { note, wait_s, ...order } = i;
     const p = createProposal(ctx.userId, order, note ?? null);

@@ -112,6 +112,9 @@ const sameCandle = (a: Candle, b: Candle) =>
  */
 export class StreamHub {
   private topics = new Map<string, Topic>();
+  /** Subscribers inside the server, per topic (see watch). */
+  private taps = new Map<string, Map<string, (m: StreamServerMessage) => void>>();
+  private internalSeq = 0;
   private clientTopics = new Map<string, Set<string>>();
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly intervals: Record<StreamType, number>;
@@ -202,6 +205,31 @@ export class StreamHub {
     client.send({ op: 'unsubscribed', topic: key });
   }
 
+  /**
+   * A subscriber inside the server (the conditional-order engine): it gets the
+   * topic's messages as objects and shares the upstream source with the
+   * WebSocket clients of the same topic. The returned function leaves.
+   */
+  watch(channel: StreamChannel, onMessage: (m: StreamServerMessage) => void): () => void {
+    const id = `internal:${++this.internalSeq}`;
+    const client: HubClient = {
+      id,
+      send: onMessage,
+      join: (key) => {
+        let m = this.taps.get(key);
+        if (!m) this.taps.set(key, (m = new Map()));
+        m.set(id, onMessage);
+      },
+      leave: (key) => {
+        const m = this.taps.get(key);
+        m?.delete(id);
+        if (m && m.size === 0) this.taps.delete(key);
+      },
+    };
+    this.subscribe(client, id, channel);
+    return () => this.unsubscribe(client, topicOf(channel));
+  }
+
   /** A fresh order book snapshot for a client that saw a seq gap. */
   resync(client: HubClient, key: string): void {
     const topic = this.topics.get(key);
@@ -248,6 +276,13 @@ export class StreamHub {
   private publish(topic: Topic, message: StreamServerMessage): void {
     const text = JSON.stringify(message);
     this.options.publish(topic.key, text);
+    for (const tap of this.taps.get(topic.key)?.values() ?? []) {
+      try {
+        tap(message);
+      } catch {
+        // A server-side subscriber's failure must not stop the topic.
+      }
+    }
     for (const sub of topic.subscribers.values()) {
       if (!sub.usage) continue;
       sub.usage.resume();
