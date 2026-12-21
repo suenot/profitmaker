@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  process.env.AUTH_URL = 'https://auth.test';
+  process.env.AUTH_INTERNAL_SECRET = 'internal-test-secret';
+});
+
+import { clearCredentialCache } from '../services/authAccounts';
+import { authSource } from './authSource';
+import { accountGrants, createAccount, keySourcesFor, revokeAccount, shareAccount, updateAccount } from './registry';
+import type { KeyOwner } from './types';
+
+const owner: KeyOwner = { kind: 'sso', ssoUserId: 'u1', bearer: 'jwt-u1' };
+interface Seen {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | undefined;
+  authorization: string | null;
+}
+let seen: Seen[];
+let answer: (call: Seen) => { status: number; body: unknown };
+
+beforeEach(() => {
+  seen = [];
+  answer = () => ({ status: 500, body: { error: 'not stubbed' } });
+  clearCredentialCache();
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const call: Seen = {
+      method: init.method ?? 'GET',
+      path: String(url).replace(/^https?:\/\/[^/]+/, ''),
+      body: init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
+      authorization: new Headers(init.headers).get('authorization'),
+    };
+    seen.push(call);
+    const { status, body } = answer(call);
+    return new Response(JSON.stringify(body), { status });
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const NEW = { exchange: ' Binance ', label: ' Main ', apiKey: ' key-abcdef ', secret: ' secret-abcdef ', readOnly: false };
+
+describe('central accounts (auth)', () => {
+  it('can be written and shared with a sign-in only', () => {
+    expect(keySourcesFor(owner)).toEqual([{ id: 'auth', label: 'MarketMaker account', writable: true, shareable: true }]);
+    expect(authSource.writable({ kind: 'sso', ssoUserId: 'u1' })).toBe(false);
+    expect(authSource.writable({ kind: 'local', userId: 'me' })).toBe(false);
+  });
+
+  it('adds an account on the user\'s own sign-in and answers without the keys', async () => {
+    answer = () => ({ status: 201, body: { id: 'c1', exchange: 'binance', label: 'Main', read_only: false, api_key_suffix: 'cdef' } });
+    const account = await createAccount(owner, 'auth', { ...NEW, password: ' pass ' });
+    expect(seen).toEqual([
+      {
+        method: 'POST',
+        path: '/api/v1/me/exchanges',
+        authorization: 'Bearer jwt-u1',
+        body: { exchange: 'binance', label: 'Main', api_key: 'key-abcdef', api_secret: 'secret-abcdef', passphrase: 'pass', read_only: false },
+      },
+    ]);
+    expect(account).toEqual({ id: 'c1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, key_suffix: 'cdef' });
+  });
+
+  it('says what to do when the name is taken, and never repeats a submitted key', async () => {
+    answer = () => ({ status: 409, body: { error: 'failed to save credentials (duplicate exchange+label?)' } });
+    await expect(createAccount(owner, 'auth', NEW)).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('another name') });
+    answer = () => ({ status: 400, body: { error: 'bad key key-abcdef' } });
+    await expect(createAccount(owner, 'auth', NEW)).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'The accounts service refused the change.' });
+    answer = () => ({ status: 401, body: { error: 'token expired' } });
+    await expect(createAccount(owner, 'auth', NEW)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    answer = () => ({ status: 500, body: { error: 'encryption failed for secret-abcdef' } });
+    await expect(createAccount(owner, 'auth', NEW)).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE', message: expect.not.stringContaining('secret') });
+  });
+
+  it('sends only what an edit changes', async () => {
+    answer = () => ({ status: 200, body: { id: 'c/1', exchange: 'okx', label: 'Desk', read_only: true, has_ro_keys: true, api_key_suffix: null } });
+    const account = await updateAccount(owner, 'c/1', { label: ' Desk ', readOnly: true });
+    expect(seen[0]).toMatchObject({ method: 'PATCH', path: '/api/v1/me/exchanges/c%2F1', body: { label: 'Desk', read_only: true } });
+    expect(Object.keys(seen[0]!.body!)).toEqual(['label', 'read_only']);
+    expect(account).toEqual({ id: 'c/1', exchange: 'okx', label: 'Desk', read_only: true, access_level: 'trade', shared: false, has_read_key: true });
+
+    await updateAccount(owner, 'auth:c1', { keys: { apiKey: ' k2 ', secret: ' s2 ' }, password: '', readKey: { apiKey: 'rk', secret: 'rs' } });
+    expect(seen[1]).toMatchObject({ path: '/api/v1/me/exchanges/c1', body: { api_key: 'k2', api_secret: 's2', passphrase: '', api_key_ro: 'rk', api_secret_ro: 'rs', passphrase_ro: '' } });
+    await updateAccount(owner, 'c1', { readKey: null });
+    expect(seen[2]!.body).toEqual({ api_key_ro: '', api_secret_ro: '', passphrase_ro: '' });
+    await expect(updateAccount(owner, 'c1', {})).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(seen).toHaveLength(3);
+  });
+
+  it('shares an account by email, lists who has it and ends the access', async () => {
+    answer = () => ({ status: 201, body: { id: 'g1', credential_id: 'c1', grantee_user_id: 'u2', access_level: 'read' } });
+    expect(await shareAccount(owner, 'c1', ' friend@example.com ', 'read')).toEqual({ id: 'g1', email: 'friend@example.com', access_level: 'read' });
+    expect(seen[0]).toMatchObject({ method: 'POST', path: '/api/v1/me/exchanges/c1/grants', body: { grantee_email: 'friend@example.com', access_level: 'read' } });
+
+    answer = () => ({ status: 200, body: [{ id: 'g1', grantee_user_id: 'u2', grantee_email: 'friend@example.com', access_level: 'read', created_at: '2025-12-19T12:00:00.123456Z' }, { broken: true }] });
+    expect(await accountGrants(owner, 'c1')).toEqual([{ id: 'g1', email: 'friend@example.com', access_level: 'read', created_ts_us: 1_766_145_600_123_456 }]);
+
+    answer = () => ({ status: 200, body: { ok: true } });
+    await revokeAccount(owner, 'c1', 'g1');
+    expect(seen[2]).toMatchObject({ method: 'DELETE', path: '/api/v1/me/exchanges/c1/grants/g1' });
+
+    answer = () => ({ status: 404, body: { error: 'grantee user not found' } });
+    await expect(shareAccount(owner, 'c1', 'nobody@example.com', 'trade')).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'No MarketMaker user signs in with this email.' });
+  });
+});
+
+describe('reading a shared account', () => {
+  const keys = (want: string) => ({ api_key: `${want}-key`, api_secret: `${want}-secret`, credential_id: 'c1', owner_user_id: 'u9', access_level: want, read_only: want === 'read' });
+  const noReadKey = { status: 403, body: { error: 'the owner has not added read-only keys for this account' } };
+
+  it('reads with the trading key when the owner gave trade access and no read-only key', async () => {
+    answer = (c) => (c.body?.want === 'trade' ? { status: 200, body: keys('trade') } : noReadKey);
+    expect(await authSource.resolve(owner, 'c1', 'read')).toEqual({ apiKey: 'trade-key', secret: 'trade-secret' });
+    expect(seen.map((c) => c.body?.want)).toEqual(['read', 'trade']);
+    // The next reads do not begin with the same refusal.
+    await authSource.resolve(owner, 'c1', 'read');
+    expect(seen).toHaveLength(2);
+    clearCredentialCache();
+    await authSource.resolve(owner, 'c1', 'read');
+    expect(seen.map((c) => c.body?.want)).toEqual(['read', 'trade', 'trade']);
+  });
+
+  it('gives a person with read access the refusal of the read, not of the trade', async () => {
+    answer = (c) => (c.body?.want === 'trade' ? { status: 403, body: { error: 'read-only access: trade keys not available' } } : noReadKey);
+    await expect(authSource.resolve(owner, 'c2', 'read')).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'the owner has not added read-only keys for this account' });
+  });
+
+  it('uses the read-only key when there is one', async () => {
+    answer = () => ({ status: 200, body: keys('read') });
+    expect(await authSource.resolve(owner, 'c3', 'read')).toEqual({ apiKey: 'read-key', secret: 'read-secret' });
+    expect(seen).toHaveLength(1);
+  });
+});

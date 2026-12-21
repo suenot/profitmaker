@@ -16,6 +16,7 @@ import {
   tickerSchema,
   topicOf,
   tradesSchema,
+  usFromIso,
   usFromMs,
   type TsUs,
 } from '../src/contract';
@@ -27,6 +28,10 @@ const btc = { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' } as const
 describe('time', () => {
   test('ms to µs and back', () => {
     expect(usFromMs(1_766_145_600_123)).toBe(asTsUs(1_766_145_600_123_000));
+    // An ISO time keeps the microseconds its source wrote.
+    expect(usFromIso('2025-12-19T12:00:00.123456Z')).toBe(asTsUs(1_766_145_600_123_456));
+    expect(usFromIso('2025-12-19T14:00:00+02:00')).toBe(asTsUs(1_766_145_600_000_000));
+    expect(usFromIso('yesterday')).toBeNull();
     expect(msFromUs(asTsUs(1_766_145_600_123_999))).toBe(1_766_145_600_123);
   });
 

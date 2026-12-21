@@ -6,6 +6,7 @@ import { fmtQty } from '../../lib/qty';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
+import { NoAccounts } from '../NoAccounts';
 import { CoinIcon, Donut, fmtUsd } from '../portfolio/parts';
 import { readUserBalancesConfig } from './config';
 import { balanceRows, byAccount, sortRows, withoutSmall, type BalanceRow, type Sort, type SortKey } from './model';
@@ -78,7 +79,7 @@ export default function UserBalancesBody(props: WidgetEnv) {
     <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view balances" />}>
       <Show
         when={p.accounts().length > 0}
-        fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account to view balances" />}
+        fallback={<NoAccounts system={props.system} text="Add an exchange account to view balances" />}
       >
         <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-user-balances="" data-pm-differs="user-balances">
           <div class="mb-2 flex items-center gap-2 text-xs text-terminal-muted">

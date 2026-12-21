@@ -16,6 +16,10 @@
           },
           "writable": {
             "type": "boolean"
+          },
+          "shareable": {
+            "description": "Its accounts can be shared with other users (1.12.0).",
+            "type": "boolean"
           }
         },
         "required": [

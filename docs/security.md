@@ -120,9 +120,14 @@ of the server still boots.
 ### Per-account access levels
 
 Accounts can be shared with other ecosystem users at **read** or **trade**
-level, managed through `/api/accounts/*`
-(`packages/server/src/routes/accounts.ts`), a thin proxy that forwards the
-caller's own JWT to auth's `/api/v1/me/exchanges*`.
+level. The SolidJS client manages them through commands
+(`accounts.create`, `accounts.update`, `accounts.remove`,
+`accounts.grants`, `accounts.share`, `accounts.revoke`; contract 1.12.0,
+`packages/server/src/keys/authSource.ts`), the React client through
+`/api/accounts/*` (`packages/server/src/routes/accounts.ts`). Both forward the
+caller's own JWT to auth's `/api/v1/me/exchanges*`, so auth decides what the
+caller may change. The commands need trade access and are never MCP tools: an
+agent cannot add, change, share or remove an account.
 
 Access is enforced server-side, with defense in depth:
 
@@ -133,10 +138,21 @@ Access is enforced server-side, with defense in depth:
 - If `want: 'trade'` is requested against a read-only grant, auth refuses, and
   `fetchCredentials` **also** refuses locally — a trade on a read grant is
   rejected with **403**.
+- Auth reads for somebody else than the owner only with the account's separate
+  read-only key pair. Without one, a person with **read** access is refused. For
+  a person with **trade** access the server's API v2 then reads with the trading
+  keys, which that person may use anyway; it asks auth for them as `trade`, so
+  auth still decides.
 
 ### Account management is metadata-only in the browser
 
-`packages/client/src/store/accountStore.ts` adds an account by POSTing the keys
+In the SolidJS client (`packages/web/src/shell/accounts`) keys are typed into
+plain inputs, read once when the form is sent and cleared. They are never in the
+page's state, in browser storage or in a log. The page gets back metadata: the
+last characters of the API key, whether there is a read-only key pair, the date
+and, for the owner, the people the account is shared with.
+
+In the React client `packages/client/src/store/accountStore.ts` adds an account by POSTing the keys
 to `/api/accounts` (which forwards to the auth vault) and then keeps only the
 returned **metadata** (`id`, `exchange`, `label`, `read_only`, `access_level`,
 `shared`, …). The credential `id` is what later flows as `accountId`.
@@ -174,8 +190,9 @@ The API v2 paths resolve keys through a key-source registry
   Keychain, libsecret, Windows Credential Manager) through `Bun.secrets`,
   service `cc.marketmaker.profitmaker`. Each account's keys are one item
   (`account:<id>`); the list of accounts, metadata only, is another
-  (`accounts:<userId>`). Keys are added from the terminal page
-  (`accounts.create`), read from the inputs once and never sent back. The
+  (`accounts:<userId>`). Keys are added and replaced from the terminal page
+  (`accounts.create`, `accounts.update`), read from the inputs once and never
+  sent back. The
   server keeps resolved keys in memory for 60 s and writes one audit line per
   keychain read (`keys.resolve`: account id, source, access, no key material).
   Read-only accounts never trade.
@@ -191,8 +208,8 @@ token in the URL fragment, which reaches no server and no log; the page keeps it
 for its origin and clears the address bar. Without a page token nothing trades
 locally (`features.keychain` is off). The API token reads and writes the
 terminal, and an agent places nothing: it proposes orders (`orders.propose`)
-that the owner confirms in the page. `accounts.create` and `accounts.remove`
-need trade access, so they are never MCP tools.
+that the owner confirms in the page. The commands that add, change or remove
+an account need trade access, so they are never MCP tools.
 
 **Agent sessions (3.60.0).** The agent host of a local install
 ([profitmaker-agent](https://github.com/suenot/profitmaker-agent)) runs the

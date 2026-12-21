@@ -1,8 +1,12 @@
 {
-  "contract_version": "1.11.0",
+  "contract_version": "1.12.0",
   "schemas": [
     "AccountDataType.schema.json",
+    "AccountGrant.schema.json",
+    "AccountGrants.schema.json",
+    "AccountRevoked.schema.json",
     "AccountScope.schema.json",
+    "AccountShared.schema.json",
     "AgentDock.schema.json",
     "AgentHost.schema.json",
     "AgentToken.schema.json",

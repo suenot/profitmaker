@@ -61,6 +61,22 @@ describe('local trading through the keychain', () => {
     await expect(accountRequestFor('sso-someone', { account_id: id, exchange: 'binance' }, 'read')).rejects.toMatchObject({ body: { code: 'FORBIDDEN' } });
   });
 
+  it('edits an account from the page only; keychain accounts are not shared', async () => {
+    const id = await addAccount();
+    await expect(runCommand('accounts.update', { account_id: id, label: 'x' }, as('api-token'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN' } });
+    const edited = (await runCommand('accounts.update', { account_id: id, label: 'Desk', read_only: true }, as(PAGE))).value;
+    expect(edited).toMatchObject({ id, label: 'Desk', read_only: true });
+    await expect(runCommand('accounts.update', { account_id: id, api_key: 'only-the-key' }, as(PAGE))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(runCommand('accounts.update', { account_id: id }, as(PAGE))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    for (const [name, input] of [
+      ['accounts.grants', { account_id: id }],
+      ['accounts.share', { account_id: id, email: 'a@example.com', access_level: 'read' }],
+      ['accounts.revoke', { account_id: id, grant_id: 'g1' }],
+    ] as const) {
+      await expect(runCommand(name, input, as(PAGE)), name).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+    }
+  });
+
   it('removes the account and its keys', async () => {
     const id = await addAccount();
     await runCommand('accounts.remove', { account_id: id }, as(PAGE));

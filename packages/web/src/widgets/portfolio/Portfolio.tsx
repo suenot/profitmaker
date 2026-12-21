@@ -4,6 +4,7 @@ import { STALE_PRICE_HINT } from '../../portfolio/prices';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
+import { NoAccounts } from '../NoAccounts';
 import { readPortfolioConfig } from './config';
 import { CoinIcon, Donut, fmtAmount, fmtUsd } from './parts';
 
@@ -66,7 +67,7 @@ export default function PortfolioBody(props: WidgetEnv) {
     >
       <Show
         when={p.accounts().length > 0}
-        fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account to view your portfolio" />}
+        fallback={<NoAccounts system={props.system} text="Add an exchange account to view your portfolio" />}
       >
         <div class="@container flex h-full min-h-0 flex-col text-terminal-text" data-pm-portfolio="" data-pm-differs="portfolio">
           <div class="mb-3 flex items-center justify-between">

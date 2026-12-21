@@ -36,6 +36,7 @@ function mount(Body: typeof ModuleStoreBody, type: string, settings = { builtinO
       target: { baseUrl: () => 'http://localhost:3001', token: () => 'tok' },
       settings,
       modules: { errors: () => ({ arb: 'built with SDK 1 for the React client: rebuild it with @profitmaker/module-sdk 2' }), loaded: () => [], reload: async () => undefined },
+      accounts: { manageable: () => false, open: () => undefined },
     },
   });
   render(() => <Body {...r.env} />);

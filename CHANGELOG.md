@@ -6,6 +6,22 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.61.0] - 2026-12-22
+
+Contract 1.12.0, server 0.22.0, SolidJS client 1.8.0, MCP 2.10.1 (#319).
+
+### Added
+- **Manage exchange accounts in the SolidJS client.** With a MarketMaker sign-in, the key button in the header opens Exchange accounts: add an account, rename it, make it read only, replace its keys, share it by email for reading or trading, stop sharing, and remove it. Until now this needed the React client. The panel of a local install can now rename an account and replace its keys too.
+- A read-only key pair for an account, which lets the people you share it with read balances and orders without your trading keys.
+- Widgets that need an exchange account and find none have an "Add an account" button.
+- Commands `accounts.update`, `accounts.grants`, `accounts.share` and `accounts.revoke`; `accounts.create` and `accounts.remove` work for MarketMaker accounts too. All need trade access, so agents do not get them. `ExchangeAccount` carries `key_suffix`, `has_read_key` and `created_ts_us`.
+
+### Changed
+- Switches that are off are easier to see.
+
+### Fixed
+- **Accounts shared with you for trading show their balances and orders** when the owner has added no read-only keys. Reading them was refused, although you could trade on them.
+
 ## [3.60.1] - 2026-12-22
 
 SolidJS client 1.7.1 (#318).

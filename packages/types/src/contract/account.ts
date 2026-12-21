@@ -13,6 +13,9 @@ export const exchangeAccountSchema = z
     access_level: z.enum(['read', 'trade']).nullable().describe("The caller's access through a share; null when not reported."),
     shared: z.boolean().describe('Another user shared the account with the caller.'),
     source: z.string().optional().describe('Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).'),
+    key_suffix: z.string().max(8).optional().describe('Last characters of the API key, to tell keys apart; own accounts only, absent when not reported (1.12.0).'),
+    has_read_key: z.boolean().optional().describe('A separate read-only key is kept for the people the account is shared with (1.12.0).'),
+    created_ts_us: tsUsSchema.optional().describe('When the account was added (1.12.0).'),
   })
   .meta({ id: 'ExchangeAccount', description: 'An exchange account the caller can use: metadata only, never key material.' });
 export type ExchangeAccount = z.infer<typeof exchangeAccountSchema>;
@@ -21,6 +24,16 @@ export const exchangeAccountsSchema = z
   .object({ accounts: z.array(exchangeAccountSchema) })
   .meta({ id: 'ExchangeAccounts', description: "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install." });
 export type ExchangeAccounts = z.infer<typeof exchangeAccountsSchema>;
+
+export const accountGrantSchema = z
+  .object({
+    id: z.string().min(1),
+    email: z.string().nullable().describe('Who has the access; null when not reported.'),
+    access_level: z.enum(['read', 'trade']),
+    created_ts_us: tsUsSchema.optional(),
+  })
+  .meta({ id: 'AccountGrant', description: "Another user's access to an exchange account of the caller (1.12.0)." });
+export type AccountGrant = z.infer<typeof accountGrantSchema>;
 const nullableNumber = z.number().nullable();
 
 export const balanceSchema = z

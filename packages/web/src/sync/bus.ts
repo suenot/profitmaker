@@ -745,8 +745,8 @@ export function createBus(deps: BusDeps) {
       setAccounts(r.accounts);
       setAccountsOwner(owner);
     },
-    /** Puts an account the server just added into the list at once. */
-    upsertAccount: (a: ExchangeAccount) => setAccounts((list) => [...list.filter((x) => x.id !== a.id), a]),
+    /** Puts an account the server just added or changed into the list at once; a changed one keeps its place. */
+    upsertAccount: (a: ExchangeAccount) => setAccounts((list) => (list.some((x) => x.id === a.id) ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a])),
     /** Takes an account the server just removed off the list at once. */
     dropAccount: (id: string) => setAccounts((list) => list.filter((x) => x.id !== id)),
     /** Active conditional orders the server keeps (take profit, stop loss, trailing stop, stop entries). */

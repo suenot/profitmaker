@@ -61,6 +61,8 @@ export interface SystemEnv {
   modules: { errors: () => Readonly<Record<string, string>>; loaded: () => readonly string[]; reload: () => Promise<void> };
   /** The user's server-side settings the Module Store edits. */
   settings: { builtinOff: () => readonly string[]; modulesOff: () => readonly string[]; set: (key: string, value: unknown) => void };
+  /** The exchange accounts panel: whether this user can manage accounts here, and the way to it. */
+  accounts: { manageable: () => boolean; open: () => void };
 }
 
 export interface WidgetEnvDeps {

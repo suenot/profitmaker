@@ -27,8 +27,8 @@ export function TabNavigation(props: {
   ssoEnabled?: () => boolean;
   onOpenNotifications: () => void;
   onOpenAppearance: () => void;
-  /** A local install with an OS keychain: its exchange accounts are managed here. */
-  keychain?: () => boolean;
+  /** Whether the user can manage exchange accounts here: a local install with an OS keychain, or a MarketMaker identity (an expired one too: the panel asks to sign in again). */
+  accounts?: () => boolean;
   onOpenAccounts?: () => void;
 }) {
   const [editing, setEditing] = createSignal<string | null>(null);
@@ -200,7 +200,7 @@ export function TabNavigation(props: {
               </span>
             </Show>
           </button>
-          <Show when={props.keychain?.()}>
+          <Show when={props.accounts?.()}>
             <button type="button" class="rounded-full p-2 transition-colors hover:bg-terminal-accent/50" title="Exchange accounts" aria-label="Exchange accounts" data-pm-open-accounts="" onClick={() => props.onOpenAccounts?.()}>
               <Icon icon={KeyRound} size={18} class="text-terminal-muted" />
             </button>

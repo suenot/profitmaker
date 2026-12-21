@@ -1,10 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
-import { ArrowDownUp, ArrowRightLeft, LoaderCircle, User, Wallet } from 'lucide';
+import { ArrowDownUp, ArrowRightLeft, LoaderCircle, User } from 'lucide';
 import type { ExchangeAccount, TransferBalances, TransferResult, TransferWallets } from '@profitmaker/types/contract';
 import { fmtQty, plainDecimal } from '../../lib/qty';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
+import { NoAccounts } from '../NoAccounts';
 import { canTrade } from '../tradingdata/data';
 import { amountProblem, assetOptions, defaultPair, parseAmount, pickWallet } from './model';
 
@@ -136,7 +137,7 @@ export default function TransferBody(props: WidgetEnv) {
     <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to move funds" />}>
       <Show
         when={p.accounts().length > 0}
-        fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account to move funds between its wallets" />}
+        fallback={<NoAccounts system={props.system} text="Add an exchange account to move funds between its wallets" />}
       >
         <div class="flex h-full min-h-0 flex-col gap-3 text-sm text-terminal-text" data-pm-transfer="" data-pm-differs="transfer">
           <AccountSelect accounts={p.accounts()} value={accountId()} onChange={(id) => props.setConfig({ accountId: id })} />

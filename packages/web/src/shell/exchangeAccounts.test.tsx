@@ -1,88 +1,415 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
-import type { ExchangeAccount } from '@profitmaker/types/contract';
+import type { AccountGrant, ExchangeAccount } from '@profitmaker/types/contract';
 import ExchangeAccounts from './ExchangeAccounts';
+import type { AccountSession } from './ExchangeAccounts';
 
 afterEach(cleanup);
-const tick = () => new Promise((r) => setTimeout(r, 0));
+const tick = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  flush();
+};
+const KEYCHAIN = { id: 'keychain', label: 'This computer', writable: true };
+const HOSTED = { id: 'auth', label: 'MarketMaker account', writable: true, shareable: true };
 
-function setup(initial: ExchangeAccount[] = []) {
-  const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>(initial);
+const cloud = (over: Partial<ExchangeAccount> = {}): ExchangeAccount => ({
+  id: 'c1',
+  exchange: 'bybit',
+  label: 'Main',
+  read_only: false,
+  access_level: 'trade',
+  shared: false,
+  key_suffix: 'x4Kq',
+  has_read_key: false,
+  created_ts_us: 1_765_000_000_000_000 as ExchangeAccount['created_ts_us'],
+  ...over,
+});
+
+interface Options {
+  accounts?: ExchangeAccount[];
+  sources?: unknown[];
+  session?: AccountSession['state'];
+  identity?: string | null;
+  owner?: string | null;
+  grants?: AccountGrant[];
+  answers?: Record<string, (input: Record<string, unknown>) => unknown>;
+}
+
+/** The panel over a bus that answers as the server does; the list changes only through the bus. */
+function setup(o: Options = {}) {
+  const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>(o.accounts ?? []);
+  const [identity, setIdentity] = createSignal<string | null>(o.identity === undefined ? 'page' : o.identity);
+  const [owner, setOwner] = createSignal<string | null>(o.owner === undefined ? identity() : o.owner);
+  const [session, setSession] = createSignal<AccountSession | undefined>(o.session && { state: o.session, signIn: vi.fn() });
+  const [open, setOpen] = createSignal(true);
+  const answers: NonNullable<Options['answers']> = {
+    'accounts.sources': () => ({ sources: o.sources ?? [KEYCHAIN] }),
+    'accounts.create': (i) => ({ id: i.source === 'keychain' ? 'keychain:n1' : 'n1', exchange: i.exchange, label: i.label ?? null, read_only: i.read_only === true, access_level: null, shared: false, ...(i.source === 'keychain' ? { source: 'keychain' } : { key_suffix: 'n3w1' }) }),
+    'accounts.update': (i) => {
+      const { created_ts_us: _date, key_suffix: _suffix, ...a } = accounts().find((x) => x.id === i.account_id)!;
+      return {
+        ...a,
+        ...(i.label === undefined ? {} : { label: i.label || null }),
+        ...(i.read_only === undefined ? {} : { read_only: i.read_only }),
+        ...(i.read_key ? { has_read_key: true } : {}),
+        ...(i.api_key ? { key_suffix: String(i.api_key).slice(-4) } : {}),
+      };
+    },
+    'accounts.remove': (i) => ({ account_id: i.account_id }),
+    'accounts.grants': (i) => ({ account_id: i.account_id, grants: o.grants ?? [] }),
+    'accounts.share': (i) => ({ account_id: i.account_id, grant: { id: 'g-new', email: i.email, access_level: i.access_level } }),
+    'accounts.revoke': (i) => ({ account_id: i.account_id }),
+    ...o.answers,
+  };
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
-    // The server's answers only: the list changes through upsertAccount and dropAccount, as on the page.
-    if (name === 'accounts.create') {
-      return { id: 'keychain:n1', exchange: input.exchange as string, label: (input.label as string) ?? null, read_only: input.read_only === true, access_level: null, shared: false, source: 'keychain' } satisfies ExchangeAccount;
-    }
-    if (name === 'accounts.remove') return { account_id: input.account_id };
-    throw new Error(name);
+    const answer = answers[name];
+    if (!answer) throw new Error(name);
+    return answer(input);
   });
   const bus = {
     accounts,
+    accountsOwner: owner,
     query,
     reloadAccounts: vi.fn(async () => undefined),
-    upsertAccount: (a: ExchangeAccount) => setAccounts((l) => [...l.filter((x) => x.id !== a.id), a]),
-    dropAccount: (id: string) => setAccounts((l) => l.filter((x) => x.id !== id)),
+    upsertAccount: vi.fn((a: ExchangeAccount) => setAccounts((l) => (l.some((x) => x.id === a.id) ? l.map((x) => (x.id === a.id ? a : x)) : [...l, a]))),
+    dropAccount: vi.fn((id: string) => setAccounts((l) => l.filter((x) => x.id !== id))),
   };
-  render(() => <ExchangeAccounts open={true} onOpenChange={() => undefined} bus={bus as never} />);
+  const onNewKeys = vi.fn();
+  render(() => <ExchangeAccounts open={open()} onOpenChange={setOpen} bus={bus as never} identity={identity} session={session()} tz="UTC" onNewKeys={onNewKeys} />);
   flush();
-  return { query, bus };
+  /** The commands that change something, without the reads of the panel. */
+  const sent = () => query.mock.calls.filter(([name]) => name !== 'accounts.sources' && name !== 'accounts.grants');
+  return { query, bus, sent, onNewKeys, setAccounts, setIdentity, setOwner, setSession, setOpen, session };
 }
 
 const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const type = (label: string, value: string) => {
+  fireEvent.input(input(label), { target: { value } });
+  flush();
+};
+const press = (el: Element) => {
+  fireEvent.click(el);
+  flush();
+};
+const submit = async (form: string) => {
+  fireEvent.submit(document.querySelector(form)!);
+  await tick();
+  await tick();
+};
+const row = (id: string) => document.querySelector(`[data-pm-exchange-account="${id}"]`);
+const refusal = (code: string, text: string) => () => {
+  throw Object.assign(new Error(text), { code });
+};
+/** An answer the test gives when it wants to. */
+function later<T>() {
+  let give!: (value: T) => void;
+  const promise = new Promise<T>((r) => (give = r));
+  return { promise, give };
+}
 
-describe('Exchange accounts', () => {
+describe('Exchange accounts of a local install', () => {
   it('saves keys to the keychain from the inputs and clears them', async () => {
-    const { query, bus } = setup();
-    fireEvent.input(input('Account name'), { target: { value: 'Main' } });
-    flush();
+    const { sent, bus } = setup();
+    await tick();
+    type('Account name', 'Main');
     input('API key').value = 'k-123';
     input('Secret').value = 's-456';
-    fireEvent.submit(document.querySelector('[data-pm-add-account]')!);
-    await tick();
-    flush();
-    expect(query).toHaveBeenCalledWith('accounts.create', { source: 'keychain', exchange: 'binance', label: 'Main', api_key: 'k-123', secret: 's-456', read_only: false });
+    await submit('[data-pm-add-account]');
+    expect(sent()).toEqual([['accounts.create', { source: 'keychain', exchange: 'binance', label: 'Main', api_key: 'k-123', secret: 's-456', read_only: false }]]);
+    expect(row('keychain:n1')!.textContent).toContain('Main');
+    expect(bus.reloadAccounts).toHaveBeenCalledTimes(2);
+    // The form is gone with the first account; opened again, it has no keys in it.
+    press(document.querySelector('[data-pm-add-account-open]')!);
     expect(input('API key').value).toBe('');
     expect(input('Secret').value).toBe('');
-    expect(bus.reloadAccounts).toHaveBeenCalled();
-    expect(document.querySelector('[data-pm-exchange-account="keychain:n1"]')!.textContent).toContain('Main');
   });
 
   it('keeps a saved account in the list when only the refresh fails, and says so apart', async () => {
     const { bus } = setup();
+    await tick();
     bus.reloadAccounts.mockRejectedValueOnce(new Error('offline'));
     input('API key').value = 'k-1';
     input('Secret').value = 's-1';
-    fireEvent.submit(document.querySelector('[data-pm-add-account]')!);
-    await tick();
-    await tick();
-    flush();
-    expect(document.querySelector('[data-pm-exchange-account="keychain:n1"]')).toBeTruthy();
+    await submit('[data-pm-add-account]');
+    expect(row('keychain:n1')).toBeTruthy();
     expect(screen.getByText('The list could not be refreshed: offline')).toBeTruthy();
   });
 
-  it('asks for both keys before sending anything', async () => {
-    const { query } = setup();
-    input('API key').value = 'k-only';
-    fireEvent.submit(document.querySelector('[data-pm-add-account]')!);
+  it('asks for both keys, and for the passphrase where the exchange has one, before sending anything', async () => {
+    const { sent } = setup();
     await tick();
-    flush();
-    expect(query).not.toHaveBeenCalled();
-    expect(screen.getByText('An API key and a secret are needed.')).toBeTruthy();
+    input('API key').value = 'k-only';
+    await submit('[data-pm-add-account]');
+    expect(screen.getByRole('alert').textContent).toBe('An API key and a secret are needed.');
+    type('Exchange', 'okx');
+    input('Secret').value = 's';
+    await submit('[data-pm-add-account]');
+    expect(screen.getByRole('alert').textContent).toBe('Enter the passphrase of this key, or switch it off.');
+    expect(sent()).toEqual([]);
+    input('Passphrase').value = 'p';
+    await submit('[data-pm-add-account]');
+    expect(sent()[0]![1]).toMatchObject({ exchange: 'okx', api_key: 'k-only', secret: 's', password: 'p' });
   });
 
-  it('removes a keychain account after a second click; a MarketMaker account has no remove', async () => {
-    const { query } = setup([
-      { id: 'keychain:a', exchange: 'bybit', label: 'Bybit', read_only: false, access_level: null, shared: false, source: 'keychain' },
-      { id: 'c1', exchange: 'okx', label: 'Cloud', read_only: true, access_level: null, shared: false },
-    ]);
-    expect(screen.queryByLabelText('Remove Cloud')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Remove Bybit'));
-    flush();
-    fireEvent.click(screen.getByText('Remove'));
+  it('keeps the typed keys after a refusal, so they can be sent again', async () => {
+    setup({ answers: { 'accounts.create': refusal('CONFLICT', 'You already have an account with this name on this exchange. Give it another name.') } });
     await tick();
+    input('API key').value = 'k-1';
+    input('Secret').value = 's-1';
+    await submit('[data-pm-add-account]');
+    expect(screen.getByRole('alert').textContent).toContain('Give it another name.');
+    expect(input('Secret').value).toBe('s-1');
+  });
+
+  it('removes a keychain account after a second click; a MarketMaker account has no buttons there', async () => {
+    const { sent } = setup({ accounts: [cloud({ id: 'keychain:a', label: 'Bybit', source: 'keychain' }), cloud({ id: 'c1', label: 'Cloud' })] });
+    await tick();
+    for (const what of ['Remove', 'Edit', 'Share']) expect(screen.queryByLabelText(`${what} Cloud`)).toBeNull();
+    // The keychain is one computer's: nothing to share.
+    expect(screen.queryByLabelText('Share Bybit')).toBeNull();
+    press(screen.getByLabelText('Remove Bybit'));
+    expect(sent()).toEqual([]);
+    press(screen.getByText('Remove'));
+    await tick();
+    expect(sent()).toEqual([['accounts.remove', { account_id: 'keychain:a' }]]);
+    expect(row('keychain:a')).toBeNull();
+    expect(row('c1')).toBeTruthy();
+  });
+});
+
+describe('Exchange accounts of a MarketMaker sign-in', () => {
+  const hosted = (o: Options = {}) => setup({ sources: [HOSTED], session: 'in', identity: 'sso:s1', ...o });
+
+  it('adds an account to the MarketMaker account', async () => {
+    const { sent } = hosted();
+    await tick();
+    input('API key').value = 'k-1';
+    input('Secret').value = 's-1';
+    press(screen.getByLabelText('Read only'));
+    press(screen.getByText('Add account'));
+    await submit('[data-pm-add-account]');
+    expect(sent()).toEqual([['accounts.create', { source: 'auth', exchange: 'binance', api_key: 'k-1', secret: 's-1', read_only: true }]]);
+    expect(row('n1')!.textContent).toContain('read only');
+  });
+
+  it('renames an account and sends only what changed', async () => {
+    const { sent, onNewKeys, bus } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Edit Main'));
+    expect(document.querySelector('[data-pm-edit-account]')!.textContent).toContain('The API key ends in x4Kq.');
+    type('New account name', ' Second ');
+    await submit('[data-pm-edit-account]');
+    expect(sent()).toEqual([['accounts.update', { account_id: 'c1', label: 'Second' }]]);
+    expect(row('c1')!.textContent).toContain('Second');
+    // What the answer leaves out is kept.
+    expect(bus.accounts()[0]!.key_suffix).toBe('x4Kq');
+    expect(onNewKeys).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-pm-edit-account]')).toBeNull();
+  });
+
+  it('closes the edit without a request when nothing changed', async () => {
+    const { sent } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Edit Main'));
+    await submit('[data-pm-edit-account]');
+    expect(sent()).toEqual([]);
+    expect(document.querySelector('[data-pm-edit-account]')).toBeNull();
+  });
+
+  it('replaces the keys, drops the old passphrase and tells the page', async () => {
+    const { sent, onNewKeys } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Edit Main'));
+    press(screen.getByLabelText('Replace the API key'));
+    input('New API key').value = 'new-key-9Zz1';
+    input('New Secret').value = 'new-secret';
+    await submit('[data-pm-edit-account]');
+    expect(sent()).toEqual([['accounts.update', { account_id: 'c1', password: '', api_key: 'new-key-9Zz1', secret: 'new-secret' }]]);
+    expect(onNewKeys).toHaveBeenCalledTimes(1);
+    press(screen.getByLabelText('Edit Main'));
+    expect(document.querySelector('[data-pm-edit-account]')!.textContent).toContain('The API key ends in 9Zz1.');
+  });
+
+  it('keeps a half-typed name when the list arrives again', async () => {
+    const { setAccounts } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Edit Main'));
+    type('New account name', 'Half');
+    setAccounts([cloud({ has_read_key: true })]);
     flush();
-    expect(query).toHaveBeenCalledWith('accounts.remove', { account_id: 'keychain:a' });
-    expect(document.querySelector('[data-pm-exchange-account="keychain:a"]')).toBeNull();
+    expect(input('New account name').value).toBe('Half');
+  });
+
+  it('asks for a read-only key before it shares for reading, and sends the key first', async () => {
+    const { sent, bus } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Share Main'));
+    await tick();
+    expect(screen.getByText('Nobody else has access.')).toBeTruthy();
+    type('Email to share with', 'friend@example.com');
+    await submit('[data-pm-share-account]');
+    expect(screen.getByRole('alert').textContent).toContain('Add a read-only key first');
+    expect(sent()).toEqual([]);
+    input('Read-only API key').value = 'r-key';
+    input('Read-only Secret').value = 'r-secret';
+    await submit('[data-pm-share-account]');
+    expect(sent()).toEqual([
+      ['accounts.update', { account_id: 'c1', read_key: { api_key: 'r-key', secret: 'r-secret' } }],
+      ['accounts.share', { account_id: 'c1', email: 'friend@example.com', access_level: 'read' }],
+    ]);
+    expect(document.querySelector('[data-pm-grant="g-new"]')!.textContent).toContain('can read');
+    expect(bus.accounts()[0]!.has_read_key).toBe(true);
+    // The key is saved: its inputs are gone, and the form stays for the next person.
+    expect(document.querySelector('[data-pm-read-key]')).toBeNull();
+    expect(input('Email to share with').value).toBe('');
+  });
+
+  it('shares for trading without a read-only key', async () => {
+    const { sent } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Share Main'));
+    await tick();
+    press(screen.getByText('Can trade'));
+    expect(document.querySelector('[data-pm-read-key]')).toBeNull();
+    type('Email to share with', 'friend@example.com');
+    await submit('[data-pm-share-account]');
+    expect(sent()).toEqual([['accounts.share', { account_id: 'c1', email: 'friend@example.com', access_level: 'trade' }]]);
+  });
+
+  it('says why a share was refused and keeps the email', async () => {
+    hosted({ accounts: [cloud({ has_read_key: true })], answers: { 'accounts.share': refusal('NOT_FOUND', 'No MarketMaker user signs in with this email.') } });
+    await tick();
+    press(screen.getByLabelText('Share Main'));
+    await tick();
+    type('Email to share with', 'nobody@example.com');
+    await submit('[data-pm-share-account]');
+    expect(screen.getByRole('alert').textContent).toBe('No MarketMaker user signs in with this email.');
+    expect(input('Email to share with').value).toBe('nobody@example.com');
+    // The next thing typed answers the error.
+    type('Email to share with', 'somebody@example.com');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('offers only reading for a read-only account, whatever was granted', async () => {
+    hosted({ accounts: [cloud({ read_only: true, has_read_key: true })], grants: [{ id: 'g1', email: 'a@example.com', access_level: 'trade' }] });
+    await tick();
+    press(screen.getByLabelText('Share Main'));
+    await tick();
+    expect(screen.queryByText('Can trade')).toBeNull();
+    expect(document.querySelector('[data-pm-grant="g1"]')!.textContent).toContain('can read');
+  });
+
+  it('ends the access of a person', async () => {
+    const { sent } = hosted({ accounts: [cloud({ has_read_key: true })], grants: [{ id: 'g1', email: 'a@example.com', access_level: 'read' }] });
+    await tick();
+    press(screen.getByLabelText('Share Main'));
+    await tick();
+    press(screen.getByLabelText('End access for a@example.com'));
+    await tick();
+    expect(sent()).toEqual([['accounts.revoke', { account_id: 'c1', grant_id: 'g1' }]]);
+    expect(document.querySelector('[data-pm-grant]')).toBeNull();
+    expect(screen.getByText('Nobody else has access.')).toBeTruthy();
+  });
+
+  it('warns that removing ends the access of other people too', async () => {
+    const { sent } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Remove Main'));
+    expect(document.querySelector('[data-pm-remove-account]')!.textContent).toContain('People you shared it with lose access too.');
+    press(screen.getByText('Keep'));
+    expect(sent()).toEqual([]);
+    expect(row('c1')).toBeTruthy();
+  });
+
+  it('leaves an account shared by somebody else to its owner', async () => {
+    hosted({ accounts: [cloud({ id: 's1', label: 'Theirs', shared: true, access_level: 'read' })] });
+    await tick();
+    expect(row('s1')!.textContent).toContain('bybit · read only · shared with you');
+    for (const what of ['Remove', 'Edit', 'Share']) expect(screen.queryByLabelText(`${what} Theirs`)).toBeNull();
+  });
+});
+
+describe('Exchange accounts and the sign-in', () => {
+  const hosted = (o: Options = {}) => setup({ sources: [HOSTED], session: 'in', identity: 'sso:s1', ...o });
+
+  it('asks a visitor to sign in and reads nothing', async () => {
+    const { query, bus, session } = hosted({ session: 'out', identity: null });
+    await tick();
+    press(screen.getByText('Sign in'));
+    expect(session()!.signIn).toHaveBeenCalledTimes(1);
+    expect(query).not.toHaveBeenCalled();
+    expect(bus.reloadAccounts).not.toHaveBeenCalled();
+  });
+
+  it('asks to sign in again when the server refuses the session', async () => {
+    hosted({ accounts: [cloud()], answers: { 'accounts.remove': refusal('UNAUTHORIZED', 'Sign in again') } });
+    await tick();
+    press(screen.getByLabelText('Remove Main'));
+    press(screen.getByText('Remove'));
+    await tick();
+    expect(document.querySelector('[data-pm-accounts-sign-in]')!.textContent).toContain('Your sign-in has expired.');
+    expect(row('c1')).toBeNull();
+  });
+
+  it('keeps an open form when the session is only refreshed', async () => {
+    const { setSession } = hosted({ accounts: [cloud()] });
+    await tick();
+    press(screen.getByLabelText('Edit Main'));
+    type('New account name', 'Half');
+    setSession({ state: 'in', signIn: vi.fn() });
+    flush();
+    expect(input('New account name').value).toBe('Half');
+  });
+
+  it('drops an answer that comes after another user signed in', async () => {
+    const answer = later<ExchangeAccount>();
+    const { bus, setIdentity, setOwner, setAccounts } = hosted({ accounts: [cloud()], answers: { 'accounts.update': () => answer.promise } });
+    await tick();
+    press(screen.getByLabelText('Edit Main'));
+    type('New account name', 'Second');
+    await submit('[data-pm-edit-account]');
+    setIdentity('sso:s2');
+    setOwner('sso:s2');
+    setAccounts([]);
+    flush();
+    answer.give(cloud({ label: 'Second' }));
+    await tick();
+    expect(bus.upsertAccount).not.toHaveBeenCalled();
+    expect(bus.accounts()).toEqual([]);
+  });
+
+  it('does not show the accounts of the user before', async () => {
+    hosted({ accounts: [cloud()], owner: 'sso:before' });
+    await tick();
+    expect(row('c1')).toBeNull();
+    expect(screen.getByText('Reading your accounts…')).toBeTruthy();
+  });
+
+  it('reads the sources again after a failure', async () => {
+    let fails = true;
+    hosted({
+      accounts: [cloud()],
+      answers: {
+        'accounts.sources': () => {
+          if (fails) throw new Error('offline');
+          return { sources: [HOSTED] };
+        },
+      },
+    });
+    await tick();
+    expect(screen.getByText(/Accounts cannot be changed now: offline/)).toBeTruthy();
+    expect(screen.queryByLabelText('Edit Main')).toBeNull();
+    fails = false;
+    press(screen.getByText('Try again'));
+    await tick();
+    expect(screen.getByLabelText('Edit Main')).toBeTruthy();
+  });
+
+  it('says when the server keeps no keys', async () => {
+    hosted({ sources: [] });
+    await tick();
+    expect(screen.getByText(/This server has no place to keep exchange keys/)).toBeTruthy();
+    expect(document.querySelector('[data-pm-add-account]')).toBeNull();
   });
 });

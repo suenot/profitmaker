@@ -170,6 +170,7 @@ export function envFor(
       target: { baseUrl: () => 'http://localhost:3001', token: () => undefined },
       settings: { builtinOff: () => [], modulesOff: () => [], set: () => undefined },
       modules: { errors: () => ({}), loaded: () => [], reload: async () => undefined },
+      accounts: { manageable: () => false, open: () => undefined },
     },
   };
   return { env, writes, notices };

@@ -29,7 +29,7 @@ describe('keychain key source', () => {
   it('keeps keys in their own item and lists metadata only', async () => {
     const { source, store } = make();
     const account = await source.create!(owner, { exchange: 'Binance', label: ' main ', apiKey: KEY, secret: SECRET, readOnly: false });
-    expect(account).toEqual({ id: 'keychain:id1', exchange: 'binance', label: 'main', read_only: false, access_level: null, shared: false, source: 'keychain' });
+    expect(account).toEqual({ id: 'keychain:id1', exchange: 'binance', label: 'main', read_only: false, access_level: null, shared: false, source: 'keychain', created_ts_us: 1_000_000_000 });
     expect(JSON.parse(store.items.get('account:id1')!)).toEqual({ apiKey: KEY, secret: SECRET });
     const listed = JSON.stringify(await source.list(owner));
     expect(listed).not.toContain(KEY);
@@ -67,6 +67,55 @@ describe('keychain key source', () => {
     expect(store.items.has('accounts:u1')).toBe(false);
     expect(await source.list(owner)).toEqual([]);
     await expect(source.resolve(owner, 'id1', 'read')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('edits the name, the access and the keys, and trades with the new keys at once', async () => {
+    const { source, store } = make();
+    await source.create!(owner, { exchange: 'okx', label: 'a', apiKey: KEY, secret: SECRET, password: 'pass', readOnly: true });
+    await expect(source.resolve(owner, 'id1', 'trade')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await source.update!(owner, 'id1', { label: ' desk ', readOnly: false })).toMatchObject({ id: 'keychain:id1', label: 'desk', read_only: false });
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: KEY, secret: SECRET, password: 'pass' });
+    // New keys keep the passphrase unless it is changed as well.
+    await source.update!(owner, 'id1', { keys: { apiKey: ' new-key ', secret: ' new-secret ' } });
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: 'new-key', secret: 'new-secret', password: 'pass' });
+    await source.update!(owner, 'id1', { password: '' });
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: 'new-key', secret: 'new-secret' });
+    expect((await source.list(owner)).map((a) => [a.label, a.read_only])).toEqual([['desk', false]]);
+    expect(store.items.get('accounts:u1')).not.toContain('new-secret');
+    await expect(source.update!(owner, 'nope', { label: 'x' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(source.update!({ kind: 'local', userId: 'u2' }, 'id1', { label: 'x' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(source.update!(owner, 'id1', { readKey: null })).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+  });
+
+  it('an edit that fails half way leaves the old keys, and a read that began before it caches nothing', async () => {
+    const store = fakeStore();
+    const { source } = make(store);
+    await source.create!(owner, { exchange: 'binance', label: 'a', apiKey: KEY, secret: SECRET, readOnly: false });
+    const set = vi.spyOn(store, 'set').mockImplementation(async (n, v) => {
+      if (n.startsWith('accounts:')) throw new Error('keychain busy');
+      store.items.set(n, v);
+    });
+    await expect(source.update!(owner, 'id1', { label: 'b', keys: { apiKey: 'new-key', secret: 'new-secret' } })).rejects.toThrow('keychain busy');
+    set.mockRestore();
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: KEY, secret: SECRET });
+    source.clearCache();
+    let release = () => {};
+    const get = vi.spyOn(store, 'get').mockImplementation(async (n) => {
+      const v = store.items.get(n) ?? null;
+      if (n === 'account:id1') await new Promise<void>((r) => (release = r));
+      return v;
+    });
+    const early = source.resolve(owner, 'id1', 'read');
+    await vi.waitFor(() => expect(get).toHaveBeenCalledWith('account:id1'));
+    const releaseEarly = release;
+    const editing = source.update!(owner, 'id1', { keys: { apiKey: 'new-key', secret: 'new-secret' } });
+    await vi.waitFor(() => expect(release).not.toBe(releaseEarly));
+    release();
+    await editing;
+    releaseEarly();
+    expect((await early).apiKey).toBe(KEY);
+    get.mockRestore();
+    expect((await source.resolve(owner, 'id1', 'read')).apiKey).toBe('new-key');
   });
 
   it('refuses bad input and a missing keychain without echoing the keys', async () => {

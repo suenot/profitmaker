@@ -11,6 +11,7 @@ import { Segmented } from '../../ui/controls';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
+import { NoAccounts } from '../NoAccounts';
 import { TABS, readTradingDataConfig, type TradingTab } from './config';
 import { ORDERS_LIMIT, canTrade, createTradingData } from './data';
 
@@ -127,7 +128,7 @@ export default function TradingDataBody(props: WidgetEnv) {
     >
       <Show
         when={p.accounts().length > 0}
-        fallback={<EmptyState icon={ChartColumn} title="No exchange accounts" text="Add an exchange account to view trading data" />}
+        fallback={<NoAccounts system={props.system} icon={ChartColumn} text="Add an exchange account to view trading data" />}
       >
         <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-trading-data="" data-pm-differs="user-trading-data">
           <div class="mb-2 flex items-center gap-2">

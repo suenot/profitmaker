@@ -41,6 +41,14 @@ export function asTsUs(us: number): TsUs {
   return us as TsUs;
 }
 
+/** An RFC 3339 time as microseconds (up to six fraction digits are kept); null when it is not one. */
+export function usFromIso(iso: string): TsUs | null {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/.exec(iso);
+  const ms = m ? Date.parse(`${m[1]}${m[3]}`) : Number.NaN;
+  if (!m || !Number.isFinite(ms) || ms < 0) return null;
+  return asTsUs(ms * US_PER_MS + Number((m[2] ?? '').slice(0, 6).padEnd(6, '0')));
+}
+
 /** Microseconds back to whole milliseconds (rounded down). */
 export function msFromUs(us: TsUs | number): number {
   return Math.floor(us / US_PER_MS);

@@ -50,7 +50,7 @@ Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures
 | `GET /api/v2/market/trades` | `Trades`, oldest first | `since_us`, `limit` |
 | `GET /api/v2/market/candles` | `Candles`, oldest first | `timeframe` (`1m` default), `since_us`, `limit` |
 | `GET /api/v2/market/futures-stats` | `FuturesStats`; 404 when the pair has no derivatives market | |
-| `GET /api/v2/account/list` | `ExchangeAccounts`: the caller's own and shared central accounts, metadata only; empty without an SSO sign-in | |
+| `GET /api/v2/account/list` | `ExchangeAccounts`: the caller's own and shared central accounts, metadata only; empty without an SSO sign-in. Accounts are changed through the `accounts.*` commands (contract 1.12.0) | |
 | `GET /api/v2/account/balances` | `Balances` of one wallet: `wallet` as the exchange names it (`spot`, `funding`, `future`, `swap`...), else the wallet of `market` | `account_id`, `wallet` |
 | `GET /api/v2/account/orders` | `Orders` | `account_id`, `symbol`, `status` (`open` or `all`), `since_us`, `limit` |
 | `GET /api/v2/account/positions` | `Positions` | `account_id`, `symbols` (comma-separated) |
