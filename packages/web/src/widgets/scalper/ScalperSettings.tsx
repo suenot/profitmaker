@@ -3,7 +3,7 @@ import type { WidgetEnv } from '../env';
 import { HotkeysSettings } from '../HotkeysSettings';
 import { useMarketHandle } from '../market';
 import { DataSourceInfo, SelectField, SettingsSection, TextField, ToggleField } from '../parts';
-import { BOTTOM_SECTIONS, CLUSTER_SECONDS, PANES, SCALPER_DEFAULTS, TICKS_PER_CANDLE, defaultLayout, readScalperConfig, type PaneId } from './config';
+import { BOTTOM_SECTIONS, CLUSTER_SECONDS, MAX_PRESETS, PANES, SCALPER_DEFAULTS, TICKS_PER_CANDLE, defaultLayout, readScalperConfig, type PaneId } from './config';
 
 /**
  * Scalper settings: the panes, the bars, the aggregation and the trading
@@ -38,7 +38,7 @@ export default function ScalperSettings(props: WidgetEnv) {
           <SelectField
             label="Cluster candle"
             value={cfg().clusterSeconds}
-            options={CLUSTER_SECONDS.map((s) => ({ value: s, label: s < 60 ? `${s} s` : '1 min' }))}
+            options={CLUSTER_SECONDS.map((s) => ({ value: s, label: s < 60 ? `${s} s` : `${s / 60} min` }))}
             onChange={(v) => props.setConfig({ clusterSeconds: v })}
           />
           <SelectField
@@ -48,6 +48,18 @@ export default function ScalperSettings(props: WidgetEnv) {
             onChange={(v) => props.setConfig({ ticksPerCandle: v })}
           />
         </div>
+        <ToggleField label="Compact volumes" hint="2.2K and 25.1K in the book and the clusters; your own orders keep every digit" checked={cfg().compactSizes} onChange={(v) => props.setConfig({ compactSizes: v })} />
+        <TextField
+          label="Size presets"
+          value={cfg().presets.join(', ')}
+          placeholder="e.g. 0.001, 0.01, 0.1"
+          hint={`Up to ${MAX_PRESETS} order sizes, one click away in the toolbar`}
+          inputMode="decimal"
+          onCommit={(raw) => {
+            const list = raw.split(/[\s,;]+/).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+            props.setConfig({ presets: Array.from(new Set(list)).slice(0, MAX_PRESETS) });
+          }}
+        />
         <TextField
           label="Tape: hide prints under this size"
           value={cfg().volumeFilter ? String(cfg().volumeFilter) : ''}

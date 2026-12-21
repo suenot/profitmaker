@@ -80,6 +80,52 @@ export function clusterCandles(prints: readonly Trade[], frameUs: number, step: 
   return { candles: out.reverse(), maxCell };
 }
 
+/** A candle's totals: volume, delta (taker buys minus taker sells) and its biggest cell (the point of control). */
+export interface ClusterSummary {
+  volume: number;
+  delta: number;
+  /** Row of the biggest cell; null for an empty candle. */
+  poc: number | null;
+  /** Volume of that cell. */
+  max: number;
+}
+
+export function clusterSummary(c: ClusterCandle): ClusterSummary {
+  let volume = 0;
+  let delta = 0;
+  let poc: number | null = null;
+  let max = 0;
+  for (const [k, cell] of c.cells) {
+    const total = cell.buy + cell.sell;
+    volume += total;
+    delta += cell.buy - cell.sell;
+    if (total > max) {
+      max = total;
+      poc = k;
+    }
+  }
+  return { volume, delta, poc, max };
+}
+
+/**
+ * A number in three or four characters, for dense rows: 142K, 25.1K, 1.7M,
+ * 426.9, 31.1, 0.0082. The sign stays.
+ */
+export function formatShort(v: number): string {
+  if (!Number.isFinite(v)) return '—';
+  const a = Math.abs(v);
+  if (a === 0) return '0';
+  const unit = (div: number, suffix: string) => {
+    const x = v / div;
+    return `${Math.abs(x) >= 100 ? x.toFixed(0) : Number(x.toFixed(1))}${suffix}`;
+  };
+  if (a >= 1e9) return unit(1e9, 'B');
+  if (a >= 1e6) return unit(1e6, 'M');
+  if (a >= 1e3) return unit(1e3, 'K');
+  if (a >= 1) return String(Number(v.toFixed(1)));
+  return String(Number(v.toPrecision(2)));
+}
+
 // ---- tick candles --------------------------------------------------------------
 
 export interface TickCandle {
