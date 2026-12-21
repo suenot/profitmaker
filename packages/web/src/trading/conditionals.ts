@@ -53,6 +53,31 @@ export function conditionalLabel(o: ConditionalOrder, price: (p: number) => stri
   return `${head}, ${trail} behind ${o.peak_price !== null ? price(o.peak_price) : 'the best price'}`;
 }
 
+/**
+ * The best price each trailing stop has seen, as a widget observes it. The
+ * server keeps its own and tells the page only when an order changes, so a
+ * widget remembers the best last price it saw: a retracement does not pull
+ * the level back. Call it with the active orders and the last price; it
+ * returns the orders with that best price and forgets orders that are gone.
+ */
+export function createTrailingPeaks() {
+  const seen = new Map<string, number>();
+  return (list: readonly ConditionalOrder[], last: number | null): ConditionalOrder[] => {
+    const live = new Set<string>();
+    const out = list.map((o) => {
+      if (o.kind !== 'trailing_stop') return o;
+      live.add(o.id);
+      const known = [seen.get(o.id), o.peak_price ?? undefined, last !== null && last > 0 ? last : undefined].filter((v): v is number => v !== undefined);
+      if (!known.length) return o;
+      const peak = o.side === 'sell' ? Math.max(...known) : Math.min(...known);
+      seen.set(o.id, peak);
+      return peak === o.peak_price ? o : { ...o, peak_price: peak };
+    });
+    for (const id of seen.keys()) if (!live.has(id)) seen.delete(id);
+    return out;
+  };
+}
+
 /** The active orders of one account and instrument. */
 export function conditionalsOf(list: readonly ConditionalOrder[], t: TradeTarget | null): ConditionalOrder[] {
   if (!t) return [];
@@ -60,15 +85,17 @@ export function conditionalsOf(list: readonly ConditionalOrder[], t: TradeTarget
 }
 
 /**
- * Stops watching each order; nothing is sent to the exchange. The bus drops
- * an order from its list when the server's change arrives.
+ * Stops watching each order; nothing is sent to the exchange. The canceled
+ * order the server answers goes into the bus list at once: over HTTP (the
+ * stream not ready) no change event reaches this page.
  */
-export async function cancelConditionals(bus: Pick<Bus, 'query'>, ids: readonly string[]): Promise<{ canceled: number; failed: string[] }> {
+export async function cancelConditionals(bus: Pick<Bus, 'query'> & Partial<Pick<Bus, 'applyConditional'>>, ids: readonly string[]): Promise<{ canceled: number; failed: string[] }> {
   const failed: string[] = [];
   let canceled = 0;
   for (const id of ids) {
     try {
-      await bus.query('conditional.cancel', { id });
+      const value = await bus.query('conditional.cancel', { id });
+      bus.applyConditional?.(value);
       canceled++;
     } catch (err) {
       failed.push(err instanceof Error ? err.message : String(err));

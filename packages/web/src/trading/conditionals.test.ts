@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConditionalOrder } from '@profitmaker/types/contract';
-import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf } from './conditionals';
+import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf, createTrailingPeaks } from './conditionals';
 
 const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
   id: 'c1', account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.5, kind: 'stop_loss', when: 'below',
@@ -28,6 +28,18 @@ describe('conditional orders as the widgets show them', () => {
     expect(conditionalLevel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2 }))).toBeNull();
   });
 
+  it('keeps the best price a widget saw, so a retracement does not pull a trailing level back', () => {
+    const peaks = createTrailingPeaks();
+    const ts = cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 100 });
+    expect(peaks([ts], 110)[0]!.peak_price).toBe(110);
+    const back = peaks([ts], 108)[0]!;
+    expect(back.peak_price).toBe(110);
+    expect(conditionalLevel(back, 108)).toBeCloseTo(107.8);
+    // A fixed order passes through; a gone order is forgotten.
+    expect(peaks([cond()], 120)[0]).toEqual(cond());
+    expect(peaks([ts], 90)[0]!.peak_price).toBe(100);
+  });
+
   it('labels an order', () => {
     expect(conditionalLabel(cond(), String, String)).toBe('Stop loss: sell 0.5 at ≤ 96.4');
     expect(conditionalLabel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 104 }), String, String)).toBe('Trailing stop: sell 0.5, 2% behind 104');
@@ -44,7 +56,10 @@ describe('conditional orders as the widgets show them', () => {
       if (i.id === 'c2') throw new Error('not found');
       return cond({ id: i.id, status: 'canceled' });
     });
-    expect(await cancelConditionals({ query } as never, ['c1', 'c2'])).toEqual({ canceled: 1, failed: ['not found'] });
+    const applyConditional = vi.fn();
+    expect(await cancelConditionals({ query, applyConditional } as never, ['c1', 'c2'])).toEqual({ canceled: 1, failed: ['not found'] });
     expect(query).toHaveBeenCalledWith('conditional.cancel', { id: 'c1' });
+    // The answer goes into the list at once: over HTTP no change event follows.
+    expect(applyConditional).toHaveBeenCalledWith(cond({ id: 'c1', status: 'canceled' }));
   });
 });

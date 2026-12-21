@@ -4,7 +4,7 @@ import { Crosshair, LocateFixed, Lock, MoveVertical } from 'lucide';
 import type { Market, Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
 import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
-import { conditionalLabel, conditionalsOf } from '../../trading/conditionals';
+import { conditionalLabel, conditionalsOf, createTrailingPeaks } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
@@ -62,6 +62,8 @@ export default function DomLadder(props: WidgetEnv) {
   });
   // Conditional orders the server keeps for this account and instrument.
   const conds = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
+  // Trailing stops keep the best price this widget saw (see createTrailingPeaks).
+  const peaks = createTrailingPeaks();
   const position = createMemo((): Position | null => {
     const t = target();
     return t ? ((positionsH()?.positions()?.positions ?? []).find((p) => p.symbol === t.symbol && p.contracts > 0) ?? null) : null;
@@ -100,7 +102,11 @@ export default function DomLadder(props: WidgetEnv) {
     const s = step();
     const c = center();
     if (!b || !s || c === null) return null;
-    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds(), trades: recent(), step: s, center: c, count: rowCount() });
+    const tape = recent();
+    let last: number | null = null;
+    let lastTs = -Infinity;
+    for (const t of tape) if (t.ts_us >= lastTs) [last, lastTs] = [t.price, t.ts_us];
+    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: peaks(conds(), last), trades: tape, step: s, center: c, count: rowCount() });
   });
 
   // Sizes in a column share their decimals, so they line up: enough for the

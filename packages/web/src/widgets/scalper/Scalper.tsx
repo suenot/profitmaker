@@ -5,7 +5,7 @@ import type { Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
 import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
 import { formatClock } from '../../lib/time';
-import { conditionalLabel, conditionalsOf } from '../../trading/conditionals';
+import { conditionalLabel, conditionalsOf, createTrailingPeaks } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
@@ -87,6 +87,8 @@ export default function Scalper(props: WidgetEnv) {
   });
   // Conditional orders the server keeps for this account and instrument.
   const conds = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
+  // Trailing stops keep the best price this widget saw (see createTrailingPeaks).
+  const peaks = createTrailingPeaks();
   const positions = createMemo((): Position[] => {
     const t = target();
     return t ? (positionsH()?.positions()?.positions ?? []).filter((p) => p.symbol === t.symbol && p.contracts > 0) : [];
@@ -205,7 +207,7 @@ export default function Scalper(props: WidgetEnv) {
     const b = book();
     const v = view();
     if (!b || !v || !shown('book')) return null;
-    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds(), last: conds().some((o) => o.kind === 'trailing_stop') ? (lastPrint()?.price ?? null) : null, trades: [], step: v.step, center: v.center, count: Math.ceil(paneHeight() / v.rowHeight) + 3 });
+    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds().some((o) => o.kind === 'trailing_stop') ? peaks(conds(), lastPrint()?.price ?? null) : conds(), trades: [], step: v.step, center: v.center, count: Math.ceil(paneHeight() / v.rowHeight) + 3 });
   });
   // Sizes share their decimals, as on the DOM Ladder.
   const sizeDigits = createMemo(() => {

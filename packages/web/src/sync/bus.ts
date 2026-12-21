@@ -739,6 +739,11 @@ export function createBus(deps: BusDeps) {
       return () => conditionalListeners.delete(fn);
     },
     reloadConditionals: loadConditionals,
+    /** Puts an order the server answered with into the list (a cancel over HTTP, where no change event follows). */
+    applyConditional: (o: ConditionalOrder) => {
+      duringLoad?.push(o);
+      setConditionals((list) => upsertConditional(list, o));
+    },
     /** Orders an agent proposed, waiting for the owner's Confirm or Reject. */
     proposals,
     dismissProposal: (id: string) => {

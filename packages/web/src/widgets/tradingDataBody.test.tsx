@@ -111,6 +111,7 @@ describe('User Trading Data body', () => {
       cond(),
       cond({ id: 'c2', account_id: 'acc-9c1d', exchange: 'bybit', kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 90000, created_ts_us: 1 }),
       cond({ id: 'c3', account_id: 'acc-other' }),
+      cond({ id: 'c4', kind: 'take_profit', when: 'above', trigger_price: 1.00001, created_ts_us: -1 }),
     ];
     setup({ query, config: { activeTab: 'orders' }, conditionals: list });
     await settle();
@@ -120,8 +121,10 @@ describe('User Trading Data body', () => {
     expect(row('c1')!.textContent).toContain('WATCHING');
     expect(row('c2')!.textContent).toContain('2% trail');
     expect(row('c3')).toBeNull();
+    // A price keeps every digit the server holds.
+    expect(row('c4')!.textContent).toContain('≥ 1.00001');
     // Newest first; the read share cannot cancel.
-    expect([...document.querySelectorAll('[data-pm-conditional-row]')].map((e) => e.getAttribute('data-pm-conditional-row'))).toEqual(['c2', 'c1']);
+    expect([...document.querySelectorAll('[data-pm-conditional-row]')].map((e) => e.getAttribute('data-pm-conditional-row'))).toEqual(['c2', 'c1', 'c4']);
     expect(screen.queryByLabelText('Cancel conditional order c2')).toBeNull();
     fireEvent.click(screen.getByLabelText('Cancel conditional order c1'));
     await settle();

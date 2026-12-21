@@ -12,7 +12,7 @@ import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
-import { KIND_LABEL, conditionalLabel, conditionalsOf } from '../../trading/conditionals';
+import { KIND_LABEL, cancelConditionals, conditionalLabel, conditionalsOf } from '../../trading/conditionals';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
 
 /** Statuses with which the exchange answers an order it did not take. */
@@ -432,11 +432,8 @@ export default function OrderForm(props: WidgetEnv) {
   // Conditional orders the server keeps for this account and instrument.
   const mine = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
   async function cancelConditional(id: string) {
-    try {
-      await props.bus.query('conditional.cancel', { id });
-    } catch (err) {
-      setOutcome({ ok: false, title: 'Not canceled', detail: message(err) });
-    }
+    const r = await cancelConditionals(props.bus, [id]);
+    if (r.failed.length) setOutcome({ ok: false, title: 'Not canceled', detail: r.failed[0]! });
   }
 
   // ---- view ------------------------------------------------------------------

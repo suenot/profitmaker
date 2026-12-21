@@ -11,6 +11,7 @@ import { Segmented } from '../../ui/controls';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
+import { decimalsOf, formatGrouped } from '../format';
 import { TABS, readTradingDataConfig, type TradingTab } from './config';
 import { ORDERS_LIMIT, canTrade, createTradingData } from './data';
 
@@ -344,13 +345,19 @@ interface CondRowData {
   item: ConditionalOrder;
 }
 
+/** A price the server keeps as given: every digit it has (up to eight), grouped. */
+const exactPrice = (p: number) => {
+  const d = Math.min(8, decimalsOf(p));
+  return formatGrouped(p, d, d);
+};
+
 /** Where an order fires: "≤ 97", or for a trailing stop its trail. */
 const condPrice = (o: ConditionalOrder) =>
   o.kind === 'trailing_stop'
-    ? `${o.trail_percent !== null ? `${o.trail_percent}%` : fmtQty(o.trail_amount ?? 0)} trail`
+    ? `${o.trail_percent !== null ? `${o.trail_percent}%` : exactPrice(o.trail_amount ?? 0)} trail`
     : o.trigger_price === null
       ? '—'
-      : `${o.when === 'above' ? '≥' : '≤'} ${fmtQty(o.trigger_price)}`;
+      : `${o.when === 'above' ? '≥' : '≤'} ${exactPrice(o.trigger_price)}`;
 
 /** A conditional order the server keeps: the exchange sees it only when it fires. */
 function CondRow(props: { row: CondRowData; tz: string; busy: boolean; onCancel: () => void }) {
@@ -368,7 +375,7 @@ function CondRow(props: { row: CondRowData; tz: string; busy: boolean; onCancel:
         <span class={['rounded px-2 py-0.5 font-medium', sideClass(o().side === 'buy')]}>{o().side.toUpperCase()}</span>
       </div>
       <Cell i={3} n={8}>{fmtQty(o().amount)}</Cell>
-      <Cell i={4} n={8} sub={o().kind === 'trailing_stop' && o().peak_price !== null ? `best ${fmtQty(o().peak_price!)}` : undefined}>
+      <Cell i={4} n={8} sub={o().kind === 'trailing_stop' && o().peak_price !== null ? `best ${exactPrice(o().peak_price!)}` : undefined}>
         {condPrice(o())}
       </Cell>
       <Cell i={5} n={8}>—</Cell>

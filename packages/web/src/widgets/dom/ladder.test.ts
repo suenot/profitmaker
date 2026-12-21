@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookLevel, ConditionalOrder, Order, Trade } from '@profitmaker/types/contract';
-import { PrintWindow, askIndex, autoMultiplier, bidIndex, buildLadder, midIndex, priceAt, stepMultiplier } from './ladder';
+import { PrintWindow, askIndex, autoMultiplier, bidIndex, buildLadder, levelIndex, midIndex, priceAt, stepMultiplier } from './ladder';
 import { readDomConfig } from './config';
 
 const order = (o: Partial<Order>) => ({ id: 'o', side: 'buy', status: 'open', price: 100, amount: 1, filled: 0, remaining: null, ...o }) as Order;
@@ -80,6 +80,13 @@ describe('DOM ladder model', () => {
   it('reads its config with defaults for bad values', () => {
     expect(readDomConfig({ quantity: -1, stepMultiplier: 3, rowHeight: 50 })).toEqual({ quantity: 0.001, stepMultiplier: null, rowHeight: 20 });
     expect(readDomConfig({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 })).toEqual({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 });
+  });
+
+  it('rounds a conditional level by its direction, snapping only float noise', () => {
+    expect(levelIndex(100000.00001, 1, true)).toBe(100001);
+    expect(levelIndex(100000.00001, 1, false)).toBe(100000);
+    expect(levelIndex(100.3, 0.1, true)).toBe(1003);
+    expect(levelIndex(100.3, 0.1, false)).toBe(1003);
   });
 
   it('puts conditional orders on the row they fire at, on the side of the order they place', () => {

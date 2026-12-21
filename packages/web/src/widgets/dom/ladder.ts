@@ -30,6 +30,18 @@ export const askIndex = (price: number, step: number) => {
   const r = price / step;
   return near(r) ?? Math.ceil(r);
 };
+/**
+ * The row of a conditional order's level: the first row the price must reach
+ * for it to fire, up for one that fires at or above, down for at or below.
+ * Only float noise of a few ulps snaps to a row: a trigger such as
+ * 100000.00001 is a real price, not noise, and keeps its direction.
+ */
+export const levelIndex = (level: number, step: number, above: boolean) => {
+  const r = level / step;
+  const n = Math.round(r);
+  if (Math.abs(r - n) <= 16 * Number.EPSILON * Math.max(1, Math.abs(r))) return n;
+  return above ? Math.ceil(r) : Math.floor(r);
+};
 export const priceAt = (index: number, step: number) => Number((index * step).toFixed(stepDecimals(step)));
 
 /**
@@ -202,8 +214,7 @@ export function buildLadder(input: {
     if (o.status !== 'active') continue;
     const level = conditionalLevel(o, lastPrice);
     if (level === null || !(level > 0)) continue;
-    const above = o.kind === 'trailing_stop' ? o.side === 'buy' : o.when === 'above';
-    const k = above ? askIndex(level, step) : bidIndex(level, step);
+    const k = levelIndex(level, step, o.kind === 'trailing_stop' ? o.side === 'buy' : o.when === 'above');
     const cell = cond[o.side].get(k) ?? { size: 0, tag: '', orders: [] };
     cell.orders.push(o);
     const sizes = condSizes.get(cell) ?? new Map<string, number>();
