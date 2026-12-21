@@ -194,8 +194,9 @@ terminal, and an agent places nothing: it proposes orders (`orders.propose`)
 that the owner confirms in the page. `accounts.create` and `accounts.remove`
 need trade access, so they are never MCP tools.
 
-**Agent sessions (3.60.0).** The agent host of a local install runs the owner's
-Claude Code or Codex beside the terminal. It writes
+**Agent sessions (3.60.0).** The agent host of a local install
+([profitmaker-agent](https://github.com/suenot/profitmaker-agent)) runs the
+owner's Claude Code or Codex beside the terminal. It writes
 `PROFITMAKER_HOME/agent/host.json` (mode 600) with its loopback address and a
 random key of that run, and removes it when it stops. The server ignores the
 file when it belongs to another user, is readable by others or names another
@@ -220,12 +221,14 @@ host than 127.0.0.1.
 the machine; the page token keeps other users and the API token from trading.
 A program running as the owner (an agent with a shell included) can read
 `state/env` and so the page token. An agent token limits what a session does
-through the server; it does not fence a shell. Run agents in the agent host,
-which also keeps their shell and file tools away from the state directory, not
-in the owner's shell, when that matters. The API token is
-still served to any local process: it reads and writes the terminal layout and
-can propose orders, which only the owner's page confirms. Use exchange keys
-without withdrawal rights.
+through the server; it does not fence a shell. When that matters, run agents in
+the agent host, not in the owner's shell. On macOS a Seatbelt profile closes the
+state, configuration and data in `PROFITMAKER_HOME` to every process of a
+session. Linux has no such profile yet, and on both systems the profile says
+nothing about the owner's other files. The API token is still served to any
+local process: it reads and writes the terminal layout and can propose orders,
+which only the owner's page confirms. Use exchange keys without withdrawal
+rights.
 
 ### Legacy browser-side encryption (being phased out)
 

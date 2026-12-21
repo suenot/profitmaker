@@ -31,10 +31,24 @@ To update after a release: `git pull`, then run `bash deploy/local/install.sh` a
   - `state/env` holds the generated secrets (600);
   - `config/`, `data/` and `logs/server.log`;
   - `app/` is a pinned copy of the committed checkout (`git archive HEAD`) with its dependencies and the built web client, so editing the checkout never changes the running service;
-  - `agent/work` and `agent/sessions` are for the agent host.
+  - `agent/` belongs to the agent host: its copy in `agent/app`, and `agent/work` and `agent/sessions` for the agent's files.
 - **Commands** (`bun ~/.profitmaker/app/packages/cli/src/bin.ts …`, or `profitmaker …` when the CLI is installed):
   - `setup` creates the home and secrets and is safe to run again;
   - `doctor` checks the install;
   - `up` and `down` start and stop the launchd agent. `down` keeps your data.
+
+## Your own AI agent next to it
+
+[profitmaker-agent](https://github.com/suenot/profitmaker-agent) runs your Claude Code or Codex beside the terminal, on http://127.0.0.1:8772. Install the terminal first, then:
+
+```bash
+git clone https://github.com/suenot/profitmaker-agent.git
+cd profitmaker-agent
+bash deploy/local/install.sh
+```
+
+Or install both at once from [terminal-workspace](https://github.com/suenot/terminal-workspace).
+
+## Linux
 
 On Linux the installer skips launchd: start `deploy/local/run-server.sh` with your own service manager.

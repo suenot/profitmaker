@@ -53,6 +53,16 @@ The tools are the same as over stdio: one per catalog command, none that
 trades or touches exchange keys. An agent proposes orders (`orders_propose`)
 and the owner confirms them in the terminal.
 
+### Or let the terminal run the agent (local install)
+
+On a [local install](../deploy/local/README.md) the
+[agent host](https://github.com/suenot/profitmaker-agent) starts your own Claude
+Code or Codex next to the terminal and connects it for you: no `.mcp.json`, no
+token to paste. Each session gets its own token, which you limit to reading or
+let change the terminal and propose orders. It never trades. The column in the
+page that shows the session is being built
+([#310](https://github.com/suenot/profitmaker/issues/310)).
+
 ## 3. Ask for a layout
 
 Plain words are enough:
@@ -83,8 +93,8 @@ widest spread on bybit right now?"
 The agent can also write code. Point it at
 [Write your first module](guide-first-module.md) and ask for a widget, for
 example "a widget that shows funding rate for the group's pair". It scaffolds a
-module, writes the backend route and the React widget, builds it, and you load
-it with `PROFITMAKER_DEV_MODULES`.
+module, writes the backend route and the widget, builds it, and you load it
+with `PROFITMAKER_DEV_MODULES`.
 
 ## Without MCP
 
