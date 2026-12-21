@@ -97,6 +97,14 @@
       "reason": "Deals (parity fixes 84 to 87): the empty widget offers Import from accounts and Add Deal where React has Sync Trades and Add Deal, and shows the summary cards and the table only once there are deals; with deals the table lists pairs, fills, the P&L after fees per quote currency (realized for an open deal), the open date and the duration, where React lists stored totals (Stocks, Coins, Pairs, Credited, Debited, Total). The body is painted over in both images; the window frame and title bar are compared."
     },
     {
+      "id": "leverages",
+      "reason": "Leverages (parity fix 88): the SolidJS widget names the account by its name with a labelled select, the market type as Perpetual or Dated futures, and the leverage groups as a line of counts (React draws them as a donut and puts 5.5x in 50x+); a bulk write asks for a confirmation and reports set, unchanged and failed pairs. Bounds and settings come from account.leverageMarkets and account.leverages (contract 1.6.0). The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "transfer",
+      "reason": "Transfer (parity fixes 89 and 90): the From and To wallets sit side by side with the swap between them, the asset select carries the source wallet's free amount, the confirmation and the outcome are inline; the React widget stacks the wallets and prints the available amount with all its digits (10,006.80916418 USDT). Data through account.transferWallets, account.transferBalances and account.transfer (contract 1.6.0). The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
       "id": "balance-footer",
       "reason": "The bottom-left corner (3.37.0): the balance footer with the SolidJS total (see the portfolio region) and today's change from its own snapshot history, followed by the client and server version label; the React corner shows the doubled total and no version. The corner is painted over in both images."
     }

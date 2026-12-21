@@ -52,6 +52,8 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
   custom: PORTFOLIO,
   transactionHistory: { Body: lazy(() => import('./transactions/TransactionHistory')) },
   deals: { Body: lazy(() => import('./deals/Deals')) },
+  transfer: { Body: lazy(() => import('./transfer/Transfer')) },
+  leverages: { Body: lazy(() => import('./leverages/Leverages')) },
   userBalances: {
     Body: lazy(() => import('./userbalances/UserBalances')),
     Settings: lazy(() => import('./userbalances/UserBalancesSettings')),
