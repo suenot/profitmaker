@@ -1,7 +1,7 @@
 {
   "name": "profitmaker",
   "private": true,
-  "version": "3.49.0",
+  "version": "3.50.0",
   "engines": {
     "node": "24.x"
   },
@@ -11,8 +11,10 @@
     "modules/*"
   ],
   "scripts": {
-    "dev": "bun --filter '@profitmaker/client' dev",
-    "build": "bun --filter '@profitmaker/client' build",
+    "dev": "bun --filter '@profitmaker/web' dev",
+    "build": "bun --filter '@profitmaker/web' build",
+    "dev:react": "bun --filter '@profitmaker/client' dev",
+    "build:react": "bun --filter '@profitmaker/client' build",
     "server": "bun --filter '@profitmaker/server' start",
     "server:dev": "bun --filter '@profitmaker/server' dev",
     "test": "bun run --filter '*' test",

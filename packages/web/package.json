@@ -1,9 +1,9 @@
 {
   "name": "@profitmaker/web",
   "private": true,
-  "version": "0.25.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Profitmaker terminal on SolidJS 2 (replaces packages/client after the cutover).",
+  "description": "Profitmaker terminal on SolidJS 2: serves terminal.marketmaker.cc since 3.50.0.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

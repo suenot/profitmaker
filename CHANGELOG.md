@@ -6,6 +6,18 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.50.0] - 2026-12-21
+
+SolidJS client 1.0.0. terminal.marketmaker.cc now serves the SolidJS client (#286, Phase 6 of #196).
+
+### Changed
+- Vercel builds `packages/web` and serves `packages/web/dist`. The root `bun dev` and `bun run build` now run the SolidJS client.
+- Before the switch, the SolidJS client had every widget ported, matched the React reference in all 9 E2E scenarios and was not slower in gestures (#278). The React settings carry over (#274). The production API allows CORS for terminal.marketmaker.cc and answers the v2 stream.
+- README: the stack, the structure and the scripts describe the SolidJS client.
+
+### Deprecated
+- The React client (`packages/client`, `bun dev:react`, `bun run build:react`) stays for one release as a rollback, then goes in 4.0.0 with the v1 routes and the React API of the SDK. To roll back, revert `vercel.json`.
+
 ## [3.49.0] - 2026-12-21
 
 Server 0.14.0, module SDK 2.1.0. This release closes #280.

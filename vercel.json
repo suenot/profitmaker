@@ -1,7 +1,7 @@
 {
   "installCommand": "bun install",
-  "buildCommand": "bun run build",
-  "outputDirectory": "packages/client/dist",
+  "buildCommand": "bun --filter '@profitmaker/web' build",
+  "outputDirectory": "packages/web/dist",
   "rewrites": [
     {
       "source": "/(.*)",

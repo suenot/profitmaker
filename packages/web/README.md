@@ -1,8 +1,10 @@
 # @profitmaker/web
 
-The Profitmaker terminal on SolidJS 2. It replaces `packages/client` (React)
-after the cutover; until then both live in the monorepo. The port is tracked
-in #196 and planned in `docs/port-solid/`.
+The Profitmaker terminal on SolidJS 2. Since 3.50.0 it is what
+terminal.marketmaker.cc serves (Vercel builds it, `vercel.json`). The React
+client (`packages/client`) stays one release for rollback and goes in 4.0. The
+port was tracked in #196; its records are in `docs/port-solid/` (parity
+table, performance, stack).
 
 ```sh
 bun run dev        # http://localhost:5173, talks to the server at VITE_SERVER_URL or localhost:3001
