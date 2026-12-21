@@ -10,15 +10,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 function setup(initial: ExchangeAccount[] = []) {
   const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>(initial);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+    // The server's answers only: the list changes through upsertAccount and dropAccount, as on the page.
     if (name === 'accounts.create') {
-      const a: ExchangeAccount = { id: 'keychain:n1', exchange: input.exchange as string, label: (input.label as string) ?? null, read_only: input.read_only === true, access_level: null, shared: false, source: 'keychain' };
-      setAccounts((l) => [...l, a]);
-      return a;
+      return { id: 'keychain:n1', exchange: input.exchange as string, label: (input.label as string) ?? null, read_only: input.read_only === true, access_level: null, shared: false, source: 'keychain' } satisfies ExchangeAccount;
     }
-    if (name === 'accounts.remove') {
-      setAccounts((l) => l.filter((a) => a.id !== input.account_id));
-      return { account_id: input.account_id };
-    }
+    if (name === 'accounts.remove') return { account_id: input.account_id };
     throw new Error(name);
   });
   const bus = {

@@ -36,6 +36,18 @@ describe('adoptLocalConfig', () => {
     expect(localPageToken()).toBeUndefined();
   });
 
+  it('drops a saved page token even when /local-config is gone, keeps it when the server is unreachable', async () => {
+    setLocalPageToken('d'.repeat(64));
+    const html = vi.fn(async (url: string) => (url === '/local-config' ? new Response('<html>', { headers: { 'content-type': 'text/html' } }) : json({ error: 'Invalid token' }, 403)));
+    await adoptLocalConfig(at('localhost'), html as never, () => undefined);
+    expect(localPageToken()).toBeUndefined();
+    setLocalPageToken('e'.repeat(64));
+    await adoptLocalConfig(at('localhost'), (async () => {
+      throw new TypeError('offline');
+    }) as never, () => undefined);
+    expect(localPageToken()).toBe('e'.repeat(64));
+  });
+
   it('does nothing on a public origin, a 404 or a page that is not JSON', async () => {
     const f = vi.fn(async () => json({ token: 'x' }));
     expect(await adoptLocalConfig(at('terminal.marketmaker.cc', `#page_token=${'c'.repeat(64)}`), f as never)).toBe(false);

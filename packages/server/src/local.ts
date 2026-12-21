@@ -17,10 +17,13 @@
 
 let pageToken: string | null = null;
 
-/** The page token of a local server: PROFITMAKER_PAGE_TOKEN (32 characters at least). Null without one, and outside local mode: then nothing trades locally. */
+/** A page token's form: URL-safe, 32 to 256 characters (setup writes 64 hex digits). The CLI and the page check the same. */
+export const PAGE_TOKEN_FORM = /^[A-Za-z0-9_-]{32,256}$/;
+
+/** The page token of a local server: PROFITMAKER_PAGE_TOKEN. Null without a valid one, and outside local mode: then nothing trades locally. */
 export function initPageToken(env: Record<string, string | undefined> = process.env, local = true): string | null {
   const given = env.PROFITMAKER_PAGE_TOKEN?.trim();
-  return (pageToken = local && given && given.length >= 32 ? given : null);
+  return (pageToken = local && given && PAGE_TOKEN_FORM.test(given) ? given : null);
 }
 
 /** Whether this local server has a page token, so its page can trade. */

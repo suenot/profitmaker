@@ -180,7 +180,8 @@ export function openLink(opts: { home?: string } = {}): { file: string; url: str
   const home = homeOf(opts.home);
   const env = readEnvFile(join(home, 'state', 'env'));
   const token = env.PROFITMAKER_PAGE_TOKEN;
-  if (!token || !/^[0-9a-f]{32,128}$/.test(token)) return null;
+  // The server's form of a page token (local.ts PAGE_TOKEN_FORM): URL-safe, so it goes into the link as is.
+  if (!token || !/^[A-Za-z0-9_-]{32,256}$/.test(token)) return null;
   const port = Number(env.PORT) || DEFAULT_PORT;
   const url = `http://127.0.0.1:${port}/`;
   const file = join(home, 'state', `open-${secret(8)}.html`);

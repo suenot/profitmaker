@@ -28,12 +28,23 @@ window.addEventListener('storage', (e) => {
 });
 const sso = createSso(sessions);
 
-// A local install's page token first: it is the owner at this terminal (it trades; an SSO session there would not reach the keychain).
-const token = () => localPageToken() ?? sessions.token() ?? apiToken();
+// A local install's page token first, but only toward its own server (this loopback origin): it is the owner at this terminal.
+// Pointed at another server, the page sends that server's credentials, never the page token.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const atOwnServer = () => {
+  if (!LOOPBACK_HOSTS.has(location.hostname)) return false;
+  try {
+    return new URL(app.stores.connection.serverUrl() || location.origin, location.origin).origin === location.origin;
+  } catch {
+    return false;
+  }
+};
+const pageToken = () => (atOwnServer() ? localPageToken() : undefined);
+const token = () => pageToken() ?? sessions.token() ?? apiToken();
 /** The local identity that holds a token: "page" (a local install's page token), "sso:<session id>", "token" (the API token) or null. */
 const identityOf = (tok: string | undefined): string | null => {
   if (!tok) return null;
-  if (tok === localPageToken()) return 'page';
+  if (tok === pageToken()) return 'page';
   const s = sessions.state().sessions.find((x) => x.token === tok);
   if (s) return `sso:${s.id}`;
   return tok === apiToken() ? 'token' : null;

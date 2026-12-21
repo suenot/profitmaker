@@ -27,11 +27,15 @@ export default function ExchangeAccounts(props: { open: boolean; onOpenChange: (
   const [error, setError] = createSignal<string | null>(null);
   // A refresh that failed after a change went through: the change stands, only the list may be behind.
   const [stale, setStale] = createSignal<string | null>(null);
-  const refresh = () =>
-    props.bus.reloadAccounts().then(
-      () => setStale(null),
-      (err: unknown) => setStale(`The list could not be refreshed: ${message(err)}`),
+  // Refreshes can overlap: only the newest one sets or clears the warning.
+  let refreshes = 0;
+  const refresh = () => {
+    const seq = ++refreshes;
+    return props.bus.reloadAccounts().then(
+      () => seq === refreshes && setStale(null),
+      (err: unknown) => seq === refreshes && setStale(`The list could not be refreshed: ${message(err)}`),
     );
+  };
   const [asking, setAsking] = createSignal<string | null>(null);
   let keyInput: HTMLInputElement | undefined;
   let secretInput: HTMLInputElement | undefined;
