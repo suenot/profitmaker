@@ -195,7 +195,9 @@ The API v2 paths resolve keys through a key-source registry
   sent back. The
   server keeps resolved keys in memory for 60 s and writes one audit line per
   keychain read (`keys.resolve`: account id, source, access, no key material).
-  Read-only accounts never trade.
+  Read-only accounts never trade. With `PROFITMAKER_DEMO` on, a local server
+  keeps the keys you enter in its own memory instead and never opens the
+  keychain.
 
 **Who trades in local mode.** Only the page token
 (`PROFITMAKER_PAGE_TOKEN` in `state/env`, mode 600, written by

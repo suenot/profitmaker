@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/mcp",
-  "version": "2.10.1",
+  "version": "2.10.2",
   "description": "MCP server for a Profitmaker terminal: one tool per command of the catalog in @profitmaker/types, run by the server at /api/v2/commands",
   "type": "module",
   "main": "src/index.ts",

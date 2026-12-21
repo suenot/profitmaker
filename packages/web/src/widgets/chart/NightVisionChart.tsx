@@ -149,5 +149,5 @@ export default function NightVisionChart(props: ChartEngineProps) {
     },
   );
 
-  return <div ref={(e) => (host = e)} class="absolute inset-0 h-full w-full" style={{ 'min-height': '300px' }} data-pm-chart-engine="nightvision" data-pm-differs="chart-canvas" />;
+  return <div ref={(e) => (host = e)} class="absolute inset-0 h-full w-full" data-pm-chart-engine="nightvision" data-pm-differs="chart-canvas" />;
 }

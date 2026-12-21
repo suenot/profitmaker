@@ -344,6 +344,8 @@ html.light[data-grain='on'] body::after {
 @media (min-width: 768px) {
   html[data-pm-docked] [data-pm-workspace] { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 }
+/* A maximized widget leaves the column free. */
+[data-pm-state='maximized'] { max-width: calc(100vw - var(--pm-dock, 0px)); }
 .pm-agent-edge::after {
   content: '';
   position: absolute;

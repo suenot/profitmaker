@@ -57,7 +57,8 @@ export default function Chart(props: WidgetEnv) {
   const loadEarlier = () => void handle()?.loadEarlier().catch((err: unknown) => console.warn('[chart] older candles failed', err));
 
   return (
-    <div class="flex h-full flex-col rounded-lg border border-terminal-border bg-terminal-bg" data-pm-chart="">
+    // No bottom border: the window's own is right under it.
+    <div class="flex h-full flex-col rounded-lg border border-b-0 border-terminal-border bg-terminal-bg" data-pm-chart="">
       <Show when={props.instrument()} fallback={<NoInstrument />}>
         <div class="relative flex-1">
           <div class="absolute right-4 bottom-4 z-10 flex items-center gap-1 rounded-lg border border-terminal-border bg-terminal-bg/90 p-1 shadow-lg backdrop-blur-sm" data-pm-part="timeframe">

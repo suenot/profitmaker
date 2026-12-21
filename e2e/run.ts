@@ -6,6 +6,7 @@
  *   bun run e2e -- serve        start the stack and keep it up, to write scenarios against
  *   bun run e2e -- setup        create e2e/.venv with Camoucat, the Camoufox browser (needs the internet once)
  *   bun run e2e -- perf         window gestures on both clients, side by side (e2e/out/perf.json)
+ *   bun run e2e -- agent        the agent column of a local install, with a stand-in for the agent host
  *
  * Flags: --client react|web (the client under test: the React client, the
  * default, or the SolidJS client; both are compared with the same reference,
@@ -24,11 +25,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { E2E_ACCOUNTS, startAuthStub } from './lib/authStub';
+import { startAgentHost } from './lib/agentHost';
 import { startBlockingProxy } from './lib/blockingProxy';
 import { buildClient, type Client } from './lib/build';
 import { startPostgres } from './lib/postgres';
 import { baseEnv, reapNaming, run, stopOnAbort } from './lib/proc';
-import { DEMO_NOW, startServer } from './lib/server';
+import { DEMO_NOW, startLocalServer, startServer } from './lib/server';
 
 const E2E_DIR = import.meta.dir;
 const REPO = resolve(E2E_DIR, '..');
@@ -37,7 +39,7 @@ const OUT_DIR = join(E2E_DIR, 'out');
 const VENV_PYTHON = join(E2E_DIR, '.venv/bin/python');
 
 interface Args {
-  command: 'run' | 'serve' | 'setup' | 'perf';
+  command: 'run' | 'serve' | 'setup' | 'perf' | 'agent';
   update: boolean;
   keep: boolean;
   only: string | null;
@@ -51,7 +53,7 @@ function parseArgs(argv: string[]): Args {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') continue; // `bun run e2e -- <args>` can pass the separator through
-    if (arg === 'run' || arg === 'serve' || arg === 'setup' || arg === 'perf') args.command = arg;
+    if (arg === 'run' || arg === 'serve' || arg === 'setup' || arg === 'perf' || arg === 'agent') args.command = arg;
     else if (arg === '--update') args.update = true;
     else if (arg === '--keep') args.keep = true;
     else if (arg === '--sqlite') args.sqlite = true;
@@ -214,10 +216,58 @@ async function perf(opts: {
   console.log('e2e perf: the SolidJS client is not slower than the React client (e2e/out/perf.json)');
 }
 
+/**
+ * The agent column (#310) as a local install has it: the SolidJS client, a
+ * server in local mode with a page token and a paper account, and a stand-in
+ * for the agent host. Nothing is compared with the reference, which has no
+ * such column: the scenario checks what it does and leaves screenshots.
+ */
+async function agent(opts: { python: string; root: string; proxyPort: number; cleanup: Array<() => unknown>; stop: AbortSignal }) {
+  const { root, stop } = opts;
+  const home = join(root, 'home');
+  mkdirSync(home, { mode: 0o700 });
+  // 64 characters: browser/run.py takes a run of 40 or more for a secret and leaves it out of the report.
+  const pageToken = randomToken() + randomToken();
+  const staticDir = await buildClient({ repo: REPO, root, client: 'web', signal: stop });
+  const server = await startLocalServer({ repo: REPO, root, home, pageToken, apiToken: randomToken(), staticDir, proxyPort: opts.proxyPort, signal: stop });
+  opts.cleanup.push(() => server.stop());
+  stop.throwIfAborted();
+
+  // Demo keys: the server keeps them in memory and trades on paper.
+  const made = await fetch(`${server.url}/api/v2/commands/accounts.create`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${pageToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ source: 'keychain', exchange: 'binance', label: 'paper', api_key: randomToken(), secret: randomToken(), read_only: false }),
+  });
+  if (!made.ok) throw new Error(`no paper account: the server answered ${made.status} ${await made.text()}`);
+  const host = startAgentHost({ home, serverUrl: server.url });
+  opts.cleanup.push(() => host.stop());
+  console.log(`e2e: local stack up: ${server.url}, agent host ${host.url}`);
+
+  const out = join(OUT_DIR, 'agent');
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  const browserTmp = join(root, 'tmp');
+  mkdirSync(browserTmp);
+  opts.cleanup.push(() => reapNaming(browserTmp));
+  const browser = stopOnAbort(
+    Bun.spawn(
+      [opts.python, '-I', join(E2E_DIR, 'browser/run.py'), '--base', server.url, '--proxy', String(opts.proxyPort), '--out', out, '--demo-now', DEMO_NOW, '--client', 'web', '--only', 'agent'],
+      // In the environment, not in argv, where every user of the machine reads it.
+      { env: { ...pythonEnv(opts.proxyPort, browserTmp), E2E_PAGE_TOKEN: pageToken }, stdout: 'inherit', stderr: 'inherit' },
+    ),
+    stop,
+  );
+  const code = await browser.exited;
+  stop.throwIfAborted();
+  if (code !== 0) throw new Error(`the agent scenario failed (exit ${code}); see ${out}`);
+  console.log(`e2e agent: passed; screenshots in ${join(out, 'agent')}`);
+}
+
 async function main(stop: AbortSignal) {
   const args = parseArgs(Bun.argv.slice(2));
   if (args.command === 'setup') return setup(stop);
-  const python = args.command === 'run' || args.command === 'perf' ? pythonPath() : null;
+  const python = args.command === 'serve' ? null : pythonPath();
 
   const root = mkdtempSync(join(tmpdir(), 'pm-e2e-'));
   // The teardown, run in reverse order by the finally block below and only
@@ -228,6 +278,10 @@ async function main(stop: AbortSignal) {
   try {
     const proxy = startBlockingProxy();
     cleanup.push(() => proxy.stop());
+    if (args.command === 'agent') {
+      await agent({ python: python!, root, proxyPort: proxy.port, cleanup, stop });
+      return;
+    }
     const internalSecret = randomToken();
     const auth = await startAuthStub({ internalSecret });
     cleanup.push(() => auth.stop());

@@ -6,6 +6,25 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.62.0] - 2026-12-22
+
+Contract 1.13.0, server 0.22.1, SolidJS client 1.9.0, MCP 2.10.2 (#310).
+
+### Added
+- **Your agent in a column next to the charts.** On a local install with the [agent host](https://github.com/suenot/profitmaker-agent) running, the robot button in the header or Ctrl+` opens your own Claude Code or Codex at the right edge of the terminal. The session goes on when you close the column or reload the page, and the column keeps its width. The work area makes room for it, and widgets behind it are reached by scrolling.
+- The line under the agent's terminal says what the agent sees: the widget in front, its market, the timeframe and the dates on the chart.
+- Orders the agent proposes wait in the column, above its terminal, until you confirm or reject them.
+- Agent settings in the column: which agents may run, whether a session only reads or also changes the terminal, whether it sees your exchange accounts, and how long its access lasts.
+- `ui.getFocus` (MCP `ui_get_focus`) tells the timeframe and the visible dates of the chart in front.
+
+### Changed
+- A local server in demo mode (`PROFITMAKER_DEMO=1`) keeps the exchange keys you enter in memory and never opens the computer's keychain.
+- Ctrl+` can no longer be set as a trading hotkey: it opens the agent column.
+
+### Fixed
+- **The card of a proposed order shows how it ended.** The exchange's answer was lost when it arrived: a refused order looked as if nothing had happened.
+- The chart fits its window. In a low one, such as the default dashboard's, the time axis was cut off.
+
 ## [3.61.0] - 2026-12-22
 
 Contract 1.12.0, server 0.22.0, SolidJS client 1.8.0, MCP 2.10.1 (#319).

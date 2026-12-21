@@ -1,7 +1,9 @@
 /**
  * The Profitmaker server in demo mode, run from source (bun src/index.ts) with
- * an explicit env: the run's Postgres, the auth stub, the built client as its
- * static dir and a frozen demo clock. Any request it makes to the internet
+ * an explicit env and the built client as its static dir. startServer() runs
+ * it hosted: the run's Postgres, the auth stub and a frozen demo clock.
+ * startLocalServer() runs it as a local install does: its own home dir with a
+ * SQLite file, a page token, no sign-in. Any request it makes to the internet
  * goes to the blocking proxy. --no-env-file keeps the repo's .env files out.
  */
 
@@ -13,17 +15,26 @@ import { BUN, baseEnv, spawnLogged, stopChild } from './proc';
 /** The demo venue's frozen clock; the browser's clock is frozen at the same instant. */
 export const DEMO_NOW = '2026-12-18T12:00:00Z';
 
-export interface ServerOptions {
+interface LaunchOptions {
   repo: string;
   root: string;
-  databaseUrl: string;
-  authUrl: string;
-  internalSecret: string;
   apiToken: string;
   staticDir: string;
   proxyPort: number;
   /** The run's stop signal: the server does not start after it, and a starting one is stopped. */
   signal?: AbortSignal;
+}
+
+export interface ServerOptions extends LaunchOptions {
+  databaseUrl: string;
+  authUrl: string;
+  internalSecret: string;
+}
+
+export interface LocalServerOptions extends LaunchOptions {
+  /** PROFITMAKER_HOME: the data and the agent host's file live there. */
+  home: string;
+  pageToken: string;
 }
 
 export interface RunningServer {
@@ -40,7 +51,20 @@ const tail = (path: string) => {
   }
 };
 
-export async function startServer(opts: ServerOptions): Promise<RunningServer> {
+export const startServer = (opts: ServerOptions): Promise<RunningServer> =>
+  launch(opts, {
+    DATABASE_URL: opts.databaseUrl,
+    PROFITMAKER_DEMO_NOW: DEMO_NOW,
+    AUTH_URL: opts.authUrl,
+    AUTH_INTERNAL_URL: opts.authUrl,
+    AUTH_INTERNAL_SECRET: opts.internalSecret,
+  });
+
+/** The real clock: dock tokens and order proposals expire by it. */
+export const startLocalServer = (opts: LocalServerOptions): Promise<RunningServer> =>
+  launch(opts, { PROFITMAKER_MODE: 'local', PROFITMAKER_HOME: opts.home, PROFITMAKER_PAGE_TOKEN: opts.pageToken });
+
+async function launch(opts: LaunchOptions, modeEnv: Record<string, string>): Promise<RunningServer> {
   const port = freePortPair();
   const url = `http://127.0.0.1:${port}`;
   const modulesDir = join(opts.root, 'modules');
@@ -54,13 +78,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       PORT: String(port),
       // Both ports on loopback only: the auth stub signs in anyone who asks.
       LISTEN_HOST: '127.0.0.1',
-      DATABASE_URL: opts.databaseUrl,
       PROFITMAKER_DEMO: '1',
-      PROFITMAKER_DEMO_NOW: DEMO_NOW,
       API_TOKEN: opts.apiToken,
-      AUTH_URL: opts.authUrl,
-      AUTH_INTERNAL_URL: opts.authUrl,
-      AUTH_INTERNAL_SECRET: opts.internalSecret,
       STATIC_DIR: opts.staticDir,
       MODULES_DIR: modulesDir,
       // The page and Socket.IO (PORT+1) are different origins.
@@ -71,6 +90,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       https_proxy: proxy,
       NO_PROXY: '127.0.0.1,localhost',
       no_proxy: '127.0.0.1,localhost',
+      ...modeEnv,
     },
     label: 'server',
     log,

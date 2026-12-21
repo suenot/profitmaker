@@ -49,6 +49,12 @@ bash deploy/local/install.sh
 
 Or install both at once from [terminal-workspace](https://github.com/suenot/terminal-workspace).
 
+While the agent host runs, the page has a robot button in the header. It, or Ctrl+`, opens the agent in a column at the right edge ([guide](../../docs/guide-ai-agent.md)). Reload the page after the first start of the host. The page needs its page token for this, so open it with `profitmaker open`.
+
+## Try it without keys
+
+`PROFITMAKER_DEMO=1` in the server's environment runs the local terminal on an invented market. Accounts you add then trade on paper, and their keys stay in the server's memory: the keychain is not opened, and a restart forgets them.
+
 ## Linux
 
 On Linux the installer skips launchd: start `deploy/local/run-server.sh` with your own service manager.
