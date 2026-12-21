@@ -17,6 +17,9 @@ const sha256 = (value: string): Buffer => createHash('sha256').update(value, 'ut
 // Precomputed so a comparison costs a single hash of the presented token.
 const API_TOKEN_DIGEST: Buffer | null = API_TOKEN === null ? null : sha256(API_TOKEN);
 
+/** The configured API_TOKEN, for local mode's /local-config only (the page of this server on loopback). */
+export const configuredApiToken = (): string | null => API_TOKEN;
+
 /** True when an API_TOKEN is configured and the static-token path is available. */
 export const isApiTokenEnabled = (): boolean => API_TOKEN_DIGEST !== null;
 
