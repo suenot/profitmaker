@@ -14,6 +14,10 @@ trends and global stats — powered by [ListingAPIs](https://listingapis.com).
 - **Listing Stats** (`listing.stats`) — totals, 24h/7d/30d activity, top quote
   currencies.
 
+## Terminal
+
+From 0.3.0 the widgets are built with module SDK 2 (`@profitmaker/module-sdk/v2`, Solid 2 bundled in) and load in the SolidJS terminal. The manifest asks for `"minTerminalApi": ">=2.0.0"`, so the React client (terminal API 1.0.0) does not load this frontend; use 0.2.x there until the cutover. The backend is unchanged. Alerts go through the widget context: `ctx.notify` toasts and `ctx.reveal` brings a collapsed window back.
+
 ## Per-user billing
 
 Live listings bill the viewing user's own ListingAPIs key, not the operator's:
@@ -70,6 +74,6 @@ curl -X POST http://localhost:3001/api/modules/install \
 
 ```bash
 bun install
-bun run test && bun run typecheck && bun run build
+bun run test && bun run typecheck && bun run build   # dist/frontend/index.js + style.css, dist/backend/index.js
 PROFITMAKER_DEV_MODULES=/abs/path/to/modules/listing bun run server:dev
 ```

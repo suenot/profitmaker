@@ -1,10 +1,5 @@
 import type { LiveConfig, ModuleListing } from '../shared/types';
 
-export interface DashboardStoreShape {
-  dashboards: Array<{ id: string; widgets: Array<{ id: string; isMinimized?: boolean }> }>;
-  toggleWidgetMinimized: (dashboardId: string, widgetId: string) => void;
-}
-
 export function defaultLiveConfig(): Required<LiveConfig> {
   return { exchanges: [], types: [], sound: true, toast: true, autoRestore: true };
 }
@@ -42,8 +37,3 @@ export function playBeep(): void {
   } catch { /* audio unavailable — alerts degrade to toast only */ }
 }
 
-export function restoreIfMinimized(store: DashboardStoreShape, widgetId: string): void {
-  const dash = store.dashboards.find((d) => d.widgets.some((w) => w.id === widgetId));
-  const widget = dash?.widgets.find((w) => w.id === widgetId);
-  if (dash && widget?.isMinimized) store.toggleWidgetMinimized(dash.id, widgetId);
-}

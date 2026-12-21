@@ -1,6 +1,6 @@
 {
   "name": "profitmaker-module-listing",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "ListingAPIs widgets for the Profitmaker terminal: live listing feed (SSE), trends, stats",
   "type": "module",
   "license": "MIT",
@@ -16,7 +16,7 @@
     "build": "bun run build:frontend && bun run build:backend",
     "build:frontend": "vite build",
     "build:backend": "bun build src/backend/index.ts --target=bun --outdir dist/backend",
-    "typecheck": "bun check",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "profitmaker": {
@@ -24,7 +24,7 @@
     "id": "listing",
     "displayName": "ListingAPIs",
     "description": "Live exchange listing feed, trends and stats from ListingAPIs",
-    "minTerminalApi": ">=1.0.0",
+    "minTerminalApi": ">=2.0.0",
     "permissions": [
       "network",
       "storage",
@@ -67,17 +67,15 @@
       ]
     }
   },
-  "peerDependencies": {
-    "react": "^18.0.0"
-  },
   "devDependencies": {
     "@profitmaker/module-sdk": "workspace:*",
+    "@solidjs/compiler": "2.0.4",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@solidjs/web": "2.0.5",
     "@types/react": "^18.3.0",
-    "@types/react-dom": "^18.3.0",
     "elysia": "^1.4.32",
     "jsdom": "^26.1.0",
-    "react": "^18.3.0",
-    "react-dom": "^18.3.0",
+    "solid-js": "2.0.5",
     "typescript": "^5.5.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

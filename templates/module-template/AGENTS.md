@@ -44,7 +44,7 @@ Edit `package.json`:
 - `profitmaker.frontend` / `profitmaker.backend` — drop whichever half you don't
   ship (the manifest requires at least one).
 - If you publish outside this monorepo, change `@profitmaker/module-sdk` from
-  `workspace:*` to a real version (e.g. `^1.0.0`).
+  `workspace:*` to a real version (e.g. `^2.0.0`).
 
 ## 2. Build
 
@@ -110,28 +110,25 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/api/modules/$MODULE_ID/enab
 
 ### Verify the frontend (in the browser)
 
-With the server running (dev-loaded as above) and the terminal client open
-(`bun dev` from `packages/client`). Make sure the client talks to this server:
-configure a `ccxt-server` data provider pointing at the server URL + `API_TOKEN`,
-or serve client and server same-origin.
+Run the server dev-loaded as above, and open the SolidJS terminal
+(`bun run dev` in `packages/web`), connected to that server.
 
-1. **Widget in the menu.** Right-click the workspace → the add-widget menu shows
-   a **Modules** section containing **Example Hello**.
-2. **Renders live data.** Add it, assign a group with an exchange + symbol. The
-   widget shows `exchange · symbol`, the ticker `last` (via `useMarketData`), and
-   `backend heartbeat: <n>` ticking every 10s (the backend job pushing over the
-   module's Socket.IO namespace).
-3. **Settings persist.** Click the widget's gear → edit **Label** → the header
-   value (and `config.label`) update and survive a reload.
-4. **Disable → placeholder.** Add the **Module Store** widget
-   (`system.moduleStore`) → Installed tab → toggle **Example Module** off. The
-   open widget switches to "Widget 'example.hello' is not installed or its module
-   is disabled". Toggle back on → it renders again.
-5. **Hot-reload.** Edit `src/frontend/index.tsx`, `bun run build`, reload the
-   browser — the new bundle is served (dev modules are `Cache-Control: no-cache`).
-Frontend runtime verification depends on the client module loader (task #3) and
-is not yet documented here. Until then, verify the frontend only by build +
-typecheck + that `bundle.js` is served.
+1. **Widget in the menu.** Right-click the workspace. The add menu shows a
+   **Modules** section with **Example Hello**.
+2. **Renders live data.** Add it to a group that has an exchange and a symbol.
+   The widget shows `exchange · symbol`, the ticker `last` (`ctx.market`) and
+   `backend heartbeat: <n>`. The heartbeat is read from `/state` every 10 s.
+3. **Settings persist.** Click the widget's gear and edit **Label**. The title
+   follows it (`ctx.onConfig`), and the label survives a reload.
+4. **Hide or disable.** In the **Module Store** (Installed tab), switch the
+   module off **for me**, or disable it for everyone as an operator. The widget
+   leaves the add menu, and an open one says its module is not loaded. Switch
+   it back on and it renders again.
+5. **Hot-reload.** Edit `src/frontend/index.ts`, run `bun run build` and reload
+   the page. Dev modules are served with `Cache-Control: no-cache`.
+6. **A refusal says why.** A bundle built with SDK 1 (React), or a manifest
+   whose `minTerminalApi` excludes 2.0.0, is not loaded. The Module Store row
+   gives the reason.
 
 ## 4. Publish
 
@@ -143,7 +140,7 @@ npm publish
 Requirements the store enforces on install:
 - the `profitmaker-module` keyword is present,
 - `package.json.profitmaker` validates against the manifest schema,
-- `profitmaker.minTerminalApi` is satisfied by the host's `TERMINAL_API_VERSION`.
+- `profitmaker.minTerminalApi` admits the terminal's widget API (`>=2.0.0` for the SolidJS terminal; the SolidJS terminal loads only such frontends).
 
 ## 5. Install into a terminal
 
@@ -170,8 +167,11 @@ Lifecycle after install:
 
 - **Routes are root-relative.** Define `.get('/hello')`, not
   `.get('/api/modules/<id>/hello')`. The host strips the mount prefix.
-- **One React instance.** Import `react` normally; the vite preset aliases it to
-  the host's instance. Never bundle your own React.
+- **Bundle what you use.** SDK 2 shares no framework with the terminal: plain
+  DOM (this template), Solid 2 (`@profitmaker/module-sdk/solid` and
+  `@solidjs/vite-plugin`) or anything else goes into your bundle.
+- **No orders from modules.** `ctx.command` refuses trade commands; propose,
+  and let the user place orders in the terminal.
 - **Storage is per-module JSON.** `ctx.storage` persists to a single file under
   the server's modules dir; treat it as small key/value state, not a database.
 - **Jobs are auto-cleared on stop/disable.** Still return cleanly from `stop()`.

@@ -1,72 +1,83 @@
-import React from 'react';
-import { getTerminal } from '@profitmaker/module-sdk';
-import type { WidgetProps } from '@profitmaker/module-sdk';
+import { For, Show, createSignal, onCleanup } from 'solid-js';
+import type { WidgetContext } from '@profitmaker/module-sdk/v2';
 import type { StatsData } from '../shared/types';
+import { every } from './config';
 
 const REFRESH_MS = 300_000;
 
-export function StatsWidget(_props: WidgetProps) {
-  const terminal = getTerminal();
-  const [stats, setStats] = React.useState<StatsData | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let alive = true;
-    const load = async () => {
+/** Listing Stats: totals, new listings over 24 hours, 7 and 30 days, and the most common quote currencies. */
+export function Stats(props: { ctx: WidgetContext }) {
+  const ctx = props.ctx;
+  const [stats, setStats] = createSignal<StatsData | null>(null, { ownedWrite: true });
+  const [error, setError] = createSignal<string | null>(null, { ownedWrite: true });
+  let alive = true;
+  onCleanup(() => (alive = false));
+  every(REFRESH_MS, () => {
+    void (async () => {
       try {
-        const res = await terminal.api.fetch('/api/modules/listing/stats');
+        const res = await ctx.fetch('/stats');
         if (!alive) return;
-        if (!res.ok) { setError(res.status === 503 ? 'module not configured' : 'ListingAPIs unavailable'); return; }
+        if (!res.ok) return void setError(res.status === 503 ? 'module not configured' : 'ListingAPIs unavailable');
         setError(null);
         setStats(((await res.json()) as { stats: StatsData | null }).stats);
-      } catch { if (alive) setError('connection error'); }
-    };
-    void load();
-    const t = setInterval(load, REFRESH_MS);
-    return () => { alive = false; clearInterval(t); };
-  }, [terminal]);
-
-  const g = stats?.global_stats;
-  const a = stats?.activity_stats;
-  const quotes = stats?.pair_stats?.most_common_quote_currencies?.slice(0, 6) ?? [];
+      } catch {
+        if (alive) setError('connection error');
+      }
+    })();
+  });
+  const g = () => stats()?.global_stats;
+  const a = () => stats()?.activity_stats;
+  const quotes = () => stats()?.pair_stats?.most_common_quote_currencies?.slice(0, 6) ?? [];
+  const tiles = () =>
+    [
+      ['listings', g()?.total_listings],
+      ['exchanges', g()?.total_exchanges],
+      ['tickers', g()?.total_tickers],
+      ['pairs', g()?.total_pairs],
+    ] as const;
 
   return (
-    <div className="pm-lw-stats">
-      {error && <div className="pm-lw-banner">{error}</div>}
-      <div className="pm-lw-stats__tiles">
-        {[
-          ['listings', g?.total_listings], ['exchanges', g?.total_exchanges],
-          ['tickers', g?.total_tickers], ['pairs', g?.total_pairs],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="pm-lw-tile">
-            <div className="pm-lw-tile__value">{value ?? '—'}</div>
-            <div className="pm-lw-tile__label">{label}</div>
-          </div>
-        ))}
+    <div class="pm-lw-stats">
+      <Show when={error()}>{(e) => <div class="pm-lw-banner">{e()}</div>}</Show>
+      <div class="pm-lw-stats__tiles">
+        <For each={tiles()}>
+          {([label, value]) => (
+            <div class="pm-lw-tile">
+              <div class="pm-lw-tile__value">{value ?? '—'}</div>
+              <div class="pm-lw-tile__label">{label}</div>
+            </div>
+          )}
+        </For>
       </div>
-      <div className="pm-lw-stats__section">New listings</div>
-      <div className="pm-lw-stats__activity">
-        {a && ([['24h', a.last_24_hours], ['7d', a.last_7_days], ['30d', a.last_30_days]] as const).map(([label, p]) => (
-          <div key={label} className="pm-lw-act">
-            <div className="pm-lw-act__label">{label}</div>
-            <div className="pm-lw-act__value">{p.new_listings + p.new_pairs}</div>
-            <div className="pm-lw-act__sub">{p.top_exchange}</div>
-          </div>
-        ))}
+      <div class="pm-lw-stats__section">New listings</div>
+      <div class="pm-lw-stats__activity">
+        <Show when={a()}>
+          {(act) => (
+            <For each={[['24h', act().last_24_hours], ['7d', act().last_7_days], ['30d', act().last_30_days]] as const}>
+              {([label, p]) => (
+                <div class="pm-lw-act">
+                  <div class="pm-lw-act__label">{label}</div>
+                  <div class="pm-lw-act__value">{p.new_listings + p.new_pairs}</div>
+                  <div class="pm-lw-act__sub">{p.top_exchange}</div>
+                </div>
+              )}
+            </For>
+          )}
+        </Show>
       </div>
-      {quotes.length > 0 && (
-        <>
-          <div className="pm-lw-stats__section">Top quote currencies</div>
-          <div className="pm-lw-stats__quotes">
-            {quotes.map((q) => (
-              <span key={q.quote} className="pm-lw-quote">{q.quote} · {q.count}</span>
-            ))}
-          </div>
-        </>
-      )}
-      {stats?.global_stats?.last_updated && (
-        <div className="pm-lw-footer">updated {new Date(stats.global_stats.last_updated).toLocaleString()}</div>
-      )}
+      <Show when={quotes().length > 0}>
+        <div class="pm-lw-stats__section">Top quote currencies</div>
+        <div class="pm-lw-stats__quotes">
+          <For each={quotes()}>
+            {(q) => (
+              <span class="pm-lw-quote">
+                {q.quote} · {q.count}
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={g()?.last_updated}>{(at) => <div class="pm-lw-footer">updated {new Date(at()).toLocaleString()}</div>}</Show>
     </div>
   );
 }
