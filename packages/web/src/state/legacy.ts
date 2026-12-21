@@ -2,6 +2,8 @@ import type { Deal } from '@profitmaker/types';
 import type { DashboardWithWidgets, Group } from '@profitmaker/types/contract';
 import { usFromLegacyTime } from '../lib/time';
 import { legacyOrderFormConfig } from '../widgets/orderform/config';
+import { legacyTradingDataConfig } from '../widgets/tradingdata/config';
+import { legacyUserBalancesConfig } from '../widgets/userbalances/config';
 import { isTzValue } from '../lib/tz';
 import type { DocHost } from '../persist/host';
 import type { Stores } from './stores';
@@ -35,6 +37,8 @@ export const LEGACY_KEYS = {
   notifications: 'notification-store',
   chartIndicators: 'chart-indicators-store',
   orderForm: 'order-form-widget-store',
+  tradingData: 'user-trading-data-widget-store',
+  userBalances: 'user-balances-widget-store',
   tz: 'tz',
   timeUnit: 'profitmaker.timeUnit',
   appearance: 'appearance.v2',
@@ -94,6 +98,14 @@ export function legacyChartIndicators(state: Row | undefined): Map<string, strin
  * zustand map of widget id to { settings }): widget id to a config patch.
  */
 export function legacyOrderForms(state: Row | undefined): Map<string, Row> {
+  return legacyWidgetPatches(state, legacyOrderFormConfig);
+}
+
+/**
+ * A React per-widget settings store (a zustand map of widget id to
+ * { settings }, `widgetSettingsPersistOptions`): widget id to a config patch.
+ */
+export function legacyWidgetPatches(state: Row | undefined, toPatch: (settings: unknown) => object): Map<string, Row> {
   const out = new Map<string, Row>();
   const list = state?.widgets;
   if (!Array.isArray(list)) return out;
@@ -101,7 +113,7 @@ export function legacyOrderForms(state: Row | undefined): Map<string, Row> {
     if (!Array.isArray(pair) || pair.length !== 2) continue;
     const [id, entry] = pair as [unknown, unknown];
     if (typeof id !== 'string' || !isRow(entry)) continue;
-    const patch = legacyOrderFormConfig(entry.settings);
+    const patch = toPatch(entry.settings) as Row;
     if (Object.keys(patch).length > 0) out.set(id, patch);
   }
   return out;
@@ -111,6 +123,8 @@ export function legacyOrderForms(state: Row | undefined): Map<string, Row> {
 export interface LegacyWidgetSettings {
   chartIndicators?: ReadonlyMap<string, string[]>;
   orderForms?: ReadonlyMap<string, Row>;
+  tradingData?: ReadonlyMap<string, Row>;
+  userBalances?: ReadonlyMap<string, Row>;
 }
 
 /** A widget's config with the settings the React client kept for it elsewhere. */
@@ -119,6 +133,8 @@ function legacyConfig(w: Row, extra: LegacyWidgetSettings): unknown {
   const base = isRow(w.config) ? w.config : {};
   if (w.type === 'chart' && extra.chartIndicators?.has(id)) return { ...base, indicators: extra.chartIndicators.get(id) };
   if (w.type === 'orderForm' && extra.orderForms?.has(id)) return { ...base, ...extra.orderForms.get(id) };
+  if (w.type === 'userTradingData' && extra.tradingData?.has(id)) return { ...base, ...extra.tradingData.get(id) };
+  if (w.type === 'userBalances' && extra.userBalances?.has(id)) return { ...base, ...extra.userBalances.get(id) };
   return w.config;
 }
 
@@ -189,9 +205,11 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
     const list = Array.isArray(dash.state.dashboards) ? dash.state.dashboards : [];
     const indicators = legacyChartIndicators(readPersisted(storage, LEGACY_KEYS.chartIndicators)?.state);
     const orderForms = legacyOrderForms(readPersisted(storage, LEGACY_KEYS.orderForm)?.state);
+    const tradingData = legacyWidgetPatches(readPersisted(storage, LEGACY_KEYS.tradingData)?.state, legacyTradingDataConfig);
+    const userBalances = legacyWidgetPatches(readPersisted(storage, LEGACY_KEYS.userBalances)?.state, legacyUserBalancesConfig);
     const dashboards: DashboardWithWidgets[] = [];
     for (const d of list) {
-      const r = legacyDashboard(d, { chartIndicators: indicators, orderForms });
+      const r = legacyDashboard(d, { chartIndicators: indicators, orderForms, tradingData, userBalances });
       report.dropped += r.dropped;
       if (r.dashboard) dashboards.push(r.dashboard);
     }
@@ -199,6 +217,8 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
     report.moved.push(LEGACY_KEYS.dashboards);
     if (indicators.size > 0) report.moved.push(LEGACY_KEYS.chartIndicators);
     if (orderForms.size > 0) report.moved.push(LEGACY_KEYS.orderForm);
+    if (tradingData.size > 0) report.moved.push(LEGACY_KEYS.tradingData);
+    if (userBalances.size > 0) report.moved.push(LEGACY_KEYS.userBalances);
   }
 
   const groups = fresh('groups') ? readPersisted(storage, LEGACY_KEYS.groups) : undefined;

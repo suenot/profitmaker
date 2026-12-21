@@ -1,26 +1,16 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { ChevronRight, LoaderCircle, RefreshCw, User, Wallet } from 'lucide';
 import { STALE_PRICE_HINT } from '../../portfolio/prices';
-import type { AssetRow } from '../../portfolio/holdings';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
 import { readPortfolioConfig } from './config';
-import { sectorPath, slices } from './donut';
+import { CoinIcon, Donut, fmtAmount, fmtUsd } from './parts';
+
+export { fmtAmount, fmtUsd };
 
 /** Balances read longer ago than this are read again when the widget opens. */
 const OPEN_MAX_AGE_MS = 60_000;
-
-/** Amounts as the React widget shows them: more decimals for small amounts. */
-export function fmtAmount(n: number): string {
-  if (!n) return '0';
-  if (n < 0.001) return n.toFixed(8);
-  if (n < 1) return n.toFixed(6);
-  if (n < 1000) return n.toFixed(4);
-  return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
-}
-
-export const fmtUsd = (n: number): string => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const WALLET_LABEL = { spot: 'spot', derivatives: 'derivatives', funding: 'funding' } as const;
 
@@ -234,59 +224,5 @@ function Share(props: { pct: number; color: string; thin?: boolean }) {
         <span class={['w-10 text-right text-terminal-muted', props.thin ? 'text-[10px]' : 'text-xs']}>{props.pct.toFixed(1)}%</span>
       </div>
     </div>
-  );
-}
-
-/** Coins whose logo failed to load in this page: rows are drawn again on each price update, and they do not ask again. */
-const noLogo = new Set<string>();
-
-/** The coin's logo from logos.marketmaker.cc; its first letters when there is none. */
-function CoinIcon(props: { currency: string }) {
-  const [failed, setFailed] = createSignal(noLogo.has(props.currency));
-  return (
-    <Show
-      when={!failed()}
-      fallback={
-        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-terminal-accent/40 text-[10px] font-medium">{props.currency.slice(0, 3)}</span>
-      }
-    >
-      <img
-        src={`https://logos.marketmaker.cc/coin-logos/sm/${props.currency.toLowerCase()}.webp`}
-        alt=""
-        width={24}
-        height={24}
-        loading="lazy"
-        class="h-6 w-6 shrink-0 rounded-full"
-        onError={() => {
-          noLogo.add(props.currency);
-          setFailed(true);
-        }}
-      />
-    </Show>
-  );
-}
-
-/** The allocation: one slice per priced asset, the table below is its legend. */
-function Donut(props: { rows: readonly AssetRow[] }) {
-  const parts = createMemo(() => slices(props.rows, (r) => r.usdValue));
-  return (
-    <Show when={parts().length > 0}>
-      <div class="mb-3 flex h-40 shrink-0 justify-center @lg:mb-0 @lg:self-start" data-pm-portfolio-donut="">
-        <svg viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Allocation by asset">
-          <For each={parts()}>
-            {(s) => (
-              <Show
-                when={parts().length > 1}
-                fallback={<circle cx="80" cy="80" r="57" fill="none" stroke={s.item.color} stroke-width="30"><title>{`${s.item.currency} · ${fmtUsd(s.item.usdValue)} · ${s.item.pct.toFixed(1)}%`}</title></circle>}
-              >
-                <path d={sectorPath(80, 80, 42, 72, s.a0, s.a1)} fill={s.item.color}>
-                  <title>{`${s.item.currency} · ${fmtUsd(s.item.usdValue)} · ${s.item.pct.toFixed(1)}%`}</title>
-                </path>
-              </Show>
-            )}
-          </For>
-        </svg>
-      </div>
-    </Show>
   );
 }
