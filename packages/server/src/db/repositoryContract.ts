@@ -204,7 +204,8 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(sl).toMatchObject({ status: 'active', reduceOnly: true, amount: 0.5, firedAt: null });
       expect(sl.createdAt).toBeInstanceOf(Date);
       expect(await repos.conditional.countActive(user.id)).toBe(2);
-      expect((await repos.conditional.listActive()).map((r) => r.id)).toEqual(expect.arrayContaining([sl.id, tp.id]));
+      const activeIds = (await repos.conditional.listActive()).map((r) => r.id);
+      expect([sl.id, tp.id].every((id) => activeIds.includes(id))).toBe(true);
 
       const claimed = await repos.conditional.claim(tp.id);
       expect(claimed).toMatchObject({ id: tp.id, status: 'triggered' });
