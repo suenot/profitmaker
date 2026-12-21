@@ -86,8 +86,19 @@ export default function NightVisionChart(props: ChartEngineProps) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const next = sizeOf(el);
-        if (next.width !== nv.width) nv.width = next.width;
-        if (next.height !== nv.height) nv.height = next.height;
+        const w = next.width !== nv.width;
+        const h = next.height !== nv.height;
+        if (!w && !h) return;
+        // The public setters each schedule a full update on a timer: a corner drag that changes both
+        // ran two updates a frame, a frame late. Both sizes at once, one update in this frame.
+        const inner = nv as unknown as { comp?: { $set(p: { width: number; height: number }): void }; update?: () => void };
+        if (inner.comp && inner.update) {
+          inner.comp.$set({ width: next.width, height: next.height });
+          inner.update();
+        } else {
+          if (w) nv.width = next.width;
+          if (h) nv.height = next.height;
+        }
       });
     });
     resize.observe(el);

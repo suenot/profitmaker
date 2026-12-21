@@ -6,6 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.47.1] - 2026-12-21
+
+SolidJS client 0.24.1.
+
+### Fixed
+- Resizing a Chart window by a corner drops fewer frames. The chart now updates once per frame instead of twice and a frame late. About a quarter of React's slow frames remain (#278).
+
+### Changed
+- `bun run e2e -- perf` also resizes an Order Book. docs/port-solid/perf.md has the numbers with every widget ported.
+
 ## [3.47.0] - 2026-12-21
 
 SolidJS client 0.24.0.
