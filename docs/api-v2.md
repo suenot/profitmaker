@@ -46,7 +46,7 @@ Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures
 | `GET /api/v2/account/positions` | `Positions` | `account_id`, `symbols` (comma-separated) |
 | `GET /api/v2/account/my-trades` | `MyTrades` | `account_id`, `symbol`, `since_us`, `limit` |
 | `GET /api/v2/account/leverage-markets` | `LeverageMarkets`: the leverage bounds the exchange publishes per derivatives pair (contract 1.6.0) | `account_id`, `market` (`futures` by default), `market_type` (`swap` or `future`) |
-| `GET /api/v2/account/leverages` | `Leverages`: the leverage set for some pairs, or for those of the open positions | `account_id`, `symbols` (comma-separated, up to 50), `refresh` |
+| `GET /api/v2/account/leverages` | `Leverages`: the leverage set for some pairs; with none named, what the provider reports (a batch read, else the open positions' pairs) | `account_id`, `symbols` (comma-separated, up to 50), `refresh` |
 | `GET /api/v2/account/transfer-wallets` | `TransferWallets`: the wallets funds can move between | `account_id` |
 | `GET /api/v2/account/transfer-balances` | `TransferBalances`: free amounts of one transfer wallet | `account_id`, `wallet` |
 | `GET /api/v2/account/ledger` | `Ledger`: balance movements (deposits, withdrawals, transfers, trades, fees, funding), oldest first; empty when the exchange reports none (contract 1.5.0) | `account_id`, `wallet`, `currency`, `since_us`, `limit` |

@@ -508,7 +508,7 @@ export const COMMANDS = {
     name: 'account.leverages',
     title: 'Leverage settings',
     description:
-      'Get the leverage a central exchange account has set for some pairs (or for the pairs of its open positions when none are named). Needs an SSO sign-in.',
+      'Get the leverage a central exchange account has set for some pairs. With no pairs named, what the provider reports for the account: the settings a batch call returns (every listed contract on the demo account), else those of the open positions. Needs an SSO sign-in.',
     input: account.extend({
       market: marketSchema.default('futures'),
       symbols: z.array(symbolSchema).max(50).optional().describe('Up to 50 pairs.'),

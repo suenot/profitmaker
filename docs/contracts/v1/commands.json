@@ -5197,7 +5197,7 @@
     {
       "name": "account.leverages",
       "title": "Leverage settings",
-      "description": "Get the leverage a central exchange account has set for some pairs (or for the pairs of its open positions when none are named). Needs an SSO sign-in.",
+      "description": "Get the leverage a central exchange account has set for some pairs. With no pairs named, what the provider reports for the account: the settings a batch call returns (every listed contract on the demo account), else those of the open positions. Needs an SSO sign-in.",
       "access": "read",
       "target": "server",
       "destructive": false,
