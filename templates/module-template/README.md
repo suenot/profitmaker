@@ -43,7 +43,9 @@ a workspace package:
 When you copy this module **out** of the monorepo to publish it, replace
 `workspace:*` with a real version range, e.g. `"^2.0.0"`. The SDK is only needed
 at build time (`defineModule` and the types). The terminal shares nothing else
-with the bundle, so a framework you use is bundled.
+with the bundle, so a framework you use is bundled. `@types/react` stays a dev
+dependency only because the backend imports the SDK root, whose types still
+include the React API of SDK 1; nothing React goes into the bundle.
 
 ## Build
 

@@ -72,6 +72,7 @@
     "@solidjs/compiler": "2.0.4",
     "@solidjs/vite-plugin": "3.0.1",
     "@solidjs/web": "2.0.5",
+    "@types/react": "^18.3.0",
     "elysia": "^1.4.32",
     "jsdom": "^26.1.0",
     "solid-js": "2.0.5",

@@ -73,9 +73,16 @@ function mountSettings(el: HTMLElement, ctx: WidgetContext) {
   input.placeholder = 'Example';
   input.value = (ctx.config().label as string) ?? '';
   input.addEventListener('change', () => ctx.setConfig({ label: input.value }));
+  // A change from another tab shows here too, unless the user is typing.
+  const offConfig = ctx.onConfig((config) => {
+    if (document.activeElement !== input) input.value = (config.label as string) ?? '';
+  });
   label.append(input);
   el.append(label);
-  return () => el.replaceChildren();
+  return () => {
+    offConfig();
+    el.replaceChildren();
+  };
 }
 
 export default defineModule({
