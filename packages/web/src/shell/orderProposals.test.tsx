@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
+import { createSignal, flush } from 'solid-js';
+import type { ProposalView } from '../sync/bus';
+import { ApiError } from '../server/http';
+import { OrderProposals } from './OrderProposals';
+
+afterEach(cleanup);
+
+const P: ProposalView = {
+  proposal_id: 'p1',
+  status: 'pending',
+  expires_ts_us: (Date.now() + 600_000) * 1000,
+  note: 'Breakout retest on the 1h chart',
+  order: { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.01, price: 88000, time_in_force: 'GTC' },
+};
+
+function fakeBus(query: (name: string, input: unknown) => Promise<unknown>) {
+  const [list, setList] = createSignal<readonly ProposalView[]>([P]);
+  return {
+    bus: {
+      proposals: list,
+      dismissProposal: (id: string) => setList((l) => l.filter((x) => x.proposal_id !== id)),
+      holdProposal: () => undefined,
+      accounts: () => [{ id: 'a1', label: 'Paper Binance' }],
+      query,
+    } as never,
+    list,
+  };
+}
+
+describe('order proposals', () => {
+  it('shows the order with the agent note and places it on Confirm', async () => {
+    const query = vi.fn(async () => ({ proposal_id: 'p1', status: 'placed', order: { id: 'o-9' }, message: null, expires_ts_us: 0 }));
+    const { bus } = fakeBus(query);
+    render(() => <OrderProposals bus={bus} />);
+    const card = document.querySelector('[data-pm-proposal="p1"]')!;
+    expect(card.textContent).toContain('BUY0.01BTC/USDTlimit at 88000 · GTC');
+    expect(card.textContent).toContain('Paper Binance · binance · spot');
+    expect(card.textContent).toContain('Breakout retest on the 1h chart');
+    fireEvent.click(screen.getByText('Confirm and place'));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(query).toHaveBeenCalledWith('orders.confirmProposal', { proposal_id: 'p1' });
+    expect(card.textContent).toContain('Placed: order o-9.');
+  });
+
+  it('rejects, and shows the exchange refusal of a confirmed order', async () => {
+    const query = vi.fn(async (name: string) => (name === 'orders.rejectProposal' ? { status: 'rejected' } : { status: 'failed', message: 'insufficient balance' }));
+    const { bus, list } = fakeBus(query);
+    render(() => <OrderProposals bus={bus} />);
+    fireEvent.click(screen.getByText('Confirm and place'));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(document.body.textContent).toContain('insufficient balance');
+    // Settled as failed: only Close is left.
+    expect(screen.queryByText('Confirm and place')).toBeNull();
+    fireEvent.click(screen.getByText('Close'));
+    await new Promise((r) => setTimeout(r, 5));
+    flush();
+    expect(list()).toEqual([]);
+  });
+
+  it('rejects', async () => {
+    const { bus, list } = fakeBus(vi.fn(async () => ({ status: 'rejected' })));
+    render(() => <OrderProposals bus={bus} />);
+    fireEvent.click(screen.getByText('Reject'));
+    await new Promise((r) => setTimeout(r, 5));
+    flush();
+    expect(list()).toEqual([]);
+  });
+
+  it('says a page without trade access cannot place it', async () => {
+    const query = vi.fn(async () => {
+      throw new ApiError('FORBIDDEN', 'orders.confirmProposal needs trade access', 403, false);
+    });
+    const { bus, list } = fakeBus(query);
+    render(() => <OrderProposals bus={bus} />);
+    fireEvent.click(screen.getByText('Confirm and place'));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(document.body.textContent).toContain('This page cannot trade: placing an order needs a MarketMaker sign-in in the terminal.');
+    expect(list()).toHaveLength(1);
+  });
+
+  it('drops the card when the owner rejects it', async () => {
+    const { bus, list } = fakeBus(vi.fn(async () => ({ status: 'rejected' })));
+    render(() => <OrderProposals bus={bus} />);
+    fireEvent.click(screen.getByText('Reject'));
+    await new Promise((r) => setTimeout(r, 5));
+    flush();
+    expect(list()).toEqual([]);
+  });
+});

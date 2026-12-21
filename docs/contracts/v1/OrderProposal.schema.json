@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OrderProposal.schema.json",
+  "type": "object",
+  "properties": {
+    "proposal_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "placed",
+        "rejected",
+        "pending",
+        "expired",
+        "failed"
+      ],
+      "description": "placed: the owner confirmed and the order went out; rejected: the owner said no; pending: no answer yet (the dialog stays until it expires); expired: nobody answered in time; failed: confirmed, but the exchange refused it (see message)."
+    },
+    "order": {
+      "anyOf": [
+        {
+          "$ref": "Order.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The order the exchange accepted, when placed."
+    },
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "expires_ts_us": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "When the proposal lapses (µs)."
+    }
+  },
+  "required": [
+    "proposal_id",
+    "status",
+    "order",
+    "message",
+    "expires_ts_us"
+  ]
+}

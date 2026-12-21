@@ -26,9 +26,13 @@ describe('tools from the command catalog', () => {
   it('one tool per command with hints from the catalog, trade commands left out', () => {
     const defs = toolDefinitions();
     const tradable = COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade');
-    expect(tradable).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll', 'account.setLeverage', 'account.transfer']);
+    expect(tradable).toEqual(['orders.place', 'orders.cancel', 'orders.cancelAll', 'orders.confirmProposal', 'account.setLeverage', 'account.transfer']);
+    // An agent proposes orders; the owner confirms them in the page.
+    expect(defs.some((d) => d.tool === 'orders_propose')).toBe(true);
+    expect(defs.some((d) => d.tool === 'orders_confirm_proposal')).toBe(false);
     expect(defs).toHaveLength(COMMAND_NAMES.length - tradable.length);
-    expect(defs.some((d) => d.command.startsWith('orders.'))).toBe(false);
+    // Of the order commands only proposing and rejecting a proposal are tools: placing stays with the owner.
+    expect(defs.filter((d) => d.command.startsWith('orders.')).map((d) => d.command)).toEqual(['orders.propose', 'orders.rejectProposal']);
     expect(def('dashboards_delete').annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
     expect(def('market_ticker').annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true, openWorldHint: true });
     expect(def('ui_get_state').description).toContain('Needs an open terminal page.');

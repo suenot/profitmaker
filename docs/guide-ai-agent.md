@@ -49,7 +49,11 @@ you watch the widgets appear. Then:
 
 > Switch the left group to SOL/USDT and set its chart to 5-minute candles.
 
-That is `groups_set_context` and `ui_set_widget_settings`.
+That is `groups_set_context` and `ui_set_widget_settings`. "This chart" means the widget in front: the agent asks `ui_get_focus`.
+
+> Buy 0.01 BTC at 88,000 if you think the breakout holds.
+
+The agent calls `orders_propose` with its reason. The terminal shows the order on a card with Confirm and Reject. Nothing is placed until you press Confirm, and a card nobody answers lapses after 10 minutes.
 
 ## 4. Let it read the market
 
@@ -82,7 +86,7 @@ And as plain HTTP: every command is a REST route, see [Server API](server-api.md
 
 - `ui_*` tools need a browser tab open on the same server and user. Without
   one they return `503 No UI client connected`.
-- An agent cannot place orders through the control channel.
+- An agent cannot place orders itself. It proposes one with `orders_propose`, and you confirm or reject it in the terminal.
 - Some module-widget settings can be read but not fully set.
 
 The full list is in [Known issues](known-issues.md) and

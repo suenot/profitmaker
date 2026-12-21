@@ -1,0 +1,117 @@
+import { For, Show, createSignal, onCleanup } from 'solid-js';
+import { Bot } from 'lucide';
+import type { Bus, ProposalView } from '../sync/bus';
+import { ApiError } from '../server/http';
+import { Icon } from '../ui/Icon';
+
+const message = (err: unknown) => {
+  // No trade grant here (an API token, local mode without exchange keys): say what is missing, not the command name.
+  if (err instanceof ApiError && err.code === 'FORBIDDEN') return 'This page cannot trade: placing an order needs a MarketMaker sign-in in the terminal.';
+  return err instanceof Error ? err.message : String(err);
+};
+
+/**
+ * Orders an agent proposed (orders.propose): one card each, on top of the
+ * terminal, until the owner answers. Confirm places it on the server, exactly
+ * once; Reject drops it. Another open page that answers first closes the card
+ * here too. A card shows when it expires.
+ */
+export function OrderProposals(props: { bus: Bus }) {
+  return (
+    <div class="pointer-events-none fixed inset-x-0 top-14 z-[9000] flex flex-col items-center gap-2" data-pm-proposals="">
+      <For each={props.bus.proposals()}>{(p) => <ProposalCard bus={props.bus} p={p} />}</For>
+    </div>
+  );
+}
+
+function ProposalCard(props: { bus: Bus; p: ProposalView }) {
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const [done, setDone] = createSignal<string | null>(null);
+  const [now, setNow] = createSignal(Date.now());
+  const timer = setInterval(() => setNow(Date.now()), 1000);
+  onCleanup(() => clearInterval(timer));
+  const o = () => props.p.order;
+  const left = () => Math.max(0, Math.round(props.p.expires_ts_us / 1000 - now()) / 1000);
+  const account = () => props.bus.accounts().find((a) => a.id === o().account_id);
+  const close = (after = 0) => setTimeout(() => props.bus.dismissProposal(props.p.proposal_id), after);
+
+  // Settled with a failure (the exchange refused it): the card can only be closed.
+  const [failed, setFailed] = createSignal(false);
+
+  async function answer(confirm: boolean) {
+    setBusy(true);
+    setError(null);
+    props.bus.holdProposal(props.p.proposal_id, true);
+    try {
+      const r = confirm
+        ? await props.bus.query('orders.confirmProposal', { proposal_id: props.p.proposal_id })
+        : await props.bus.query('orders.rejectProposal', { proposal_id: props.p.proposal_id });
+      if (r.status === 'failed') {
+        setError(r.message ?? 'the exchange refused the order');
+        setFailed(true);
+      } else if (r.status === 'pending') {
+        props.bus.holdProposal(props.p.proposal_id, false);
+      } else {
+        setDone(r.status === 'placed' ? `Placed${r.order ? `: order ${r.order.id}` : ''}.` : 'Rejected.');
+        close(r.status === 'placed' ? 2500 : 0);
+      }
+    } catch (err) {
+      setError(message(err));
+      // Nothing settled here (no trade access, a lost connection): another page may still answer it.
+      props.bus.holdProposal(props.p.proposal_id, false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="pointer-events-auto w-[420px] rounded-window border border-terminal-border bg-terminal-widget p-3 text-xs text-terminal-text shadow-xl" data-pm-proposal={props.p.proposal_id}>
+      <div class="mb-2 flex items-center gap-2">
+        <Icon icon={Bot} size={14} class="text-terminal-muted" />
+        <span class="font-medium">An agent proposes an order</span>
+        <span class="flex-1" />
+        <span class="tabular-nums text-terminal-muted" title="The proposal lapses then">
+          {Math.floor(left() / 60)}:{String(Math.floor(left() % 60)).padStart(2, '0')}
+        </span>
+      </div>
+      <div class="mb-1 flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span class={o().side === 'buy' ? 'font-semibold text-terminal-positive' : 'font-semibold text-terminal-negative'}>{o().side.toUpperCase()}</span>
+        <span class="font-mono">{o().amount}</span>
+        <span class="font-medium">{o().symbol}</span>
+        <span class="text-terminal-muted">
+          {o().type === 'limit' ? `limit at ${o().price}` : 'at market'}
+          {o().time_in_force ? ` · ${o().time_in_force}` : ''}
+          {o().post_only ? ' · post only' : ''}
+          {o().reduce_only ? ' · reduce only' : ''}
+        </span>
+      </div>
+      <div class="mb-2 text-terminal-muted">
+        {account()?.label || o().account_id} · {o().exchange} · {o().market}
+      </div>
+      <Show when={props.p.note}>{(n) => <p class="mb-2 rounded bg-terminal-accent/40 p-2 leading-snug">{n()}</p>}</Show>
+      <Show when={error()}>{(e) => <p class="mb-2 text-red-500">{e()}</p>}</Show>
+      <Show when={!failed()} fallback={
+        <div class="flex justify-end">
+          <button type="button" class="rounded-ui border border-terminal-border px-3 py-1.5 hover:bg-terminal-accent/40" onClick={() => close()}>
+            Close
+          </button>
+        </div>
+      }>
+      <Show
+        when={!done()}
+        fallback={<p class="text-terminal-positive">{done()}</p>}
+      >
+        <div class="flex justify-end gap-2">
+          <button type="button" class="rounded-ui border border-terminal-border px-3 py-1.5 hover:bg-terminal-accent/40 disabled:opacity-50" disabled={busy()} onClick={() => void answer(false)}>
+            Reject
+          </button>
+          <button type="button" class="rounded-ui bg-brand px-3 py-1.5 text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={busy() || left() <= 0} onClick={() => void answer(true)}>
+            {busy() ? 'Placing…' : 'Confirm and place'}
+          </button>
+        </div>
+      </Show>
+      </Show>
+    </div>
+  );
+}

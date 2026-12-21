@@ -140,7 +140,8 @@ describe('API & Agents', () => {
   it('lists the catalog by domain, trade commands as terminal only, and filters it', async () => {
     const all = commandReference();
     const orders = all.find((d) => d.domain === 'orders')!;
-    expect(orders.commands.every((c) => c.tool === null)).toBe(true);
+    // Placing and canceling stay in the terminal; an agent proposes an order and may withdraw it (orders.propose).
+    expect(orders.commands.filter((c) => c.tool !== null).map((c) => c.name)).toEqual(['orders.propose', 'orders.rejectProposal']);
     expect(commandReference('ticker').flatMap((d) => d.commands.map((c) => c.tool))).toContain('market_ticker');
     stubFetch(false);
     mount(DocsBody as never, 'system.docs');
