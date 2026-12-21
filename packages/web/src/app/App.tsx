@@ -1,4 +1,4 @@
-import { createEffect, createMemo, Loading, Show, createSignal, lazy, onCleanup, onSettled } from 'solid-js';
+import { createEffect, createMemo, Errored, Loading, Show, createSignal, lazy, onCleanup, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
@@ -19,8 +19,10 @@ import { NotificationToasts } from '../shell/Notifications';
 const AppearanceSettings = lazy(() => import('../shell/AppearanceSettings'));
 const NotificationHistory = lazy(() => import('../shell/NotificationHistory'));
 const ExchangeAccounts = lazy(() => import('../shell/ExchangeAccounts'));
+const AgentColumn = lazy(() => import('../agent/AgentColumn'));
 import { TabNavigation } from '../shell/TabNavigation';
-import { Terminal } from '../shell/Terminal';
+import { isToggleChord } from '../agent/keys';
+import { LoadFailed, Terminal } from '../shell/Terminal';
 import type { AppState } from '../state';
 import type { Bus } from '../sync/bus';
 import { themeLook } from '../widgets/look';
@@ -64,6 +66,26 @@ export function App(props: AppProps) {
     if (props.sessions.user()) return { state: 'in', signIn: () => props.sso.login() };
     return props.sessions.active() ? { state: 'expired', signIn: () => props.sso.addLogin() } : { state: 'out', signIn: () => props.sso.login() };
   });
+  const target = { baseUrl: () => stores.connection.serverUrl(), token: props.token };
+  // The agent column: local mode with an agent host. Once seen, it stays while the host starts again (the column says so).
+  const agentOn = createMemo<boolean>((was) => {
+    const r = runtime();
+    return r === null ? was === true : r.mode === 'local' && (was === true || r.features.agent_dock);
+  });
+  const agentOpen = () => agentOn() && stores.prefs.state.agent_open;
+  const toggleAgent = () => stores.prefs.set('agent_open', !stores.prefs.state.agent_open);
+  const [agentShown, setAgentShown] = createSignal(false);
+  createEffect(agentOn, (on) => {
+    if (!on) return undefined;
+    // On the window: the terminal in the column lets this chord through.
+    const onKey = (e: KeyboardEvent) => {
+      if (!isToggleChord(e)) return;
+      e.preventDefault();
+      if (!e.repeat) toggleAgent();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   // A conditional order the server fired (take profit, stop loss, trailing stop, stop): a toast and the history.
   onCleanup(
     props.bus.onConditional((o) => {
@@ -80,7 +102,7 @@ export function App(props: AppProps) {
   const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => props.sessions.user() !== null || !needsSignIn(runtime()) });
   // Server modules (SDK 2): loaded once the user is known, again when the user hides or shows one.
   const modulesOff = () => stores.userSettings.modulesOff(owner());
-  const moduleHost = createModuleHost({ target: { baseUrl: () => stores.connection.serverUrl(), token: props.token }, hidden: modulesOff });
+  const moduleHost = createModuleHost({ target, hidden: modulesOff });
   createEffect(
     () => {
       // Only once this user's settings are in: before that, modulesOff() may be another user's or empty.
@@ -111,7 +133,7 @@ export function App(props: AppProps) {
             connection: stores.connection,
             stream: props.stream,
             runtime,
-            target: { baseUrl: () => stores.connection.serverUrl(), token: props.token },
+            target,
             settings: { builtinOff: offWidgets, modulesOff, set: (key, value) => void props.bus.settings.set(key, value) },
             modules: moduleHost,
             accounts: { manageable: accountsManageable, open: openAccounts },
@@ -128,6 +150,9 @@ export function App(props: AppProps) {
               ssoEnabled={() => needsSignIn(runtime())}
               accounts={accountsManageable}
               onOpenAccounts={openAccounts}
+              agent={agentOn}
+              agentOpen={agentOpen}
+              onToggleAgent={toggleAgent}
               onOpenNotifications={() => {
                 setHistoryUsed(true);
                 setNotificationsOpen(true);
@@ -180,7 +205,16 @@ export function App(props: AppProps) {
       <Show when={runtime() !== null && needsReload(runtime()!)}>
         <ReloadDialog />
       </Show>
-      <OrderProposals bus={props.bus} />
+      <Show when={agentOpen()}>
+        <Errored fallback={(err, reset) => <LoadFailed what="The agent column" error={err()} onRetry={reset} onClose={toggleAgent} />}>
+          <Loading>
+            <AgentColumn bus={props.bus} prefs={stores.prefs} target={target} onClose={toggleAgent} onShown={setAgentShown} />
+          </Loading>
+        </Errored>
+      </Show>
+      <Show when={!agentShown()}>
+        <OrderProposals bus={props.bus} />
+      </Show>
     </>
   );
 }

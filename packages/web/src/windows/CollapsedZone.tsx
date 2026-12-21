@@ -13,7 +13,7 @@ export function CollapsedZone(props: { widgets: () => readonly Widget[]; bus: Bu
   return (
     <Show when={collapsed().length > 0}>
       <div
-        class="fixed right-0 bottom-0 left-0 z-[9999] flex items-center justify-center gap-2 border-t border-terminal-border bg-terminal-accent/20 p-2 backdrop-blur-sm"
+        class="fixed right-[var(--pm-dock,0px)] bottom-0 left-0 z-[9999] flex items-center justify-center gap-2 border-t border-terminal-border bg-terminal-accent/20 p-2 backdrop-blur-sm"
         data-pm-collapsed-zone=""
         style={{ height: `${ZONE_ITEM_HEIGHT + 16}px` }}
       >

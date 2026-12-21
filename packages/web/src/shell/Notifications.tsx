@@ -10,5 +10,6 @@ export function NotificationToasts(props: { notifications: Notifications; theme:
     toast[n.type](n.title, { description: n.message, duration: n.persistent ? Number.POSITIVE_INFINITY : DURATION[n.type] });
   });
   onCleanup(off);
-  return <Toaster position="bottom-right" theme={props.theme} richColors closeButton />;
+  // Next to the agent column when it is open, not over it.
+  return <Toaster position="bottom-right" theme={props.theme} richColors closeButton offset={{ right: 'calc(var(--pm-dock, 0px) + 24px)', bottom: 24 }} />;
 }

@@ -1,3 +1,4 @@
+import { DEFAULT_WIDTH } from '../agent/width';
 import type { DocHost } from '../persist/host';
 import { isTzValue, type TzValue } from '../lib/tz';
 import { isRow } from './sanitize';
@@ -13,6 +14,10 @@ export interface PrefsDoc {
   right_click_info_dismissed: boolean;
   /** The answer to the cookie banner, as the banner stored it. */
   cookie_consent: string | null;
+  /** The agent column (local mode): open or not, its width in px, the agent it shows. */
+  agent_open: boolean;
+  agent_width: number;
+  agent_preset: 'claude' | 'codex';
 }
 
 export const PREFS_VERSION = 1;
@@ -23,6 +28,9 @@ export const initialPrefs = (): PrefsDoc => ({
   appearance: null,
   right_click_info_dismissed: false,
   cookie_consent: null,
+  agent_open: false,
+  agent_width: DEFAULT_WIDTH,
+  agent_preset: 'claude',
 });
 
 export function loadPrefs(data: unknown, version: number): PrefsDoc | undefined {
@@ -33,6 +41,9 @@ export function loadPrefs(data: unknown, version: number): PrefsDoc | undefined 
     appearance: isRow(data.appearance) ? data.appearance : null,
     right_click_info_dismissed: data.right_click_info_dismissed === true,
     cookie_consent: typeof data.cookie_consent === 'string' ? data.cookie_consent : null,
+    agent_open: data.agent_open === true,
+    agent_width: typeof data.agent_width === 'number' && data.agent_width > 0 ? data.agent_width : DEFAULT_WIDTH,
+    agent_preset: data.agent_preset === 'codex' ? 'codex' : 'claude',
   };
 }
 

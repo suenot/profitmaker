@@ -14,7 +14,8 @@ const message = (err: unknown) => {
  * Orders an agent proposed (orders.propose): one card each, on top of the
  * terminal, until the owner answers. Confirm places it on the server, exactly
  * once; Reject drops it. Another open page that answers first closes the card
- * here too. A card shows when it expires.
+ * here too. A card shows when it expires. While the agent column is open, the
+ * cards are in it instead (agent/AgentColumn.tsx).
  */
 export function OrderProposals(props: { bus: Bus }) {
   return (
@@ -24,7 +25,8 @@ export function OrderProposals(props: { bus: Bus }) {
   );
 }
 
-function ProposalCard(props: { bus: Bus; p: ProposalView }) {
+/** One proposed order; `fluid` takes the width it is given. */
+export function ProposalCard(props: { bus: Bus; p: ProposalView; fluid?: boolean }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [done, setDone] = createSignal<string | null>(null);
@@ -66,7 +68,7 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
   }
 
   return (
-    <div class="pointer-events-auto w-[420px] rounded-window border border-terminal-border bg-terminal-widget p-3 text-xs text-terminal-text shadow-xl" data-pm-proposal={props.p.proposal_id}>
+    <div class={`pointer-events-auto rounded-window border border-terminal-border bg-terminal-widget p-3 text-xs text-terminal-text ${props.fluid ? '' : 'w-[420px] shadow-xl'}`} data-pm-proposal={props.p.proposal_id}>
       <div class="mb-2 flex items-center gap-2">
         <Icon icon={Bot} size={14} class="text-terminal-muted" />
         <span class="font-medium">An agent proposes an order</span>

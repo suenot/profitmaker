@@ -334,3 +334,30 @@ html.light[data-grain='on'] body::after {
 .pm-drawer[data-closed] { animation: pm-drawer-out 300ms ease-in-out; }
 .pm-drawer-overlay[data-expanded] { animation: pm-overlay-in 500ms ease-in-out; }
 .pm-drawer-overlay[data-closed] { animation: pm-overlay-out 300ms ease-in-out; }
+
+/* The agent column: --pm-dock on <html> is the width it takes from the page.
+   On a phone it covers the page, so it takes nothing. */
+@media (max-width: 767px) {
+  :root { --pm-dock: 0px !important; }
+}
+.pm-agent-edge::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: var(--brand);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.pm-agent-edge:is(:hover, :focus-visible, :active)::after { opacity: 1; }
+.pm-agent-edge:focus-visible { outline: none; }
+.pm-agent-terminal .xterm { height: 100%; }
+.pm-agent-terminal .xterm-viewport { background-color: transparent !important; }
+/* A session that is there at once shows no "Starting…" flash. */
+@keyframes pm-agent-late {
+  from { opacity: 0; }
+}
+.pm-agent-late { animation: pm-agent-late 150ms 300ms backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .pm-agent-edge::after { transition: none; }
+  .pm-agent-late { animation-duration: 1ms; }
+}

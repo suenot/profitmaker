@@ -93,7 +93,8 @@ export function WidgetFrame(props: WidgetFrameProps) {
     return {
       left: px(s.left),
       top: px(s.top),
-      width: s.width,
+      // A maximized widget leaves the agent column free.
+      width: maximized() ? `calc(${s.width} - var(--pm-dock, 0px))` : s.width,
       height: s.height,
       'z-index': String(s.zIndex),
       position: s.position,

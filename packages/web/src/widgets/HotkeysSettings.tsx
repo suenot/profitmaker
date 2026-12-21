@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createSignal } from 'solid-js';
-import { HOTKEY_ACTIONS, comboFromEvent, hotkeyLabel, isReservedCombo, type HotkeyAction } from '../lib/hotkeys';
+import { HOTKEY_ACTIONS, comboFromEvent, hotkeyLabel, reservedUse, type HotkeyAction } from '../lib/hotkeys';
 import type { Hotkeys } from '../state/hotkeys';
 
 const actionLabel = (id: HotkeyAction) => HOTKEY_ACTIONS.find((a) => a.id === id)?.label ?? id;
@@ -27,8 +27,9 @@ export function HotkeysSettings(props: { hotkeys: Hotkeys }) {
       // is decided on release: no other key in between means Shift alone.
       let shiftAlone = false;
       const assign = (combo: string, swallowRelease: boolean) => {
-        if (isReservedCombo(combo)) {
-          setNotice(`${hotkeyLabel(combo)} toggles Scalper panes, so it cannot be a trading key.`);
+        const taken = reservedUse(combo);
+        if (taken) {
+          setNotice(`${hotkeyLabel(combo)} ${taken}, so it cannot be a trading key.`);
           return;
         }
         const displaced = props.hotkeys.setBinding(action, combo);

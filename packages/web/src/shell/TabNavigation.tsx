@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createSignal, onSettled } from 'solid-js';
-import { Bell, KeyRound, Plus, SlidersHorizontal, X } from 'lucide';
+import { Bell, Bot, KeyRound, Plus, SlidersHorizontal, X } from 'lucide';
 import type { Sessions } from '../session/sessions';
 import type { Sso } from '../session/sso';
 import type { Notifications } from '../state/notifications';
@@ -30,6 +30,10 @@ export function TabNavigation(props: {
   /** Whether the user can manage exchange accounts here: a local install with an OS keychain, or a MarketMaker identity (an expired one too: the panel asks to sign in again). */
   accounts?: () => boolean;
   onOpenAccounts?: () => void;
+  /** Whether this computer runs an agent host: the button that opens the agent column shows. */
+  agent?: () => boolean;
+  agentOpen?: () => boolean;
+  onToggleAgent?: () => void;
 }) {
   const [editing, setEditing] = createSignal<string | null>(null);
   const [title, setTitle] = createSignal('');
@@ -203,6 +207,19 @@ export function TabNavigation(props: {
           <Show when={props.accounts?.()}>
             <button type="button" class="rounded-full p-2 transition-colors hover:bg-terminal-accent/50" title="Exchange accounts" aria-label="Exchange accounts" data-pm-open-accounts="" onClick={() => props.onOpenAccounts?.()}>
               <Icon icon={KeyRound} size={18} class="text-terminal-muted" />
+            </button>
+          </Show>
+          <Show when={props.agent?.()}>
+            <button
+              type="button"
+              class={`rounded-full p-2 transition-colors hover:bg-terminal-accent/50 ${props.agentOpen?.() ? 'bg-terminal-accent/50 text-terminal-text' : 'text-terminal-muted'}`}
+              title="Agent (Ctrl+`)"
+              aria-label="Agent"
+              aria-pressed={props.agentOpen?.() ? 'true' : 'false'}
+              data-pm-toggle-agent=""
+              onClick={() => props.onToggleAgent?.()}
+            >
+              <Icon icon={Bot} size={18} />
             </button>
           </Show>
           <AppearanceMenu appearance={props.appearance} onCustomize={() => props.onOpenAppearance()} icon={modeIcon()} />
