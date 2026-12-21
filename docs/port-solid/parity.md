@@ -47,8 +47,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `userTradingData` | User Trading Data | private | 800×650 | no | yes | yes | widgets/userTradingData.png | fills, open positions and orders through `account.myTrades`, `account.positions` and `account.orders` in the spot and derivatives wallets (`account/reads.ts`), cancel from a row; the React settings moved from `user-trading-data-widget-store`; the body is a documented region; fixes 81 to 83 | Changed (3.40.0) |
 | `dom` | DOM Ladder | private | 560×700 | yes | yes | no | widgets/dom.png | trades through the API v2 trade commands (`trading/orders.ts`); own orders and positions polled every 2 s; no instrument in the group shows the instrument prompt instead of BTC; fixes 38 to 46 | Solid (3.33.0) |
 | `scalper` | Scalper | private | 1200×760 | yes | yes | no | widgets/scalper.png | the DOM Ladder's grid (`dom/grid.ts`) shared by every pane; trades through `dom/actions.ts`; today's P&L from `account.myTrades`; fixes 47 to 58 | Solid (3.35.0) |
-| `leverages` | Leverages | private | 780×620 | no | no | no | widgets/leverages.png |  | React |
-| `transfer` | Transfer | private | 380×420 | no | no | no | widgets/transfer.png |  | React |
+| `leverages` | Leverages | private | 780×620 | no | no | no | widgets/leverages.png | bounds and settings through `account.leverageMarkets` and `account.leverages`, set one pair at once, or all shown (a number or max) after a confirmation, through `account.setLeverage` in chunks of 20 with a Stop; contract 1.6.0; the body is a documented region; fix 88 | Changed (3.43.0) |
+| `transfer` | Transfer | private | 380×420 | no | no | no | widgets/transfer.png | wallets, free amounts and the move through `account.transferWallets`, `account.transferBalances` and `account.transfer`, after a confirmation; contract 1.6.0; the body is a documented region; fixes 89 and 90 | Changed (3.43.0) |
 | `deals` | Deals | private | 900×600 | no | no | no | widgets/deals.png | deals of own fills kept in this browser (document `deals` version 2, µs times); import makes a deal of each round trip; P&L after fees per quote, realized for an open deal; add fills from a picker; the body is a documented region; fixes 84 to 87 | Changed (3.41.0) |
 | `orderForm` | Place Order | private | 350×550 | yes | yes | no | widgets/orderForm.png | market and limit orders through `orders.place`, a time in force for limit orders (3.39.0); trading rules from `market.info`; the settings moved from `order-form-widget-store`; the body is a documented region; fixes 3, 59 to 65 and 77 | Changed (3.36.0, 3.39.0) |
 | `dataProviderSettings` | Data Provider Settings | diagnostics | 500×450 | no | no | no | widgets/dataProviderSettings.png |  | React |
@@ -85,8 +85,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Chart | Exchange, market, symbol, timeframe; data connection and its status; indicators: SMA 20, EMA 50, Bollinger 20/2, RSI 14, MACD 12/26/9 (`chart-indicators-store`) | Changed (3.28.0): timeframe, engine (NightVision or TradingView Lightweight Charts) and indicators, kept in the widget config (fix 16); no exchange, market and pair fields (the instrument comes from the window's group, picked in the header) and no Connect/Disconnect (the subscription follows the widget); E2E `settings/chart.png` in `e2e/web-differences.json` |
 | Order Book | Data connection; depth; minimum price decimals; volume decimals; cumulative volume; style: rows, row height | Changed (3.27.0): kept in the widget config (fix 9); the data block shows instrument, method and provider instead of Connect/Disconnect, since the subscription follows the widget |
 | Trades | Aggregate trades; show table header; show statistics; highlight large trades and the threshold (quote value); sound on large trades; merge same price; trades limit; data connection; filters: side, min and max price, min and max volume; sort by; auto-scroll to new trades; style: rows, row height | Changed (3.27.0): kept in the widget config (fix 9); no aggregation switch (the server decides raw or aggregated prints) and no Connect/Disconnect (the subscription follows the widget) |
-| User Balances | Group by account; display type (table or pie); show total; hide small amounts and the threshold in USD | React |
-| User Trading Data | Account (data source); show zero positions; show closed orders; trades limit; active tab | React |
+| User Balances | Accounts (all or one); display type (table or pie); group by account; show total; hide small amounts and the threshold in USD (widget config, moved from `user-balances-widget-store`) | Changed (3.40.0) |
+| User Trading Data | Accounts (all or one); show closed orders; trades limit; the active tab (widget config, moved from `user-trading-data-widget-store`); show zero positions dropped: API v2 lists open positions only | Changed (3.40.0) |
 | Place Order | Default order type; time in force; confirm before submit; post only; reduce only | Changed (3.36.0): the order type the form opens on, post only, reduce only and confirm before sending, kept in the widget config and moved from `order-form-widget-store` on the first start; no time in force, which the contract does not carry yet (fix 59); E2E `settings/orderForm.png` in `e2e/web-differences.json` |
 | DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | Solid (3.33.0); quantity, step and row height kept in the widget config (fix 43) |
 | Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). The digit keys 1 to 5 toggle a pane | Solid (3.35.0); everything kept in the widget config (fix 53); the bottom bar has Position and P&L, order entry is in the toolbar only (fix 58) |
@@ -114,13 +114,13 @@ Shared by DOM Ladder and Scalper, edited in their settings, stored in `profitmak
 
 | Action | Default | Status |
 |---|---|---|
-| Buy at market | T | React |
-| Sell at market | Y | React |
-| Flatten the position | D | React |
-| Cancel all orders | Space | React |
-| Cancel all and flatten | Escape | React |
-| Follow mode | R | React |
-| Snap to price | Shift | React |
+| Buy at market | T | Same (3.33.0) |
+| Sell at market | Y | Same (3.33.0) |
+| Flatten the position | D | Same (3.33.0) |
+| Cancel all orders | Space | Same (3.33.0) |
+| Cancel all and flatten | Escape | Same (3.33.0) |
+| Follow mode | R | Same (3.33.0) |
+| Snap to price | Shift | Same (3.33.0) |
 
 The digit keys 1 to 5 are reserved for Scalper panes and cannot be bound (the SolidJS client, fix 52; the React client reserves Ctrl or Cmd with a digit). A lone Ctrl, Alt or Meta is not a combo.
 
@@ -251,6 +251,9 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 85 | Totals are stored in the deal and computed in two places (the store and the details view); fees are left out; Coins adds amounts of different coins; an open deal's Total reads as a loss (the demo SOL deal: -3,314 USDT while 25.857 SOL are still held). | Every figure is computed from the fills when shown: value bought and sold, fees and P&L per quote currency, the P&L of an open deal realized at the average entry price (+291.4476 USDT on that deal: 10 × (169.253 - 139.439) less 6.6924 USDT of fees), what is still held; fees in other coins are listed apart. | `deals/model.test.ts`, "values a round trip after fees…", "says what an open deal still holds" | Changed (3.41.0) |
 | 86 | Times are kept as "YYYY-MM-DD HH:mm:ss" in the browser's zone, so a deal moved to another zone shifts. | The deals document version 2 keeps µs times; React deals move once (their local times read in this browser's zone); times show in the terminal time zone. | `deals/model.test.ts`, "moves a React deal to version 2…" | Changed (3.41.0) |
 | 87 | A deal is deleted at one click, with no way back. | Delete asks once more on the row ("Delete?"). | `dealsBody.test.tsx`, "…deletes a deal after a second click" | Changed (3.41.0) |
+| 88 | Leverages groups a fractional leverage past every bucket (5.5x counts as 50x+), writes all shown pairs at "Set all shown" without asking, and offers the write controls on an account that can only read. | A leverage goes with the whole number below it (5.5× in 2–5×); every bulk write (Set all shown, Set shown to max: the pairs on screen) asks first and the question goes when the account or market type changes ("Set 37 pairs to 10× on Paper Binance?") and reports set, already there and failed; an account that can only read gets a note instead of the controls; the table shows the published range (1–125×). | `transferLeveragesBody.test.tsx` | Changed (3.43.0) |
+| 89 | Transfer prints the available amount with every digit (10,006.80916418 USDT) and, for an account that can only read, offers a Transfer the server then refuses. | Amounts with their own digits, a Max that fills the exact free amount (0.0000001, never 1e-7), the confirmation with the exact amount sent and withdrawn when the form changes, a result line coloured by the status (pending is not a success), and on a read-only account a note instead of the amount and Transfer controls. | `transferLeveragesBody.test.tsx`, "offers no transfer…" | Changed (3.43.0) |
+| 90 | After a transfer only the source wallet is read again. | Both wallets and the portfolio (Balance, User Balances, the footer) are read again, so every total shows the move at once. | `transferLeveragesBody.test.tsx`, "moves an amount after a confirmation…" | Changed (3.43.0) |
 | 17 | The chart's time axis is always UTC, whatever the terminal's time zone. | The time axis follows the terminal's time zone (one offset for the whole chart). | `chartBody.test.tsx` (the engine gets `prefs.tz`) | Changed (3.28.0) |
 
 ## Third-party modules

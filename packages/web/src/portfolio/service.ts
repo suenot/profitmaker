@@ -69,10 +69,11 @@ export function createPortfolio(deps: PortfolioDeps) {
     return who ? reads[keyOf(who, accountId, wallet)] : undefined;
   };
 
-  function readOne(who: string, account: ExchangeAccount, wallet: (typeof WALLETS)[number]): Promise<void> {
+  function readOne(who: string, account: ExchangeAccount, wallet: (typeof WALLETS)[number], fresh = false): Promise<void> {
     const key = keyOf(who, account.id, wallet.kind);
     const running = inFlight.get(key);
-    if (running) return running;
+    // A fresh read (after an own transfer or order) starts once the read in flight is in, so its answer is newer than the change.
+    if (running) return fresh ? running.then(() => readOne(who, account, wallet)) : running;
     const startedAt = now();
     setReads((s) => {
       const prev = s[key];
@@ -94,7 +95,7 @@ export function createPortfolio(deps: PortfolioDeps) {
     return job;
   }
 
-  /** Reads every wallet not read (or tried) within maxAgeMs; resolves when those reads are in. 0 reads them all again. */
+  /** Reads every wallet not read (or tried) within maxAgeMs; resolves when those reads are in. 0 reads them all again, each read started after this call. */
   async function refresh(maxAgeMs = 0): Promise<void> {
     const who = owner();
     if (!who) return;
@@ -104,7 +105,7 @@ export function createPortfolio(deps: PortfolioDeps) {
       for (const wallet of WALLETS) {
         const e = reads[keyOf(who, account.id, wallet.kind)];
         if (e?.triedAt != null && t - e.triedAt < maxAgeMs) continue;
-        jobs.push(readOne(who, account, wallet));
+        jobs.push(readOne(who, account, wallet, maxAgeMs === 0));
       }
     }
     await Promise.all(jobs);

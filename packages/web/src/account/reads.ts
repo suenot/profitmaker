@@ -65,12 +65,13 @@ export function createAccountReads<T>(deps: AccountReadsDeps<T>) {
     return who ? reads[keyOf(who, query(), accountId, wallet)] : undefined;
   };
 
-  function readOne(account: ExchangeAccount, scope: WalletSpec): Promise<void> {
+  function readOne(account: ExchangeAccount, scope: WalletSpec, fresh = false): Promise<void> {
     const who = deps.owner();
     if (!who) return Promise.resolve();
     const key = keyOf(who, query(), account.id, scope.kind);
     const running = inFlight.get(key);
-    if (running) return running;
+    // A fresh read (after an own change) starts once the read in flight is in, so its answer is newer than the change.
+    if (running) return fresh ? running.then(() => readOne(account, scope)) : running;
     const startedAt = now();
     setReads((s) => {
       const prev = s[key];
@@ -101,7 +102,7 @@ export function createAccountReads<T>(deps: AccountReadsDeps<T>) {
       for (const scope of deps.scopes) {
         const e = reads[keyOf(who, query(), account.id, scope.kind)];
         if (e?.triedAt != null && t - e.triedAt < maxAgeMs) continue;
-        jobs.push(readOne(account, scope));
+        jobs.push(readOne(account, scope, maxAgeMs === 0));
       }
     }
     await Promise.all(jobs);
@@ -110,7 +111,7 @@ export function createAccountReads<T>(deps: AccountReadsDeps<T>) {
   /** Reads one account again in every wallet (after an own order or cancel). */
   async function refreshAccount(accountId: string): Promise<void> {
     const account = deps.accounts().find((a) => a.id === accountId);
-    if (account) await Promise.all(deps.scopes.map((s) => readOne(account, s)));
+    if (account) await Promise.all(deps.scopes.map((s) => readOne(account, s, true)));
   }
 
   /** Every item, in account and wallet order (callers sort). */
