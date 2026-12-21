@@ -17,7 +17,7 @@ Contract 1.8.0, server 0.17.0, MCP and CLI 2.7.0 (#297).
   - A placed order cancels the rest of its OCO group; a failed one leaves them on guard.
   - Active orders live in the new `conditional_orders` table and are watched again after a restart.
   - Changes reach the pages as `state:changed` with the domain `conditional_order`.
-- A refused trade path for code without a request (`tradeQueries.placeFor`), and `StreamHub.watch` for subscribers inside the server.
+- A trade path for code that has no request (`tradeQueries.placeFor`), and `StreamHub.watch` for subscribers inside the server.
 
 ## [3.53.0] - 2026-12-21
 
