@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { index, integer, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 /**
  * The SQLite dialect of the schema (local mode). Table and column names match
@@ -105,4 +105,38 @@ export const widgetSettings = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [unique('widget_settings_widget_id_user_id_unique').on(table.widgetId, table.userId)],
+);
+
+export const conditionalOrders = sqliteTable(
+  'conditional_orders',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    ssoUserId: text('sso_user_id').notNull(),
+    accountId: text('account_id').notNull(),
+    exchange: text('exchange').notNull(),
+    market: text('market').notNull(),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    amount: real('amount').notNull(),
+    kind: text('kind').notNull(),
+    when: text('when').notNull(),
+    triggerPrice: real('trigger_price'),
+    trailPercent: real('trail_percent'),
+    trailAmount: real('trail_amount'),
+    peakPrice: real('peak_price'),
+    orderType: text('order_type').notNull(),
+    limitPrice: real('limit_price'),
+    reduceOnly: integer('reduce_only', { mode: 'boolean' }).notNull().default(false),
+    ocoGroup: text('oco_group'),
+    status: text('status').notNull().default('active'),
+    orderId: text('order_id'),
+    message: text('message'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
+    firedAt: integer('fired_at', { mode: 'timestamp_ms' }),
+  },
+  (t) => [index('conditional_orders_status_idx').on(t.status), index('conditional_orders_user_id_idx').on(t.userId)],
 );

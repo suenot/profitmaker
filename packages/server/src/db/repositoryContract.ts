@@ -177,4 +177,49 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(await repos.providers.delete(u!.id, p.id)).toMatchObject({ id: p.id });
     });
   });
+  describe('conditional orders', () => {
+    it('keeps orders, fires each once, cancels a group but the one that fired', async () => {
+      const user = await repos.register({ email: email('cond'), passwordHash: 'h', name: null }, { token: `cond-${stamp}`, expiresAt: new Date(Date.now() + 60_000) }, defaultWorkspace);
+      const base = {
+        userId: user.id,
+        ssoUserId: `sso-${stamp}`,
+        accountId: 'acc-1',
+        exchange: 'binance',
+        market: 'spot',
+        symbol: 'BTC/USDT',
+        side: 'sell',
+        amount: 0.5,
+        when: 'below',
+        triggerPrice: 90,
+        trailPercent: null,
+        trailAmount: null,
+        peakPrice: null,
+        orderType: 'market',
+        limitPrice: null,
+        reduceOnly: true,
+        ocoGroup: `g-${stamp}`,
+      };
+      const sl = await repos.conditional.create({ ...base, kind: 'stop_loss' });
+      const tp = await repos.conditional.create({ ...base, kind: 'take_profit', when: 'above', triggerPrice: 110 });
+      expect(sl).toMatchObject({ status: 'active', reduceOnly: true, amount: 0.5, firedAt: null });
+      expect(sl.createdAt).toBeInstanceOf(Date);
+      expect(await repos.conditional.countActive(user.id)).toBe(2);
+      const activeIds = (await repos.conditional.listActive()).map((r) => r.id);
+      expect([sl.id, tp.id].every((id) => activeIds.includes(id))).toBe(true);
+
+      const claimed = await repos.conditional.claim(tp.id);
+      expect(claimed).toMatchObject({ id: tp.id, status: 'triggered' });
+      expect(claimed!.firedAt).toBeInstanceOf(Date);
+      expect(await repos.conditional.claim(tp.id)).toBeNull();
+      expect(await repos.conditional.update(tp.id, { status: 'placed', orderId: 'ex-1' })).toMatchObject({ status: 'placed', orderId: 'ex-1' });
+
+      const canceled = await repos.conditional.cancelGroup(user.id, base.ocoGroup, tp.id);
+      expect(canceled.map((r) => [r.id, r.status])).toEqual([[sl.id, 'canceled']]);
+      expect(await repos.conditional.cancel(user.id, sl.id)).toBeNull();
+      expect(await repos.conditional.countActive(user.id)).toBe(0);
+      expect((await repos.conditional.list(user.id, false)).length).toBe(0);
+      expect((await repos.conditional.list(user.id, true)).map((r) => r.status).sort()).toEqual(['canceled', 'placed']);
+    });
+  });
+
 }

@@ -80,13 +80,13 @@ export type StreamClientMessage = z.infer<typeof clientMessageSchema>;
 
 export const stateChangedEventSchema = z
   .object({
-    domain: z.enum(['dashboard', 'widget', 'group', 'settings', 'provider']),
+    domain: z.enum(['dashboard', 'widget', 'group', 'settings', 'provider', 'conditional_order']),
     action: z.enum(['created', 'updated', 'deleted']),
     id: z.string(),
     data: z
       .unknown()
       .describe(
-        'The item after the change, or as it was before a delete: a Dashboard, Widget or Group; { key, value } for a setting; { widget_id, settings } for widget settings; { id } for a provider.',
+        'The item after the change, or as it was before a delete: a Dashboard, Widget or Group; { key, value } for a setting; { widget_id, settings } for widget settings; { id } for a provider; a ConditionalOrder.',
       ),
     origin: z.string().optional().describe('X-Client-Id of the writer, so it can skip its own echo.'),
     rev: z.number().int().positive().describe('Per-user revision; drop events older than the last one seen.'),

@@ -1,0 +1,179 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ConditionalRow } from '../db/repositories';
+import { ConditionalEngine, evaluate, trailingLevel, type EngineDeps } from './conditional';
+
+let seq = 0;
+const row = (over: Partial<ConditionalRow> = {}): ConditionalRow => ({
+  id: `c${++seq}`,
+  userId: 'u1',
+  ssoUserId: 'sso-u1',
+  accountId: 'paper-1',
+  exchange: 'binance',
+  market: 'spot',
+  symbol: 'BTC/USDT',
+  side: 'sell',
+  amount: 0.01,
+  kind: 'stop_loss',
+  when: 'below',
+  triggerPrice: 90,
+  trailPercent: null,
+  trailAmount: null,
+  peakPrice: null,
+  orderType: 'market',
+  limitPrice: null,
+  reduceOnly: true,
+  ocoGroup: null,
+  status: 'active',
+  orderId: null,
+  message: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  firedAt: null,
+  ...over,
+});
+
+/** In-memory repositories and price feeds. */
+function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) => ({ id: `o-${r.id}` })) {
+  const db = new Map(rows.map((r) => [r.id, { ...r }]));
+  const feeds = new Map<string, (price: number) => void>();
+  const stops: string[] = [];
+  const notified: string[] = [];
+  const updates: Array<[string, unknown]> = [];
+  let clock = 0;
+  const deps: EngineDeps = {
+    now: () => clock,
+    repos: {
+      create: vi.fn(),
+      listActive: async () => Array.from(db.values()).filter((r) => r.status === 'active').map((r) => ({ ...r })),
+      list: vi.fn(),
+      countActive: vi.fn(),
+      claim: async (id) => {
+        const r = db.get(id);
+        if (!r || r.status !== 'active') return null;
+        r.status = 'triggered';
+        return { ...r };
+      },
+      update: async (id, patch) => {
+        updates.push([id, patch]);
+        const r = db.get(id);
+        if (!r) return null;
+        Object.assign(r, patch);
+        return { ...r };
+      },
+      cancel: vi.fn(),
+      cancelGroup: async (userId, group, exceptId) => {
+        const out: ConditionalRow[] = [];
+        for (const r of db.values()) {
+          if (r.userId === userId && r.ocoGroup === group && r.id !== exceptId && r.status === 'active') {
+            r.status = 'canceled';
+            out.push({ ...r });
+          }
+        }
+        return out;
+      },
+    },
+    watch: (inst, onPrice) => {
+      const key = `${inst.exchange}|${inst.market}|${inst.symbol}`;
+      feeds.set(key, onPrice);
+      return () => {
+        stops.push(key);
+        feeds.delete(key);
+      };
+    },
+    place: vi.fn(place),
+    notify: (r) => notified.push(`${r.id}:${r.status}`),
+  };
+  const engine = new ConditionalEngine(deps);
+  const tick = async (price: number, key = 'binance|spot|BTC/USDT') => {
+    feeds.get(key)?.(price);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  return { engine, deps, db, feeds, stops, notified, updates, tick, setClock: (t: number) => (clock = t) };
+}
+
+describe('conditional order rules', () => {
+  it('fires a fixed level when the price reaches it', () => {
+    expect(evaluate(row({ when: 'below', triggerPrice: 90 }), 90.5).fire).toBe(false);
+    expect(evaluate(row({ when: 'below', triggerPrice: 90 }), 90).fire).toBe(true);
+    expect(evaluate(row({ kind: 'take_profit', when: 'above', triggerPrice: 110 }), 110.2).fire).toBe(true);
+  });
+
+  it('trails a sell below the highest price and a buy above the lowest', () => {
+    expect(trailingLevel({ side: 'sell', trailPercent: 2, trailAmount: null }, 100)).toBe(98);
+    expect(trailingLevel({ side: 'buy', trailPercent: null, trailAmount: 5 }, 100)).toBe(105);
+    const t = row({ kind: 'trailing_stop', triggerPrice: null, trailPercent: 2, peakPrice: 100 });
+    expect(evaluate(t, 105)).toEqual({ fire: false, peak: 105 });
+    expect(evaluate({ ...t, peakPrice: 105 }, 102.8).fire).toBe(true);
+    expect(evaluate({ ...t, peakPrice: 105 }, 103).fire).toBe(false);
+  });
+});
+
+describe('ConditionalEngine', () => {
+  it('loads active orders, fires once, places with the owner identity and stops the feed', async () => {
+    const sl = row();
+    const h = harness([sl]);
+    expect(await h.engine.start()).toBe(1);
+    await h.tick(95);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.tick(89);
+    await h.tick(88);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(h.deps.place).mock.calls[0]![0]).toMatchObject({ id: sl.id, ssoUserId: 'sso-u1', status: 'triggered' });
+    expect(h.db.get(sl.id)).toMatchObject({ status: 'placed', orderId: `o-${sl.id}` });
+    expect(h.notified).toEqual([`${sl.id}:triggered`, `${sl.id}:placed`]);
+    expect(h.stops).toEqual(['binance|spot|BTC/USDT']);
+    expect(h.engine.size()).toBe(0);
+  });
+
+  it('a placed order cancels its group; a failed one leaves the rest on guard', async () => {
+    const tp = row({ kind: 'take_profit', when: 'above', triggerPrice: 110, ocoGroup: 'g1' });
+    const sl = row({ ocoGroup: 'g1' });
+    const h = harness([tp, sl]);
+    await h.engine.start();
+    await h.tick(111);
+    expect(h.db.get(sl.id)!.status).toBe('canceled');
+    expect(h.notified).toContain(`${sl.id}:canceled`);
+    expect(h.engine.size()).toBe(0);
+
+    const tp2 = row({ kind: 'take_profit', when: 'above', triggerPrice: 110, ocoGroup: 'g2' });
+    const sl2 = row({ ocoGroup: 'g2' });
+    const h2 = harness([tp2, sl2], async () => {
+      throw new Error('Insufficient balance');
+    });
+    await h2.engine.start();
+    await h2.tick(111);
+    expect(h2.db.get(tp2.id)).toMatchObject({ status: 'failed', message: 'Insufficient balance' });
+    expect(h2.db.get(sl2.id)!.status).toBe('active');
+    expect(h2.engine.size()).toBe(1);
+  });
+
+  it('does not place an order someone canceled before the price came', async () => {
+    const sl = row();
+    const h = harness([sl]);
+    await h.engine.start();
+    h.db.get(sl.id)!.status = 'canceled';
+    await h.tick(80);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    expect(h.engine.size()).toBe(0);
+  });
+
+  it('keeps a trailing stop best price and writes it at most every few seconds', async () => {
+    const ts = row({ kind: 'trailing_stop', triggerPrice: null, trailPercent: 1 });
+    const h = harness([ts]);
+    await h.engine.start();
+    h.setClock(10_000);
+    await h.tick(100);
+    h.setClock(11_000);
+    await h.tick(101);
+    h.setClock(16_000);
+    await h.tick(102);
+    expect(h.updates.filter(([, p]) => (p as { peakPrice?: number }).peakPrice !== undefined)).toEqual([
+      [ts.id, { peakPrice: 100 }],
+      [ts.id, { peakPrice: 102 }],
+    ]);
+    await h.tick(101.5);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.tick(100.9);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+});

@@ -17,3 +17,4 @@ export * from './runtime';
 export * from './stream';
 export * from './state';
 export * from './commands';
+export * from './conditional';

@@ -14,6 +14,9 @@ export type GroupRow = InferSelectModel<typeof pg.groups>;
 export type ProviderRow = InferSelectModel<typeof pg.dataProviders>;
 export type UserSettingRow = InferSelectModel<typeof pg.userSettings>;
 export type WidgetSettingRow = InferSelectModel<typeof pg.widgetSettings>;
+export type ConditionalRow = InferSelectModel<typeof pg.conditionalOrders>;
+export type NewConditional = Omit<InferInsertModel<typeof pg.conditionalOrders>, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'firedAt' | 'orderId' | 'message'>;
+export type ConditionalPatch = Partial<Pick<ConditionalRow, 'status' | 'peakPrice' | 'orderId' | 'message' | 'firedAt'>>;
 
 export type NewUser = Pick<InferInsertModel<typeof pg.users>, 'email' | 'passwordHash' | 'name' | 'ssoUserId'>;
 export type NewDashboard = Omit<InferInsertModel<typeof pg.dashboards>, 'id' | 'createdAt' | 'updatedAt'>;
@@ -120,6 +123,22 @@ export interface Repositories {
     create(values: NewProvider): Promise<ProviderRow>;
     update(userId: string, id: string, patch: ProviderPatch): Promise<ProviderRow | null>;
     delete(userId: string, id: string): Promise<ProviderRow | null>;
+  };
+
+  conditional: {
+    create(values: NewConditional): Promise<ConditionalRow>;
+    /** Every user's active orders (the engine loads them at start). */
+    listActive(): Promise<ConditionalRow[]>;
+    /** The user's orders, newest first: the active ones, or all. */
+    list(userId: string, all: boolean): Promise<ConditionalRow[]>;
+    countActive(userId: string): Promise<number>;
+    /** Moves an active order to triggered; null when it was no longer active (it fires once). */
+    claim(id: string): Promise<ConditionalRow | null>;
+    update(id: string, patch: ConditionalPatch): Promise<ConditionalRow | null>;
+    /** Cancels the user's order while active; null otherwise. */
+    cancel(userId: string, id: string): Promise<ConditionalRow | null>;
+    /** Cancels the active orders of a group except one; the canceled rows. */
+    cancelGroup(userId: string, group: string, exceptId: string): Promise<ConditionalRow[]>;
   };
 
   settings: {

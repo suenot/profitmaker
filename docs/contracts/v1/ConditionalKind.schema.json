@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ConditionalKind.schema.json",
+  "type": "string",
+  "enum": [
+    "take_profit",
+    "stop_loss",
+    "trailing_stop",
+    "trigger"
+  ],
+  "description": "take_profit and stop_loss close a position at a price; trailing_stop follows the best price and fires when the price turns back by the trail; trigger opens an order when the price crosses a level."
+}

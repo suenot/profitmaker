@@ -118,6 +118,9 @@ down. Agents can branch on the code.
 | `orders_propose` | `orders propose` | write | `account_id`, `exchange`, market?, provider?, `symbol`, `side`, `type`, `amount`, price?, reduce_only?, post_only?, time_in_force?, client_order_id?, note?, wait_s? | Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page. |
 | — (terminal only, not an MCP tool) | `orders confirm-proposal` | trade, destructive | `proposal_id` | Place a proposed order: the owner's Confirm in the terminal. Exactly once: a proposal confirmed, rejected or expired cannot be confirmed again. Needs trade access (the terminal page). |
 | `orders_reject_proposal` | `orders reject-proposal` | write | `proposal_id` | Drop a proposed order: the owner's Reject in the terminal. |
+| — (terminal only, not an MCP tool) | `conditional create` | trade, destructive | `account_id`, `exchange`, market?, provider?, `symbol`, `side`, `amount`, `kind`, when?, trigger_price?, trail_percent?, trail_amount?, order_type?, limit_price?, reduce_only?, oco_group? | Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page). |
+| `conditional_list` | `conditional list` | read | status? | List your conditional orders: the active ones, or all of the last days with how they ended. |
+| — (terminal only, not an MCP tool) | `conditional cancel` | trade | `id` | Stop watching a conditional order; nothing is sent to the exchange. Needs trade access (the terminal page). |
 | — (terminal only, not an MCP tool) | `account set-leverage` | trade | `account_id`, `exchange`, market?, provider?, `symbols`, `leverage` | Set the leverage of up to 20 pairs of a central exchange account that has trade access, one after another; "max" takes each pair's published cap. Needs an SSO sign-in in the terminal. |
 | — (terminal only, not an MCP tool) | `account transfer` | trade, destructive | `account_id`, `exchange`, market?, provider?, `currency`, `amount`, `from`, `to` | Move funds between two wallets of a central exchange account that has trade access (spot to futures, say), by the wallet ids of account_transfer_wallets. Needs an SSO sign-in in the terminal. |
 | `settings_list` | `settings list` | read | — | List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store). |
@@ -137,7 +140,7 @@ down. Agents can branch on the code.
 | `ui_expand_widget` | `ui expand-widget` | write, page | `widget_id` | Bring a collapsed widget back to where it was in the open page. Needs a connected page. |
 | `ui_get_focus` | `ui get-focus` | read, page | — | Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe. Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page. |
 
-_58 MCP tools. 6 trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._
+_59 MCP tools. 8 trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._
 
 <!-- tools:end -->
 

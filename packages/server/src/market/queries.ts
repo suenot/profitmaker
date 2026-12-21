@@ -75,8 +75,13 @@ interface AccountScope {
 async function accountRequest(request: Request, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
   const ctx = await getSsoContextFromRequest(request);
   if (!ctx) throw ContractError.of('UNAUTHORIZED', 'account data needs an SSO sign-in');
+  return accountRequestFor(ctx.ssoUserId, q, want);
+}
+
+/** The account's keys for an SSO identity, fetched server-to-server (also with no request: conditional orders firing). */
+export async function accountRequestFor(ssoUserId: string, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
   try {
-    const creds = await fetchCredentials({ ssoUserId: ctx.ssoUserId, credentialId: q.account_id, want });
+    const creds = await fetchCredentials({ ssoUserId, credentialId: q.account_id, want });
     const config = withCentralAccount(
       { exchangeId: q.exchange, marketType: q.market, apiKey: creds.apiKey, secret: creds.secret, password: creds.password },
       q.account_id,
@@ -217,6 +222,22 @@ function tradingOf(p: MarketProvider, what: 'placeOrder' | 'cancelOrder'): Requi
   return { [what]: fn.bind(p.account) } as Required<Pick<AccountApi, typeof what>>;
 }
 
+/** Places one order with the account's keys on one provider only (never retried elsewhere). */
+function placeWith(req: AccountRequest, q: OrderInput) {
+  const order: OrderRequest = {
+    symbol: q.symbol,
+    side: q.side,
+    type: q.type,
+    amount: q.amount,
+    ...(q.type === 'limit' && q.price !== undefined ? { price: q.price } : {}),
+    ...(q.reduce_only ? { reduce_only: true } : {}),
+    ...(q.post_only ? { post_only: true } : {}),
+    ...(q.time_in_force ? { time_in_force: q.time_in_force } : {}),
+    ...(q.client_order_id ? { client_order_id: q.client_order_id } : {}),
+  };
+  return marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
+}
+
 /**
  * Orders through central accounts: the keys are asked for with trade access
  * (a read-only account or share gets FORBIDDEN), and an order goes to one
@@ -224,21 +245,13 @@ function tradingOf(p: MarketProvider, what: 'placeOrder' | 'cancelOrder'): Requi
  */
 export const tradeQueries = {
   async place(request: Request, q: OrderInput) {
-    const req = await accountRequest(request, q, 'trade');
-    const order: OrderRequest = {
-      symbol: q.symbol,
-      side: q.side,
-      type: q.type,
-      amount: q.amount,
-      ...(q.type === 'limit' && q.price !== undefined ? { price: q.price } : {}),
-      ...(q.reduce_only ? { reduce_only: true } : {}),
-      ...(q.post_only ? { post_only: true } : {}),
-      ...(q.time_in_force ? { time_in_force: q.time_in_force } : {}),
-      ...(q.client_order_id ? { client_order_id: q.client_order_id } : {}),
-    };
-    return marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
+    return placeWith(await accountRequest(request, q, 'trade'), q);
   },
 
+  /** An order for an SSO identity with no request (a conditional order firing); the keys are asked for with trade access. */
+  async placeFor(ssoUserId: string, q: OrderInput) {
+    return placeWith(await accountRequestFor(ssoUserId, q, 'trade'), q);
+  },
   async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string }) {
     const req = await accountRequest(request, q, 'trade');
     const r = await marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: q.order_id }));

@@ -9,6 +9,11 @@ import { healthRoutes } from './routes/health';
 import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
 import { hostAllowed, localConfigResponse, loopbackListenHost } from './local';
 import { configuredApiToken } from './services/apiToken';
+import { repos } from './db';
+import { tradeQueries } from './market/queries';
+import { emitStateChanged } from './services/stateEvents';
+import { ConditionalEngine, setConditionalEngine, toConditionalOrder } from './services/conditional';
+import type { Market } from '@profitmaker/types/contract';
 import { profitmakerHome } from './db';
 import { v2Routes } from './routes/v2';
 import { commandRoutes } from './commands/routes';
@@ -249,6 +254,39 @@ const streamHub = new StreamHub({
     });
   },
 });
+// Conditional orders (take profit, stop loss, trailing stop, trigger) kept and fired by this server.
+const conditionalOrders = new ConditionalEngine({
+  repos: repos.conditional,
+  watch: (inst, onPrice) =>
+    streamHub.watch({ exchange: inst.exchange, market: inst.market as Market, symbol: inst.symbol, type: 'ticker' }, (m) => {
+      if (m.op === 'ticker' && typeof m.data.last === 'number') onPrice(m.data.last);
+      else if (m.op === 'error' && m.fatal) console.warn(`conditional orders: no prices for ${inst.exchange} ${inst.market} ${inst.symbol}: ${m.error.message}`);
+    }),
+  place: async (row) => {
+    const r = await tradeQueries.placeFor(row.ssoUserId, {
+      account_id: row.accountId,
+      exchange: row.exchange,
+      market: row.market as Market,
+      symbol: row.symbol,
+      side: row.side as 'buy' | 'sell',
+      type: row.orderType as 'market' | 'limit',
+      amount: row.amount,
+      ...(row.orderType === 'limit' && row.limitPrice !== null ? { price: row.limitPrice } : {}),
+      ...(row.reduceOnly ? { reduce_only: true } : {}),
+      // Traceable on the exchange: pm + the row id without dashes (32 characters).
+      client_order_id: `pm${row.id.replace(/-/g, '').slice(0, 30)}`,
+    });
+    return { id: r.value.id };
+  },
+  notify: (row) => emitStateChanged({ userId: row.userId, domain: 'conditional_order', action: 'updated', id: row.id, data: toConditionalOrder(row) }),
+  log: (message) => console.warn(message),
+});
+setConditionalEngine(conditionalOrders);
+void conditionalOrders
+  .start()
+  .then((n) => n > 0 && console.log(`Conditional orders: watching ${n}`))
+  .catch((error) => console.error('Conditional orders did not start:', error instanceof Error ? error.message : error));
+
 const streamSocket = createStreamSocket({
   hub: streamHub,
   serverVersion: RELEASE_VERSION,
