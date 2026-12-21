@@ -4,7 +4,7 @@ import pkg from '../package.json';
 import { runStdio } from '@profitmaker/mcp';
 import { registerRegistryCommands } from './registryCli';
 import { scaffoldModule } from './scaffold';
-import { SERVER_LABEL, doctor, down, setup, up } from './local';
+import { SERVER_LABEL, doctor, down, openLink, setup, up } from './local';
 
 const program = new Command();
 
@@ -42,6 +42,44 @@ program
   .action(async (opts: { home?: string }) => {
     process.stdout.write(`started ${SERVER_LABEL} (${await up(opts)})\n`);
   });
+program
+  .command('open')
+  .description('Open the local terminal in your browser as its owner: the page gets its page token, the only one that trades (from state/env; never printed).')
+  .option('--home <dir>', 'PROFITMAKER_HOME (default ~/.profitmaker)')
+  .action(async (opts: { home?: string }) => {
+    const link = openLink(opts);
+    if (!link) {
+      console.error('No page token in state/env: run `profitmaker setup` first.');
+      process.exitCode = 1;
+      return;
+    }
+    const { execFile } = await import('node:child_process');
+    const { rmSync } = await import('node:fs');
+    // The link file holds the token: it goes on every way out, Ctrl-C included.
+    const cleanup = () => rmSync(link.file, { force: true });
+    const onSignal = () => {
+      cleanup();
+      process.exit(130);
+    };
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+    const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+    const opened = await new Promise<Error | null>((resolve) => execFile(opener, [link.file], (err) => resolve(err)));
+    if (opened && process.platform !== 'win32') {
+      // explorer answers 1 even when it opened the file; elsewhere a failure is real.
+      console.error(`Could not start the browser (${opener}: ${opened.message}). Open this file in it within 2 minutes: ${link.file}`);
+      process.exitCode = 1;
+      await new Promise((r) => setTimeout(r, 120_000));
+    } else {
+      console.log(`Opening ${link.url} in your browser.`);
+      // The browser reads the file at once; it does not stay on disk.
+      await new Promise((r) => setTimeout(r, 15_000));
+    }
+    cleanup();
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+  });
+
 program
   .command('down')
   .description('Stop and unload the launchd agent of the local server; data stays.')

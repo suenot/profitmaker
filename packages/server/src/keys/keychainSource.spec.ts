@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createKeychainSource, type SecretStore } from './keychainSource';
+import { KeyError } from './types';
+
+/** An in-memory keychain. */
+function fakeStore(): SecretStore & { items: Map<string, string> } {
+  const items = new Map<string, string>();
+  return {
+    items,
+    get: async (n) => items.get(n) ?? null,
+    set: async (n, v) => void items.set(n, v),
+    delete: async (n) => items.delete(n),
+  };
+}
+
+const owner = { kind: 'local', userId: 'u1' } as const;
+const KEY = 'AKIA-test-key-123456';
+const SECRET = 'very-secret-value-987654321';
+
+function make(store = fakeStore()) {
+  let t = 1_000_000;
+  const audit = vi.fn();
+  let n = 0;
+  const source = createKeychainSource(() => store, { now: () => t, newId: () => `id${++n}`, audit, ttlMs: 60_000 });
+  return { source, store, audit, tick: (ms: number) => (t += ms) };
+}
+
+describe('keychain key source', () => {
+  it('keeps keys in their own item and lists metadata only', async () => {
+    const { source, store } = make();
+    const account = await source.create!(owner, { exchange: 'Binance', label: ' main ', apiKey: KEY, secret: SECRET, readOnly: false });
+    expect(account).toEqual({ id: 'keychain:id1', exchange: 'binance', label: 'main', read_only: false, access_level: null, shared: false, source: 'keychain' });
+    expect(JSON.parse(store.items.get('account:id1')!)).toEqual({ apiKey: KEY, secret: SECRET });
+    const listed = JSON.stringify(await source.list(owner));
+    expect(listed).not.toContain(KEY);
+    expect(listed).not.toContain(SECRET);
+    expect(store.items.get('accounts:u1')).not.toContain(SECRET);
+  });
+
+  it('resolves for read and trade, refuses trade on read-only keys, caches for a while and audits each read', async () => {
+    const { source, audit, tick, store } = make();
+    await source.create!(owner, { exchange: 'bybit', label: null, apiKey: KEY, secret: SECRET, readOnly: false });
+    await source.create!(owner, { exchange: 'okx', label: null, apiKey: KEY, secret: SECRET, password: 'pass', readOnly: true });
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: KEY, secret: SECRET });
+    expect(await source.resolve(owner, 'id2', 'read')).toEqual({ apiKey: KEY, secret: SECRET, password: 'pass' });
+    await expect(source.resolve(owner, 'id2', 'trade')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const get = vi.spyOn(store, 'get');
+    await source.resolve(owner, 'id1', 'trade');
+    expect(get.mock.calls.filter(([n]) => n === 'account:id1')).toHaveLength(0);
+    tick(61_000);
+    await source.resolve(owner, 'id1', 'trade');
+    expect(get.mock.calls.filter(([n]) => n === 'account:id1')).toHaveLength(1);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ event: 'keys.resolve', source: 'keychain', account_id: 'keychain:id1', want: 'trade' }));
+    expect(JSON.stringify(audit.mock.calls)).not.toContain(KEY);
+    expect(JSON.stringify(audit.mock.calls)).not.toContain(SECRET);
+  });
+
+  it('removes an account with its keys; another owner or an SSO sign-in sees nothing', async () => {
+    const { source, store } = make();
+    await source.create!(owner, { exchange: 'binance', label: 'a', apiKey: KEY, secret: SECRET, readOnly: false });
+    expect(await source.list({ kind: 'local', userId: 'u2' })).toEqual([]);
+    expect(await source.list({ kind: 'sso', ssoUserId: 's1' })).toEqual([]);
+    await expect(source.resolve({ kind: 'sso', ssoUserId: 's1' }, 'id1', 'read')).rejects.toBeInstanceOf(KeyError);
+    await expect(source.resolve({ kind: 'local', userId: 'u2' }, 'id1', 'read')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await source.remove!(owner, 'id1');
+    expect(store.items.has('account:id1')).toBe(false);
+    expect(store.items.has('accounts:u1')).toBe(false);
+    expect(await source.list(owner)).toEqual([]);
+    await expect(source.resolve(owner, 'id1', 'read')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('refuses bad input and a missing keychain without echoing the keys', async () => {
+    const { source } = make();
+    const errors: string[] = [];
+    for (const bad of [
+      { exchange: 'Bin ance!', label: null, apiKey: KEY, secret: SECRET, readOnly: false },
+      { exchange: 'binance', label: null, apiKey: '  ', secret: SECRET, readOnly: false },
+    ]) {
+      await source.create!(owner, bad).catch((e: Error) => errors.push(e.message));
+    }
+    expect(errors).toHaveLength(2);
+    expect(errors.join(' ')).not.toContain(SECRET);
+    const none = createKeychainSource(() => null);
+    expect(none.accepts(owner)).toBe(false);
+    await expect(none.create!(owner, { exchange: 'binance', label: null, apiKey: KEY, secret: SECRET, readOnly: false })).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+  });
+
+  it('adds accounts one after another, so none is lost', async () => {
+    const { source } = make();
+    await Promise.all([1, 2, 3].map((i) => source.create!(owner, { exchange: 'binance', label: String(i), apiKey: KEY, secret: SECRET, readOnly: false })));
+    expect((await source.list(owner)).map((a) => a.label).sort()).toEqual(['1', '2', '3']);
+  });
+
+  it('drops expired keys from memory on the next read, and rolls back or retries failed writes', async () => {
+    const store = fakeStore();
+    const { source, tick } = make(store);
+    await source.create!(owner, { exchange: 'binance', label: 'a', apiKey: KEY, secret: SECRET, readOnly: false });
+    await source.create!(owner, { exchange: 'bybit', label: 'b', apiKey: KEY, secret: SECRET, readOnly: false });
+    await source.resolve(owner, 'id1', 'read');
+    tick(61_000);
+    const get = vi.spyOn(store, 'get');
+    await source.resolve(owner, 'id2', 'read');
+    // id1's expired keys were swept: its next read goes to the keychain again.
+    await source.resolve(owner, 'id1', 'read');
+    expect(get.mock.calls.filter(([n]) => n === 'account:id1')).toHaveLength(1);
+    // An index write that fails takes the new keys with it.
+    const set = vi.spyOn(store, 'set').mockImplementation(async (n, v) => {
+      if (n.startsWith('accounts:')) throw new Error('keychain busy');
+      store.items.set(n, v);
+    });
+    await expect(source.create!(owner, { exchange: 'okx', label: null, apiKey: KEY, secret: SECRET, readOnly: false })).rejects.toThrow('keychain busy');
+    expect(store.items.has('account:id3')).toBe(false);
+    set.mockRestore();
+    // A failed key delete leaves the account listed, so a second remove finishes it.
+    const del = vi.spyOn(store, 'delete').mockRejectedValueOnce(new Error('locked'));
+    await expect(source.remove!(owner, 'id1')).rejects.toThrow('locked');
+    expect((await source.list(owner)).map((a) => a.id)).toContain('keychain:id1');
+    del.mockRestore();
+    await source.remove!(owner, 'id1');
+    expect(store.items.has('account:id1')).toBe(false);
+    expect((await source.list(owner)).map((a) => a.id)).toEqual(['keychain:id2']);
+  });
+});

@@ -8,7 +8,7 @@ import {
   type CommandName,
 } from '@profitmaker/types/contract';
 import { ContractError } from '../market';
-import { getSsoContextFromRequest, getUserFromRequest } from '../middleware/requireUser';
+import { getSsoContextFromRequest, getUserFromRequest, isLocalPageRequest } from '../middleware/requireUser';
 import { parseInput, respond } from '../routes/v2';
 import { handlers, type CommandContext } from './handlers';
 
@@ -16,11 +16,12 @@ import { handlers, type CommandContext } from './handlers';
  * What a caller may do through commands. A signed-in caller reads and writes
  * its own terminal. Trading needs a terminal page signed in through SSO: the
  * central accounts live there, and API tokens (CLI, MCP, an agent) get no
- * trade grant; the agent's order proposals arrive in Phase 7 of the port.
+ * trade grant: an agent proposes orders (orders.propose) and the owner confirms them.
+ * On a local install the page's own token trades (its keys are in the OS keychain).
  */
 export async function grantedAccess(request: Request): Promise<ReadonlySet<CommandAccess>> {
-  const sso = await getSsoContextFromRequest(request);
-  return new Set<CommandAccess>(sso ? ['read', 'write', 'trade'] : ['read', 'write']);
+  const trades = isLocalPageRequest(request) || (await getSsoContextFromRequest(request)) !== null;
+  return new Set<CommandAccess>(trades ? ['read', 'write', 'trade'] : ['read', 'write']);
 }
 
 let catalog: ReturnType<typeof describeCommands> | null = null;

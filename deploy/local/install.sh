@@ -62,3 +62,4 @@ fi
 
 # 7. Where it is.
 echo "Terminal: http://127.0.0.1:$PORT  (check: bun $H/app/packages/cli/src/bin.ts doctor --home $H)"
+printf 'To trade, open it as its owner: bun %q open --home %q\n' "$H/app/packages/cli/src/bin.ts" "$H"

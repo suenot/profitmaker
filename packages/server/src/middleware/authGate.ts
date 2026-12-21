@@ -1,5 +1,6 @@
 import { validateSession } from '../services/auth';
 import { matchesApiToken } from '../services/apiToken';
+import { isPageToken } from '../local';
 import { getSsoUserFromToken } from '../services/ssoAuth';
 import { recordRequestIdentity } from '../modules/requestIdentity';
 
@@ -40,8 +41,8 @@ export async function authGate({
     return { error: 'Access token required' };
   }
 
-  // Allow server-to-server API_TOKEN (no-op when none is configured)
-  if (matchesApiToken(token)) return;
+  // Allow server-to-server API_TOKEN (no-op when none is configured), and a local install's page token
+  if (matchesApiToken(token) || isPageToken(token)) return;
 
   // Allow valid local user session token. A local session carries no
   // auth-service identity (validateSession does not expose the users.sso_user_id

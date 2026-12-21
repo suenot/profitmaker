@@ -19,6 +19,7 @@ import { PermissionDenied } from 'ccxt';
 // --- mock the SSO middleware ---------------------------------------------------
 const ssoMock = vi.fn();
 vi.mock('../middleware/requireUser', () => ({
+  isLocalPageRequest: () => false,
   getSsoContextFromRequest: (req: Request) => ssoMock(req),
   // exchange.ts only imports getSsoContextFromRequest; provide the others as
   // no-ops in case the import surface widens.

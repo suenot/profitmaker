@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createSignal, onSettled } from 'solid-js';
-import { Bell, Plus, SlidersHorizontal, X } from 'lucide';
+import { Bell, KeyRound, Plus, SlidersHorizontal, X } from 'lucide';
 import type { Sessions } from '../session/sessions';
 import type { Sso } from '../session/sso';
 import type { Notifications } from '../state/notifications';
@@ -27,6 +27,9 @@ export function TabNavigation(props: {
   ssoEnabled?: () => boolean;
   onOpenNotifications: () => void;
   onOpenAppearance: () => void;
+  /** A local install with an OS keychain: its exchange accounts are managed here. */
+  keychain?: () => boolean;
+  onOpenAccounts?: () => void;
 }) {
   const [editing, setEditing] = createSignal<string | null>(null);
   const [title, setTitle] = createSignal('');
@@ -197,6 +200,11 @@ export function TabNavigation(props: {
               </span>
             </Show>
           </button>
+          <Show when={props.keychain?.()}>
+            <button type="button" class="rounded-full p-2 transition-colors hover:bg-terminal-accent/50" title="Exchange accounts" aria-label="Exchange accounts" data-pm-open-accounts="" onClick={() => props.onOpenAccounts?.()}>
+              <Icon icon={KeyRound} size={18} class="text-terminal-muted" />
+            </button>
+          </Show>
           <AppearanceMenu appearance={props.appearance} onCustomize={() => props.onOpenAppearance()} icon={modeIcon()} />
           <UserChip sso={props.sso} sessions={props.sessions} {...(props.ssoEnabled ? { enabled: props.ssoEnabled } : {})} />
         </div>

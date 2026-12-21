@@ -3,6 +3,7 @@ import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
 import { COMMAND_NAMES, COMMANDS, tickerSchema } from '@profitmaker/types/contract';
 
 vi.mock('../middleware/requireUser', () => ({
+  isLocalPageRequest: () => false,
   getUserFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer good' ? { id: 'u1', email: 'u@x', name: null } : null),
   getSsoContextFromRequest: async () => null,
 }));

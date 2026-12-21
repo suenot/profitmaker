@@ -13,5 +13,5 @@
   "required": [
     "accounts"
   ],
-  "description": "The caller's own and shared central exchange accounts. Empty without an SSO sign-in."
+  "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install."
 }

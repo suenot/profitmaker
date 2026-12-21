@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.9.0",
+  "contract_version": "1.10.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -4144,7 +4144,7 @@
               "accounts"
             ],
             "additionalProperties": false,
-            "description": "The caller's own and shared central exchange accounts. Empty without an SSO sign-in."
+            "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install."
           },
           "ExchangeAccount": {
             "type": "object",
@@ -4152,7 +4152,7 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "exchange": {
                 "type": "string",
@@ -4189,6 +4189,10 @@
               "shared": {
                 "type": "boolean",
                 "description": "Another user shared the account with the caller."
+              },
+              "source": {
+                "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
+                "type": "string"
               }
             },
             "required": [
@@ -4200,9 +4204,218 @@
               "shared"
             ],
             "additionalProperties": false,
-            "description": "A central exchange account the caller can use: metadata only, never key material."
+            "description": "An exchange account the caller can use: metadata only, never key material."
           }
         }
+      }
+    },
+    {
+      "name": "accounts.sources",
+      "title": "Where exchange keys can live",
+      "description": "The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) and whether accounts can be added to them from the terminal.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/KeySources",
+        "$defs": {
+          "KeySources": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "writable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "writable"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "sources"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts.create",
+      "title": "Add an exchange account",
+      "description": "Keep the API keys of an exchange account in a writable key source (keychain on a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.",
+      "access": "trade",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A writable source from accounts.sources."
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "api_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "password": {
+            "description": "The passphrase some exchanges add (OKX, KuCoin).",
+            "type": "string",
+            "maxLength": 512
+          },
+          "read_only": {
+            "default": false,
+            "description": "The keys can only read: the terminal never trades through them.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source",
+          "exchange",
+          "api_key",
+          "secret"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/ExchangeAccount",
+        "$defs": {
+          "ExchangeAccount": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+              },
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "label": {
+                "description": "The name the user gave the account; null when none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_only": {
+                "type": "boolean",
+                "description": "The keys can only read: no trading through this account."
+              },
+              "access_level": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "trade"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The caller's access through a share; null when not reported."
+              },
+              "shared": {
+                "type": "boolean",
+                "description": "Another user shared the account with the caller."
+              },
+              "source": {
+                "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exchange",
+              "label",
+              "read_only",
+              "access_level",
+              "shared"
+            ],
+            "additionalProperties": false,
+            "description": "An exchange account the caller can use: metadata only, never key material."
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts.remove",
+      "title": "Remove an exchange account",
+      "description": "Delete an account and its keys from a writable key source. Needs trade access (the terminal page).",
+      "access": "trade",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "account_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id"
+        ],
+        "additionalProperties": false
       }
     },
     {
@@ -4268,7 +4481,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "exchange": {
                 "type": "string",
@@ -4444,7 +4657,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "orders": {
                 "type": "array",
@@ -4754,7 +4967,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "positions": {
                 "type": "array",
@@ -4994,7 +5207,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "trades": {
                 "type": "array",
@@ -5238,7 +5451,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5467,7 +5680,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5603,7 +5816,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5748,7 +5961,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5859,7 +6072,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "wallet": {
                 "type": "string",
@@ -8697,7 +8910,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "results": {
                 "type": "array",
@@ -8829,7 +9042,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account (central accounts credential id)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
               },
               "transfer": {
                 "$ref": "#/$defs/Transfer"

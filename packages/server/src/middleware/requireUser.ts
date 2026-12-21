@@ -2,6 +2,7 @@ import { validateSession } from '../services/auth';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getSsoUserFromToken, verifySsoToken } from '../services/ssoAuth';
 import { matchesApiToken } from '../services/apiToken';
+import { isPageToken } from '../local';
 
 export type AuthUser = { id: string; email: string; name: string | null };
 
@@ -19,11 +20,15 @@ export const getUserFromRequest = async (request: Request): Promise<AuthUser | n
   const header = request.headers.get('authorization');
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return null;
-  if (matchesApiToken(token)) return await getBootstrapUser();
+  // Local mode: the page's own token is the install's owner, as the API token is.
+  if (isPageToken(token) || matchesApiToken(token)) return await getBootstrapUser();
   const session = await validateSession(token);
   if (session) return session;
   return await getSsoUserFromToken(token);
 };
+
+/** True when a local install's own page sent the request (its page token): the owner at the terminal. */
+export const isLocalPageRequest = (request: Request): boolean => isPageToken(getBearerToken(request));
 
 /** Pull the raw Bearer token off a request, or null. */
 export const getBearerToken = (request: Request): string | null => {

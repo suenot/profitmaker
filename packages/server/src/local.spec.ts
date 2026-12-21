@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostAllowed, localConfigResponse, loopbackListenHost } from './local';
+import { hasPageToken, hostAllowed, initPageToken, isPageToken, localConfigResponse, loopbackListenHost } from './local';
 
 const req = (headers: Record<string, string>) => new Request('http://127.0.0.1:8770/local-config', { headers });
 
@@ -36,5 +36,21 @@ describe('local mode guards', () => {
       expect(localConfigResponse(req(h), { port: 8770, token: 't0k' }).status).toBe(404);
     }
     expect(localConfigResponse(req({ host: '127.0.0.1:8770' }), { port: 8770, token: null }).status).toBe(404);
+  });
+
+  it('keeps the page token off /local-config: only the owner\'s link carries it', async () => {
+    const page = initPageToken({ PROFITMAKER_PAGE_TOKEN: 'p'.repeat(64) }, true);
+    expect(page).toBe('p'.repeat(64));
+    expect(hasPageToken()).toBe(true);
+    const res = localConfigResponse(new Request('http://127.0.0.1:8771/local-config', { headers: { host: '127.0.0.1:8771' } }), { port: 8771, token: 't'.repeat(40) });
+    expect(await res.json()).toEqual({ token: 't'.repeat(40) });
+    expect(isPageToken('p'.repeat(64))).toBe(true);
+    expect(isPageToken('t'.repeat(40))).toBe(false);
+    expect(isPageToken('p'.repeat(63))).toBe(false);
+    // Without a configured token of 32 characters at least, nothing trades locally.
+    expect(initPageToken({ PROFITMAKER_PAGE_TOKEN: 'short' }, true)).toBeNull();
+    expect(hasPageToken()).toBe(false);
+    expect(initPageToken({ PROFITMAKER_PAGE_TOKEN: 'p'.repeat(64) }, false)).toBeNull();
+    expect(isPageToken('p'.repeat(64))).toBe(false);
   });
 });

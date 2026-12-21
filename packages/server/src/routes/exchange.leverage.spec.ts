@@ -14,6 +14,7 @@ import type { ProviderRequestConfig } from '@profitmaker/types';
 
 const ssoMock = vi.fn();
 vi.mock('../middleware/requireUser', () => ({
+  isLocalPageRequest: () => false,
   getSsoContextFromRequest: (req: Request) => ssoMock(req),
   getBearerToken: () => null,
   getUserFromRequest: async () => null,

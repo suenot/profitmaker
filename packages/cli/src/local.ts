@@ -66,6 +66,8 @@ export function setup(opts: { home?: string; port?: number; dryRun?: boolean }):
     PROFITMAKER_MODE: () => 'local',
     PORT: () => String(port),
     API_TOKEN: () => secret(24),
+    // The page's own token: it alone trades (the API token is the CLI's and an agent's).
+    PROFITMAKER_PAGE_TOKEN: () => secret(32),
   };
   const missing = Object.keys(wanted).filter((k) => !env[k]);
   if (missing.length > 0) {
@@ -165,4 +167,26 @@ export async function up(opts: { home?: string }): Promise<string> {
 export async function down(): Promise<void> {
   if (process.platform !== 'darwin') return;
   await run(['launchctl', 'bootout', `gui/${process.getuid?.() ?? 501}/${SERVER_LABEL}`]);
+}
+
+/**
+ * The page link of the owner: the local terminal with its page token in the
+ * URL fragment, which no server and no log sees. The token goes through a
+ * file only the owner can read (600), so it never shows in the process list:
+ * the browser opens the file, and the file sends it on. Null without a page
+ * token (run setup first).
+ */
+export function openLink(opts: { home?: string } = {}): { file: string; url: string } | null {
+  const home = homeOf(opts.home);
+  const env = readEnvFile(join(home, 'state', 'env'));
+  const token = env.PROFITMAKER_PAGE_TOKEN;
+  // The server's form of a page token (local.ts PAGE_TOKEN_FORM): URL-safe, so it goes into the link as is.
+  if (!token || !/^[A-Za-z0-9_-]{32,256}$/.test(token)) return null;
+  const port = Number(env.PORT) || DEFAULT_PORT;
+  const url = `http://127.0.0.1:${port}/`;
+  const file = join(home, 'state', `open-${secret(8)}.html`);
+  const target = `${url}#page_token=${token}`;
+  writeFileSync(file, `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Profitmaker</title><script>location.replace(${JSON.stringify(target)})</script>`, { mode: 0o600 });
+  chmodSync(file, 0o600);
+  return { file, url };
 }

@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 
 import { healthRoutes } from './routes/health';
 import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
-import { hostAllowed, localConfigResponse, loopbackListenHost } from './local';
+import { hostAllowed, initPageToken, isPageToken, localConfigResponse, loopbackListenHost } from './local';
 import { configuredApiToken } from './services/apiToken';
 import { repos } from './db';
 import { tradeQueries } from './market/queries';
@@ -74,6 +74,8 @@ const RUNTIME_MODE = readRuntimeMode();
 // before (Docker publishes the ports). 127.0.0.1 keeps the server off the
 // network, for a reverse proxy on the same host or the browser tests.
 const LOCAL = RUNTIME_MODE === 'local';
+// The local page's own token (state/env): it alone trades; `profitmaker open` hands it to the owner's page.
+initPageToken(process.env, LOCAL);
 // Local mode listens on loopback only (refusing anything else); other modes listen where LISTEN_HOST says.
 const LISTEN_HOST = LOCAL ? loopbackListenHost(process.env.LISTEN_HOST) : process.env.LISTEN_HOST || undefined;
 // The web client this server can serve: STATIC_DIR, else (local mode) the pinned build in PROFITMAKER_HOME/app/web, else this repo's SolidJS build.
@@ -218,12 +220,12 @@ function serveIndex(): Response {
 }
 
 /**
- * Who a token belongs to, in the HTTP gate's order: a bare API_TOKEN is the
- * bootstrap user; else a valid local session; else a valid SSO JWT. Shared by
+ * Who a token belongs to, in the HTTP gate's order: a bare API_TOKEN (or a
+ * local install's page token) is the bootstrap user; else a valid local session; else a valid SSO JWT. Shared by
  * the Socket.IO `authenticate` event and the v2 stream's `auth` message.
  */
 async function resolveSocketIdentity(token: string): Promise<StreamIdentity | null> {
-  if (matchesApiToken(token)) return { userId: (await getBootstrapUser()).id, billingUserId: null };
+  if (matchesApiToken(token) || isPageToken(token)) return { userId: (await getBootstrapUser()).id, billingUserId: null };
   const session = await validateSession(token);
   if (session) return { userId: session.id, billingUserId: null };
   const ssoUser = await getSsoUserFromToken(token);

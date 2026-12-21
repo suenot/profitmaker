@@ -17,6 +17,7 @@ import { NotificationToasts } from '../shell/Notifications';
 // Panels load on first open: they carry the dialog library (Kobalte).
 const AppearanceSettings = lazy(() => import('../shell/AppearanceSettings'));
 const NotificationHistory = lazy(() => import('../shell/NotificationHistory'));
+const ExchangeAccounts = lazy(() => import('../shell/ExchangeAccounts'));
 import { TabNavigation } from '../shell/TabNavigation';
 import { Terminal } from '../shell/Terminal';
 import type { AppState } from '../state';
@@ -49,6 +50,8 @@ export function App(props: AppProps) {
   // A panel stays mounted after its first open, so it can animate closed.
   const [appearanceUsed, setAppearanceUsed] = createSignal(false);
   const [historyUsed, setHistoryUsed] = createSignal(false);
+  const [accountsOpen, setAccountsOpen] = createSignal(false);
+  const [accountsUsed, setAccountsUsed] = createSignal(false);
   // A conditional order the server fired (take profit, stop loss, trailing stop, stop): a toast and the history.
   onCleanup(
     props.bus.onConditional((o) => {
@@ -110,6 +113,11 @@ export function App(props: AppProps) {
               sso={props.sso}
               sessions={props.sessions}
               ssoEnabled={() => runtime()?.features.sso !== false}
+              keychain={() => runtime()?.features.keychain === true}
+              onOpenAccounts={() => {
+                setAccountsUsed(true);
+                setAccountsOpen(true);
+              }}
               onOpenNotifications={() => {
                 setHistoryUsed(true);
                 setNotificationsOpen(true);
@@ -136,6 +144,11 @@ export function App(props: AppProps) {
       <Show when={appearanceUsed()}>
         <Loading>
           <AppearanceSettings open={appearanceOpen()} onOpenChange={setAppearanceOpen} state={appearance} />
+        </Loading>
+      </Show>
+      <Show when={accountsUsed()}>
+        <Loading>
+          <ExchangeAccounts open={accountsOpen()} onOpenChange={setAccountsOpen} bus={props.bus} />
         </Loading>
       </Show>
       <Show when={historyUsed()}>

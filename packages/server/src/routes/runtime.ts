@@ -7,6 +7,8 @@ import {
   type RuntimeMode,
 } from '@profitmaker/types/contract';
 import { isDemoMode } from '../providers/demoMode';
+import { localKeychainStore } from '../keys/registry';
+import { hasPageToken } from '../local';
 import { RELEASE_VERSION } from '../version';
 
 type Env = Record<string, string | undefined>;
@@ -26,8 +28,8 @@ export function readRuntimeMode(env: Env = process.env): RuntimeMode {
 
 /**
  * The answer of GET /api/runtime. Features name what this build serves:
- * the agent column, local files and the keychain arrive with the local mode
- * (Phase 7 of the port), so they are off for now.
+ * the keychain (exchange keys in the OS keychain) on a local install whose OS
+ * has one; the agent column and local files arrive later in Phase 7.
  */
 export function runtimeInfo(env: Env = process.env): RuntimeInfo {
   const mode = readRuntimeMode(env);
@@ -39,7 +41,7 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
     features: {
       agent_dock: false,
       local_files: false,
-      keychain: false,
+      keychain: mode === 'local' && localKeychainStore() !== null && hasPageToken(),
       sso: mode !== 'local',
       stream_v2: true,
     },

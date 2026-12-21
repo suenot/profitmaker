@@ -6,7 +6,37 @@
  *   page that rebinds its own domain to 127.0.0.1 gets nothing (DNS rebinding);
  * - GET /local-config hands the page its API token only for a same-origin
  *   request, without CORS headers, so no other site can read the answer.
+ *
+ * Trading needs the page token (PROFITMAKER_PAGE_TOKEN in state/env, mode 600).
+ * It never leaves the server through an endpoint: any local process, another
+ * OS user's included, can call /local-config. The owner's own `profitmaker
+ * open` hands it to the page in the URL fragment, which reaches no server.
+ * The API token of /local-config is what the CLI and an agent use: it reads
+ * and writes the terminal but neither trades nor reads exchange accounts.
  */
+
+let pageToken: string | null = null;
+
+/** A page token's form: URL-safe, 32 to 256 characters (setup writes 64 hex digits). The CLI and the page check the same. */
+export const PAGE_TOKEN_FORM = /^[A-Za-z0-9_-]{32,256}$/;
+
+/** The page token of a local server: PROFITMAKER_PAGE_TOKEN. Null without a valid one, and outside local mode: then nothing trades locally. */
+export function initPageToken(env: Record<string, string | undefined> = process.env, local = true): string | null {
+  const given = env.PROFITMAKER_PAGE_TOKEN?.trim();
+  return (pageToken = local && given && PAGE_TOKEN_FORM.test(given) ? given : null);
+}
+
+/** Whether this local server has a page token, so its page can trade. */
+export const hasPageToken = (): boolean => pageToken !== null;
+
+/** True for the local page token (compared in constant time). */
+export function isPageToken(token: string | null | undefined): boolean {
+  const want = pageToken;
+  if (!want || !token || token.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ token.charCodeAt(i);
+  return diff === 0;
+}
 
 const LOOPBACK_NAMES = ['127.0.0.1', 'localhost', '[::1]'];
 
