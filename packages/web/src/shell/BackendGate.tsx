@@ -142,7 +142,7 @@ export function BackendGate(props: {
 type TestState = 'idle' | 'testing' | 'ok' | 'fail';
 
 /** Server URL and access token, tested, then saved (URL in the connection document, token in localStorage). */
-export function ConnectionScreen(props: { connection: Connection; reason?: string | undefined; onConnected: () => void }) {
+export function ConnectionForm(props: { connection: Connection; onConnected: () => void; saveLabel?: string }) {
   const [url, setUrl] = createSignal(props.connection.serverUrl());
   const [token, setToken] = createSignal(apiToken() ?? '');
   const [state, setState] = createSignal<TestState>('idle');
@@ -187,34 +187,41 @@ export function ConnectionScreen(props: { connection: Connection; reason?: strin
   };
 
   return (
+    <div class="space-y-4">
+      <label class="block space-y-2 text-sm">
+        <span>Server URL</span>
+        <input class="w-full rounded-ui border border-terminal-border bg-terminal-bg px-3 py-2 outline-none focus:border-brand-text" value={url()} onInput={(e) => setUrl(e.currentTarget.value)} placeholder="http://localhost:3001" />
+      </label>
+      <label class="block space-y-2 text-sm">
+        <span>Access token</span>
+        <input type="password" class="w-full rounded-ui border border-terminal-border bg-terminal-bg px-3 py-2 outline-none focus:border-brand-text" value={token()} onInput={(e) => setToken(e.currentTarget.value)} placeholder="API token" />
+      </label>
+      <Show when={message()}>
+        <p class={`text-sm ${state() === 'ok' ? 'text-green-500' : 'text-red-500'}`}>{message()}</p>
+      </Show>
+      <div class="flex gap-2">
+        <button type="button" class="rounded-ui border border-terminal-border px-3 py-2 text-sm hover:bg-terminal-accent disabled:opacity-50" disabled={state() === 'testing' || !url()} onClick={() => void test(snapshot())}>
+          {state() === 'testing' ? 'Testing…' : 'Test connection'}
+        </button>
+        <button type="button" class="rounded-ui bg-brand px-3 py-2 text-sm text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={state() === 'testing' || !url()} onClick={() => void save()}>
+          {props.saveLabel ?? 'Save & connect'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The full-page connection screen: the form, when no server answers. */
+export function ConnectionScreen(props: { connection: Connection; reason?: string | undefined; onConnected: () => void }) {
+  return (
     <div class="flex min-h-screen w-full items-center justify-center bg-terminal-bg p-4" data-testid="connection-screen">
       <div class="w-full max-w-md rounded-window border border-terminal-border bg-terminal-widget p-6 text-terminal-text shadow-xl">
         <h1 class="mb-4 text-lg font-semibold">Connect to the trading server</h1>
-        <div class="space-y-4">
-          <p class="text-sm text-terminal-muted">Profitmaker runs against its server. Enter its URL and access token to continue.</p>
-          <Show when={props.reason}>
-            <p class="text-sm text-amber-500">{props.reason}</p>
-          </Show>
-          <label class="block space-y-2 text-sm">
-            <span>Server URL</span>
-            <input class="w-full rounded-ui border border-terminal-border bg-terminal-bg px-3 py-2 outline-none focus:border-brand-text" value={url()} onInput={(e) => setUrl(e.currentTarget.value)} placeholder="http://localhost:3001" />
-          </label>
-          <label class="block space-y-2 text-sm">
-            <span>Access token</span>
-            <input type="password" class="w-full rounded-ui border border-terminal-border bg-terminal-bg px-3 py-2 outline-none focus:border-brand-text" value={token()} onInput={(e) => setToken(e.currentTarget.value)} placeholder="API token" />
-          </label>
-          <Show when={message()}>
-            <p class={`text-sm ${state() === 'ok' ? 'text-green-500' : 'text-red-500'}`}>{message()}</p>
-          </Show>
-          <div class="flex gap-2">
-            <button type="button" class="rounded-ui border border-terminal-border px-3 py-2 text-sm hover:bg-terminal-accent disabled:opacity-50" disabled={state() === 'testing' || !url()} onClick={() => void test(snapshot())}>
-              {state() === 'testing' ? 'Testing…' : 'Test connection'}
-            </button>
-            <button type="button" class="rounded-ui bg-brand px-3 py-2 text-sm text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={state() === 'testing' || !url()} onClick={() => void save()}>
-              Save &amp; connect
-            </button>
-          </div>
-        </div>
+        <p class="mb-4 text-sm text-terminal-muted">Profitmaker runs against its server. Enter its URL and access token to continue.</p>
+        <Show when={props.reason}>
+          <p class="mb-4 text-sm text-amber-500">{props.reason}</p>
+        </Show>
+        <ConnectionForm connection={props.connection} onConnected={props.onConnected} />
       </div>
     </div>
   );

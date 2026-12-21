@@ -54,6 +54,9 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
   deals: { Body: lazy(() => import('./deals/Deals')) },
   transfer: { Body: lazy(() => import('./transfer/Transfer')) },
   leverages: { Body: lazy(() => import('./leverages/Leverages')) },
+  dataProviderSettings: { Body: lazy(() => import('./datasource/Settings')) },
+  dataProviderSetup: { Body: lazy(() => import('./datasource/Setup')) },
+  dataProviderDebug: { Body: lazy(() => import('./datasource/Debug')) },
   userBalances: {
     Body: lazy(() => import('./userbalances/UserBalances')),
     Settings: lazy(() => import('./userbalances/UserBalancesSettings')),

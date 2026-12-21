@@ -2,6 +2,9 @@ import { createMemo } from 'solid-js';
 import type { Group, Market, Widget } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import type { Portfolio } from '../portfolio/service';
+import type { RuntimeInfo } from '@profitmaker/types/contract';
+import type { StreamState } from '../server/stream';
+import type { Connection } from '../state/connection';
 import type { Deals } from '../state/deals';
 import type { Groups } from '../state/groups';
 import type { Hotkeys } from '../state/hotkeys';
@@ -40,6 +43,14 @@ export interface WidgetEnv {
   portfolio: Portfolio;
   /** The deals the user keeps in this browser (the Deals widget). */
   deals: Deals;
+  /** The server this page uses: connection settings, the stream and the runtime (the data provider widgets). */
+  system: SystemEnv;
+}
+
+export interface SystemEnv {
+  connection: Connection;
+  stream: { state: () => StreamState; failures: () => number; connectionId: () => string | null; reconnect: () => void };
+  runtime: () => RuntimeInfo | null;
 }
 
 export interface WidgetEnvDeps {
@@ -52,6 +63,7 @@ export interface WidgetEnvDeps {
   notify: WidgetEnv['notify'];
   portfolio: Portfolio;
   deals: Deals;
+  system: SystemEnv;
 }
 
 export function instrumentOf(g: Group | undefined): MarketInstrument | null {
@@ -87,6 +99,7 @@ export function createWidgetEnv(widget: () => Widget, deps: WidgetEnvDeps): Widg
     notify: deps.notify,
     portfolio: deps.portfolio,
     deals: deps.deals,
+    system: deps.system,
     setConfig(patch) {
       const w = widget();
       deps.bus.widgets.update(w.id, { config: { ...plain(w.config), ...plain(patch) } });
