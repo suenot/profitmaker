@@ -29,8 +29,43 @@ const hex2 = (n: number) => n.toString(16).padStart(2, '0');
 
 let ctx: CanvasRenderingContext2D | null | undefined;
 
+const clamp255 = (v: number) => Math.round(Math.min(255, Math.max(0, v)));
+/** "50%" of 255, or a plain number. */
+const channel = (s: string) => (s.endsWith('%') ? (parseFloat(s) / 100) * 255 : parseFloat(s));
+const alphaOf = (s: string | undefined) => (s === undefined ? 1 : s.endsWith('%') ? parseFloat(s) / 100 : parseFloat(s));
+const hexOf = (r: number, g: number, b: number, a: number) => {
+  const out = `#${hex2(clamp255(r))}${hex2(clamp255(g))}${hex2(clamp255(b))}`;
+  return a < 1 ? out + hex2(clamp255(a * 255)) : out;
+};
+
+/**
+ * The color forms getComputedStyle answers with (rgb(), rgba(), color(srgb),
+ * hex, transparent) as #rrggbb or #rrggbbaa, without a canvas: browsers that
+ * resist fingerprinting answer a canvas readback with noise. Null for other
+ * forms (oklch, lab), which go through the canvas.
+ */
+export function parseCssColor(css: string): string | null {
+  const s = css.trim().toLowerCase();
+  if (s === 'transparent') return '#00000000';
+  let m = /^#([0-9a-f]{3,8})$/.exec(s);
+  if (m) {
+    const h = m[1]!;
+    if (h.length === 3 || h.length === 4) return parseCssColor('#' + Array.from(h, (c) => c + c).join(''));
+    if (h.length === 6) return '#' + h;
+    if (h.length === 8) return h.endsWith('ff') ? '#' + h.slice(0, 6) : '#' + h;
+    return null;
+  }
+  m = /^rgba?\(\s*([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(s);
+  if (m) return hexOf(channel(m[1]!), channel(m[2]!), channel(m[3]!), alphaOf(m[4]));
+  m = /^color\(\s*srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)\s*(?:\/\s*([\d.]+%?)\s*)?\)$/.exec(s);
+  if (m) return hexOf(parseFloat(m[1]!) * 255, parseFloat(m[2]!) * 255, parseFloat(m[3]!) * 255, alphaOf(m[4]));
+  return null;
+}
+
 /** Any CSS color as #rrggbb (or #rrggbbaa when see-through); the input itself where no canvas exists. */
 export function toHex(css: string): string {
+  const parsed = parseCssColor(css);
+  if (parsed) return parsed;
   if (ctx === undefined) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
