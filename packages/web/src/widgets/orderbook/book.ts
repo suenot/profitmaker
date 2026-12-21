@@ -15,10 +15,12 @@ export type OrderBookView = 'book' | 'depth';
 
 /** The order book's settings, kept in the widget config. */
 export interface OrderBookConfig {
+  /** Levels per side when the window's height is not known yet; otherwise the levels fill the window. */
   displayDepth: number;
   showCumulative: boolean;
-  /** Lower bound; more decimals are shown when the prices need them. */
+  /** Price decimals when the exchange gives no price step (a lower bound: prices that need more get more). */
   priceDecimals: number;
+  /** Size decimals when the exchange gives no lot step. */
   amountDecimals: number;
   /** Price grouping in ticks of the instrument; 1 shows the raw book. */
   groupMultiplier: number;
@@ -85,6 +87,44 @@ export function bookTickSize(prices: readonly number[], previous?: number): numb
   const fallback = 10 ** Math.floor(Math.log10(mid * 1e-4) + 1e-9);
   const tick = inferTickSize(finite, previous ?? fallback);
   return previous !== undefined ? Math.min(previous, tick) : tick;
+}
+
+/**
+ * The instrument's tick read off the decimals of its prices (88408.49 gives
+ * 0.01), for when `market.info` has no price step. `previous` (the finest
+ * tick seen for the same instrument) keeps it from growing when the prices on
+ * screen happen to end in zeros.
+ */
+export function decimalsTick(prices: readonly number[], previous?: number): number | undefined {
+  let d = -1;
+  for (const p of prices) if (Number.isFinite(p) && p > 0) d = Math.max(d, decimalsOf(p, 12));
+  if (d < 0) return previous;
+  const tick = Number((10 ** -d).toFixed(d));
+  return previous !== undefined ? Math.min(previous, tick) : tick;
+}
+
+/** The top of the raw book: best prices, mid and spread (in price and basis points); null when a side is empty. */
+export function topOf(bids: readonly BookLevel[], asks: readonly BookLevel[]): { bid: number; ask: number; mid: number; spread: number; spreadBps: number } | null {
+  const bid = bids[0]?.[0];
+  const ask = asks[0]?.[0];
+  if (bid === undefined || ask === undefined || !Number.isFinite(bid) || !Number.isFinite(ask)) return null;
+  const mid = (bid + ask) / 2;
+  const spread = ask - bid;
+  return { bid, ask, mid, spread, spreadBps: mid > 0 ? (spread / mid) * 1e4 : 0 };
+}
+
+/** Share of the bid size among the shown levels of both sides (0.5 when the book is empty). */
+export function bidShare(rows: { bids: readonly BookRow[]; asks: readonly BookRow[] }): number {
+  let b = 0;
+  let a = 0;
+  for (const r of rows.bids) b += r.amount;
+  for (const r of rows.asks) a += r.amount;
+  return b + a > 0 ? b / (b + a) : 0.5;
+}
+
+/** Levels per side that fit a body of `height` px with one middle line, at least one. */
+export function levelsThatFit(height: number, rowHeight: number): number {
+  return Math.max(1, Math.floor((height - rowHeight) / (2 * rowHeight)));
 }
 
 /** One row of the book: price, size, notional and size from the best price to here. */

@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { vi, afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
 import type { Trade } from '@profitmaker/types/contract';
 import OrderBook from './orderbook/OrderBook';
 import { OrderBookHeaderActions } from './orderbook/HeaderActions';
 import { envFor, fakeData, tick } from './testing';
+import { createPicks } from '../state/picks';
 import Trades from './trades/Trades';
 
 afterEach(cleanup);
@@ -19,11 +20,43 @@ describe('OrderBook body', () => {
     f.setBook({ bids: [[100, 1], [99.99, 2]], asks: [[100.01, 0.5], [100.02, 1]] });
     flush();
     await tick();
-    expect(screen.getByText('Spread: 0.01')).toBeTruthy();
+    expect(document.querySelector('[data-pm-book-mid]')!.textContent).toBe('100.005spread 0.01 · 1.00 bps');
+    expect(document.querySelector('[data-pm-book-imbalance]')!.textContent).toBe('B 67%33% S');
     const asks = [...document.querySelectorAll('[data-pm-book-side=ask] .pm-book-price')].map((e) => e.textContent);
     expect(asks).toEqual(['100.02', '100.01']);
-    const bids = [...document.querySelectorAll('[data-pm-book-side=bid] .pm-book-row')].map((e) => e.textContent);
+    const bids = [...document.querySelectorAll('[data-pm-book-side=bid] [data-pm-book-row]')].map((e) => e.textContent);
     expect(bids).toEqual(['100.001.00001.0000', '99.992.00003.0000']);
+  });
+
+  it('takes the tick and lot from market.info, and a click sends the price to the group', async () => {
+    const f = fakeData();
+    const query = vi.fn(async () => ({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', active: true, contract: false, price_step: 0.01, amount_step: 0.00001 }));
+    const picks = createPicks();
+    const got: unknown[] = [];
+    picks.on('g-red', (p) => got.push(p));
+    const { env } = envFor('orderbook', {}, f.data, { bus: { query } as never, group: { id: 'g-red', color: '#ef4444' }, picks });
+    render(() => <OrderBook {...env} />);
+    f.setBook({ bids: [[88379.4, 0.0048]], asks: [[88390.8, 0.0072]] });
+    flush();
+    for (let i = 0; i < 3; i++) await tick();
+    flush();
+    expect(query).toHaveBeenCalledWith('market.info', { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' });
+    const select = screen.getByLabelText('Price grouping') as HTMLSelectElement;
+    expect([...select.options].slice(0, 2).map((o) => o.textContent)).toEqual(['0.01', '0.02']);
+    const ask = document.querySelector('[data-pm-book-side=ask] [data-pm-book-row]')!;
+    expect(ask.textContent).toBe('88,390.800.007200.00720');
+    fireEvent.click(ask);
+    expect(got).toEqual([{ price: 88390.8, side: 'ask', instrument: '["binance","spot","BTC/USDT"]' }]);
+    (ask as HTMLElement).focus();
+    fireEvent.keyDown(ask, { key: 'Enter' });
+    expect(got).toHaveLength(2);
+    // Grouped by 1000 ticks (10.00), the mid keeps the raw tick's precision.
+    const select2 = screen.getByLabelText('Price grouping') as HTMLSelectElement;
+    select2.value = '1000';
+    fireEvent.change(select2);
+    flush();
+    await tick();
+    expect(document.querySelector('[data-pm-book-mid]')!.textContent).toContain('88,385.10spread 11.40');
   });
 
   it('groups by the instrument tick from the header select and saves it in the config', async () => {

@@ -209,6 +209,32 @@ export default function OrderForm(props: WidgetEnv) {
     setTouched((t) => ({ ...t, amount: true }));
     setNotice(null);
   };
+  // A price picked in the group's Order Book: a limit order at that price.
+  createEffect(
+    () => {
+      const g = props.group();
+      return g && g.color !== 'transparent' ? g.id : null;
+    },
+    (gid) => {
+      if (!gid) return;
+      return props.picks.on(gid, (p) => {
+        // Only a price of the instrument this form trades: no form, or another pair, ignores it.
+        if (!instKey() || p.instrument !== instKey()) return;
+        const r = rules();
+        let at = p.price;
+        try {
+          if (r && isStep(r.priceStep)) at = roundToStep(p.price, r.priceStep, 'nearest');
+        } catch {
+          // Keep the price as picked.
+        }
+        if (type() === 'market') setType('limit');
+        setPriceText(formatDecimal(at));
+        edited.price = true;
+        setTouched((t) => ({ ...t, price: true }));
+        setNotice(null);
+      });
+    },
+  );
   const fillLivePrice = () => {
     const p = live();
     const r = rules();

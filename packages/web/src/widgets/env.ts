@@ -2,6 +2,7 @@ import { createMemo } from 'solid-js';
 import type { Group, Market, Widget } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import type { Portfolio } from '../portfolio/service';
+import type { Picks } from '../state/picks';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { StreamState } from '../server/stream';
 import type { ServerTarget } from '../server/http';
@@ -44,6 +45,8 @@ export interface WidgetEnv {
   portfolio: Portfolio;
   /** The deals the user keeps in this browser (the Deals widget). */
   deals: Deals;
+  /** Prices picked in one widget for the others of its group (Order Book to Place Order). */
+  picks: Picks;
   /** The server this page uses: connection settings, the stream and the runtime (the data provider widgets). */
   system: SystemEnv;
 }
@@ -68,6 +71,7 @@ export interface WidgetEnvDeps {
   notify: WidgetEnv['notify'];
   portfolio: Portfolio;
   deals: Deals;
+  picks: Picks;
   system: SystemEnv;
 }
 
@@ -104,6 +108,7 @@ export function createWidgetEnv(widget: () => Widget, deps: WidgetEnvDeps): Widg
     notify: deps.notify,
     portfolio: deps.portfolio,
     deals: deps.deals,
+    picks: deps.picks,
     system: deps.system,
     setConfig(patch) {
       const w = widget();
