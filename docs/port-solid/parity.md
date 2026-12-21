@@ -85,8 +85,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Chart | Exchange, market, symbol, timeframe; data connection and its status; indicators: SMA 20, EMA 50, Bollinger 20/2, RSI 14, MACD 12/26/9 (`chart-indicators-store`) | Changed (3.28.0): timeframe, engine (NightVision or TradingView Lightweight Charts) and indicators, kept in the widget config (fix 16); no exchange, market and pair fields (the instrument comes from the window's group, picked in the header) and no Connect/Disconnect (the subscription follows the widget); E2E `settings/chart.png` in `e2e/web-differences.json` |
 | Order Book | Data connection; depth; minimum price decimals; volume decimals; cumulative volume; style: rows, row height | Changed (3.27.0): kept in the widget config (fix 9); the data block shows instrument, method and provider instead of Connect/Disconnect, since the subscription follows the widget |
 | Trades | Aggregate trades; show table header; show statistics; highlight large trades and the threshold (quote value); sound on large trades; merge same price; trades limit; data connection; filters: side, min and max price, min and max volume; sort by; auto-scroll to new trades; style: rows, row height | Changed (3.27.0): kept in the widget config (fix 9); no aggregation switch (the server decides raw or aggregated prints) and no Connect/Disconnect (the subscription follows the widget) |
-| User Balances | Group by account; display type (table or pie); show total; hide small amounts and the threshold in USD | React |
-| User Trading Data | Account (data source); show zero positions; show closed orders; trades limit; active tab | React |
+| User Balances | Accounts (all or one); display type (table or pie); group by account; show total; hide small amounts and the threshold in USD (widget config, moved from `user-balances-widget-store`) | Changed (3.40.0) |
+| User Trading Data | Accounts (all or one); show closed orders; trades limit; the active tab (widget config, moved from `user-trading-data-widget-store`); show zero positions dropped: API v2 lists open positions only | Changed (3.40.0) |
 | Place Order | Default order type; time in force; confirm before submit; post only; reduce only | Changed (3.36.0): the order type the form opens on, post only, reduce only and confirm before sending, kept in the widget config and moved from `order-form-widget-store` on the first start; no time in force, which the contract does not carry yet (fix 59); E2E `settings/orderForm.png` in `e2e/web-differences.json` |
 | DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | Solid (3.33.0); quantity, step and row height kept in the widget config (fix 43) |
 | Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). The digit keys 1 to 5 toggle a pane | Solid (3.35.0); everything kept in the widget config (fix 53); the bottom bar has Position and P&L, order entry is in the toolbar only (fix 58) |
@@ -114,13 +114,13 @@ Shared by DOM Ladder and Scalper, edited in their settings, stored in `profitmak
 
 | Action | Default | Status |
 |---|---|---|
-| Buy at market | T | React |
-| Sell at market | Y | React |
-| Flatten the position | D | React |
-| Cancel all orders | Space | React |
-| Cancel all and flatten | Escape | React |
-| Follow mode | R | React |
-| Snap to price | Shift | React |
+| Buy at market | T | Same (3.33.0) |
+| Sell at market | Y | Same (3.33.0) |
+| Flatten the position | D | Same (3.33.0) |
+| Cancel all orders | Space | Same (3.33.0) |
+| Cancel all and flatten | Escape | Same (3.33.0) |
+| Follow mode | R | Same (3.33.0) |
+| Snap to price | Shift | Same (3.33.0) |
 
 The digit keys 1 to 5 are reserved for Scalper panes and cannot be bound (the SolidJS client, fix 52; the React client reserves Ctrl or Cmd with a digit). A lone Ctrl, Alt or Meta is not a combo.
 
