@@ -288,6 +288,9 @@ export function drawClusters(ctx: CanvasRenderingContext2D, w: number, h: number
   ctx.fillStyle = rgba(c.grid, 0.9);
   ctx.fillRect(0, y0, w, 1);
   ctx.textAlign = 'center';
+  // Time labels that would overlap skip columns, counted from the newest one.
+  const timeW = ctx.measureText(f.time(f.candles[n - 1]!.time_us)).width + 6;
+  const every = Math.max(1, Math.ceil(timeW / colW));
   f.candles.forEach((candle, i) => {
     const x = Math.round(w - (n - i) * colW);
     if (x + colW < 0) return;
@@ -301,8 +304,10 @@ export function drawClusters(ctx: CanvasRenderingContext2D, w: number, h: number
       ctx.fillStyle = c.text;
       ctx.fillText(f.volume(sum.volume), cx, y0 + fh / 2);
       ctx.fillText(f.volume(sum.delta), cx, y0 + fh * 1.5);
+    }
+    if ((n - 1 - i) % every === 0) {
       ctx.fillStyle = c.muted;
-      ctx.fillText(f.time(candle.time_us), cx, y0 + fh * 2.5);
+      ctx.fillText(f.time(candle.time_us), Math.min(w - timeW / 2, Math.max(timeW / 2, cx)), y0 + fh * 2.5);
     }
     ctx.fillStyle = rgba(c.grid, 0.7);
     ctx.fillRect(x, y0, 1, footer);

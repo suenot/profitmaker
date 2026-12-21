@@ -6,6 +6,21 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.53.0] - 2026-12-21
+
+SolidJS client 1.3.0 (#295).
+
+### Changed
+- **Scalper clusters you can read at a glance:**
+  - One-minute candles by default (5 minutes added).
+  - A cell's bar grows with its share of the column's biggest cell, in the color of the side that traded more. The biggest cell (the point of control) is outlined.
+  - Each column has a footer with the candle's volume, delta and time.
+- **Compact numbers** (2.2K, 25.1K, 1.7M) in the Scalper's book and clusters. They are a setting; your own orders keep every digit.
+- **Scalper book:** the best bid and ask price cells take the side's color. The spread in % shows in the gap and in the status line.
+
+### Added
+- **Size presets:** up to four order sizes one click away next to the Scalper's quantity, set in its settings.
+
 ## [3.52.1] - 2026-12-21
 
 Server 0.16.1, SolidJS client 1.2.1; terminal themes from the catalog 0.4.0 (#293, #288).

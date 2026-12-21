@@ -225,7 +225,8 @@ export default function Scalper(props: WidgetEnv) {
     const ask = b?.asks[0]?.[0];
     if (bid === undefined || ask === undefined || !(ask > bid) || !(bid > 0)) return null;
     const pct = ((ask - bid) / ((ask + bid) / 2)) * 100;
-    return `${pct < 0.01 ? pct.toFixed(3) : pct.toFixed(2)}%`;
+    // Two significant digits: 0.01% on an altcoin, 0.00022% on BTC.
+    return `${pct >= 0.01 ? pct.toFixed(2) : Number(pct.toPrecision(2))}%`;
   });
   // A candle's start as a clock label: seconds only when candles are shorter than a minute.
   const clusterTime = (us: number) => {
