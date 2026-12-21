@@ -6,6 +6,19 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.55.0] - 2026-12-21
+
+SolidJS client 1.4.0, server 0.17.1 (#300).
+
+### Added
+- **Take profit and stop loss in Place Order:** on a market order, a take profit and a stop loss (fixed or trailing), each as a percent from the entry or a price, with where they land for a buy and a sell now. Once the entry fills, the server keeps them for what filled, in one OCO group, and fires them on any exchange, also while the terminal is closed. A level on the wrong side of the entry stops the order before it is sent.
+- **Stop order type:** a buy or sell at market when the price reaches a level, kept by the server.
+- **Active conditional orders** of the pair are listed in the form with Cancel, live.
+- **A toast when the server fires a conditional order,** and a lasting one when the exchange refuses it.
+
+### Fixed
+- Conditional order changes reach open pages with their data. 3.54.0 sent only the id, so a page saw them only after a reload.
+
 ## [3.54.0] - 2026-12-21
 
 Contract 1.8.0, server 0.17.0, MCP and CLI 2.7.0 (#297).

@@ -12,6 +12,7 @@ import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
+import { KIND_LABEL, conditionalLabel, protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
 
 /** Statuses with which the exchange answers an order it did not take. */
 const NOT_TAKEN: ReadonlySet<OrderStatus> = new Set(['canceled', 'expired', 'rejected']);
@@ -118,6 +119,32 @@ export default function OrderForm(props: WidgetEnv) {
   const [amountText, setAmountText] = createSignal('');
   const [priceText, setPriceText] = createSignal('');
   const draft = createMemo((): OrderDraft => ({ type: type(), amount: parseDecimalDraft(amountText()), price: parseDecimalDraft(priceText()) }));
+  // The model sees a stop as a limit at its price: rounded, valued and checked the same way.
+  const modelDraft = createMemo((): OrderDraft => (draft().type === 'stop' ? { ...draft(), type: 'limit' } : draft()));
+
+  // Take profit and stop loss of a market order: conditional orders the server keeps (contract 1.8.0).
+  const [tpOn, setTpOn] = createSignal(false);
+  const [tpUnit, setTpUnit] = createSignal<LevelUnit>('percent');
+  const [tpText, setTpText] = createSignal('');
+  const [slOn, setSlOn] = createSignal(false);
+  const [slMode, setSlMode] = createSignal<StopMode>('fixed');
+  const [slUnit, setSlUnit] = createSignal<LevelUnit>('percent');
+  const [slText, setSlText] = createSignal('');
+  const protection = createMemo(
+    (): ProtectionDraft => ({
+      tp: { on: tpOn(), unit: tpUnit(), value: parseDecimalDraft(tpText()) },
+      sl: { on: slOn(), mode: slMode(), unit: slUnit(), value: parseDecimalDraft(slText()) },
+    }),
+  );
+  const protecting = () => type() === 'market' && (tpOn() || slOn());
+  /** The levels a buy and a sell would get at the live price, for the form to show. */
+  const levelsAt = (side: Side) => {
+    const r = rules();
+    const p = live();
+    if (!r || p === null || !protecting()) return null;
+    const plan = protectionPlan(side, 1, p, protection(), r, 'preview');
+    return 'error' in plan ? null : plan;
+  };
 
   // A field shows its error once it was edited and left; Buy or Sell shows them all.
   const NONE = { amount: false, price: false, all: false };
@@ -128,7 +155,9 @@ export default function OrderForm(props: WidgetEnv) {
   };
   const errors = createMemo(() => {
     const r = rules();
-    return r ? validate(draft(), r, live()) : [];
+    if (!r) return [];
+    const list = validate(modelDraft(), r, live());
+    return type() === 'stop' ? list.map((e) => ({ ...e, message: e.message.replace('limit price', 'stop price') })) : list;
   });
   const fieldError = (f: Field) => {
     const t = touched();
@@ -139,18 +168,19 @@ export default function OrderForm(props: WidgetEnv) {
   const check = (side: Side) => {
     const r = rules();
     const f = funds();
-    return r && f && errors().length === 0 ? sideCheck(side, draft(), r, live(), f) : null;
+    return r && f && errors().length === 0 ? sideCheck(side, modelDraft(), r, live(), f) : null;
   };
   const showChecks = () => touched().all || touched().amount;
   const est = createMemo(() => {
     const r = rules();
     const f = funds();
-    return r && f ? estimate(draft(), r, live(), f) : null;
+    return r && f ? estimate(modelDraft(), r, live(), f) : null;
   });
 
   const [notice, setNotice] = createSignal<string | null>(null);
   const [outcome, setOutcome] = createSignal<Outcome | null>(null);
-  const [pending, setPending] = createSignal<{ side: Side; input: CommandInput<'orders.place'>; summary: string } | null>(null);
+  // A confirmation holds what it will run, for the account and instrument it was asked for.
+  const [pending, setPending] = createSignal<{ side: Side; summary: string; key: string; run: () => Promise<void> } | null>(null);
   const [busy, setBusy] = createSignal<Side | null>(null);
 
   const clearEntry = () => {
@@ -181,7 +211,7 @@ export default function OrderForm(props: WidgetEnv) {
     return t ? JSON.stringify([t.account_id, t.exchange, t.market, t.symbol]) : '';
   });
   createEffect(
-    () => [draft(), postOnly(), reduceOnly(), tif(), targetKey()] as const,
+    () => [draft(), postOnly(), reduceOnly(), tif(), targetKey(), protection()] as const,
     () => {
       setPending(null);
     },
@@ -261,8 +291,28 @@ export default function OrderForm(props: WidgetEnv) {
     setTouched({ amount: true, price: true, all: true });
     const d = draft();
     if (errors().length > 0 || check(side)?.level === 'block') return;
-    const p = prepare(side, d, r, live());
-    if ('error' in p) return setOutcome({ ok: false, title: 'Not sent', detail: p.error });
+    const p = prepare(side, modelDraft(), r, live());
+    if ('error' in p) return setOutcome({ ok: false, title: 'Not sent', detail: p.error.replace('limit price', 'stop price') });
+    if (d.type === 'stop') {
+      const now = live();
+      if (now === null || p.price === undefined) return setOutcome({ ok: false, title: 'Not sent', detail: 'Waiting for a live price to place a stop' });
+      const order = triggerOrder(side, p.amount, p.price, now, r);
+      const stopInput: CommandInput<'conditional.create'> = { ...t, ...order };
+      const stopSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}`;
+      const run = () => sendStop(stopInput, stopSummary);
+      if (cfg().confirm) {
+        setOutcome(null);
+        return setPending({ side, summary: stopSummary, key: targetKey(), run });
+      }
+      void run();
+      return;
+    }
+    // Checked before the entry goes out: a take profit on the losing side never reaches the exchange.
+    if (protecting()) {
+      const at = live();
+      const plan = at === null ? { error: 'Waiting for a live price to set the take profit and stop loss' } : protectionPlan(side, p.amount, at, protection(), r, 'check');
+      if ('error' in plan) return setOutcome({ ok: false, title: 'Not sent', detail: plan.error });
+    }
     const input: CommandInput<'orders.place'> = {
       ...t,
       side,
@@ -276,14 +326,55 @@ export default function OrderForm(props: WidgetEnv) {
     };
     const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
     const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
+    const guard = protecting() ? protection() : null;
+    const fullSummary = guard ? `${summary}, with ${[guard.tp.on && 'a take profit', guard.sl.on && (guard.sl.mode === 'trailing' ? 'a trailing stop' : 'a stop loss')].filter(Boolean).join(' and ')}` : summary;
     if (cfg().confirm) {
       setOutcome(null);
-      return setPending({ side, input, summary });
+      return setPending({ side, summary: fullSummary, key: targetKey(), run: () => send(side, input, summary, guard) });
     }
-    void send(side, input, summary);
+    void send(side, input, summary, guard);
   }
 
-  async function send(side: Side, input: CommandInput<'orders.place'>, summary: string) {
+  /** Keeps the take profit and stop loss of a filled entry on the server; says what was set. */
+  async function attachProtection(side: Side, amount: number, entry: number | null, guard: ProtectionDraft, input: CommandInput<'orders.place'>): Promise<{ ok: boolean; text: string }> {
+    const r = rules();
+    if (!r || entry === null) return { ok: false, text: 'Take profit and stop loss not set: no fill price' };
+    const plan = protectionPlan(side, amount, entry, guard, r, `oco-${clientOrderId()}`.slice(0, 40));
+    if ('error' in plan) return { ok: false, text: `Take profit and stop loss not set: ${plan.error}` };
+    const where = { account_id: input.account_id, exchange: input.exchange, ...(input.market ? { market: input.market } : {}), symbol: input.symbol };
+    const done: string[] = [];
+    const describe = (o: ProtectionOrder) =>
+      o.kind === 'trailing_stop' ? `trailing stop ${o.trail_percent !== undefined ? `${o.trail_percent}%` : showPrice(o.trail_amount!)}` : `${KIND_LABEL[o.kind].toLowerCase()} at ${showPrice(o.trigger_price!)}`;
+    for (const o of plan.orders) {
+      try {
+        await props.bus.query('conditional.create', { ...where, ...o });
+        done.push(describe(o));
+      } catch (err) {
+        return { ok: false, text: `${done.length ? `${done.join(' and ')} set; ` : ''}${describe(o)} not set: ${message(err)}` };
+      }
+    }
+    return { ok: true, text: `${done.join(' and ')} kept by the server` };
+  }
+
+  async function sendStop(input: CommandInput<'conditional.create'>, summary: string) {
+    if (lock) return;
+    lock = true;
+    setBusy(input.side);
+    setPending(null);
+    setOutcome(null);
+    try {
+      await props.bus.query('conditional.create', input);
+      setOutcome({ ok: true, title: 'Stop kept by the server', detail: `${summary}. It fires while the terminal is closed too.` });
+      clearEntry();
+    } catch (err) {
+      setOutcome({ ok: false, title: 'Stop not kept', detail: message(err) });
+    } finally {
+      lock = false;
+      setBusy(null);
+    }
+  }
+
+  async function send(side: Side, input: CommandInput<'orders.place'>, summary: string, guard: ProtectionDraft | null = null) {
     if (lock) return;
     lock = true;
     // The entry this order was made from; a newer one typed while it is in flight stays.
@@ -296,9 +387,16 @@ export default function OrderForm(props: WidgetEnv) {
     setOutcome(null);
     try {
       const o = await placeOrder(trader, input);
+      // A filled entry gets its take profit and stop loss for what actually filled.
+      const guarded = async (base: Outcome): Promise<Outcome> => {
+        if (!guard || !(o.filled > 0)) return base;
+        const pr = await attachProtection(side, o.filled, o.average ?? o.price ?? live(), guard, input);
+        const text = pr.text.charAt(0).toUpperCase() + pr.text.slice(1);
+        return { ok: base.ok && pr.ok, title: pr.ok ? base.title : `${base.title}; protection failed`, detail: `${base.detail} ${text}.` };
+      };
       if (NOT_TAKEN.has(o.status) && o.filled > 0) {
         // Part of it traded before the rest was canceled or expired.
-        setOutcome({ ok: true, title: 'Order partly filled', detail: `${summary}: ${fmt(o.filled)} of ${fmt(o.amount)} filled, the rest ${o.status}. Order ${o.id}.` });
+        setOutcome(await guarded({ ok: true, title: 'Order partly filled', detail: `${summary}: ${fmt(o.filled)} of ${fmt(o.amount)} filled, the rest ${o.status}. Order ${o.id}.` }));
         clearOwnEntry();
       } else if (NOT_TAKEN.has(o.status)) {
         // A rejection is the exchange's refusal, whatever the order asked for; only a cancellation is explained.
@@ -314,7 +412,7 @@ export default function OrderForm(props: WidgetEnv) {
         setOutcome({ ok: false, title: 'Order not taken', detail: `${summary}: the exchange answered ${o.status}${why}. Order ${o.id}.` });
       } else {
         const filled = o.status === 'closed' ? 'filled' : o.filled > 0 ? `open, ${fmt(o.filled)} filled` : 'open';
-        setOutcome({ ok: true, title: o.status === 'closed' ? 'Order filled' : 'Order placed', detail: `${summary}: ${filled}. Order ${o.id}.` });
+        setOutcome(await guarded({ ok: true, title: o.status === 'closed' ? 'Order filled' : 'Order placed', detail: `${summary}: ${filled}. Order ${o.id}.` }));
         clearOwnEntry();
       }
     } catch (err) {
@@ -322,6 +420,20 @@ export default function OrderForm(props: WidgetEnv) {
     } finally {
       lock = false;
       setBusy(null);
+    }
+  }
+
+  // Conditional orders the server keeps for this account and instrument.
+  const mine = createMemo(() => {
+    const t = target();
+    if (!t) return [];
+    return props.bus.conditionals().filter((o) => o.account_id === t.account_id && o.exchange === t.exchange && o.market === (t.market ?? 'spot') && o.symbol === t.symbol);
+  });
+  async function cancelConditional(id: string) {
+    try {
+      await props.bus.query('conditional.cancel', { id });
+    } catch (err) {
+      setOutcome({ ok: false, title: 'Not canceled', detail: message(err) });
     }
   }
 
@@ -364,8 +476,8 @@ export default function OrderForm(props: WidgetEnv) {
             <button
               type="button"
               class="text-right disabled:cursor-default"
-              disabled={type() !== 'limit' || live() === null}
-              title={type() === 'limit' ? 'Use as the limit price' : undefined}
+              disabled={type() === 'market' || live() === null}
+              title={type() === 'market' ? undefined : type() === 'stop' ? 'Use as the stop price' : 'Use as the limit price'}
               onClick={fillLivePrice}
             >
               <div class="text-xs text-terminal-muted">Last price</div>
@@ -406,7 +518,7 @@ export default function OrderForm(props: WidgetEnv) {
           <Segmented label="Order type" value={type()} options={ORDER_TYPES} onChange={setType} />
 
           <Show
-            when={type() === 'limit'}
+            when={type() !== 'market'}
             fallback={
               <div class="space-y-1">
                 <div class="text-xs text-terminal-muted">Price</div>
@@ -415,7 +527,7 @@ export default function OrderForm(props: WidgetEnv) {
             }
           >
             <DecimalField
-              label="Limit price"
+              label={type() === 'stop' ? 'Stop price' : 'Limit price'}
               unit={rules()?.quote}
               text={priceText()}
               placeholder="Enter a price"
@@ -485,6 +597,52 @@ export default function OrderForm(props: WidgetEnv) {
 
           <Show when={rules()}>
             {(r) => (
+              <Show
+                when={type() === 'market'}
+                fallback={
+                  <Show when={type() === 'stop'}>
+                    <p class="text-xs text-terminal-muted" data-pm-order-stop-note="">
+                      The server keeps a stop and places it at market when the price reaches it, on any exchange and while the terminal is closed.
+                    </p>
+                  </Show>
+                }
+              >
+                <div class="space-y-2 rounded-md border border-terminal-border p-2 text-xs" data-pm-order-protection="">
+                  <LevelRow
+                    label="Take profit"
+                    on={tpOn()}
+                    onOn={setTpOn}
+                    unit={tpUnit()}
+                    onUnit={setTpUnit}
+                    text={tpText()}
+                    onText={setTpText}
+                    quote={r().quote}
+                    at={(side) => levelsAt(side)?.tpPrice ?? null}
+                    show={showPrice}
+                  />
+                  <LevelRow
+                    label={slMode() === 'trailing' ? 'Trailing stop' : 'Stop loss'}
+                    on={slOn()}
+                    onOn={setSlOn}
+                    unit={slUnit()}
+                    onUnit={setSlUnit}
+                    text={slText()}
+                    onText={setSlText}
+                    quote={r().quote}
+                    at={(side) => levelsAt(side)?.slPrice ?? null}
+                    show={showPrice}
+                    mode={{ value: slMode(), onChange: setSlMode }}
+                  />
+                  <Show when={tpOn() || slOn()}>
+                    <p class="text-terminal-muted">Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.</p>
+                  </Show>
+                </div>
+              </Show>
+            )}
+          </Show>
+
+          <Show when={rules()}>
+            {(r) => (
               <dl class="grid grid-cols-2 gap-x-3 gap-y-1 rounded-md bg-terminal-accent/10 p-3 text-xs" data-pm-order-estimate="">
                 <Row label="Order value" value={est()?.value != null ? `${showMoney(est()!.value!)} ${r().quote}` : '—'} />
                 <Row label={`Fee (${fmt(ASSUMED_TAKER_FEE * 100)}% est.)`} value={est()?.fee != null ? `~${showMoney(est()!.fee!)} ${r().quote}` : '—'} />
@@ -498,6 +656,24 @@ export default function OrderForm(props: WidgetEnv) {
           </Show>
 
           <For each={formErrors()}>{(e) => <p class="text-xs text-red-500">{e.message}</p>}</For>
+
+          <Show when={mine().length > 0}>
+            <div class="space-y-1 rounded-md bg-terminal-accent/10 p-2 text-xs" data-pm-conditionals="">
+              <div class="text-terminal-muted">Kept by the server</div>
+              <For each={mine()}>
+                {(o) => (
+                  <div class="flex items-center gap-2" data-pm-conditional={o.id}>
+                    <span class="min-w-0 flex-1 truncate text-terminal-text" title={conditionalLabel(o, showPrice, fmt)}>
+                      {conditionalLabel(o, showPrice, fmt)}
+                    </span>
+                    <button type="button" aria-label="Cancel" title="Stop watching; nothing is sent" class="text-terminal-muted hover:text-terminal-text" onClick={() => void cancelConditional(o.id)}>
+                      <Icon icon={X} size={12} />
+                    </button>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
 
           </div>
 
@@ -564,11 +740,11 @@ export default function OrderForm(props: WidgetEnv) {
                         const q = pending();
                         if (!q) return;
                         // Sent only to the account and instrument it was asked for.
-                        if (targetKey() !== JSON.stringify([q.input.account_id, q.input.exchange, q.input.market, q.input.symbol])) {
+                        if (targetKey() !== q.key) {
                           setPending(null);
                           return setOutcome({ ok: false, title: 'Not sent', detail: 'The group changed after the question. Check the order and press Buy or Sell again.' });
                         }
-                        void send(q.side, q.input, q.summary);
+                        void q.run();
                       }}
                     >
                       Confirm
@@ -661,6 +837,84 @@ function DecimalField(props: {
         </Show>
       </div>
       <Show when={props.error}>{(e) => <p class="text-xs text-red-500">{e()}</p>}</Show>
+    </div>
+  );
+}
+
+/** One protective level: a switch, the value as a price or a percent from the entry, and where it lands for a buy and a sell now. */
+function LevelRow(props: {
+  label: string;
+  on: boolean;
+  onOn: (on: boolean) => void;
+  unit: LevelUnit;
+  onUnit: (u: LevelUnit) => void;
+  text: string;
+  onText: (t: string) => void;
+  quote: string;
+  at: (side: Side) => number | null;
+  show: (p: number) => string;
+  mode?: { value: StopMode; onChange: (m: StopMode) => void };
+}): JSX.Element {
+  const unitLabel = () => (props.unit === 'percent' ? '%' : props.quote);
+  return (
+    <div class="space-y-1" data-pm-order-level={props.label}>
+      <div class="flex items-center gap-2 text-terminal-text">
+        <Switch label={props.label} checked={props.on} onChange={props.onOn} />
+        <span class="flex-1">{props.label}</span>
+        <Show when={props.mode}>
+          {(m) => (
+            <div class="flex overflow-hidden rounded border border-terminal-border" role="group" aria-label="Stop kind">
+              <For each={['fixed', 'trailing'] as const}>
+                {(k) => (
+                  <button
+                    type="button"
+                    aria-pressed={m().value === k ? 'true' : 'false'}
+                    class={['px-1.5 py-0.5', m().value === k ? 'bg-terminal-accent text-terminal-text' : 'text-terminal-muted hover:text-terminal-text']}
+                    onClick={() => m().onChange(k)}
+                  >
+                    {k === 'fixed' ? 'Fixed' : 'Trailing'}
+                  </button>
+                )}
+              </For>
+            </div>
+          )}
+        </Show>
+      </div>
+      <Show when={props.on}>
+        <div class="flex items-stretch overflow-hidden rounded-md border border-terminal-border bg-terminal-accent/30">
+          <input
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            aria-label={`${props.label} ${props.unit === 'percent' ? 'percent' : 'price'}`}
+            class="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-terminal-text outline-none placeholder:text-terminal-muted"
+            placeholder={props.unit === 'percent' ? 'e.g. 2' : 'Price'}
+            value={props.text}
+            onInput={(e) => {
+              const v = e.currentTarget.value;
+              if (isDecimalDraft(v)) props.onText(v);
+              else e.currentTarget.value = props.text;
+            }}
+          />
+          <button
+            type="button"
+            title="Switch between a percent from the entry and a price"
+            class="border-l border-terminal-border px-2 text-terminal-muted hover:bg-terminal-accent/40"
+            onClick={() => {
+              props.onUnit(props.unit === 'percent' ? 'price' : 'percent');
+              props.onText('');
+            }}
+          >
+            {unitLabel()}
+          </button>
+        </div>
+        <Show when={props.at('buy') !== null || props.at('sell') !== null}>
+          <div class="flex justify-between font-mono text-[11px] text-terminal-muted">
+            <span>buy now → {props.at('buy') !== null ? props.show(props.at('buy')!) : '—'}</span>
+            <span>sell now → {props.at('sell') !== null ? props.show(props.at('sell')!) : '—'}</span>
+          </div>
+        </Show>
+      </Show>
     </div>
   );
 }

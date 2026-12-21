@@ -1,4 +1,4 @@
-import { createEffect, Loading, Show, createSignal, lazy, onSettled } from 'solid-js';
+import { createEffect, Loading, Show, createSignal, lazy, onCleanup, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
@@ -24,6 +24,7 @@ import type { Bus } from '../sync/bus';
 import { themeLook } from '../widgets/look';
 import { createModuleHost } from '../modules/host';
 import { OrderProposals } from '../shell/OrderProposals';
+import { KIND_LABEL } from '../widgets/orderform/protection';
 
 export interface AppProps {
   app: AppState;
@@ -48,6 +49,14 @@ export function App(props: AppProps) {
   // A panel stays mounted after its first open, so it can animate closed.
   const [appearanceUsed, setAppearanceUsed] = createSignal(false);
   const [historyUsed, setHistoryUsed] = createSignal(false);
+  // A conditional order the server fired (take profit, stop loss, trailing stop, stop): a toast and the history.
+  onCleanup(
+    props.bus.onConditional((o) => {
+      const what = `${KIND_LABEL[o.kind]}: ${o.side} ${o.amount} ${o.symbol}`;
+      if (o.status === 'placed') stores.notifications.add({ type: 'success', title: `${KIND_LABEL[o.kind]} fired`, message: `${what} on ${o.exchange}, order ${o.order_id ?? '—'}` });
+      else if (o.status === 'failed') stores.notifications.add({ type: 'error', title: `${KIND_LABEL[o.kind]} failed`, message: `${what}: ${o.message ?? 'the exchange refused it'}`, persistent: true });
+    }),
+  );
   // Off-lists of the Module Store: the stream names the user; before that the
   // saved copy counts when this browser has the identity that saved it.
   const owner = () => props.stream.userId() ?? stores.userSettings.ownerAtStart(props.identity());

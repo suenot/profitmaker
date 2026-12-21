@@ -34,3 +34,10 @@ describe('toContractEvent', () => {
     expect(toContractEvent({ ...base, domain: 'provider', id: 'p1', data: { id: 'p1', config: { apiKey: 'secret' } } }).data).toEqual({ id: 'p1' });
   });
 });
+
+describe('toContractEvent: conditional orders', () => {
+  it('passes a ConditionalOrder through, so pages see it change live', () => {
+    const data = { id: 'c1', status: 'placed', symbol: 'BTC/USDT', order_id: 'o1' };
+    expect(toContractEvent({ domain: 'conditional_order', action: 'updated', id: 'c1', data, rev: 3 })).toMatchObject({ data });
+  });
+});

@@ -22,4 +22,14 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
 - **Pages:** every change arrives as `state:changed` with the domain `conditional_order` and a `ConditionalOrder`.
 - **Limit:** at most 50 active orders per user.
 
+## In the terminal
+
+- **Place Order:**
+  - On a market order, Take profit and Stop loss (fixed or trailing) take a percent from the entry or a price. The form shows where each lands for a buy and a sell now.
+  - Nothing is sent when a level sits on the wrong side of the entry.
+  - Once the entry fills, the levels become conditional orders for the filled amount, in one OCO group.
+  - The Stop type keeps a market order until the price reaches its level.
+  - The pair's active conditional orders are listed in the form with Cancel.
+- **Toasts:** a fired order shows a toast, and a refused one shows a toast that stays.
+
 Exchange-native take profit, stop loss and trigger orders, placed with the entry, are a separate option of `orders.place` (#275).

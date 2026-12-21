@@ -95,6 +95,9 @@ export function toContractEvent<E extends { domain: string; id: string; data: un
             ? { widget_id: row.widgetId, settings: row.settings ?? null }
             : { key: typeof row.key === 'string' ? row.key : event.id, value: row.value ?? null },
       };
+    case 'conditional_order':
+      // Already a ConditionalOrder (services/conditional.ts toConditionalOrder).
+      return event;
     default:
       return { ...event, data: { id: event.id } };
   }
