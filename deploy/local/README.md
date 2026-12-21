@@ -15,7 +15,7 @@ bash deploy/local/install.sh
 open http://127.0.0.1:8770
 ```
 
-The page connects by itself: the server hands it the API token at `GET /local-config`, and only to a same-origin page of this server on loopback. That token reads and writes the terminal but does not trade. To trade, open the terminal with `bun ~/.profitmaker/app/packages/cli/src/bin.ts open` (the installer prints the command for a custom home): it gives the page its own page token (`PROFITMAKER_PAGE_TOKEN` from `state/env`) in the URL fragment, never through an endpoint. Then add exchange accounts in the page (the key button in the header): their keys go to this computer's keychain. See docs/security.md, "Key Sources and Local Mode".
+The page connects by itself: the server hands it the API token at `GET /local-config`, and only to a same-origin page of this server on loopback. That token reads and writes the terminal but does not trade. To trade, open the terminal with `bun ~/.profitmaker/app/packages/cli/src/bin.ts open` (the installer prints the command for a custom home): it gives the page its own page token (`PROFITMAKER_PAGE_TOKEN` from `state/env`) in the URL fragment, never through an endpoint. Then add exchange accounts in the page (the key button in the header): their keys go to this computer's keychain. See docs/security.md, "Key Sources and Local Mode". An MCP client connects to `http://127.0.0.1:<port>/mcp` with the API token (docs/guide-ai-agent.md).
 
 To update after a release: `git pull`, then run `bash deploy/local/install.sh` again. Options:
 - `--dry-run` shows the steps without changing anything.

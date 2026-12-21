@@ -36,6 +36,23 @@ check the connection.
 The token gives the agent full access to the bootstrap user. Keep `.mcp.json`
 out of git if the token is real.
 
+### Or connect by URL (remote MCP, 3.59.0)
+
+The server itself serves MCP over Streamable HTTP at `/mcp`, so an agent on
+another machine, or one without the repo, connects by URL. It takes the same
+Bearer token as the HTTP API: the API token, or a MarketMaker sign-in token on
+the hosted server.
+
+```bash
+claude mcp add --transport http profitmaker https://profitmaker-api.marketmaker.cc/mcp \
+  --header "Authorization: Bearer <token>"
+# a local install: http://127.0.0.1:8770/mcp with its API_TOKEN from state/env
+```
+
+The tools are the same as over stdio: one per catalog command, none that
+trades or touches exchange keys. An agent proposes orders (`orders_propose`)
+and the owner confirms them in the terminal.
+
 ## 3. Ask for a layout
 
 Plain words are enough:

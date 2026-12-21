@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.59.0] - 2026-12-21
+
+Server 0.20.0 (#307).
+
+### Added
+- **Remote MCP at `/mcp`.** The owner's own Claude Code or another MCP client connects to the terminal by URL (Streamable HTTP) with the API's Bearer token: the API token, or a MarketMaker sign-in token on the hosted server. The tools are those of the stdio server, none that trades or touches exchange keys; each call goes through the server's own command route with the caller's token.
+
 ## [3.58.0] - 2026-12-21
 
 Contract 1.10.0, server 0.19.0, SolidJS client 1.7.0, MCP and CLI 2.9.0 (#305, phase 1 of #190).

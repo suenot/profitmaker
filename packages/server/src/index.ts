@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { healthRoutes } from './routes/health';
 import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
 import { hostAllowed, initPageToken, isPageToken, localConfigResponse, loopbackListenHost } from './local';
+import { createRemoteMcp } from './services/remoteMcp';
 import { configuredApiToken } from './services/apiToken';
 import { repos } from './db';
 import { tradeQueries } from './market/queries';
@@ -76,6 +77,8 @@ const RUNTIME_MODE = readRuntimeMode();
 const LOCAL = RUNTIME_MODE === 'local';
 // The local page's own token (state/env): it alone trades; `profitmaker open` hands it to the owner's page.
 initPageToken(process.env, LOCAL);
+// Its tool calls go to this server's own command route with the caller's token.
+const remoteMcp = createRemoteMcp({ selfUrl: `http://127.0.0.1:${PORT}` });
 // Local mode listens on loopback only (refusing anything else); other modes listen where LISTEN_HOST says.
 const LISTEN_HOST = LOCAL ? loopbackListenHost(process.env.LISTEN_HOST) : process.env.LISTEN_HOST || undefined;
 // The web client this server can serve: STATIC_DIR, else (local mode) the pinned build in PROFITMAKER_HOME/app/web, else this repo's SolidJS build.
@@ -315,6 +318,8 @@ bunServer = Bun.serve({
     }
 
     if (pathname === STREAM_PATH) return streamSocket.upgrade(req, server);
+    // Remote MCP (Streamable HTTP): the owner's own MCP client by URL, with the API's Bearer token.
+    if (pathname === '/mcp') return remoteMcp(req);
 
     // API routes and module bundle/asset routes go to Elysia.
     // /modules/ is outside /api/ and intentionally bypasses Bearer auth.
