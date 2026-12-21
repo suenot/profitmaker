@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.56.0] - 2026-12-21
+
+SolidJS client 1.5.0 (#302). No server change.
+
+### Added
+- **Conditional orders in User Trading Data:** the Orders tab lists the take profit, stop loss, trailing stop and Stop orders the server keeps for the shown accounts, with their level or trail, and cancels them.
+- **Conditional orders on the DOM Ladder and the Scalper:** a tag (TP, SL, TS, STP) on the row where each fires, in the own-orders column of its side, and a count of them in the status line. A click on the cell cancels them together with your orders there. A trailing stop follows the last price.
+
+### Fixed
+- The Scalper draws your own order sizes in amber in every browser. Browsers that resist fingerprinting returned a wrong color for them.
+
 ## [3.55.0] - 2026-12-21
 
 SolidJS client 1.4.0, server 0.17.1 (#300).

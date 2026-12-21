@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js';
 import type { Position } from '@profitmaker/types/contract';
+import { cancelConditionals } from '../../trading/conditionals';
 import { cancelAndFlatten } from '../../trading/flatten';
 import { TRADE_BLOCK_NOTICE, cancelAllOrders, cancelOrder, placeOrder, type TradeBlock, type TradeTarget } from '../../trading/orders';
 import type { WidgetEnv } from '../env';
@@ -9,7 +10,8 @@ type Side = 'buy' | 'sell';
 
 /**
  * The trading actions of the DOM Ladder and the Scalper: limit and market
- * orders, a cancel per row, cancel all, close and the emergency flatten. One
+ * orders, a cancel per row (own orders and the server's conditional orders on
+ * it), cancel all, close and the emergency flatten. One
  * order, cancel or close at a time; the emergency key has its own lock, so a
  * hanging order request cannot hold it back. Each action leaves a line in
  * `status`; a failure is also a notice.
@@ -59,7 +61,8 @@ export function createTradeActions(o: {
       return `${side} ${type} ${formatSize(amount)}${at !== undefined ? ` @ ${o.price(at)}` : ''}: ${r.status}`;
     });
 
-  const cancelRow = (ids: readonly string[]) =>
+  /** Cancels the orders of a row: exchange orders by id and conditional orders the server keeps. */
+  const cancelRow = (ids: readonly string[], conditionalIds: readonly string[] = []) =>
     act('Cancel', async (t) => {
       const failed: string[] = [];
       for (const id of ids) {
@@ -69,9 +72,11 @@ export function createTradeActions(o: {
           failed.push(err instanceof Error ? err.message : String(err));
         }
       }
-      if (failed.length === ids.length) throw new Error(failed[0] ?? 'Not canceled.');
-      if (failed.length) o.env.notify({ type: 'error', title: `${failed.length} of ${ids.length} not canceled`, message: failed[0] });
-      return `${ids.length - failed.length} canceled`;
+      if (conditionalIds.length) failed.push(...(await cancelConditionals(o.env.bus, conditionalIds)).failed);
+      const total = ids.length + conditionalIds.length;
+      if (failed.length === total) throw new Error(failed[0] ?? 'Not canceled.');
+      if (failed.length) o.env.notify({ type: 'error', title: `${failed.length} of ${total} not canceled`, message: failed[0] });
+      return `${total - failed.length} canceled`;
     });
 
   const cancelAll = () =>

@@ -1,6 +1,6 @@
 import { readColors, rgbOf } from '../chart/palette';
 import { inkOn } from '../../appearance/appearance';
-import { priceAt, type LadderRow } from '../dom/ladder';
+import { priceAt, type CondCell, type LadderRow } from '../dom/ladder';
 import { clusterSummary, rowSpan, rowTop, yOf, type AxisView, type ClusterCandle, type TickCandle } from './model';
 
 /**
@@ -19,6 +19,8 @@ export interface ScalperColors {
   bidBar: string;
   askBar: string;
   mine: string;
+  /** Conditional orders the server keeps: their tags in the own-orders columns. */
+  server: string;
   /** Trade sides (bubbles, clusters, candles): the price-up and price-down colors, never the book's text color. */
   up: string;
   down: string;
@@ -35,7 +37,9 @@ const TOKENS: Readonly<Record<keyof ScalperColors, string>> = {
   ask: 'var(--pm-book-ask-text)',
   bidBar: 'var(--pm-book-bid-bar)',
   askBar: 'var(--pm-book-ask-bar)',
-  mine: 'var(--color-amber-400, #fbbf24)',
+  // Plain hex: Tailwind's oklch would need a canvas readback, which fingerprint-resistant browsers answer with noise.
+  mine: '#fbbf24',
+  server: '#38bdf8',
   up: 'var(--price-up)',
   down: 'var(--price-down)',
   surface: 'var(--window, var(--surface))',
@@ -139,6 +143,29 @@ export interface BookFrame {
   hover: { row: number; zone: BookZone } | null;
 }
 
+/** The text of an own-orders cell: your size, then the tags of the server's conditional orders. */
+export function ownCellText(mine: number, cond: CondCell | undefined, own: (v: number) => string): { text: string; server: boolean }[] {
+  const parts: { text: string; server: boolean }[] = [];
+  if (mine) parts.push({ text: own(mine), server: false });
+  if (cond) parts.push({ text: mine ? cond.tag : `${cond.tag} ${own(cond.size)}`, server: true });
+  return parts;
+}
+
+/** An own-orders cell, ending at `x` on the buy side and starting there on the sell side. */
+function drawOwn(ctx: CanvasRenderingContext2D, f: BookFrame, c: ScalperColors, side: 'buy' | 'sell', mine: number, cond: CondCell | undefined, x: number, y: number) {
+  const parts = ownCellText(mine, cond, f.own);
+  if (!parts.length) return;
+  ctx.textAlign = 'left';
+  const gap = ctx.measureText(' ').width;
+  const widths = parts.map((p) => ctx.measureText(p.text).width);
+  let at = side === 'buy' ? x - widths.reduce((a, b) => a + b, 0) - gap * (parts.length - 1) : x;
+  parts.forEach((p, i) => {
+    ctx.fillStyle = p.server ? c.server : c.mine;
+    ctx.fillText(p.text, at, y);
+    at += widths[i]! + gap;
+  });
+}
+
 export function drawBook(ctx: CanvasRenderingContext2D, w: number, h: number, f: BookFrame | null, c: ScalperColors) {
   ctx.clearRect(0, 0, w, h);
   if (!f) return waiting(ctx, w, h, c, 'Waiting for the order book...');
@@ -184,16 +211,8 @@ export function drawBook(ctx: CanvasRenderingContext2D, w: number, h: number, f:
       ctx.fillStyle = c.ask;
       ctx.fillText(f.size(r.ask), col.askL + 4, y);
     }
-    if (r.myBid) {
-      ctx.textAlign = 'right';
-      ctx.fillStyle = c.mine;
-      ctx.fillText(f.own(r.myBid), col.my - 3, y);
-    }
-    if (r.myAsk) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = c.mine;
-      ctx.fillText(f.own(r.myAsk), col.askR + 3, y);
-    }
+    drawOwn(ctx, f, c, 'buy', r.myBid, r.condBuy, col.my - 3, y);
+    drawOwn(ctx, f, c, 'sell', r.myAsk, r.condSell, col.askR + 3, y);
     const isLast = f.last === r.index;
     // The best bid and ask stand out: their price cells take the side's color.
     const best = r.index === f.bestAsk ? c.down : r.index === f.bestBid ? c.up : null;

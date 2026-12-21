@@ -5,6 +5,7 @@ import type { Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
 import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
 import { formatClock } from '../../lib/time';
+import { conditionalLabel, conditionalsOf } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
@@ -19,7 +20,7 @@ import { useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep, stepDecimals } from '../orderbook/book';
 import { NoInstrument, WidgetErrorLine } from '../parts';
 import { CLUSTER_SECONDS, clusterLabel, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
-import { bookZoneAt, drawBook, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
+import { bookZoneAt, drawBook, ownCellText, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
 import { formatShort, clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
 import { SKEW_US, contractSizeOf, dayStartUs, isInverse, netSize, openPnl, openingSize, quoteOf, sessionPnl, unrealizedOf, type SessionPnl } from './pnl';
 
@@ -84,6 +85,8 @@ export default function Scalper(props: WidgetEnv) {
     const t = target();
     return t ? (ordersH()?.orders()?.orders ?? []).filter((o) => o.symbol === t.symbol && o.status === 'open') : [];
   });
+  // Conditional orders the server keeps for this account and instrument.
+  const conds = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
   const positions = createMemo((): Position[] => {
     const t = target();
     return t ? (positionsH()?.positions()?.positions ?? []).filter((p) => p.symbol === t.symbol && p.contracts > 0) : [];
@@ -115,6 +118,8 @@ export default function Scalper(props: WidgetEnv) {
     return c === null || !s ? null : { center: c, step: s, rowHeight: rowHeight() };
   });
   const price = (p: number) => p.toFixed(decimals());
+  // A conditional order's own price, every digit it has: the grid may be grouped coarser.
+  const levelPrice = (p: number) => p.toFixed(Math.max(decimals(), Math.min(8, decimalsOf(p))));
 
   // Its own prints, per instrument: the shared tape holds the last 1000.
   let prints: { key: string; window: PrintWindow } | null = null;
@@ -200,21 +205,25 @@ export default function Scalper(props: WidgetEnv) {
     const b = book();
     const v = view();
     if (!b || !v || !shown('book')) return null;
-    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), trades: [], step: v.step, center: v.center, count: Math.ceil(paneHeight() / v.rowHeight) + 3 });
+    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds(), last: conds().some((o) => o.kind === 'trailing_stop') ? (lastPrint()?.price ?? null) : null, trades: [], step: v.step, center: v.center, count: Math.ceil(paneHeight() / v.rowHeight) + 3 });
   });
   // Sizes share their decimals, as on the DOM Ladder.
   const sizeDigits = createMemo(() => {
     let min = Infinity;
-    for (const r of ladder()?.rows ?? []) for (const v of [r.bid, r.ask, r.myBid, r.myAsk]) if (v >= 1e-8 && v < min) min = v;
+    for (const r of ladder()?.rows ?? []) for (const v of [r.bid, r.ask, r.myBid, r.myAsk, r.condBuy?.size ?? 0, r.condSell?.size ?? 0]) if (v >= 1e-8 && v < min) min = v;
     return Number.isFinite(min) ? sizeDecimals(min) : 2;
   });
   const exact = (v: number) => (v > 0 && v < 1e-8 ? v.toExponential(1) : formatGrouped(v, sizeDigits(), sizeDigits()));
   // Book volumes compact (2.2K) by default; own orders always with every digit.
   const size = (v: number) => (cfg().compactSizes ? formatShort(v) : exact(v));
-  // The own-size columns fit the longest own size (four characters at least).
+  // The own-size columns fit the longest own size and conditional tag (four characters at least).
   const myWidth = createMemo(() => {
     let chars = 4;
-    for (const r of ladder()?.rows ?? []) for (const v of [r.myBid, r.myAsk]) if (v) chars = Math.max(chars, exact(v).length);
+    for (const r of ladder()?.rows ?? [])
+      for (const [mine, cond] of [[r.myBid, r.condBuy], [r.myAsk, r.condSell]] as const) {
+        const parts = ownCellText(mine, cond, exact);
+        if (parts.length) chars = Math.max(chars, parts.map((p) => p.text).join(' ').length);
+      }
     return Math.min(96, Math.ceil(chars * (rowHeight() >= 16 ? 6.7 : 6.1)) + 10);
   });
 
@@ -286,8 +295,9 @@ export default function Scalper(props: WidgetEnv) {
     }
     if (zone === 'myBid' || zone === 'myAsk') {
       const r = ladderRow(row);
-      const ids = zone === 'myBid' ? r?.myBidIds : r?.myAskIds;
-      if (ids?.length) void cancelRow(ids);
+      const ids = (zone === 'myBid' ? r?.myBidIds : r?.myAskIds) ?? [];
+      const cond = ((zone === 'myBid' ? r?.condBuy : r?.condSell)?.orders ?? []).map((o) => o.id);
+      if (ids.length || cond.length) void cancelRow(ids, cond);
       return;
     }
     void place(zone === 'bid' ? 'buy' : 'sell', 'limit', priceAt(row, v.step));
@@ -301,7 +311,12 @@ export default function Scalper(props: WidgetEnv) {
     if (hv.zone === 'bid' || hv.zone === 'ask') return b ? TRADE_BLOCK_NOTICE[b].title : `Limit ${hv.zone === 'bid' ? 'buy' : 'sell'} at ${at}`;
     const r = ladderRow(hv.row);
     const own = hv.zone === 'myBid' ? r?.myBid : r?.myAsk;
-    return own ? `Cancel your ${hv.zone === 'myBid' ? 'buy' : 'sell'} orders at ${at}` : '';
+    const cond = (hv.zone === 'myBid' ? r?.condBuy : r?.condSell)?.orders ?? [];
+    const parts = [
+      ...(own ? [`your ${hv.zone === 'myBid' ? 'buy' : 'sell'} orders at ${at}`] : []),
+      ...cond.map((o) => `${conditionalLabel(o, levelPrice, formatSize)} (kept by the server)`),
+    ];
+    return parts.length ? `Click to cancel:\n${parts.join('\n')}` : '';
   };
 
   const onKey = createHotkeyHandler(
@@ -628,6 +643,11 @@ export default function Scalper(props: WidgetEnv) {
               </span>
               <Show when={target()}>
                 <span>{working()} working</span>
+              </Show>
+              <Show when={conds().length}>
+                <span class="text-sky-400" title={conds().map((o) => conditionalLabel(o, levelPrice, formatSize)).join('\n')} data-pm-conditional-count="">
+                  {conds().length} on the server
+                </span>
               </Show>
               <Show when={blocked()}>{(b) => <span class="text-amber-400">{b() === 'account' ? 'no account: view only' : 'no instrument: view only'}</span>}</Show>
               <Show when={accountError()}>{(e) => <span class="truncate text-amber-400" title={e().message}>{e().message}</span>}</Show>

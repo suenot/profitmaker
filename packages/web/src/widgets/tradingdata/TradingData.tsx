@@ -1,10 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { ChartColumn, CircleAlert, CircleCheck, CircleX, Clock, LoaderCircle, RefreshCw, ShoppingCart, TrendingDown, TrendingUp, User, X, type IconNode } from 'lucide';
-import type { MyTrade, Order, Position } from '@profitmaker/types/contract';
+import { ChartColumn, CircleAlert, CircleCheck, CircleX, Clock, Eye, LoaderCircle, RefreshCw, ShoppingCart, TrendingDown, TrendingUp, User, X, type IconNode } from 'lucide';
+import type { ConditionalOrder, ExchangeAccount, MyTrade, Order, Position } from '@profitmaker/types/contract';
 import type { AccountReads, AccountRow } from '../../account/reads';
 import { fmtQty } from '../../lib/qty';
 import { formatClock, formatDay } from '../../lib/time';
+import { KIND_LABEL, cancelConditionals } from '../../trading/conditionals';
 import { cancelOrder } from '../../trading/orders';
 import { Segmented } from '../../ui/controls';
 import { EmptyState } from '../../ui/EmptyState';
@@ -23,7 +24,9 @@ const EMPTY_ICON: Record<TradingTab, IconNode> = { trades: TrendingUp, positions
  * User Trading Data: the fills, open positions and orders of every exchange
  * account of the user (or of one, in the settings), on three tabs. Each tab
  * reads when it shows and on the refresh button; an open order of an account
- * that may trade can be canceled from its row.
+ * that may trade can be canceled from its row. The Orders tab also lists the
+ * conditional orders the server keeps for those accounts (take profit, stop
+ * loss, trailing stop, stop), live, each with its cancel.
  */
 export default function TradingDataBody(props: WidgetEnv) {
   const p = props.portfolio;
@@ -69,7 +72,18 @@ export default function TradingDataBody(props: WidgetEnv) {
   const orders = createMemo(() => [...data.orders.rows()].sort((a, b) => b.item.ts_us - a.item.ts_us));
   const positions = createMemo(() => [...data.positions.rows()].sort((a, b) => Math.abs(b.item.notional ?? 0) - Math.abs(a.item.notional ?? 0)));
   const trades = createMemo(() => [...data.trades.rows()].sort((a, b) => b.item.ts_us - a.item.ts_us));
-  const count = () => (tab() === 'orders' ? orders().length : tab() === 'positions' ? positions().length : trades().length);
+  // Conditional orders the server keeps for the shown accounts, newest first.
+  const conds = createMemo(() => {
+    const byId = new Map(accounts().map((a) => [a.id, a]));
+    return props.bus
+      .conditionals()
+      .flatMap((o) => {
+        const account = byId.get(o.account_id);
+        return account ? [{ account, item: o }] : [];
+      })
+      .sort((a, b) => b.item.created_ts_us - a.item.created_ts_us);
+  });
+  const count = () => (tab() === 'orders' ? orders().length + conds().length : tab() === 'positions' ? positions().length : trades().length);
 
   const [canceling, setCanceling] = createSignal<ReadonlySet<string>>(new Set());
   async function cancel(row: AccountRow<Order>) {
@@ -89,6 +103,21 @@ export default function TradingDataBody(props: WidgetEnv) {
       });
       await data.orders.refreshAccount(row.account.id);
     }
+  }
+
+  async function cancelConditional(row: CondRowData) {
+    const o = row.item;
+    const key = `cond:${o.id}`;
+    if (canceling().has(key)) return;
+    setCanceling((s) => new Set(s).add(key));
+    setCancelError(null);
+    const r = await cancelConditionals(props.bus, [o.id]);
+    if (r.failed.length) setCancelError(`Could not cancel the ${KIND_LABEL[o.kind].toLowerCase()} ${o.side} ${fmtQty(o.amount)} ${o.symbol}: ${r.failed[0]}`);
+    setCanceling((s) => {
+      const next = new Set(s);
+      next.delete(key);
+      return next;
+    });
   }
 
   return (
@@ -117,7 +146,7 @@ export default function TradingDataBody(props: WidgetEnv) {
             </button>
           </div>
 
-          <Show when={!reads().failed()}>
+          <Show when={!reads().failed() || count() > 0}>
             <For each={notes()}>{(n) => <p class="mb-1 text-xs text-amber-500">{n}</p>}</For>
           </Show>
 
@@ -166,6 +195,9 @@ export default function TradingDataBody(props: WidgetEnv) {
               </Show>
               <Show when={tab() === 'orders'}>
                 <Table head={['Time / Account', 'Symbol', 'Side', 'Amount', 'Price', 'Filled', 'Status', '']}>
+                  <For each={conds()}>
+                    {(r) => <CondRow row={r} tz={tz()} busy={canceling().has(`cond:${r.item.id}`)} onCancel={() => void cancelConditional(r)} />}
+                  </For>
                   <For each={orders()}>{(r) => <OrderRow row={r} tz={tz()} busy={canceling().has(r.key)} onCancel={() => void cancel(r)} />}</For>
                 </Table>
               </Show>
@@ -295,6 +327,62 @@ function OrderRow(props: { row: AccountRow<Order>; tz: string; busy: boolean; on
             class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-terminal-muted hover:bg-terminal-negative/15 hover:text-terminal-negative disabled:opacity-50"
             title={`Cancel ${o().side} ${fmtQty(o().amount)} ${o().symbol}`}
             aria-label={`Cancel order ${o().id}`}
+            disabled={props.busy}
+            onClick={() => props.onCancel()}
+          >
+            <Icon icon={props.busy ? LoaderCircle : X} size={12} class={props.busy ? 'animate-spin' : ''} />
+            Cancel
+          </button>
+        </Show>
+      </div>
+    </div>
+  );
+}
+
+interface CondRowData {
+  account: ExchangeAccount;
+  item: ConditionalOrder;
+}
+
+/** Where an order fires: "≤ 97", or for a trailing stop its trail. */
+const condPrice = (o: ConditionalOrder) =>
+  o.kind === 'trailing_stop'
+    ? `${o.trail_percent !== null ? `${o.trail_percent}%` : fmtQty(o.trail_amount ?? 0)} trail`
+    : o.trigger_price === null
+      ? '—'
+      : `${o.when === 'above' ? '≥' : '≤'} ${fmtQty(o.trigger_price)}`;
+
+/** A conditional order the server keeps: the exchange sees it only when it fires. */
+function CondRow(props: { row: CondRowData; tz: string; busy: boolean; onCancel: () => void }) {
+  const o = () => props.row.item;
+  const a = () => props.row.account;
+  return (
+    <div class="flex items-center border-b border-terminal-border/30 px-2 py-2 hover:bg-terminal-accent/10" data-pm-conditional-row={o().id}>
+      <Cell i={0} n={8} sub={`${a().exchange}${a().label ? ` • ${a().label}` : ''} • ${o().market}`}>
+        {when(o().created_ts_us, props.tz)}
+      </Cell>
+      <Cell i={1} n={8} sub={`${KIND_LABEL[o().kind].toUpperCase()}${o().order_type === 'limit' ? ' · LIMIT' : ''}`}>
+        {o().symbol}
+      </Cell>
+      <div class="flex min-w-0 flex-1 justify-end">
+        <span class={['rounded px-2 py-0.5 font-medium', sideClass(o().side === 'buy')]}>{o().side.toUpperCase()}</span>
+      </div>
+      <Cell i={3} n={8}>{fmtQty(o().amount)}</Cell>
+      <Cell i={4} n={8} sub={o().kind === 'trailing_stop' && o().peak_price !== null ? `best ${fmtQty(o().peak_price!)}` : undefined}>
+        {condPrice(o())}
+      </Cell>
+      <Cell i={5} n={8}>—</Cell>
+      <div class="flex min-w-0 flex-1 items-center justify-end gap-1 font-medium text-sky-400" title="Kept by the server: the exchange sees the order only when it fires">
+        <Icon icon={Eye} size={12} />
+        WATCHING
+      </div>
+      <div class="w-16 text-right">
+        <Show when={canTrade(a())}>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-terminal-muted hover:bg-terminal-negative/15 hover:text-terminal-negative disabled:opacity-50"
+            title="Stop watching; nothing is sent to the exchange"
+            aria-label={`Cancel conditional order ${o().id}`}
             disabled={props.busy}
             onClick={() => props.onCancel()}
           >

@@ -31,6 +31,8 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
   - Once the entry fills, the levels become conditional orders for the filled amount, in one OCO group.
   - The Stop type keeps a market order until the price reaches its level.
   - The pair's active conditional orders are listed in the form with Cancel.
+- **User Trading Data:** the Orders tab lists the active conditional orders of the shown accounts above the exchange orders, as WATCHING, with the level or the trail and Cancel.
+- **DOM Ladder and Scalper:** a tag (TP, SL, TS, STP) sits in the own-orders column of the side the order places, on the first row the price must reach for it to fire: rounded up for one that fires at or above its level, down for one at or below. A trailing stop sits at its current level, moved on by the last price. Orders of one OCO group on one row count once. A click on the cell cancels them with your orders there.
 - **Toasts:** a fired order shows a toast, and a refused one shows a toast that stays.
 
 Exchange-native take profit, stop loss and trigger orders, placed with the entry, are a separate option of `orders.place` (#275).

@@ -12,7 +12,8 @@ import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
-import { KIND_LABEL, conditionalLabel, protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
+import { KIND_LABEL, conditionalLabel, conditionalsOf } from '../../trading/conditionals';
+import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
 
 /** Statuses with which the exchange answers an order it did not take. */
 const NOT_TAKEN: ReadonlySet<OrderStatus> = new Set(['canceled', 'expired', 'rejected']);
@@ -429,11 +430,7 @@ export default function OrderForm(props: WidgetEnv) {
   }
 
   // Conditional orders the server keeps for this account and instrument.
-  const mine = createMemo(() => {
-    const t = target();
-    if (!t) return [];
-    return props.bus.conditionals().filter((o) => o.account_id === t.account_id && o.exchange === t.exchange && o.market === (t.market ?? 'spot') && o.symbol === t.symbol);
-  });
+  const mine = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
   async function cancelConditional(id: string) {
     try {
       await props.bus.query('conditional.cancel', { id });
