@@ -274,6 +274,23 @@ export const handlers: CommandHandlers = {
       reduceOnly: i.reduce_only,
       ocoGroup: i.oco_group ?? null,
     });
+    // Legs of one group are created one by one: a leg must not stay armed once a sibling was placed.
+    // Checked after the insert: a sibling placed meanwhile either cancels this row with its group or is seen here.
+    // A sibling still being placed (triggered) is left alone: if it fails, this leg must keep guarding.
+    let placedSibling = false;
+    if (row.ocoGroup) {
+      try {
+        placedSibling = (await repos.conditional.list(ctx.userId, true)).some((r) => r.ocoGroup === row.ocoGroup && r.id !== row.id && r.status === 'placed');
+      } catch {
+        placedSibling = false; // Unknown: keep the leg watched, as any other; its group still cancels it on a fire.
+      }
+    }
+    if (placedSibling) {
+      const canceled = await repos.conditional.cancel(ctx.userId, row.id).catch(() => null);
+      // Not canceled (a database error): it stays watched, so it is never active and unwatched.
+      if (!canceled) conditionalEngine()?.add(row);
+      throw ContractError.of('CONFLICT', 'another order of its group was already placed');
+    }
     conditionalEngine()?.add(row);
     const value = toConditionalOrder(row);
     emitStateChanged({ userId: ctx.userId, domain: 'conditional_order', action: 'created', id: row.id, data: value });

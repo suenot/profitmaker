@@ -26,12 +26,13 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
     if (name === 'orders.place') {
       if (opts.place) return opts.place();
       const status = opts.status ?? 'closed';
-      return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), ...input };
+      return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), average: 100, ...input };
     }
+    if (name === 'conditional.create') return { id: `c${query.mock.calls.length}`, status: 'active', ...input };
     throw new Error(name);
   });
   const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
-  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
+  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [] } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
   render(() => <OrderForm {...env} />);
   f.setTicker({ last: 100 });
   f.setBalances([
@@ -280,7 +281,7 @@ describe('Place Order body', () => {
   it('withdraws a confirmation when a switch or the account changes', async () => {
     const f = fakeData();
     const query = vi.fn(async (name: string) => (name === 'market.info' ? SPOT : { id: 'n1', status: 'open', filled: 0, amount: 0.1 }));
-    const { env } = envFor('orderForm', { confirm: true, defaultType: 'limit' }, f.data, { bus: { query } as never, group: { account: 'a1' } });
+    const { env } = envFor('orderForm', { confirm: true, defaultType: 'limit' }, f.data, { bus: { query, conditionals: () => [] } as never, group: { account: 'a1' } });
     const [account, setAccount] = createSignal('a1');
     render(() => <OrderForm {...env} group={() => ({ ...env.group()!, account: account() })} />);
     f.setTicker({ last: 100 });
@@ -317,7 +318,7 @@ describe('Place Order body', () => {
   it('clears the entry and says so when the group moves to another instrument', async () => {
     const f = fakeData();
     const query = vi.fn(async (name: string, input: Record<string, unknown>) => (name === 'market.info' ? { ...SPOT, symbol: input.symbol, base: String(input.symbol).split('/')[0] } : null));
-    const { env } = envFor('orderForm', {}, f.data, { bus: { query } as never, group: { account: 'a1' } });
+    const { env } = envFor('orderForm', {}, f.data, { bus: { query, conditionals: () => [] } as never, group: { account: 'a1' } });
     const [pair, setPair] = createSignal('BTC/USDT');
     render(() => {
       const instrument = createMemo(() => ({ exchange: 'binance', market: 'spot' as never, symbol: pair() }));
@@ -350,5 +351,66 @@ describe('Place Order settings', () => {
     fireEvent.change(tifDefault);
     flush();
     expect(writes).toEqual([{ defaultType: 'limit' }, { confirm: true }, { postOnly: true }, { timeInForce: 'IOC' }]);
+  });
+});
+
+describe('stop orders and take profit / stop loss (kept by the server)', () => {
+  it('keeps a stop on the server: a buy above the price fires when the price rises to it', async () => {
+    const { query } = setup();
+    await tick();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(screen.getByText('Stop price')).toBeTruthy();
+    fireEvent.input(field('price'), { target: { value: '105' } });
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    flush();
+    fireEvent.click(document.querySelector('[data-pm-order-side="buy"]')!);
+    await tick();
+    flush();
+    expect(query).toHaveBeenCalledWith('conditional.create', expect.objectContaining({ account_id: 'a1', symbol: 'BTC/USDT', side: 'buy', amount: 0.1, kind: 'trigger', when: 'above', trigger_price: 105, order_type: 'market' }));
+    expect(query.mock.calls.some(([n]) => n === 'orders.place')).toBe(false);
+    expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('Stop kept by the server');
+  });
+
+  it('a filled market buy gets its take profit and stop loss for what filled, in one OCO group', async () => {
+    const { query } = setup();
+    await tick();
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    const switches = document.querySelectorAll('[data-pm-order-protection] [role="switch"]');
+    fireEvent.click(switches[0]!);
+    fireEvent.click(switches[1]!);
+    flush();
+    fireEvent.input(screen.getByLabelText('Take profit percent'), { target: { value: '5' } });
+    fireEvent.input(screen.getByLabelText('Stop loss percent'), { target: { value: '2' } });
+    flush();
+    expect(document.querySelector('[data-pm-order-level="Take profit"]')!.textContent).toContain('buy now → 105.00');
+    fireEvent.click(document.querySelector('[data-pm-order-side="buy"]')!);
+    await tick();
+    await tick();
+    flush();
+    const created = query.mock.calls.filter(([n]) => n === 'conditional.create').map(([, i]) => i as Record<string, unknown>);
+    expect(created).toHaveLength(2);
+    expect(created[0]).toMatchObject({ side: 'sell', amount: 0.1, kind: 'take_profit', when: 'above', trigger_price: 105, reduce_only: false });
+    expect(created[1]).toMatchObject({ side: 'sell', amount: 0.1, kind: 'stop_loss', when: 'below', trigger_price: 98 });
+    expect(typeof created[0]!.oco_group === 'string' && (created[0]!.oco_group as string).length > 0).toBe(true);
+    expect(created[0]!.oco_group).toBe(created[1]!.oco_group);
+    expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('Take profit at 105.00 and stop loss at 98.00 kept by the server');
+  });
+
+  it('refuses a take profit on the losing side before anything is sent', async () => {
+    const { query } = setup();
+    await tick();
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[0]!);
+    flush();
+    fireEvent.click(screen.getByTitle('Switch between a percent from the entry and a price'));
+    flush();
+    fireEvent.input(screen.getByLabelText('Take profit price'), { target: { value: '90' } });
+    flush();
+    fireEvent.click(document.querySelector('[data-pm-order-side="buy"]')!);
+    await tick();
+    flush();
+    expect(query.mock.calls.some(([n]) => n === 'orders.place')).toBe(false);
+    expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('The take profit must be above the entry');
   });
 });

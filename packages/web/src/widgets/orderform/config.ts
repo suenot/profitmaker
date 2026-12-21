@@ -1,9 +1,10 @@
 import { bool, oneOf, readConfig, type Schema } from '../config';
 
-/** Order types the contract carries (orders.place, contract 1.4.0). */
+/** Order types of the form: market and limit go to the exchange (orders.place); stop is kept by the server until the price reaches it (conditional.create, contract 1.8.0). */
 export const ORDER_TYPES = [
   { id: 'market', label: 'Market' },
   { id: 'limit', label: 'Limit' },
+  { id: 'stop', label: 'Stop' },
 ] as const;
 export type OrderType = (typeof ORDER_TYPES)[number]['id'];
 

@@ -21,7 +21,7 @@ import { LEGACY_BACKFILL_FLAG, SYNC_IMPORTED_FLAG, missingKeys, type LegacyPatch
 import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../state/sanitize';
 import type { Stores } from '../state/stores';
 import { collapsePatch } from '../windows/frames';
-import type { Order } from '@profitmaker/types/contract';
+import type { ConditionalOrder, Order } from '@profitmaker/types/contract';
 import { readChartConfig } from '../widgets/chart/config';
 
 /**
@@ -321,6 +321,8 @@ export function createBus(deps: BusDeps) {
         userSettings.set(user, e.data.key, e.action === 'deleted' ? null : e.data.value);
         return;
       }
+      case 'conditional_order':
+        return onConditionalEvent(e.data);
       default:
         return;
     }
@@ -335,6 +337,35 @@ export function createBus(deps: BusDeps) {
   }
 
   // ---- ui:command ---------------------------------------------------------
+
+  // ---- conditional orders (kept by the server, contract 1.8.0) ----
+  const [conditionals, setConditionals] = createSignal<readonly ConditionalOrder[]>([]);
+  const conditionalListeners = new Set<(o: ConditionalOrder) => void>();
+  const upsertConditional = (list: readonly ConditionalOrder[], o: ConditionalOrder) => {
+    const rest = list.filter((x) => x.id !== o.id);
+    return o.status === 'active' ? [o, ...rest] : rest;
+  };
+  // Events that arrive while a list is loading: the reply may predate them, so they go on top of it.
+  let duringLoad: ConditionalOrder[] | null = null;
+  async function loadConditionals(): Promise<void> {
+    const seen: ConditionalOrder[] = [];
+    duringLoad = seen;
+    try {
+      const r = await exec('conditional.list', { status: 'active' });
+      if (duringLoad === seen) setConditionals(seen.reduce(upsertConditional, r.orders));
+    } catch {
+      // Signed out or an older server: no list.
+    } finally {
+      if (duringLoad === seen) duringLoad = null;
+    }
+  }
+  function onConditionalEvent(data: unknown): void {
+    if (!isRow(data) || typeof data.id !== 'string' || typeof data.status !== 'string') return;
+    const o = data as unknown as ConditionalOrder;
+    duringLoad?.push(o);
+    setConditionals((list) => upsertConditional(list, o));
+    for (const fn of conditionalListeners) fn(o);
+  }
 
   // ---- order proposals (orders.propose): shown until the owner answers or another page settles them ----
   const [proposals, setProposals] = createSignal<readonly ProposalView[]>([]);
@@ -700,6 +731,14 @@ export function createBus(deps: BusDeps) {
     synced,
     accounts,
     accountsOwner,
+    /** Active conditional orders the server keeps (take profit, stop loss, trailing stop, stop entries). */
+    conditionals,
+    /** Called for every change of a conditional order (fired, failed, canceled); returns the unsubscribe. */
+    onConditional: (fn: (o: ConditionalOrder) => void) => {
+      conditionalListeners.add(fn);
+      return () => conditionalListeners.delete(fn);
+    },
+    reloadConditionals: loadConditionals,
     /** Orders an agent proposed, waiting for the owner's Confirm or Reject. */
     proposals,
     dismissProposal: (id: string) => {
@@ -729,6 +768,7 @@ export function createBus(deps: BusDeps) {
         }),
         stream.on('authenticated', () => {
           proposalsFor(stream.userId());
+          void loadConditionals();
           void hydrate().catch(() => undefined);
         }),
         stream.on('state:changed', (m) => onStateChanged(m.event)),
