@@ -50,7 +50,7 @@ export function Switch(props: { checked: boolean; onChange: (v: boolean) => void
       class={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${props.checked ? 'bg-brand' : 'bg-terminal-accent'}`}
       onClick={() => props.onChange(!props.checked)}
     >
-      <span class={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${props.checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
+      <span class={`absolute left-0 top-0.5 h-4 w-4 rounded-full shadow transition-transform ${props.checked ? 'translate-x-4 bg-brand-ink' : 'translate-x-0.5 bg-white'}`} />
     </button>
   );
 }
