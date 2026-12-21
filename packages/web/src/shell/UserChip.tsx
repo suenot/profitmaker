@@ -25,7 +25,7 @@ function Avatar(props: { user: SsoUser; size?: number }) {
  * every identity (switch, sign in again when expired), add login and log out.
  * Hidden while the auth service was not reached and nothing is saved, and on
  * a server without SSO (local mode: the page uses the server's own token).
- * Exchange accounts ("Manage accounts") come with the account widgets.
+ * Exchange accounts have their own button next to it (ExchangeAccounts).
  */
 export function UserChip(props: { sso: Sso; sessions: Sessions; enabled?: () => boolean }) {
   const [open, setOpen] = createSignal(false);

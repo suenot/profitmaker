@@ -1,4 +1,4 @@
-import { createEffect, Loading, Show, createSignal, lazy, onCleanup, onSettled } from 'solid-js';
+import { createEffect, createMemo, Loading, Show, createSignal, lazy, onCleanup, onSettled } from 'solid-js';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
@@ -10,6 +10,7 @@ import type { Sso } from '../session/sso';
 import { createAppearance, TERMINAL_THEMES } from '../shell/appearanceState';
 import { BackendGate } from '../shell/BackendGate';
 import { BalanceFooter } from '../shell/BalanceFooter';
+import type { AccountSession } from '../shell/ExchangeAccounts';
 import { createServerHealth } from '../shell/health';
 import { CookieNotice, RightClickHint } from '../shell/hints';
 import { NotificationToasts } from '../shell/Notifications';
@@ -52,6 +53,17 @@ export function App(props: AppProps) {
   const [historyUsed, setHistoryUsed] = createSignal(false);
   const [accountsOpen, setAccountsOpen] = createSignal(false);
   const [accountsUsed, setAccountsUsed] = createSignal(false);
+  const openAccounts = () => {
+    setAccountsUsed(true);
+    setAccountsOpen(true);
+  };
+  // Where exchange accounts can be managed: this computer's keychain, or the MarketMaker account behind a sign-in.
+  const accountsManageable = () => runtime()?.features.keychain === true || (needsSignIn(runtime()) && props.sessions.active() !== null);
+  const accountSession = createMemo((): AccountSession | undefined => {
+    if (!needsSignIn(runtime())) return undefined;
+    if (props.sessions.user()) return { state: 'in', signIn: () => props.sso.login() };
+    return props.sessions.active() ? { state: 'expired', signIn: () => props.sso.addLogin() } : { state: 'out', signIn: () => props.sso.login() };
+  });
   // A conditional order the server fired (take profit, stop loss, trailing stop, stop): a toast and the history.
   onCleanup(
     props.bus.onConditional((o) => {
@@ -102,6 +114,7 @@ export function App(props: AppProps) {
             target: { baseUrl: () => stores.connection.serverUrl(), token: props.token },
             settings: { builtinOff: offWidgets, modulesOff, set: (key, value) => void props.bus.settings.set(key, value) },
             modules: moduleHost,
+            accounts: { manageable: accountsManageable, open: openAccounts },
           }}
           look={() => themeLook(TERMINAL_THEMES.find((t) => t.id === appearance.active().id))}
           header={
@@ -113,11 +126,8 @@ export function App(props: AppProps) {
               sso={props.sso}
               sessions={props.sessions}
               ssoEnabled={() => needsSignIn(runtime())}
-              keychain={() => runtime()?.features.keychain === true}
-              onOpenAccounts={() => {
-                setAccountsUsed(true);
-                setAccountsOpen(true);
-              }}
+              accounts={accountsManageable}
+              onOpenAccounts={openAccounts}
               onOpenNotifications={() => {
                 setHistoryUsed(true);
                 setNotificationsOpen(true);
@@ -151,7 +161,15 @@ export function App(props: AppProps) {
       </Show>
       <Show when={accountsUsed()}>
         <Loading>
-          <ExchangeAccounts open={accountsOpen()} onOpenChange={setAccountsOpen} bus={props.bus} />
+          <ExchangeAccounts
+            open={accountsOpen()}
+            onOpenChange={setAccountsOpen}
+            bus={props.bus}
+            identity={props.identity}
+            session={accountSession()}
+            tz={stores.prefs.state.tz}
+            onNewKeys={() => void portfolio.refresh(0)}
+          />
         </Loading>
       </Show>
       <Show when={historyUsed()}>

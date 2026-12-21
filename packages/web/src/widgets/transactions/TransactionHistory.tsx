@@ -4,6 +4,7 @@ import { formatClock, formatDay } from '../../lib/time';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
+import { NoAccounts } from '../NoAccounts';
 import { LEDGER_LIMIT, createLedger, type LedgerRow } from './ledger';
 import { fmtQty, groupByDay, matches, signedAmount, typeMeta } from './model';
 
@@ -55,7 +56,7 @@ export default function TransactionHistoryBody(props: WidgetEnv) {
     >
       <Show
         when={p.accounts().length > 0}
-        fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account to view transactions" />}
+        fallback={<NoAccounts system={props.system} text="Add an exchange account to view transactions" />}
       >
         <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-ledger="" data-pm-differs="transaction-history">
           <div class="mb-4 flex items-center justify-between gap-2">

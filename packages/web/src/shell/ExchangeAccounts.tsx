@@ -1,186 +1,327 @@
-import { For, Show, createSignal } from 'solid-js';
-import { KeyRound, LoaderCircle, Trash2 } from 'lucide';
+import { For, Match, Show, Switch, createEffect, createSignal } from 'solid-js';
+import { LogIn, Pencil, Plus, Share2, Trash2 } from 'lucide';
+import type { IconNode } from 'lucide';
+import type { CommandOutput, ExchangeAccount } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
-import { Switch } from '../ui/controls';
+import { AddAccount, EditAccount } from './accounts/AccountForms';
+import { ShareAccount } from './accounts/ShareAccount';
+import { createChange, message } from './accounts/change';
+import { FormError, quietButton } from './accounts/fields';
 
-/** Exchanges offered first; any ccxt id can be typed. */
-const EXCHANGES = ['binance', 'bybit', 'okx', 'bitget', 'kucoin', 'gate', 'mexc', 'htx', 'kraken', 'coinbase', 'bingx', 'bitmart'];
+type Source = CommandOutput<'accounts.sources'>['sources'][number];
+type Task = { id: string; kind: 'edit' | 'share' | 'remove' };
+
+/** The MarketMaker sign-in of the page; a local install has none. */
+export interface AccountSession {
+  state: 'in' | 'out' | 'expired';
+  signIn: () => void;
+}
+
 const logo = (exchange: string) => `https://logos.marketmaker.cc/exchange-logos/sm/${exchange}.webp`;
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const field = 'w-full rounded-ui border border-terminal-border bg-terminal-widget px-2 py-1.5 text-sm text-terminal-text outline-none focus-visible:ring-2 focus-visible:ring-brand/50';
 
 /**
- * Exchange accounts of a local install: their keys live in this computer's
- * keychain (accounts.create, contract 1.10.0). The key fields are not kept in
- * any state of the page: they are read from the inputs once, sent to the
- * server and cleared. Accounts of a MarketMaker sign-in are listed and
- * managed in that account.
+ * The user's exchange accounts, in the key source the server has for them
+ * (accounts.sources): this computer's keychain on a local install, the
+ * MarketMaker account with a sign-in. Accounts are added, edited, removed
+ * and, where the source can, shared here. Keys are typed into plain inputs,
+ * sent to the server once and cleared; the page never gets them back.
  */
-export default function ExchangeAccounts(props: { open: boolean; onOpenChange: (open: boolean) => void; bus: Bus }) {
-  const [exchange, setExchange] = createSignal('binance');
-  const [label, setLabel] = createSignal('');
-  const [readOnly, setReadOnly] = createSignal(false);
-  const [passphrase, setPassphrase] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+export default function ExchangeAccounts(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bus: Bus;
+  /** The identity whose accounts these are; answers for an earlier one are dropped. */
+  identity: () => string | null;
+  session?: AccountSession | undefined;
+  tz: string;
+  /** An account got new keys: what was read with the old ones is out of date. */
+  onNewKeys?: () => void;
+}) {
+  const [sources, setSources] = createSignal<readonly Source[] | null>(null);
+  const [unread, setUnread] = createSignal<string | null>(null);
   // A refresh that failed after a change went through: the change stands, only the list may be behind.
   const [stale, setStale] = createSignal<string | null>(null);
+  const [adding, setAdding] = createSignal(false);
+  const [task, setTask] = createSignal<Task | null>(null);
+  // The server refused the sign-in the page still holds (it was ended elsewhere).
+  const [refused, setRefused] = createSignal(false);
+  const session = (): AccountSession | null => {
+    const s = props.session;
+    if (!s) return null;
+    return refused() && s.state === 'in' ? { ...s, state: 'expired' } : s;
+  };
+  const signedOut = () => void (props.session && setRefused(true));
+
   // Refreshes can overlap: only the newest one sets or clears the warning.
   let refreshes = 0;
   const refresh = () => {
     const seq = ++refreshes;
     return props.bus.reloadAccounts().then(
-      () => seq === refreshes && setStale(null),
-      (err: unknown) => seq === refreshes && setStale(`The list could not be refreshed: ${message(err)}`),
+      () => void (seq === refreshes && setStale(null)),
+      (err: unknown) => void (seq === refreshes && setStale(`The list could not be refreshed: ${message(err)}`)),
     );
   };
-  const [asking, setAsking] = createSignal<string | null>(null);
-  let keyInput: HTMLInputElement | undefined;
-  let secretInput: HTMLInputElement | undefined;
-  let passInput: HTMLInputElement | undefined;
+  let reads = 0;
+  const load = () => {
+    const seq = ++reads;
+    setUnread(null);
+    void refresh();
+    props.bus.query('accounts.sources', {}).then(
+      (r) => void (seq === reads && setSources(r.sources)),
+      (err: unknown) => {
+        if (seq !== reads) return;
+        if ((err as { code?: unknown }).code === 'UNAUTHORIZED') signedOut();
+        setUnread(message(err));
+      },
+    );
+  };
+  createEffect(
+    () => [props.open, props.identity(), props.session?.state] as const,
+    ([open, identity, state], before) => {
+      // A refreshed session is a new value with the same state: open forms stay.
+      if (before && before[0] === open && before[1] === identity && before[2] === state) return;
+      if (before && before[1] !== identity) setSources(null);
+      // Closing drops half-filled forms, and the keys typed into them.
+      setAdding(false);
+      setTask(null);
+      setRefused(false);
+      if (open && (state ?? 'in') === 'in') load();
+    },
+  );
 
-  async function add(e: SubmitEvent) {
-    e.preventDefault();
-    if (busy()) return;
-    const apiKey = keyInput?.value.trim() ?? '';
-    const secret = secretInput?.value.trim() ?? '';
-    const password = passInput?.value.trim() ?? '';
-    if (!apiKey || !secret) return setError('An API key and a secret are needed.');
-    setBusy(true);
-    setError(null);
-    try {
-      const account = await props.bus.query('accounts.create', {
-        source: 'keychain',
-        exchange: exchange().trim().toLowerCase(),
-        ...(label().trim() ? { label: label().trim() } : {}),
-        api_key: apiKey,
-        secret,
-        ...(passphrase() && password ? { password } : {}),
-        read_only: readOnly(),
-      });
-      for (const input of [keyInput, secretInput, passInput]) if (input) input.value = '';
-      setLabel('');
-      setReadOnly(false);
-      props.bus.upsertAccount(account);
-      void refresh();
-    } catch (err) {
-      setError(message(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove(id: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      await props.bus.query('accounts.remove', { account_id: id });
-      setAsking(null);
-      props.bus.dropAccount(id);
-      void refresh();
-    } catch (err) {
-      setError(message(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  /** Whether the list in hand is this identity's; until then nothing is said about it. */
+  const known = () => props.bus.accountsOwner() === props.identity();
+  const accounts = () => (known() ? props.bus.accounts() : []);
+  const target = () => sources()?.find((s) => s.writable);
+  const sourceOf = (a: ExchangeAccount) => (a.shared ? undefined : sources()?.find((s) => s.id === (a.source ?? 'auth') && s.writable));
+  const keychain = () => target()?.id === 'keychain';
+  /** Applies a server answer, unless the page has moved on to another identity since this was called. */
+  const forOwner = <A extends unknown[]>(apply: (...args: A) => void) => {
+    const who = props.identity();
+    return (...args: A) => {
+      if (props.identity() === who) apply(...args);
+    };
+  };
 
   return (
-    <Sheet open={props.open} onOpenChange={props.onOpenChange} title="Exchange accounts" description="Their keys stay in this computer's keychain and are used only by the local server." testid="exchange-accounts">
-      <div class="space-y-4 text-sm" data-pm-exchange-accounts="">
-        <div class="space-y-1">
-          <Show when={props.bus.accounts().length > 0} fallback={<p class="text-terminal-muted">No accounts yet.</p>}>
-            <For each={props.bus.accounts()}>
-              {(a) => (
-                <div class="flex items-center gap-2 rounded-ui border border-terminal-border/60 px-2 py-1.5" data-pm-exchange-account={a.id}>
-                  <img src={logo(a.exchange)} alt="" class="h-5 w-5 rounded-full" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate text-terminal-text">{a.label ?? a.exchange}</div>
-                    <div class="truncate text-xs text-terminal-muted">
-                      {a.exchange}
-                      {a.read_only ? ' · read only' : ''}
-                      {a.source === 'keychain' ? ' · keychain' : a.shared ? ' · shared' : ''}
-                    </div>
-                  </div>
-                  <Show when={a.source === 'keychain'}>
-                    <Show
-                      when={asking() === a.id}
-                      fallback={
-                        <button type="button" class="rounded p-1 text-terminal-muted hover:bg-terminal-negative/15 hover:text-terminal-negative" title="Remove the account and its keys" aria-label={`Remove ${a.label ?? a.exchange}`} onClick={() => setAsking(a.id)}>
-                          <Icon icon={Trash2} size={14} />
-                        </button>
-                      }
-                    >
-                      <span class="text-xs text-terminal-muted">Remove?</span>
-                      <button type="button" class="rounded px-2 py-0.5 text-xs text-terminal-negative hover:bg-terminal-negative/15" disabled={busy()} onClick={() => void remove(a.id)}>
-                        Remove
-                      </button>
-                      <button type="button" class="rounded px-2 py-0.5 text-xs text-terminal-muted hover:bg-terminal-accent/40" onClick={() => setAsking(null)}>
-                        Keep
-                      </button>
-                    </Show>
-                  </Show>
-                </div>
-              )}
-            </For>
-          </Show>
-        </div>
-
-        <form class="space-y-2 rounded-ui border border-terminal-border p-3" onSubmit={(e) => void add(e)} autocomplete="off" data-pm-add-account="">
-          <div class="flex items-center gap-2 font-medium text-terminal-text">
-            <Icon icon={KeyRound} size={14} class="text-terminal-muted" />
-            Add an account
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <label class="space-y-1">
-              <span class="text-xs text-terminal-muted">Exchange</span>
-              <input class={field} list="pm-exchanges" value={exchange()} onInput={(e) => setExchange(e.currentTarget.value)} aria-label="Exchange" />
-              <datalist id="pm-exchanges">
-                <For each={EXCHANGES}>{(x) => <option value={x} />}</For>
-              </datalist>
-            </label>
-            <label class="space-y-1">
-              <span class="text-xs text-terminal-muted">Name</span>
-              <input class={field} value={label()} maxlength={64} placeholder="Main" onInput={(e) => setLabel(e.currentTarget.value)} aria-label="Account name" />
-            </label>
-          </div>
-          <label class="block space-y-1">
-            <span class="text-xs text-terminal-muted">API key</span>
-            <input ref={(el) => (keyInput = el)} class={field} type="password" autocomplete="off" spellcheck={false} aria-label="API key" />
-          </label>
-          <label class="block space-y-1">
-            <span class="text-xs text-terminal-muted">Secret</span>
-            <input ref={(el) => (secretInput = el)} class={field} type="password" autocomplete="off" spellcheck={false} aria-label="Secret" />
-          </label>
-          <Show when={passphrase()}>
-            <label class="block space-y-1">
-              <span class="text-xs text-terminal-muted">Passphrase</span>
-              <input ref={(el) => (passInput = el)} class={field} type="password" autocomplete="off" spellcheck={false} aria-label="Passphrase" />
-            </label>
-          </Show>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-terminal-text">
-            <span class="flex items-center gap-2" title="OKX, KuCoin and some others add a passphrase to the key">
-              <Switch label="Needs a passphrase" checked={passphrase()} onChange={setPassphrase} />
-              Needs a passphrase
-            </span>
-            <span class="flex items-center gap-2" title="The terminal never trades through read-only keys">
-              <Switch label="Read only" checked={readOnly()} onChange={setReadOnly} />
-              Read only
-            </span>
-          </div>
-          <Show when={error()}>{(e) => <p class="text-xs text-red-500">{e()}</p>}</Show>
-          <Show when={stale()}>{(s) => <p class="text-xs text-amber-500">{s()}</p>}</Show>
-          <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-ui bg-brand px-3 py-1.5 text-sm font-medium text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={busy()}>
-            <Show when={busy()}>
-              <Icon icon={LoaderCircle} size={14} class="animate-spin" />
+    <Sheet
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title="Exchange accounts"
+      description={
+        keychain()
+          ? "Their keys stay in this computer's keychain and are used only by the local server."
+          : props.session
+            ? 'Their keys are kept encrypted in your MarketMaker account and are used only by the server.'
+            : undefined
+      }
+      width="400px"
+      testid="exchange-accounts"
+    >
+      <Show when={(session()?.state ?? 'in') === 'in'} fallback={<SignIn session={session()!} />}>
+        <div class="space-y-4 p-4 text-sm" data-pm-exchange-accounts="">
+          <div class="space-y-1">
+            <Show when={accounts().length > 0} fallback={<p class="text-terminal-muted">{known() ? 'No accounts yet.' : stale() ? 'Your accounts are not here yet.' : 'Reading your accounts…'}</p>}>
+              <For each={accounts()} keyed={(a) => a.id}>
+                {(a) => (
+                  <AccountRow
+                    account={a()}
+                    source={sourceOf(a())}
+                    bus={props.bus}
+                    tz={props.tz}
+                    task={task()?.id === a().id ? task()!.kind : null}
+                    onTask={(kind) => {
+                      setTask(kind && { id: a().id, kind });
+                      if (kind) setAdding(false);
+                    }}
+                    onSaved={(account, newKeys) => {
+                      props.bus.upsertAccount(account);
+                      if (newKeys) props.onNewKeys?.();
+                      void refresh();
+                    }}
+                    onRemoved={(id) => {
+                      props.bus.dropAccount(id);
+                      void refresh();
+                    }}
+                    forOwner={forOwner}
+                    onSignedOut={signedOut}
+                  />
+                )}
+              </For>
             </Show>
-            Save to the keychain
-          </button>
-          <p class="text-xs text-terminal-muted">Use keys without withdrawal rights. They go to the local server once and never come back to the page.</p>
-        </form>
-      </div>
+            <Show when={stale()}>{(s) => <p class="text-xs text-terminal-muted">{s()}</p>}</Show>
+          </div>
+
+          <Switch>
+            <Match when={unread()}>
+              {(text) => (
+                <p class="text-xs text-terminal-negative">
+                  Accounts cannot be changed now: {text()}{' '}
+                  <button type="button" class="underline" onClick={load}>
+                    Try again
+                  </button>
+                </p>
+              )}
+            </Match>
+            <Match when={sources() && !target()}>
+              <p class="text-xs text-terminal-muted">This server has no place to keep exchange keys, so accounts cannot be added here.</p>
+            </Match>
+            <Match when={target() && (adding() || (known() && accounts().length === 0))}>
+              {/* A field in use keeps the form open when the list arrives late. */}
+              <div onFocusIn={() => setAdding(true)}>
+                <AddAccount
+                  bus={props.bus}
+                  source={target()!.id}
+                  onCancel={accounts().length > 0 ? () => setAdding(false) : undefined}
+                  onSaved={forOwner((account) => {
+                    props.bus.upsertAccount(account);
+                    setAdding(false);
+                    void refresh();
+                  })}
+                  onSignedOut={signedOut}
+                />
+              </div>
+            </Match>
+            <Match when={target()}>
+              <button
+                type="button"
+                class="flex w-full items-center justify-center gap-2 rounded-ui border border-terminal-border px-3 py-1.5 text-sm text-terminal-text hover:bg-terminal-accent/40"
+                data-pm-add-account-open=""
+                onClick={() => {
+                  setTask(null);
+                  setAdding(true);
+                }}
+              >
+                <Icon icon={Plus} size={14} />
+                Add an account
+              </button>
+            </Match>
+          </Switch>
+        </div>
+      </Show>
     </Sheet>
+  );
+}
+
+function SignIn(props: { session: AccountSession }) {
+  const expired = () => props.session.state === 'expired';
+  return (
+    <div class="space-y-3 p-4 text-sm" data-pm-accounts-sign-in="">
+      <p class="text-terminal-text">
+        {expired() ? 'Your sign-in has expired. Sign in again to see and change your exchange accounts.' : 'Exchange accounts belong to a MarketMaker account. Sign in to add yours.'}
+      </p>
+      <button type="button" class="flex w-full items-center justify-center gap-2 rounded-ui bg-brand px-3 py-1.5 text-sm font-medium text-brand-ink hover:opacity-90" onClick={() => props.session.signIn()}>
+        <Icon icon={LogIn} size={14} />
+        {expired() ? 'Sign in again' : 'Sign in'}
+      </button>
+    </div>
+  );
+}
+
+function AccountRow(props: {
+  account: ExchangeAccount;
+  /** The source that lets its owner change the account; undefined for accounts shared with the user. */
+  source: Source | undefined;
+  bus: Bus;
+  tz: string;
+  task: Task['kind'] | null;
+  onTask: (kind: Task['kind'] | null) => void;
+  onSaved: (account: ExchangeAccount, newKeys: boolean) => void;
+  onRemoved: (id: string) => void;
+  forOwner: <A extends unknown[]>(apply: (...args: A) => void) => (...args: A) => void;
+  onSignedOut: () => void;
+}) {
+  const name = () => props.account.label ?? props.account.exchange;
+  const marks = () => {
+    const a = props.account;
+    const reads = a.read_only || (a.shared && a.access_level === 'read');
+    return [a.exchange, reads ? 'read only' : '', a.source === 'keychain' ? 'keychain' : a.shared ? 'shared with you' : ''].filter(Boolean).join(' · ');
+  };
+  const removal = createChange(() => props.onSignedOut());
+  const remove = () => {
+    const id = props.account.id;
+    const done = props.forOwner(() => {
+      props.onTask(null);
+      props.onRemoved(id);
+    });
+    void removal.run(async () => {
+      await props.bus.query('accounts.remove', { account_id: id });
+      done();
+    });
+  };
+  const toggle = (kind: Task['kind']) => props.onTask(props.task === kind ? null : kind);
+
+  return (
+    <div class="space-y-2 rounded-ui border border-terminal-border/60 px-2 py-1.5" data-pm-exchange-account={props.account.id}>
+      <div class="flex items-center gap-2">
+        <img src={logo(props.account.exchange)} alt="" class="h-5 w-5 rounded-full" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-terminal-text">{name()}</div>
+          <div class="truncate text-xs text-terminal-muted">{marks()}</div>
+        </div>
+        <Show when={props.source}>
+          {(source) => (
+            <div class="flex shrink-0 items-center">
+              <Show when={source().shareable}>
+                <RowButton icon={Share2} label={`Share ${name()}`} title="Share the account" on={props.task === 'share'} onClick={() => toggle('share')} />
+              </Show>
+              <RowButton icon={Pencil} label={`Edit ${name()}`} title="Edit the account" on={props.task === 'edit'} onClick={() => toggle('edit')} />
+              <RowButton icon={Trash2} label={`Remove ${name()}`} title="Remove the account and its keys" on={props.task === 'remove'} onClick={() => toggle('remove')} />
+            </div>
+          )}
+        </Show>
+      </div>
+      <Switch>
+        <Match when={props.source && props.task === 'edit'}>
+          <EditAccount
+            bus={props.bus}
+            account={props.account}
+            tz={props.tz}
+            onCancel={() => props.onTask(null)}
+            onSaved={props.forOwner((account, newKeys) => {
+              props.onTask(null);
+              props.onSaved(account, newKeys);
+            })}
+            onSignedOut={props.onSignedOut}
+          />
+        </Match>
+        <Match when={props.source?.shareable && props.task === 'share'}>
+          <ShareAccount bus={props.bus} account={props.account} onClose={() => props.onTask(null)} onChanged={props.forOwner((account) => props.onSaved(account, false))} onSignedOut={props.onSignedOut} />
+        </Match>
+        <Match when={props.source && props.task === 'remove'}>
+          <div class="space-y-2 border-t border-terminal-border/60 pt-2" data-pm-remove-account="">
+            <p class="text-xs text-terminal-muted">
+              {props.source?.shareable ? 'Remove the account and its keys? People you shared it with lose access too.' : 'Remove the account and its keys?'}
+            </p>
+            <FormError text={removal.error()} />
+            <div class="flex items-center gap-2">
+              <button type="button" class="rounded-ui bg-terminal-negative/15 px-2 py-1 text-xs text-terminal-negative hover:bg-terminal-negative/25 disabled:opacity-50" disabled={removal.busy()} onClick={remove}>
+                Remove
+              </button>
+              <button type="button" class={quietButton} onClick={() => props.onTask(null)}>
+                Keep
+              </button>
+            </div>
+          </div>
+        </Match>
+      </Switch>
+    </div>
+  );
+}
+
+function RowButton(props: { icon: IconNode; label: string; title: string; on: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      class={`rounded p-1.5 hover:bg-terminal-accent/40 hover:text-terminal-text ${props.on ? 'bg-terminal-accent/40 text-terminal-text' : 'text-terminal-muted'}`}
+      title={props.title}
+      aria-label={props.label}
+      aria-expanded={props.on ? 'true' : 'false'}
+      onClick={() => props.onClick()}
+    >
+      <Icon icon={props.icon} size={14} />
+    </button>
   );
 }

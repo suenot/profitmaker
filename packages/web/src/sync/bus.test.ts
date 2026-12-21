@@ -117,6 +117,23 @@ describe('command bus', () => {
     expect(bus.accountsOwner()).toBe('sso:A');
   });
 
+  it('puts a changed account in its place in the list, a new one at the end', async () => {
+    const { bus, start } = await setup((s) => {
+      seedWorkspace(s);
+      for (const id of ['acc-1', 'acc-2']) s.accounts.push({ id, exchange: 'binance', label: id, read_only: false, access_level: 'trade', shared: false });
+    });
+    await start();
+    await tick(20);
+    flush();
+    bus.upsertAccount({ ...bus.accounts()[0]!, label: 'Renamed' });
+    bus.upsertAccount({ ...bus.accounts()[0]!, id: 'acc-3', label: 'New' });
+    flush();
+    expect(bus.accounts().map((a) => a.label)).toEqual(['Renamed', 'acc-2', 'New']);
+    bus.dropAccount('acc-2');
+    flush();
+    expect(bus.accounts().map((a) => a.id)).toEqual(['acc-1', 'acc-3']);
+  });
+
   it('imports the local workspace into an empty server once', async () => {
     const { server, stores, backend, start } = await setup();
     stores.groups.setAll([{ id: 'lg', name: 'Red', color: '#F44336', trading_pair: null, account: null, exchange: null, market: null, description: null, created_ts_us: T, updated_ts_us: T }]);

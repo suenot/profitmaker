@@ -1,10 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
-import { LoaderCircle, RefreshCw, Search, User, Wallet } from 'lucide';
+import { LoaderCircle, RefreshCw, Search, User } from 'lucide';
 import type { LeverageMarket, LeverageResult, LeverageSetting } from '@profitmaker/types/contract';
 import { Segmented } from '../../ui/controls';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
+import { NoAccounts } from '../NoAccounts';
 import { canTrade } from '../tradingdata/data';
 import { AccountSelect } from '../transfer/Transfer';
 import { READ_CHUNK, SHOWN_ROWS, WRITE_CHUNK, chunk, distribution, filterMarkets, leverageText, parseLeverage, pickMissing, summarize } from './model';
@@ -139,7 +140,7 @@ export default function LeveragesBody(props: WidgetEnv) {
 
   return (
     <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view leverages" />}>
-      <Show when={p.accounts().length > 0} fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account to inspect leverage settings" />}>
+      <Show when={p.accounts().length > 0} fallback={<NoAccounts system={props.system} text="Add an exchange account to inspect leverage settings" />}>
         <div class="flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-leverages="" data-pm-differs="leverages">
           <div class="flex items-end gap-2">
             <div class="flex-1">
