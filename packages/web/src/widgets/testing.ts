@@ -3,6 +3,7 @@ import { createSignal } from 'solid-js';
 import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Ticker, Trade, Widget } from '@profitmaker/types/contract';
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
 import type { Portfolio } from '../portfolio/service';
+import { createDeals, type Deals } from '../state/deals';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
 import { createHotkeys } from '../state/hotkeys';
@@ -131,7 +132,7 @@ export function envFor(
   type: string,
   config: Record<string, unknown>,
   data: DataClient,
-  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio } = {},
+  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio; deals?: Deals } = {},
 ) {
   const [cfg, setCfg] = createSignal(config);
   const writes: Record<string, unknown>[] = [];
@@ -157,6 +158,7 @@ export function envFor(
     hotkeys: createHotkeys(createDocHost({ backend: memoryBackend() })),
     notify: (n) => void notices.push(n),
     portfolio: opts.portfolio ?? emptyPortfolio(),
+    deals: opts.deals ?? createDeals(createDocHost({ backend: memoryBackend() })),
   };
   return { env, writes, notices };
 }

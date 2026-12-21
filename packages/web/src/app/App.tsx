@@ -67,6 +67,7 @@ export function App(props: AppProps) {
           hotkeys={stores.hotkeys}
           notifications={stores.notifications}
           portfolio={portfolio}
+          deals={stores.deals}
           look={() => themeLook(TERMINAL_THEMES.find((t) => t.id === appearance.active().id))}
           header={
             <TabNavigation

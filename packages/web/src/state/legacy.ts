@@ -1,4 +1,4 @@
-import type { Deal } from '@profitmaker/types';
+import { dealsFromV1 } from './deals';
 import type { DashboardWithWidgets, Group } from '@profitmaker/types/contract';
 import { usFromLegacyTime } from '../lib/time';
 import { legacyOrderFormConfig } from '../widgets/orderform/config';
@@ -231,7 +231,7 @@ export async function migrateLegacyStorage(host: DocHost, stores: Stores, storag
   const deals = fresh('deals') ? readPersisted(storage, LEGACY_KEYS.deals) : undefined;
   if (deals && Array.isArray(deals.state.deals)) {
     stores.deals.doc.replace({
-      deals: deals.state.deals.filter((d) => isRow(d) && typeof d.id === 'string' && Array.isArray(d.trades)) as Deal[],
+      deals: dealsFromV1(deals.state.deals),
     });
     report.moved.push(LEGACY_KEYS.deals);
   }
