@@ -2,6 +2,7 @@ import { Errored, For, Loading, Show, createSignal, lazy } from 'solid-js';
 import type { DataClient } from '../data/client';
 import type { TzValue } from '../lib/tz';
 import type { Portfolio } from '../portfolio/service';
+import type { Deals } from '../state/deals';
 import type { Groups } from '../state/groups';
 import type { Hotkeys } from '../state/hotkeys';
 import type { Notifications } from '../state/notifications';
@@ -45,6 +46,7 @@ export function Terminal(props: {
   hotkeys: Hotkeys;
   notifications: Notifications;
   portfolio: Portfolio;
+  deals: Deals;
 }) {
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   /** The group menu or instrument picker open next to a widget header. */
@@ -70,6 +72,7 @@ export function Terminal(props: {
     hotkeys: props.hotkeys,
     notify: (n) => void props.notifications.add(n),
     portfolio: props.portfolio,
+    deals: props.deals,
   };
   let main: HTMLElement | undefined;
   const all = () => props.workspace.active()?.widgets ?? [];

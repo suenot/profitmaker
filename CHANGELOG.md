@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.41.0] - 2026-12-21
+
+SolidJS client 0.19.0.
+
+### Added
+- Deals in the SolidJS client. Import from accounts makes a deal of each round trip of a symbol: the position leaves zero and comes back. A deal still holding goes on with later fills. The P&L is counted after fees, per quote currency, and realized at the average entry price while a deal is open. The React widget put every fill of a symbol into one deal for good, so its total read as a loss while a position was open.
+- Add Trades picks fills from the account, and delete asks once more.
+
+### Changed
+- The deals kept in the browser move to version 2: fills with µs times, the account and the wallet. React deals and version 1 move once on load.
+
 ## [3.40.0] - 2026-12-21
 
 SolidJS client 0.18.0.

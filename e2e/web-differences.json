@@ -93,6 +93,10 @@
       "reason": "User Trading Data (parity fixes 81 to 83): each row names the account and wallet (binance • Paper Binance • derivatives) where React prints 'binance • Unknown' (it shows account.email, which a central account lacks); fills and orders are read in the spot and derivatives wallets, so the demo Trades tab lists 7 fills to React's 4 spot ones; times show in the terminal time zone; an open order can be canceled from its row. The body is painted over in both images; the window frame and title bar are compared."
     },
     {
+      "id": "deals",
+      "reason": "Deals (parity fixes 84 to 87): the empty widget offers Import from accounts and Add Deal where React has Sync Trades and Add Deal, and shows the summary cards and the table only once there are deals; with deals the table lists pairs, fills, the P&L after fees per quote currency (realized for an open deal), the open date and the duration, where React lists stored totals (Stocks, Coins, Pairs, Credited, Debited, Total). The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
       "id": "balance-footer",
       "reason": "The bottom-left corner (3.37.0): the balance footer with the SolidJS total (see the portfolio region) and today's change from its own snapshot history, followed by the client and server version label; the React corner shows the doubled total and no version. The corner is painted over in both images."
     }

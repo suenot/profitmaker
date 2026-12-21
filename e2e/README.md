@@ -106,7 +106,7 @@ already, while a change of which window covers which still fails.
   Balance body and the bottom-left corner (balance footer and version label)
   are documented regions as of 3.37.0, the Transaction History body as of
   3.39.0; the User Balances and User Trading Data bodies (widgets scenario) as
-  of 3.40.0.
+  of 3.40.0, the Deals body as of 3.41.0.
 
 ## Updating the reference
 
