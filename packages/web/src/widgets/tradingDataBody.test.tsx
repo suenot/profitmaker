@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
-import type { ExchangeAccount, MyTrade, Order, Position } from '@profitmaker/types/contract';
+import type { ConditionalOrder, ExchangeAccount, MyTrade, Order, Position } from '@profitmaker/types/contract';
 import TradingDataBody from './tradingdata/TradingData';
 import TradingDataSettings from './tradingdata/TradingDataSettings';
 import { legacyTradingDataConfig, readTradingDataConfig } from './tradingdata/config';
@@ -35,6 +35,7 @@ function fakeBus(a: { orders?: Answers; trades?: Answers; positions?: Answers } 
     if (name === 'account.myTrades') return { account_id: acc, trades: a.trades?.[acc]?.[m] ?? [] };
     if (name === 'account.positions') return { account_id: acc, positions: a.positions?.[acc]?.[m] ?? [] };
     if (name === 'orders.cancel') return { account_id: acc, order_id: input.order_id, order: null };
+    if (name === 'conditional.cancel') return { id: input.id, status: 'canceled' };
     throw new Error(name);
   });
 }
@@ -44,11 +45,17 @@ async function settle() {
   flush();
 }
 
-function setup(o: { config?: Record<string, unknown>; query?: ReturnType<typeof fakeBus>; accounts?: ExchangeAccount[]; signedIn?: boolean } = {}) {
+const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
+  id: 'c1', account_id: 'acc-7f3a', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.5, kind: 'stop_loss', when: 'below',
+  trigger_price: 96.4, trail_percent: null, trail_amount: null, peak_price: null, order_type: 'market', limit_price: null, reduce_only: false,
+  oco_group: null, status: 'active', order_id: null, message: null, created_ts_us: 0, updated_ts_us: 0, fired_ts_us: null, ...o,
+});
+
+function setup(o: { config?: Record<string, unknown>; query?: ReturnType<typeof fakeBus>; accounts?: ExchangeAccount[]; signedIn?: boolean; conditionals?: ConditionalOrder[] } = {}) {
   const query = o.query ?? fakeBus();
   const portfolio = { owner: () => 'u1', accounts: () => o.accounts ?? [A1, A2], signedIn: () => o.signedIn ?? true };
   const f = fakeData();
-  const { env, writes } = envFor('userTradingData', o.config ?? {}, f.data, { bus: { query } as never, tz: 'utc', portfolio: portfolio as never });
+  const { env, writes } = envFor('userTradingData', o.config ?? {}, f.data, { bus: { query, conditionals: () => o.conditionals ?? [] } as never, tz: 'utc', portfolio: portfolio as never });
   render(() => <TradingDataBody {...env} />);
   return { query, writes };
 }
@@ -96,6 +103,32 @@ describe('User Trading Data body', () => {
     await settle();
     expect(calls(query, 'orders.cancel')).toEqual([{ account_id: 'acc-7f3a', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', order_id: 'o1' }]);
     expect(calls(query, 'account.orders').filter((i) => i.account_id === 'acc-7f3a')).toHaveLength(4);
+  });
+
+  it('lists the conditional orders the server keeps for the shown accounts, with a cancel', async () => {
+    const query = fakeBus();
+    const list = [
+      cond(),
+      cond({ id: 'c2', account_id: 'acc-9c1d', exchange: 'bybit', kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 90000, created_ts_us: 1 }),
+      cond({ id: 'c3', account_id: 'acc-other' }),
+      cond({ id: 'c4', kind: 'take_profit', when: 'above', trigger_price: 1.00001, created_ts_us: -1 }),
+    ];
+    setup({ query, config: { activeTab: 'orders' }, conditionals: list });
+    await settle();
+    const row = (id: string) => document.querySelector(`[data-pm-conditional-row="${id}"]`);
+    expect(row('c1')!.textContent).toContain('STOP LOSS');
+    expect(row('c1')!.textContent).toContain('≤ 96.4');
+    expect(row('c1')!.textContent).toContain('WATCHING');
+    expect(row('c2')!.textContent).toContain('2% trail');
+    expect(row('c3')).toBeNull();
+    // A price keeps every digit the server holds.
+    expect(row('c4')!.textContent).toContain('≥ 1.00001');
+    // Newest first; the read share cannot cancel.
+    expect([...document.querySelectorAll('[data-pm-conditional-row]')].map((e) => e.getAttribute('data-pm-conditional-row'))).toEqual(['c2', 'c1', 'c4']);
+    expect(screen.queryByLabelText('Cancel conditional order c2')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Cancel conditional order c1'));
+    await settle();
+    expect(calls(query, 'conditional.cancel')).toEqual([{ id: 'c1' }]);
   });
 
   it('asks for recent closed orders too when the settings say so', async () => {

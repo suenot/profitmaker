@@ -152,7 +152,7 @@ export function envFor(
     instrument: () => (opts.instrument === false ? null : { exchange: g.exchange ?? 'binance', market: (g.market ?? 'spot') as never, symbol: g.trading_pair ?? 'BTC/USDT' }),
     look: () => DEFAULT_LOOK,
     data,
-    bus: (opts.bus ?? {}) as Bus,
+    bus: { conditionals: () => [], ...opts.bus } as Bus,
     prefs: { state: { tz: opts.tz ?? 'utc', time_unit: 'us' } } as unknown as Prefs,
     setConfig: (patch) => {
       writes.push(patch);

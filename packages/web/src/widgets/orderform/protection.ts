@@ -1,4 +1,4 @@
-import type { CommandInput, ConditionalOrder } from '@profitmaker/types/contract';
+import type { CommandInput } from '@profitmaker/types/contract';
 import { isStep, roundToStep, type RoundingMode } from '../../trading/orderMath';
 import type { Rules, Side } from './model';
 
@@ -95,19 +95,4 @@ export function protectionPlan(side: Side, amount: number, entry: number, d: Pro
 export function triggerOrder(side: Side, amount: number, typed: number, live: number, r: Rules, reduceOnly = false): ProtectionOrder {
   const when = typed >= live ? 'above' : 'below';
   return { side, amount, kind: 'trigger', when, trigger_price: round(typed, r, when === 'above' ? 'ceil' : 'floor'), order_type: 'market', reduce_only: r.contract && reduceOnly };
-}
-
-export const KIND_LABEL: Record<ConditionalOrder['kind'], string> = {
-  take_profit: 'Take profit',
-  stop_loss: 'Stop loss',
-  trailing_stop: 'Trailing stop',
-  trigger: 'Stop',
-};
-
-/** "Stop loss: sell 0.5 at ≤ 97.0", "Trailing stop: sell 0.5, 2% behind 104.0". */
-export function conditionalLabel(o: ConditionalOrder, price: (p: number) => string, amount: (a: number) => string): string {
-  const head = `${KIND_LABEL[o.kind]}: ${o.side} ${amount(o.amount)}`;
-  if (o.kind !== 'trailing_stop') return `${head} at ${o.when === 'above' ? '≥' : '≤'} ${o.trigger_price !== null ? price(o.trigger_price) : '—'}`;
-  const trail = o.trail_percent !== null ? `${o.trail_percent}%` : price(o.trail_amount ?? 0);
-  return `${head}, ${trail} behind ${o.peak_price !== null ? price(o.peak_price) : 'the best price'}`;
 }

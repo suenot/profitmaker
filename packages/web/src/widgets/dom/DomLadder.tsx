@@ -4,6 +4,7 @@ import { Crosshair, LocateFixed, Lock, MoveVertical } from 'lucide';
 import type { Market, Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
 import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
+import { conditionalLabel, conditionalsOf, priceText } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
@@ -15,7 +16,7 @@ import { NoInstrument, WidgetErrorLine } from '../parts';
 import { MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, readDomConfig } from './config';
 import { createTradeActions } from './actions';
 import { createPriceGrid } from './grid';
-import { PrintWindow, buildLadder, type LadderRow } from './ladder';
+import { PrintWindow, buildLadder, type CondCell, type LadderRow } from './ladder';
 
 type Side = 'buy' | 'sell';
 
@@ -23,7 +24,9 @@ type Side = 'buy' | 'sell';
  * DOM Ladder (React: DomLadderWidget): a fixed price grid with the book,
  * your own orders and recent prints per row, and click-to-trade. A click on a
  * bid cell places a limit buy at that row, an ask cell a limit sell; a click
- * on your own size cancels those orders. The grid sits on multiples of the
+ * on your own size cancels those orders. Conditional orders the server keeps
+ * (take profit, stop loss, trailing stop, stop) show as a tag on the row they
+ * fire at, and the same click cancels them. The grid sits on multiples of the
  * instrument's tick (grouped by the wheel), follows the market or stays
  * where it was locked, and the shared trading hotkeys work while it has focus.
  *
@@ -57,6 +60,8 @@ export default function DomLadder(props: WidgetEnv) {
     const t = target();
     return t ? (ordersH()?.orders()?.orders ?? []).filter((o) => o.symbol === t.symbol && o.status === 'open') : [];
   });
+  // Conditional orders the server keeps for this account and instrument.
+  const conds = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
   const position = createMemo((): Position | null => {
     const t = target();
     return t ? ((positionsH()?.positions()?.positions ?? []).find((p) => p.symbol === t.symbol && p.contracts > 0) ?? null) : null;
@@ -93,7 +98,7 @@ export default function DomLadder(props: WidgetEnv) {
     const s = step();
     const c = center();
     if (!b || !s || c === null) return null;
-    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), trades: recent(), step: s, center: c, count: rowCount() });
+    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds(), trades: recent(), step: s, center: c, count: rowCount() });
   });
 
   // Sizes in a column share their decimals, so they line up: enough for the
@@ -105,7 +110,7 @@ export default function DomLadder(props: WidgetEnv) {
     for (const r of l?.rows ?? []) for (const v of values(r)) if (v >= 1e-8 && v < min) min = v;
     return Number.isFinite(min) ? sizeDecimals(min) : 2;
   };
-  const bookDigits = createMemo(() => digits((r) => [r.bid, r.ask, r.myBid, r.myAsk]));
+  const bookDigits = createMemo(() => digits((r) => [r.bid, r.ask, r.myBid, r.myAsk, r.condBuy?.size ?? 0, r.condSell?.size ?? 0]));
   const volDigits = createMemo(() => digits((r) => [r.traded]));
   const fixed = (v: number, d: number) => (v > 0 && v < 1e-8 ? v.toExponential(1) : formatGrouped(v, d, d));
   const size = (v: number) => fixed(v, bookDigits());
@@ -157,6 +162,20 @@ export default function DomLadder(props: WidgetEnv) {
     return b ? TRADE_BLOCK_NOTICE[b].title : `Limit ${side} at ${price(row.price)}`;
   };
   const tradeButton = 'rounded px-2 py-0.5';
+  // What a click on an own-orders cell cancels: your orders there and the server's conditional orders.
+  const ownTitle = (side: Side, row: LadderRow) => {
+    const mine = side === 'buy' ? row.myBid : row.myAsk;
+    const c = side === 'buy' ? row.condBuy : row.condSell;
+    const parts = [
+      ...(mine ? [`your ${side} orders at ${price(row.price)}`] : []),
+      ...(c?.orders ?? []).map((o) => `${conditionalLabel(o, priceText, formatSize)} (kept by the server)`),
+    ];
+    return parts.length ? `Click to cancel:\n${parts.join('\n')}` : undefined;
+  };
+  const cancelOwn = (side: Side, row: LadderRow) => {
+    const c = side === 'buy' ? row.condBuy : row.condSell;
+    return cancelRow(side === 'buy' ? row.myBidIds : row.myAskIds, (c?.orders ?? []).map((o) => o.id));
+  };
 
   return (
     <div
@@ -284,6 +303,11 @@ export default function DomLadder(props: WidgetEnv) {
               <Show when={target()}>
                 <span>{working()} working</span>
               </Show>
+              <Show when={conds().length}>
+                <span class="text-sky-400" title={conds().map((o) => conditionalLabel(o, priceText, formatSize)).join('\n')} data-pm-conditional-count="">
+                  {conds().length} on the server
+                </span>
+              </Show>
               <Show when={blocked()}>{(b) => <span class="text-amber-400">{b() === 'account' ? 'no account: view only' : 'no instrument: view only'}</span>}</Show>
               <Show when={accountError()}>{(e) => <span class="truncate text-amber-400" title={e().message}>{e().message}</span>}</Show>
               <Show when={status()}>{(s) => <span class="truncate text-terminal-text">{s()}</span>}</Show>
@@ -327,17 +351,7 @@ export default function DomLadder(props: WidgetEnv) {
                           style={{ height: `${rowHeight()}px` }}
                           data-pm-price={row().price}
                         >
-                          <button
-                            type="button"
-                            tabindex={-1}
-                            class="h-full w-12 text-right text-[10px] text-amber-400 disabled:cursor-default"
-                            disabled={!row().myBid}
-                            title={row().myBid ? `Cancel your buy orders at ${price(row().price)}` : undefined}
-                            data-pm-cell="my-bid"
-                            onClick={() => void cancelRow(row().myBidIds)}
-                          >
-                            {row().myBid ? size(row().myBid) : ''}
-                          </button>
+                          <OwnCell side="buy" size={row().myBid} cond={row().condBuy} text={size} title={ownTitle('buy', row())} onCancel={() => void cancelOwn('buy', row())} />
                           <button
                             type="button"
                             tabindex={-1}
@@ -378,17 +392,7 @@ export default function DomLadder(props: WidgetEnv) {
                               {row().ask ? size(row().ask) : ''}
                             </span>
                           </button>
-                          <button
-                            type="button"
-                            tabindex={-1}
-                            class="h-full w-12 text-left text-[10px] text-amber-400 disabled:cursor-default"
-                            disabled={!row().myAsk}
-                            title={row().myAsk ? `Cancel your sell orders at ${price(row().price)}` : undefined}
-                            data-pm-cell="my-ask"
-                            onClick={() => void cancelRow(row().myAskIds)}
-                          >
-                            {row().myAsk ? size(row().myAsk) : ''}
-                          </button>
+                          <OwnCell side="sell" size={row().myAsk} cond={row().condSell} text={size} title={ownTitle('sell', row())} onCancel={() => void cancelOwn('sell', row())} />
                           <div class="relative h-full w-14 text-right">
                             <span aria-hidden="true" class="absolute inset-y-0 right-0 bg-terminal-muted/20" style={{ width: `${share(row().traded, l().maxTraded)}%` }} />
                             <span class="relative text-[10px] leading-none text-terminal-muted" style={{ 'line-height': `${rowHeight()}px` }}>
@@ -406,6 +410,35 @@ export default function DomLadder(props: WidgetEnv) {
         )}
       </Show>
     </div>
+  );
+}
+
+/**
+ * An own-orders cell: your size on the row (amber) and the server's
+ * conditional orders there (a sky tag: TP, SL, TS, STP). A click cancels both.
+ */
+function OwnCell(props: { side: Side; size: number; cond: CondCell | undefined; text: (v: number) => string; title: string | undefined; onCancel: () => void }) {
+  return (
+    <button
+      type="button"
+      tabindex={-1}
+      class={['flex h-full w-12 items-center gap-0.5 overflow-hidden whitespace-nowrap text-[10px] disabled:cursor-default', props.side === 'buy' ? 'justify-end' : 'justify-start']}
+      disabled={!props.size && !props.cond}
+      title={props.title}
+      data-pm-cell={props.side === 'buy' ? 'my-bid' : 'my-ask'}
+      onClick={() => props.onCancel()}
+    >
+      <Show when={props.size}>
+        <span class="text-amber-400">{props.text(props.size)}</span>
+      </Show>
+      <Show when={props.cond}>
+        {(c) => (
+          <span class="rounded-sm bg-sky-400/15 px-0.5 font-medium text-sky-400" data-pm-conditional-tag={c().tag}>
+            {props.size ? c().tag : `${c().tag} ${props.text(c().size)}`}
+          </span>
+        )}
+      </Show>
+    </button>
   );
 }
 

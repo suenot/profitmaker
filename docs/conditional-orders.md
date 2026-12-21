@@ -17,7 +17,7 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
 - **Prices:** every active order watches the last price of its symbol's ticker through the server's stream hub. The pages share that one upstream source.
 - **Firing once:** when the price crosses, the order moves from `active` to `triggered` in one database statement. It therefore fires once, even with two server processes or two quick ticks. The server then places it with the owner's keys, fetched from the account service server-to-server with trade access, and marks it `placed` (with the exchange order id) or `failed` (with the exchange's reason). The client order id is `pm` plus the order id, so the order can be traced on the exchange.
 - **OCO:** an order that is placed cancels the active orders of its `oco_group`, such as a take profit and a stop loss on one position. A failed take profit leaves the stop loss on guard.
-- **Restarts:** active orders live in the `conditional_orders` table and are watched again at start. A trailing stop's best price is saved at most every 5 seconds.
+- **Restarts:** active orders live in the `conditional_orders` table and are watched again at start. A trailing stop's best price is saved at most every 5 seconds, and each save reaches the owner's open pages as a `conditional_order` change.
 - **Groups created leg by leg:** a leg whose group already has a placed order is canceled at once (CONFLICT), so a stop loss created just after its take profit was placed never stays armed. A sibling still being placed does not cancel it: if that placement fails, the new leg keeps guarding.
 - **Owner:** an order keeps the SSO identity that created it. That identity's keys place it, so the account must still allow trading when it fires.
 - **Pages:** every change arrives as `state:changed` with the domain `conditional_order` and a `ConditionalOrder`.
@@ -31,6 +31,8 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
   - Once the entry fills, the levels become conditional orders for the filled amount, in one OCO group.
   - The Stop type keeps a market order until the price reaches its level.
   - The pair's active conditional orders are listed in the form with Cancel.
+- **User Trading Data:** the Orders tab lists the active conditional orders of the shown accounts above the exchange orders, as WATCHING, with the level or the trail and Cancel.
+- **DOM Ladder and Scalper:** a tag (TP, SL, TS, STP) sits in the own-orders column of the side the order places, on the first row the price must reach for it to fire: rounded up for one that fires at or above its level, down for one at or below. A trailing stop sits at its level behind the best price the server saw; the server sends each new best price when it saves it, at most every 5 seconds. Orders of one OCO group on one row count once. A click on the cell cancels them with your orders there.
 - **Toasts:** a fired order shows a toast, and a refused one shows a toast that stays.
 
 Exchange-native take profit, stop loss and trigger orders, placed with the entry, are a separate option of `orders.place` (#275).

@@ -24,7 +24,7 @@ import type { Bus } from '../sync/bus';
 import { themeLook } from '../widgets/look';
 import { createModuleHost } from '../modules/host';
 import { OrderProposals } from '../shell/OrderProposals';
-import { KIND_LABEL } from '../widgets/orderform/protection';
+import { KIND_LABEL } from '../trading/conditionals';
 
 export interface AppProps {
   app: AppState;

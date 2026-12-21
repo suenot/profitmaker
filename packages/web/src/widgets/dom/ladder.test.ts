@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BookLevel, Order, Trade } from '@profitmaker/types/contract';
-import { PrintWindow, askIndex, autoMultiplier, bidIndex, buildLadder, midIndex, priceAt, stepMultiplier } from './ladder';
+import type { BookLevel, ConditionalOrder, Order, Trade } from '@profitmaker/types/contract';
+import { PrintWindow, askIndex, autoMultiplier, bidIndex, buildLadder, levelIndex, midIndex, priceAt, stepMultiplier } from './ladder';
 import { readDomConfig } from './config';
 
 const order = (o: Partial<Order>) => ({ id: 'o', side: 'buy', status: 'open', price: 100, amount: 1, filled: 0, remaining: null, ...o }) as Order;
@@ -80,5 +80,48 @@ describe('DOM ladder model', () => {
   it('reads its config with defaults for bad values', () => {
     expect(readDomConfig({ quantity: -1, stepMultiplier: 3, rowHeight: 50 })).toEqual({ quantity: 0.001, stepMultiplier: null, rowHeight: 20 });
     expect(readDomConfig({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 })).toEqual({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 });
+  });
+
+  it('rounds a conditional level by its direction, snapping only float noise', () => {
+    expect(levelIndex(100000.00001, 1, true)).toBe(100001);
+    expect(levelIndex(100000.00001, 1, false)).toBe(100000);
+    expect(levelIndex(100.3, 0.1, true)).toBe(1003);
+    expect(levelIndex(100.3, 0.1, false)).toBe(1003);
+  });
+
+  it('puts conditional orders on the row they fire at, on the side of the order they place', () => {
+    const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
+      id: 'c1', account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.5, kind: 'stop_loss', when: 'below',
+      trigger_price: 96.4, trail_percent: null, trail_amount: null, peak_price: null, order_type: 'market', limit_price: null, reduce_only: false,
+      oco_group: null, status: 'active', order_id: null, message: null, created_ts_us: 0, updated_ts_us: 0, fired_ts_us: null, ...o,
+    });
+    const l = buildLadder({
+      bids: [[99, 1]],
+      asks: [[101, 1]],
+      orders: [],
+      trades: [{ price: 104, amount: 1, side: 'buy', ts_us: 1 } as Trade],
+      conditionals: [
+        cond({ id: 'sl', trigger_price: 95 }),
+        cond({ id: 'tp', kind: 'take_profit', when: 'above', trigger_price: 95 }),
+        cond({ id: 'ts', kind: 'trailing_stop', trigger_price: null, trail_amount: 2, peak_price: 100 }),
+        cond({ id: 'entry', side: 'buy', kind: 'trigger', when: 'above', trigger_price: 103 }),
+        cond({ id: 'done', status: 'placed', trigger_price: 97 }),
+        cond({ id: 'oco1', kind: 'take_profit', when: 'above', trigger_price: 96.5, oco_group: 'g1' }),
+        cond({ id: 'oco2', trigger_price: 97, oco_group: 'g1' }),
+      ],
+      step: 1,
+      center: 100,
+      count: 15,
+    });
+    const at = (p: number) => l.rows.find((r) => r.price === p)!;
+    expect(at(95).condSell).toMatchObject({ size: 1, tag: 'SL/TP' });
+    expect(at(95).condSell!.orders.map((o) => o.id)).toEqual(['sl', 'tp']);
+    // A trailing stop sits at its level behind the server's best price: 100 - 2.
+    expect(at(98).condSell?.tag).toBe('TS');
+    expect(at(103).condBuy).toMatchObject({ size: 0.5, tag: 'STP' });
+    // One OCO group on one row counts once; a take profit at 96.5 rounds up to 97, a stop loss at 97 stays.
+    expect(at(97).condSell).toMatchObject({ size: 0.5, tag: 'TP/SL' });
+    expect(at(96).condSell).toBeUndefined();
+    expect(at(99).condBuy).toBeUndefined();
   });
 });

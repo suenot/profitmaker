@@ -1,4 +1,5 @@
-import type { BookLevel, Order, Trade } from '@profitmaker/types/contract';
+import type { BookLevel, ConditionalOrder, Order, Trade } from '@profitmaker/types/contract';
+import { KIND_TAG, conditionalLevel } from '../../trading/conditionals';
 import { GROUP_MULTIPLIERS, stepDecimals } from '../orderbook/book';
 
 /**
@@ -28,6 +29,18 @@ export const bidIndex = (price: number, step: number) => {
 export const askIndex = (price: number, step: number) => {
   const r = price / step;
   return near(r) ?? Math.ceil(r);
+};
+/**
+ * The row of a conditional order's level: the first row the price must reach
+ * for it to fire, up for one that fires at or above, down for at or below.
+ * Only float noise of a few ulps snaps to a row: a trigger such as
+ * 100000.00001 is a real price, not noise, and keeps its direction.
+ */
+export const levelIndex = (level: number, step: number, above: boolean) => {
+  const r = level / step;
+  const n = Math.round(r);
+  if (Math.abs(r - n) <= 16 * Number.EPSILON * Math.max(1, Math.abs(r))) return n;
+  return above ? Math.ceil(r) : Math.floor(r);
 };
 export const priceAt = (index: number, step: number) => Number((index * step).toFixed(stepDecimals(step)));
 
@@ -114,6 +127,16 @@ export interface LadderRow {
   myAskIds: string[];
   /** Size printed on this row in the volume window. */
   traded: number;
+  /** Conditional orders the server keeps that fire at this row, per side of the order they place. */
+  condBuy?: CondCell;
+  condSell?: CondCell;
+}
+
+/** Conditional orders on one row and side: their size (an OCO group counts once) and tags ("SL", "TP/TS"). */
+export interface CondCell {
+  size: number;
+  tag: string;
+  orders: ConditionalOrder[];
 }
 
 export interface Ladder {
@@ -144,6 +167,8 @@ export function buildLadder(input: {
   asks: readonly BookLevel[];
   orders: readonly Order[];
   trades: readonly Trade[];
+  /** Conditional orders of the instrument; each sits on the row of the price it fires at. */
+  conditionals?: readonly ConditionalOrder[];
   step: number;
   /** Row in the middle of the view. */
   center: number;
@@ -177,6 +202,28 @@ export function buildLadder(input: {
     for (const t of input.trades) if (t.ts_us >= since) add(traded, tradeIndex(t), t.amount);
   }
 
+  // A conditional order sits in the own-orders column of the side it places, on the first row the price
+  // must reach for it to fire: rounded up for one that fires at or above its level, down for at or below.
+  // Orders of one OCO group count once (only one of them fires).
+  const cond = { buy: new Map<number, CondCell>(), sell: new Map<number, CondCell>() };
+  const condSizes = new Map<CondCell, Map<string, number>>();
+  for (const o of input.conditionals ?? []) {
+    if (o.status !== 'active') continue;
+    const level = conditionalLevel(o);
+    if (level === null || !(level > 0)) continue;
+    const k = levelIndex(level, step, o.kind === 'trailing_stop' ? o.side === 'buy' : o.when === 'above');
+    const cell = cond[o.side].get(k) ?? { size: 0, tag: '', orders: [] };
+    cell.orders.push(o);
+    const sizes = condSizes.get(cell) ?? new Map<string, number>();
+    const key = o.oco_group ?? o.id;
+    sizes.set(key, Math.max(sizes.get(key) ?? 0, o.amount));
+    condSizes.set(cell, sizes);
+    cell.size = [...sizes.values()].reduce((a, b) => a + b, 0);
+    const tags = new Set(cell.orders.map((x) => KIND_TAG[x.kind]));
+    cell.tag = [...tags].join('/');
+    cond[o.side].set(k, cell);
+  }
+
   const count = Math.max(1, Math.floor(input.count));
   const top = input.center + Math.floor((count - 1) / 2);
   const rows: LadderRow[] = [];
@@ -190,7 +237,12 @@ export function buildLadder(input: {
     const ms = my.sell.get(k);
     maxSize = Math.max(maxSize, b, a);
     maxTraded = Math.max(maxTraded, tr);
-    rows.push({ index: k, price: priceAt(k, step), bid: b, ask: a, myBid: mb?.size ?? 0, myAsk: ms?.size ?? 0, myBidIds: mb?.ids ?? [], myAskIds: ms?.ids ?? [], traded: tr });
+    const row: LadderRow = { index: k, price: priceAt(k, step), bid: b, ask: a, myBid: mb?.size ?? 0, myAsk: ms?.size ?? 0, myBidIds: mb?.ids ?? [], myAskIds: ms?.ids ?? [], traded: tr };
+    const cb = cond.buy.get(k);
+    const cs = cond.sell.get(k);
+    if (cb) row.condBuy = cb;
+    if (cs) row.condSell = cs;
+    rows.push(row);
   }
   return {
     rows,

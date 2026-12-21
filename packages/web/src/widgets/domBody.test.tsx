@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
-import type { Order, Trade } from '@profitmaker/types/contract';
+import type { ConditionalOrder, Order, Trade } from '@profitmaker/types/contract';
 import DomLadder from './dom/DomLadder';
 import DomSettings from './dom/DomSettings';
 import { envFor, fakeData, tick } from './testing';
@@ -13,15 +13,22 @@ const prices = () => [...document.querySelectorAll('[data-pm-price]')].map((e) =
 const row = (price: number) => document.querySelector(`[data-pm-price="${price}"]`)!;
 const cell = (price: number, kind: string) => row(price).querySelector(`[data-pm-cell="${kind}"]`) as HTMLButtonElement;
 
-function setup(opts: { account?: string | null; orders?: Order[] } = {}) {
+const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
+  id: 'c1', account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.5, kind: 'stop_loss', when: 'below',
+  trigger_price: 96.4, trail_percent: null, trail_amount: null, peak_price: null, order_type: 'market', limit_price: null, reduce_only: false,
+  oco_group: null, status: 'active', order_id: null, message: null, created_ts_us: 0, updated_ts_us: 0, fired_ts_us: null, ...o,
+});
+
+function setup(opts: { account?: string | null; orders?: Order[]; conditionals?: ConditionalOrder[] } = {}) {
   const f = fakeData();
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
     if (name === 'orders.place') return { id: 'n1', status: 'open', ...input };
     if (name === 'orders.cancel') return { account_id: 'a1', order_id: input.order_id, order: null };
     if (name === 'orders.cancelAll') return { account_id: 'a1', canceled: ['o1'], failed: [] };
+    if (name === 'conditional.cancel') return { id: input.id, status: 'canceled' };
     throw new Error(name);
   });
-  const { env, writes, notices } = envFor('dom', {}, f.data, { bus: { query } as never, group: { account: opts.account === undefined ? 'a1' : opts.account } });
+  const { env, writes, notices } = envFor('dom', {}, f.data, { bus: { query, conditionals: () => opts.conditionals ?? [] } as never, group: { account: opts.account === undefined ? 'a1' : opts.account } });
   render(() => <DomLadder {...env} />);
   if (opts.orders) f.setOrders(opts.orders);
   f.setBook(book);
@@ -76,6 +83,21 @@ describe('DOM Ladder body', () => {
     fireEvent.click(cell(98, 'my-bid'));
     await tick();
     expect(query).toHaveBeenCalledWith('orders.cancel', { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', order_id: 'o1' });
+  });
+
+  it('tags the server\'s conditional orders on their rows and cancels them with a click', async () => {
+    const mine = [{ id: 'o1', symbol: 'BTC/USDT', side: 'sell', status: 'open', price: 95, amount: 0.25, filled: 0, remaining: 0.25 } as Order];
+    const { query } = setup({ orders: mine, conditionals: [cond(), cond({ id: 'c2', account_id: 'a2' })] });
+    await tick();
+    // Step 2: a stop loss that fires at or below 96.4 sits on the 96 row, where a sell limit at 95 rounds up to; the other account's order is not shown.
+    const c = cell(96, 'my-ask');
+    expect(c.textContent).toBe('0.25SL');
+    expect(c.title).toBe('Click to cancel:\nyour sell orders at 96\nStop loss: sell 0.50 at ≤ 96.4 (kept by the server)');
+    expect(screen.getByText('1 on the server')).toBeTruthy();
+    fireEvent.click(c);
+    await tick();
+    expect(query).toHaveBeenCalledWith('orders.cancel', expect.objectContaining({ order_id: 'o1' }));
+    expect(query).toHaveBeenCalledWith('conditional.cancel', { id: 'c1' });
   });
 
   it('runs the trading hotkeys while it has focus, not while typing the quantity', async () => {
