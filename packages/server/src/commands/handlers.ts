@@ -3,7 +3,8 @@ import type { CommandArgs, CommandName, CommandOutput, UiResult, Widget } from '
 import { ContractError, marketRegistry } from '../market';
 import { accountQueries, marketQueries, tradeQueries } from '../market/queries';
 import { runtimeInfo } from '../routes/runtime';
-import { dispatchUiCommand } from '../services/uiCommands';
+import { broadcastUiCommand, dispatchUiCommand } from '../services/uiCommands';
+import { claim, createProposal, getProposal, onProposalSettled, settle, view, waitFor } from '../services/proposals';
 import { internalJson, type CallerHeaders } from './internal';
 import { fromPosition, toDashboard, toGroup, toWidget } from './mappers';
 
@@ -151,6 +152,23 @@ export const handlers: CommandHandlers = {
     const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'PUT', '/api/widgets/batch', { widgets });
     return { value: { widgets: (r.data ?? []).map(toWidget) } };
   },
+  'widgets.rename': (ctx, i) => putWidget(ctx, i.widget_id, { userTitle: i.title }),
+  'widgets.duplicate': async (ctx, i) => {
+    const w = await findWidget(ctx, i.widget_id);
+    const body = given({
+      dashboardId: w.dashboard_id,
+      type: w.type,
+      position: fromPosition({ ...w.position, x: w.position.x + 24, y: w.position.y + 24 }),
+      defaultTitle: w.default_title,
+      userTitle: w.user_title ?? undefined,
+      groupId: w.group_id ?? undefined,
+      config: w.config,
+      showGroupSelector: w.show_group_selector,
+      isVisible: true,
+    });
+    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/widgets', body);
+    return { value: toWidget(r.data) };
+  },
   'widgets.remove': async (ctx, i) => {
     await internalJson(ctx.caller, 'DELETE', `/api/widgets/${enc(i.widget_id)}`);
     return { value: { deleted: i.widget_id } };
@@ -219,6 +237,38 @@ export const handlers: CommandHandlers = {
   'account.setLeverage': (ctx, i) => tradeQueries.setLeverage(ctx.request, i),
   'account.transfer': (ctx, i) => tradeQueries.transfer(ctx.request, i),
   'orders.place': (ctx, i) => tradeQueries.place(ctx.request, i),
+  'orders.propose': async (ctx, i) => {
+    const { note, wait_s, ...order } = i;
+    const p = createProposal(ctx.userId, order, note ?? null);
+    // The open pages show it; the first page's acknowledgement says it is on screen.
+    const shown = await dispatchUiCommand({ userId: ctx.userId, type: 'propose_order', payload: { ...view(p), order, note: p.note } });
+    if (!shown.ok) {
+      settle(p, 'failed', null, 'no terminal page showed it');
+      if (shown.error?.includes('No UI client')) throw ContractError.of('NO_UI_CLIENT', 'No terminal page is connected. Open the terminal and try again.');
+      throw ContractError.of('TIMEOUT', 'The terminal page did not show the proposal in time.');
+    }
+    return { value: view(wait_s > 0 ? await waitFor(p, wait_s * 1000) : p) };
+  },
+  'orders.confirmProposal': async (ctx, i) => {
+    const p = getProposal(i.proposal_id, ctx.userId);
+    if (!p) throw ContractError.of('NOT_FOUND', `no proposal ${i.proposal_id}`);
+    // Exactly once: a second Confirm (another tab) finds it no longer pending.
+    if (!claim(p)) throw ContractError.of('BAD_REQUEST', `the proposal is already ${p.status === 'placing' ? 'being placed' : p.status}`);
+    try {
+      const placed = await tradeQueries.place(ctx.request, p.input as Parameters<typeof tradeQueries.place>[1]);
+      settle(p, 'placed', placed.value);
+    } catch (err) {
+      settle(p, 'failed', null, err instanceof Error ? err.message : String(err));
+    }
+    return { value: view(p) };
+  },
+  'orders.rejectProposal': async (ctx, i) => {
+    const p = getProposal(i.proposal_id, ctx.userId);
+    if (!p) throw ContractError.of('NOT_FOUND', `no proposal ${i.proposal_id}`);
+    if (p.status !== 'pending') throw ContractError.of('BAD_REQUEST', `the proposal is already ${p.status === 'placing' ? 'being placed' : p.status}`);
+    settle(p, 'rejected', null, 'the owner rejected it');
+    return { value: view(p) };
+  },
   'orders.cancel': (ctx, i) => tradeQueries.cancel(ctx.request, i),
   'orders.cancelAll': (ctx, i) => tradeQueries.cancelAll(ctx.request, i),
 
@@ -269,4 +319,10 @@ export const handlers: CommandHandlers = {
   'ui.getState': (ctx) => ui(ctx, 'get_ui_state', {}),
   'ui.bringWidgetToFront': (ctx, i) => ui(ctx, 'bring_widget_to_front', { dashboardId: i.dashboard_id, widgetId: i.widget_id }),
   'ui.setWidgetSettings': (ctx, i) => ui(ctx, 'set_widget_settings', { widgetId: i.widget_id, widgetType: i.widget_type, settings: i.settings }),
+  'ui.collapseWidget': (ctx, i) => ui(ctx, 'collapse_widget', { widgetId: i.widget_id }),
+  'ui.expandWidget': (ctx, i) => ui(ctx, 'expand_widget', { widgetId: i.widget_id }),
+  'ui.getFocus': (ctx) => ui(ctx, 'get_focus', {}),
 };
+
+// Every settled proposal closes its dialog in the user's other pages.
+onProposalSettled((p) => broadcastUiCommand(p.userId, 'proposal_settled', { proposal_id: p.id, status: p.status }));

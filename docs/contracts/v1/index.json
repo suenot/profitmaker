@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.6.0",
+  "contract_version": "1.7.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountScope.schema.json",
@@ -43,6 +43,7 @@
     "Order.schema.json",
     "OrderBook.schema.json",
     "OrderBookDelta.schema.json",
+    "OrderProposal.schema.json",
     "OrderStatus.schema.json",
     "Orders.schema.json",
     "Position.schema.json",

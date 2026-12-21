@@ -338,7 +338,7 @@ describe('command bus', () => {
   });
 
   it('carries out commands an agent sends to the page and answers them', async () => {
-    const { server, stores, start } = await setup((s) => {
+    const { server, stores, start, bus } = await setup((s) => {
       seedWorkspace(s);
       s.dashboards.push({ id: 'd2', title: 'Two', description: null, is_default: false, layout: {}, created_ts_us: T, updated_ts_us: T });
     });
@@ -355,6 +355,24 @@ describe('command bus', () => {
     expect(server.widgets[0]?.config).toEqual({ timeframe: '5m' });
     expect(await server.uiCommand('set_active_dashboard', { dashboardId: 'nope' })).toMatchObject({ ok: false });
     expect(await server.uiCommand('explode', {})).toMatchObject({ ok: false, error: "Unknown command 'explode'" });
+    // Agent verbs (contract 1.7.0): the focus, collapse and expand, and order proposals.
+    expect(await server.uiCommand('set_active_dashboard', { dashboardId: 'd1' })).toMatchObject({ ok: true });
+    expect(await server.uiCommand('get_focus', {})).toMatchObject({ ok: true, data: { widget: { id: 'w1', type: 'chart' }, group: { id: 'g1', exchange: 'binance', symbol: 'BTC/USDT' } } });
+    expect(await server.uiCommand('collapse_widget', { widgetId: 'w1' })).toMatchObject({ ok: true });
+    await tick(20);
+    flush();
+    expect(stores.workspace.widget('w1')?.is_minimized).toBe(true);
+    expect(await server.uiCommand('expand_widget', { widgetId: 'w1' })).toMatchObject({ ok: true });
+    await tick(20);
+    flush();
+    expect(stores.workspace.widget('w1')?.is_minimized).toBe(false);
+    const proposal = { proposal_id: 'p1', status: 'pending', expires_ts_us: 1, note: null, order: { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 1 } };
+    expect(await server.uiCommand('propose_order', proposal)).toMatchObject({ ok: true });
+    flush();
+    expect(bus.proposals().map((p) => p.proposal_id)).toEqual(['p1']);
+    expect(await server.uiCommand('proposal_settled', { proposal_id: 'p1', status: 'placed' })).toMatchObject({ ok: true });
+    flush();
+    expect(bus.proposals()).toEqual([]);
   });
 
   it('keeps settings in step and reloads the truth after a refused write', async () => {

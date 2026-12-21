@@ -99,6 +99,38 @@ export type UiResult = z.infer<typeof uiResultSchema>;
 
 const deleted = z.object({ deleted: z.string().describe('Id of the removed item.') });
 
+/** An order as orders.place and orders.propose take it. */
+const orderFields = account.extend({
+  market: marketSchema.default('spot'),
+  symbol: symbolSchema,
+  side: sideSchema,
+  type: z.enum(['limit', 'market']),
+  amount: z.number().positive().describe('In the base currency; contracts for derivatives.'),
+  price: z.number().positive().optional().describe('Limit price; required for a limit order, ignored for a market one.'),
+  reduce_only: z.boolean().optional().describe('Only reduce an open position (derivatives).'),
+  post_only: z.boolean().optional().describe('Rest on the book or be canceled, never take (limit orders).'),
+  time_in_force: z
+    .enum(['GTC', 'IOC', 'FOK'])
+    .optional()
+    .describe('GTC: rest until canceled (the default); IOC: fill what can be filled at once, cancel the rest; FOK: fill all at once or cancel. Limit orders.'),
+  client_order_id: z.string().min(1).max(64).optional(),
+});
+const needsPrice = (o: { type: string; price?: number | undefined }) => o.type === 'market' || o.price !== undefined;
+const orderInput = orderFields.refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] });
+
+export const orderProposalSchema = z
+  .object({
+    proposal_id: z.string(),
+    status: z
+      .enum(['placed', 'rejected', 'pending', 'expired', 'failed'])
+      .describe('placed: the owner confirmed and the order went out; rejected: the owner said no; pending: no answer yet (the dialog stays until it expires); expired: nobody answered in time; failed: confirmed, but the exchange refused it (see message).'),
+    order: orderSchema.nullable().describe('The order the exchange accepted, when placed.'),
+    message: z.string().nullable(),
+    expires_ts_us: z.number().int().describe('When the proposal lapses (µs).'),
+  })
+  .meta({ id: 'OrderProposal' });
+export type OrderProposal = z.infer<typeof orderProposalSchema>;
+
 export const COMMANDS = {
   // --- dashboards -----------------------------------------------------------
   'dashboards.list': spec({
@@ -268,6 +300,24 @@ export const COMMANDS = {
     description: 'Remove a widget from its dashboard. It disappears at once.',
     input: z.object({ widget_id: id('Widget') }),
     output: deleted,
+    access: 'write',
+    target: 'server',
+  }),
+  'widgets.rename': spec({
+    name: 'widgets.rename',
+    title: 'Rename a widget',
+    description: "Set the title shown in a widget's header; null goes back to the widget's own title.",
+    input: z.object({ widget_id: id('Widget'), title: z.string().trim().min(1).max(100).nullable() }),
+    output: widgetSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'widgets.duplicate': spec({
+    name: 'widgets.duplicate',
+    title: 'Duplicate a widget',
+    description: 'Add a copy of a widget (type, settings, group, title) to the same dashboard, a little below and to the right of it.',
+    input: z.object({ widget_id: id('Widget') }),
+    output: widgetSchema,
     access: 'write',
     target: 'server',
   }),
@@ -548,23 +598,7 @@ export const COMMANDS = {
     title: 'Place an order',
     description:
       'Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price.',
-    input: account
-      .extend({
-        market: marketSchema.default('spot'),
-        symbol: symbolSchema,
-        side: sideSchema,
-        type: z.enum(['limit', 'market']),
-        amount: z.number().positive().describe('In the base currency; contracts for derivatives.'),
-        price: z.number().positive().optional().describe('Limit price; required for a limit order, ignored for a market one.'),
-        reduce_only: z.boolean().optional().describe('Only reduce an open position (derivatives).'),
-        post_only: z.boolean().optional().describe('Rest on the book or be canceled, never take (limit orders).'),
-        time_in_force: z
-          .enum(['GTC', 'IOC', 'FOK'])
-          .optional()
-          .describe('GTC: rest until canceled (the default); IOC: fill what can be filled at once, cancel the rest; FOK: fill all at once or cancel. Limit orders.'),
-        client_order_id: z.string().min(1).max(64).optional(),
-      })
-      .refine((o) => o.type === 'market' || o.price !== undefined, { message: 'a limit order needs a price', path: ['price'] }),
+    input: orderInput,
     output: orderSchema,
     access: 'trade',
     target: 'server',
@@ -600,6 +634,40 @@ export const COMMANDS = {
     access: 'trade',
     target: 'server',
     destructive: true,
+  }),
+  'orders.propose': spec({
+    name: 'orders.propose',
+    title: 'Propose an order',
+    description:
+      'Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page.',
+    input: orderFields
+      .extend({
+        note: z.string().max(500).optional().describe('Why this order: shown to the owner with it.'),
+        wait_s: z.number().int().min(0).max(300).default(60).describe('Seconds to wait for the owner (0: return at once).'),
+      })
+      .refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] }),
+    output: orderProposalSchema,
+    access: 'write',
+    target: 'server',
+  }),
+  'orders.confirmProposal': spec({
+    name: 'orders.confirmProposal',
+    title: 'Confirm a proposed order',
+    description: "Place a proposed order: the owner's Confirm in the terminal. Exactly once: a proposal confirmed, rejected or expired cannot be confirmed again. Needs trade access (the terminal page).",
+    input: z.object({ proposal_id: id('Proposal') }),
+    output: orderProposalSchema,
+    access: 'trade',
+    target: 'server',
+    destructive: true,
+  }),
+  'orders.rejectProposal': spec({
+    name: 'orders.rejectProposal',
+    title: 'Reject a proposed order',
+    description: "Drop a proposed order: the owner's Reject in the terminal.",
+    input: z.object({ proposal_id: id('Proposal') }),
+    output: orderProposalSchema,
+    access: 'write',
+    target: 'server',
   }),
 
   'account.setLeverage': spec({
@@ -760,6 +828,34 @@ export const COMMANDS = {
     input: z.object({ widget_id: id('Widget'), widget_type: z.string().min(1).describe('e.g. chart, orderbook, trades'), settings: jsonObject }),
     output: uiResultSchema,
     access: 'write',
+    target: 'ui',
+  }),
+  'ui.collapseWidget': spec({
+    name: 'ui.collapseWidget',
+    title: 'Collapse a widget',
+    description: 'Collapse a widget into the strip at the bottom of the open page; ui.expandWidget brings it back where it was. Needs a connected page.',
+    input: z.object({ widget_id: id('Widget') }),
+    output: uiResultSchema,
+    access: 'write',
+    target: 'ui',
+  }),
+  'ui.expandWidget': spec({
+    name: 'ui.expandWidget',
+    title: 'Expand a widget',
+    description: 'Bring a collapsed widget back to where it was in the open page. Needs a connected page.',
+    input: z.object({ widget_id: id('Widget') }),
+    output: uiResultSchema,
+    access: 'write',
+    target: 'ui',
+  }),
+  'ui.getFocus': spec({
+    name: 'ui.getFocus',
+    title: 'What the user looks at',
+    description:
+      "Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe. Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page.",
+    input: empty,
+    output: uiResultSchema,
+    access: 'read',
     target: 'ui',
   }),
 } satisfies Record<string, CommandSpec>;

@@ -23,6 +23,7 @@ import type { AppState } from '../state';
 import type { Bus } from '../sync/bus';
 import { themeLook } from '../widgets/look';
 import { createModuleHost } from '../modules/host';
+import { OrderProposals } from '../shell/OrderProposals';
 
 export interface AppProps {
   app: AppState;
@@ -136,6 +137,7 @@ export function App(props: AppProps) {
       <Show when={runtime() !== null && needsReload(runtime()!)}>
         <ReloadDialog />
       </Show>
+      <OrderProposals bus={props.bus} />
     </>
   );
 }

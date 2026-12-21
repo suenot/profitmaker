@@ -55,7 +55,8 @@ Names and fields are snake_case; times are integer microseconds (`*_us`).
 - **Page tools** (`ui_*`, `dashboards_set_active`) are carried out by the open terminal page, so they need one connected to the same server and user.
 - **Market tools** answer contract v1 from the server's providers; pass `provider` to pin one (see `providers_list`).
 - **Account tools** read a central exchange account and need an SSO token.
-- **No trade tools.** The trade commands (`orders.place`, `orders.cancel`, `orders.cancelAll`) are left out of the tool list: an agent will propose orders for the user to confirm in the terminal (Phase 7 of the SolidJS port), not place them.
+- **No trade tools; agents propose orders.** The trade commands (placing, canceling, leverage, transfers) are left out of the tool list. An agent calls `orders_propose`, and the open terminal shows the order with the agent's note. The owner places it with Confirm or drops it with Reject. The Confirm is `orders.confirmProposal`: it needs the terminal's trade access and places the order exactly once. A proposal nobody answers lapses after 10 minutes.
+- **Focus.** `ui_get_focus` says what the user looks at: the dashboard, the widget in front, its group and a chart's timeframe. Use it to resolve "this chart" or "here".
 
 ## How errors surface
 
@@ -85,6 +86,8 @@ down. Agents can branch on the code.
 | `widgets_resize` | `widgets resize` | write | `widget_id`, `width`, `height` | Resize a widget to width, height in pixels, keeping its position. |
 | `widgets_set_frames` | `widgets set-frames` | write | `frames` | Set the frames (x, y, width, height, z_index) of several widgets in one write, e.g. to lay out a dashboard or raise a widget above the others. Widgets that are not yours are skipped. They move at once in every open page. |
 | `widgets_remove` | `widgets remove` | write | `widget_id` | Remove a widget from its dashboard. It disappears at once. |
+| `widgets_rename` | `widgets rename` | write | `widget_id`, `title` | Set the title shown in a widget's header; null goes back to the widget's own title. |
+| `widgets_duplicate` | `widgets duplicate` | write | `widget_id` | Add a copy of a widget (type, settings, group, title) to the same dashboard, a little below and to the right of it. |
 | `groups_list` | `groups list` | read | — | List instrument groups. A group holds an exchange, market and trading pair; every widget bound to it shows that instrument. |
 | `groups_create` | `groups create` | write | `name`, color?, trading_pair?, exchange?, market?, account?, description? | Create an instrument group. Bind widgets to it (widgets_add group_id, or groups_assign_widget) so they all show one instrument. |
 | `groups_update` | `groups update` | write | `group_id`, name?, color?, description?, trading_pair?, exchange?, market?, account? | Rename, recolor or describe a group, or change its instrument. Only the fields given change; null clears an optional field. Changing the instrument switches every widget bound to it, as groups_set_context does. |
@@ -112,6 +115,9 @@ down. Agents can branch on the code.
 | — (terminal only, not an MCP tool) | `orders place` | trade, destructive | `account_id`, `exchange`, market?, provider?, `symbol`, `side`, `type`, `amount`, price?, reduce_only?, post_only?, time_in_force?, client_order_id? | Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price. |
 | — (terminal only, not an MCP tool) | `orders cancel` | trade | `account_id`, `exchange`, market?, provider?, `symbol`, `order_id` | Cancel one open order of a central exchange account. Needs an SSO sign-in in the terminal and trade access. |
 | — (terminal only, not an MCP tool) | `orders cancel-all` | trade, destructive | `account_id`, `exchange`, market?, provider?, `symbol` | Cancel every open order of one symbol on a central exchange account. Needs an SSO sign-in in the terminal and trade access. |
+| `orders_propose` | `orders propose` | write | `account_id`, `exchange`, market?, provider?, `symbol`, `side`, `type`, `amount`, price?, reduce_only?, post_only?, time_in_force?, client_order_id?, note?, wait_s? | Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page. |
+| — (terminal only, not an MCP tool) | `orders confirm-proposal` | trade, destructive | `proposal_id` | Place a proposed order: the owner's Confirm in the terminal. Exactly once: a proposal confirmed, rejected or expired cannot be confirmed again. Needs trade access (the terminal page). |
+| `orders_reject_proposal` | `orders reject-proposal` | write | `proposal_id` | Drop a proposed order: the owner's Reject in the terminal. |
 | — (terminal only, not an MCP tool) | `account set-leverage` | trade | `account_id`, `exchange`, market?, provider?, `symbols`, `leverage` | Set the leverage of up to 20 pairs of a central exchange account that has trade access, one after another; "max" takes each pair's published cap. Needs an SSO sign-in in the terminal. |
 | — (terminal only, not an MCP tool) | `account transfer` | trade, destructive | `account_id`, `exchange`, market?, provider?, `currency`, `amount`, `from`, `to` | Move funds between two wallets of a central exchange account that has trade access (spot to futures, say), by the wallet ids of account_transfer_wallets. Needs an SSO sign-in in the terminal. |
 | `settings_list` | `settings list` | read | — | List the current user's terminal settings as key and value, e.g. builtinWidgets.disabled (built-in widgets switched off in the Module Store). |
@@ -127,8 +133,11 @@ down. Agents can branch on the code.
 | `ui_get_state` | `ui get-state` | read, page | — | Ask the open terminal page what it shows: the active dashboard and its widgets. Use it to see what the user looks at before acting. Needs a connected page. |
 | `ui_bring_widget_to_front` | `ui bring-widget-to-front` | write, page | `dashboard_id`, `widget_id` | Raise a widget above the others in the open page. Needs a connected page. |
 | `ui_set_widget_settings` | `ui set-widget-settings` | write, page | `widget_id`, `widget_type`, `settings` | Apply settings to a widget in the open page, e.g. { timeframe: '5m' } for a chart. Takes effect at once with no undo: ask the user before changing a widget they work in. Needs a connected page. |
+| `ui_collapse_widget` | `ui collapse-widget` | write, page | `widget_id` | Collapse a widget into the strip at the bottom of the open page; ui_expand_widget brings it back where it was. Needs a connected page. |
+| `ui_expand_widget` | `ui expand-widget` | write, page | `widget_id` | Bring a collapsed widget back to where it was in the open page. Needs a connected page. |
+| `ui_get_focus` | `ui get-focus` | read, page | — | Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe. Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page. |
 
-_51 MCP tools. 5 trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._
+_58 MCP tools. 6 trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._
 
 <!-- tools:end -->
 

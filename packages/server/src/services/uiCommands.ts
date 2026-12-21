@@ -63,6 +63,13 @@ async function roomSize(userId: string): Promise<number> {
   return sockets.length + v2Count;
 }
 
+/** Tells every open page of the user something, without waiting for an answer (e.g. close a dialog). */
+export function broadcastUiCommand(userId: string, type: string, payload: unknown): void {
+  const command = { id: crypto.randomUUID(), type, payload };
+  io?.to(userRoom(userId)).emit('ui:command', command);
+  v2?.send(userId, command);
+}
+
 /**
  * Emit a ui:command to a user's room and await the first client's
  * ui:command:result ack. Resolves with { ok:false, error } when no client is

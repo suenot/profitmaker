@@ -20,6 +20,8 @@ import type { Stream } from '../server/stream';
 import { LEGACY_BACKFILL_FLAG, SYNC_IMPORTED_FLAG, missingKeys, type LegacyPatch } from '../state/legacy';
 import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../state/sanitize';
 import type { Stores } from '../state/stores';
+import { collapsePatch } from '../windows/frames';
+import type { Order } from '@profitmaker/types/contract';
 
 /**
  * The command bus: the page as a live mirror of the user's state on the
@@ -333,6 +335,25 @@ export function createBus(deps: BusDeps) {
 
   // ---- ui:command ---------------------------------------------------------
 
+  // ---- order proposals (orders.propose): shown until the owner answers or another page settles them ----
+  const [proposals, setProposals] = createSignal<readonly ProposalView[]>([]);
+  const dropProposal = (id: string) => setProposals((list) => list.filter((p) => p.proposal_id !== id));
+
+  /** What the user looks at: the active dashboard, the widget in front, its group and a chart's timeframe. */
+  function focusState() {
+    const d = workspace.active();
+    const shown = (d?.widgets ?? []).filter((w) => w.is_visible && !w.is_minimized);
+    const front = shown.reduce<(typeof shown)[number] | undefined>((a, b) => (!a || (b.position.z_index ?? 0) > (a.position.z_index ?? 0) ? b : a), undefined);
+    // The same group the widget itself uses (widgets/env.ts).
+    const g = front ? (groups.get(front.group_id ?? groups.state.selected_group_id) ?? groups.transparent()) : undefined;
+    return {
+      dashboard: d ? { id: d.id, title: d.title } : null,
+      widget: front ? { id: front.id, type: front.type, title: front.user_title ?? front.default_title } : null,
+      group: g ? { id: g.id, name: g.name, color: g.color, account: g.account, exchange: g.exchange, market: g.market, symbol: g.trading_pair } : null,
+      chart: front?.type === 'chart' ? { timeframe: (front.config as { timeframe?: unknown }).timeframe ?? null } : null,
+    };
+  }
+
   function uiState() {
     const active = workspace.active();
     return {
@@ -367,6 +388,28 @@ export function createBus(deps: BusDeps) {
         }
         case 'get_ui_state':
           return { ok: true, data: uiState() };
+        case 'get_focus':
+          return { ok: true, data: focusState() };
+        case 'collapse_widget':
+        case 'expand_widget': {
+          const id = String(p.widgetId ?? '');
+          const w = workspace.widget(id);
+          if (!w) return { ok: false, error: `widget ${id} is not in this page` };
+          // Already as asked: nothing to do.
+          if (w.is_minimized === (type === 'collapse_widget')) return { ok: true };
+          const siblings = workspace.active()?.widgets ?? [w];
+          api.widgets.update(id, collapsePatch(w, siblings, { width: globalThis.innerWidth ?? 1440, height: globalThis.innerHeight ?? 900 }));
+          return { ok: true };
+        }
+        case 'propose_order': {
+          const view = p as unknown as ProposalView;
+          if (typeof view.proposal_id !== 'string') return { ok: false, error: 'a proposal needs an id' };
+          setProposals((list) => (list.some((x) => x.proposal_id === view.proposal_id) ? list : [...list, view]));
+          return { ok: true };
+        }
+        case 'proposal_settled':
+          dropProposal(String(p.proposal_id ?? ''));
+          return { ok: true };
         default:
           return { ok: false, error: `Unknown command '${type}'` };
       }
@@ -640,6 +683,9 @@ export function createBus(deps: BusDeps) {
     synced,
     accounts,
     accountsOwner,
+    /** Orders an agent proposed, waiting for the owner's Confirm or Reject. */
+    proposals,
+    dismissProposal: dropProposal,
     /** A read command of the catalog (market lists, account data), over the stream when it is open, else HTTP. */
     query: <N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandOutput<N>> => exec(name, input),
     /**
@@ -683,3 +729,26 @@ export function createBus(deps: BusDeps) {
 }
 
 export type { Group, Widget };
+
+/** An order proposal as the page holds it (orders.propose). */
+export interface ProposalView {
+  proposal_id: string;
+  status: string;
+  expires_ts_us: number;
+  note: string | null;
+  order: {
+    account_id: string;
+    exchange: string;
+    market: string;
+    symbol: string;
+    side: 'buy' | 'sell';
+    type: 'limit' | 'market';
+    amount: number;
+    price?: number;
+    reduce_only?: boolean;
+    post_only?: boolean;
+    time_in_force?: string;
+  };
+  /** The order the exchange accepted (placed), when known. */
+  placed?: Order | null;
+}

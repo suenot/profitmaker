@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.6.0",
+  "contract_version": "1.7.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -1808,6 +1808,319 @@
           "deleted"
         ],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "widgets.rename",
+      "title": "Rename a widget",
+      "description": "Set the title shown in a widget's header; null goes back to the widget's own title.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "widget_id",
+          "title"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Widget",
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "widgets.duplicate",
+      "title": "Duplicate a widget",
+      "description": "Add a copy of a widget (type, settings, group, title) to the same dashboard, a little below and to the right of it.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          }
+        },
+        "required": [
+          "widget_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Widget",
+        "$defs": {
+          "Widget": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dashboard_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "description": "Built-in type or '<moduleId>.<widget>'."
+              },
+              "default_title": {
+                "type": "string"
+              },
+              "user_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/WidgetPosition"
+              },
+              "pre_collapse_position": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WidgetPosition"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Frame before the widget was collapsed."
+              },
+              "config": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "show_group_selector": {
+                "type": "boolean"
+              },
+              "is_visible": {
+                "type": "boolean"
+              },
+              "is_minimized": {
+                "type": "boolean"
+              },
+              "created_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              },
+              "updated_ts_us": {
+                "$ref": "#/$defs/TsUs"
+              }
+            },
+            "required": [
+              "id",
+              "dashboard_id",
+              "type",
+              "default_title",
+              "user_title",
+              "position",
+              "pre_collapse_position",
+              "config",
+              "group_id",
+              "show_group_selector",
+              "is_visible",
+              "is_minimized",
+              "created_ts_us",
+              "updated_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetPosition": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              },
+              "z_index": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Frame of a widget in pixels of the work area."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
       }
     },
     {
@@ -6294,6 +6607,970 @@
       }
     },
     {
+      "name": "orders.propose",
+      "title": "Propose an order",
+      "description": "Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Central account id"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "side": {
+            "$ref": "#/$defs/Side"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "limit",
+              "market"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "In the base currency; contracts for derivatives."
+          },
+          "price": {
+            "description": "Limit price; required for a limit order, ignored for a market one.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "reduce_only": {
+            "description": "Only reduce an open position (derivatives).",
+            "type": "boolean"
+          },
+          "post_only": {
+            "description": "Rest on the book or be canceled, never take (limit orders).",
+            "type": "boolean"
+          },
+          "time_in_force": {
+            "description": "GTC: rest until canceled (the default); IOC: fill what can be filled at once, cancel the rest; FOK: fill all at once or cancel. Limit orders.",
+            "type": "string",
+            "enum": [
+              "GTC",
+              "IOC",
+              "FOK"
+            ]
+          },
+          "client_order_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "note": {
+            "description": "Why this order: shown to the owner with it.",
+            "type": "string",
+            "maxLength": 500
+          },
+          "wait_s": {
+            "default": 60,
+            "description": "Seconds to wait for the owner (0: return at once).",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300
+          }
+        },
+        "required": [
+          "account_id",
+          "exchange",
+          "symbol",
+          "side",
+          "type",
+          "amount"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/OrderProposal",
+        "$defs": {
+          "OrderProposal": {
+            "type": "object",
+            "properties": {
+              "proposal_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "placed",
+                  "rejected",
+                  "pending",
+                  "expired",
+                  "failed"
+                ],
+                "description": "placed: the owner confirmed and the order went out; rejected: the owner said no; pending: no answer yet (the dialog stays until it expires); expired: nobody answered in time; failed: confirmed, but the exchange refused it (see message)."
+              },
+              "order": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Order"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The order the exchange accepted, when placed."
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "When the proposal lapses (µs)."
+              }
+            },
+            "required": [
+              "proposal_id",
+              "status",
+              "order",
+              "message",
+              "expires_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "Order": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "client_order_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "description": "Order type as the exchange names it: limit, market, stop_limit..."
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "status": {
+                "$ref": "#/$defs/OrderStatus"
+              },
+              "price": {
+                "description": "Limit price, null for a market order.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "trigger_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "average": {
+                "description": "Average fill price.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "filled": {
+                "type": "number",
+                "minimum": 0
+              },
+              "remaining": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cost": {
+                "description": "Filled amount times average price, in the quote currency.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reduce_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "post_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "time_in_force": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ts_us": {
+                "description": "When the order was placed.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "updated_ts_us": {
+                "description": "Last trade or status change.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "id",
+              "client_order_id",
+              "type",
+              "side",
+              "status",
+              "price",
+              "average",
+              "amount",
+              "filled",
+              "remaining",
+              "cost",
+              "fee",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "OrderStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "canceled",
+              "expired",
+              "rejected"
+            ],
+            "description": "open: resting or partly filled; closed: fully filled."
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "orders.confirmProposal",
+      "title": "Confirm a proposed order",
+      "description": "Place a proposed order: the owner's Confirm in the terminal. Exactly once: a proposal confirmed, rejected or expired cannot be confirmed again. Needs trade access (the terminal page).",
+      "access": "trade",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Proposal id"
+          }
+        },
+        "required": [
+          "proposal_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/OrderProposal",
+        "$defs": {
+          "OrderProposal": {
+            "type": "object",
+            "properties": {
+              "proposal_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "placed",
+                  "rejected",
+                  "pending",
+                  "expired",
+                  "failed"
+                ],
+                "description": "placed: the owner confirmed and the order went out; rejected: the owner said no; pending: no answer yet (the dialog stays until it expires); expired: nobody answered in time; failed: confirmed, but the exchange refused it (see message)."
+              },
+              "order": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Order"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The order the exchange accepted, when placed."
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "When the proposal lapses (µs)."
+              }
+            },
+            "required": [
+              "proposal_id",
+              "status",
+              "order",
+              "message",
+              "expires_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "Order": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "client_order_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "description": "Order type as the exchange names it: limit, market, stop_limit..."
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "status": {
+                "$ref": "#/$defs/OrderStatus"
+              },
+              "price": {
+                "description": "Limit price, null for a market order.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "trigger_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "average": {
+                "description": "Average fill price.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "filled": {
+                "type": "number",
+                "minimum": 0
+              },
+              "remaining": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cost": {
+                "description": "Filled amount times average price, in the quote currency.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reduce_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "post_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "time_in_force": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ts_us": {
+                "description": "When the order was placed.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "updated_ts_us": {
+                "description": "Last trade or status change.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "id",
+              "client_order_id",
+              "type",
+              "side",
+              "status",
+              "price",
+              "average",
+              "amount",
+              "filled",
+              "remaining",
+              "cost",
+              "fee",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "OrderStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "canceled",
+              "expired",
+              "rejected"
+            ],
+            "description": "open: resting or partly filled; closed: fully filled."
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
+      "name": "orders.rejectProposal",
+      "title": "Reject a proposed order",
+      "description": "Drop a proposed order: the owner's Reject in the terminal.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Proposal id"
+          }
+        },
+        "required": [
+          "proposal_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/OrderProposal",
+        "$defs": {
+          "OrderProposal": {
+            "type": "object",
+            "properties": {
+              "proposal_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "placed",
+                  "rejected",
+                  "pending",
+                  "expired",
+                  "failed"
+                ],
+                "description": "placed: the owner confirmed and the order went out; rejected: the owner said no; pending: no answer yet (the dialog stays until it expires); expired: nobody answered in time; failed: confirmed, but the exchange refused it (see message)."
+              },
+              "order": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Order"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The order the exchange accepted, when placed."
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_ts_us": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "When the proposal lapses (µs)."
+              }
+            },
+            "required": [
+              "proposal_id",
+              "status",
+              "order",
+              "message",
+              "expires_ts_us"
+            ],
+            "additionalProperties": false
+          },
+          "Order": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "client_order_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "description": "Order type as the exchange names it: limit, market, stop_limit..."
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "status": {
+                "$ref": "#/$defs/OrderStatus"
+              },
+              "price": {
+                "description": "Limit price, null for a market order.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "trigger_price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "average": {
+                "description": "Average fill price.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "filled": {
+                "type": "number",
+                "minimum": 0
+              },
+              "remaining": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cost": {
+                "description": "Filled amount times average price, in the quote currency.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reduce_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "post_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "time_in_force": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fee"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ts_us": {
+                "description": "When the order was placed.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "updated_ts_us": {
+                "description": "Last trade or status change.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "id",
+              "client_order_id",
+              "type",
+              "side",
+              "status",
+              "price",
+              "average",
+              "amount",
+              "filled",
+              "remaining",
+              "cost",
+              "fee",
+              "ts_us",
+              "ts_precision"
+            ],
+            "additionalProperties": false
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "OrderStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "canceled",
+              "expired",
+              "rejected"
+            ],
+            "description": "open: resting or partly filled; closed: fully filled."
+          },
+          "Fee": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "cost"
+            ],
+            "additionalProperties": false
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          }
+        }
+      }
+    },
+    {
       "name": "account.setLeverage",
       "title": "Set leverage",
       "description": "Set the leverage of up to 20 pairs of a central exchange account that has trade access, one after another; \"max\" takes each pair's published cap. Needs an SSO sign-in in the terminal.",
@@ -7407,6 +8684,144 @@
           "widget_type",
           "settings"
         ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/UiResult",
+        "$defs": {
+          "UiResult": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "command_id": {
+                "type": "string"
+              },
+              "data": {
+                "description": "What the page answered, e.g. the UI state."
+              }
+            },
+            "required": [
+              "ok",
+              "command_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "ui.collapseWidget",
+      "title": "Collapse a widget",
+      "description": "Collapse a widget into the strip at the bottom of the open page; ui.expandWidget brings it back where it was. Needs a connected page.",
+      "access": "write",
+      "target": "ui",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          }
+        },
+        "required": [
+          "widget_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/UiResult",
+        "$defs": {
+          "UiResult": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "command_id": {
+                "type": "string"
+              },
+              "data": {
+                "description": "What the page answered, e.g. the UI state."
+              }
+            },
+            "required": [
+              "ok",
+              "command_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "ui.expandWidget",
+      "title": "Expand a widget",
+      "description": "Bring a collapsed widget back to where it was in the open page. Needs a connected page.",
+      "access": "write",
+      "target": "ui",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "widget_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Widget id"
+          }
+        },
+        "required": [
+          "widget_id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/UiResult",
+        "$defs": {
+          "UiResult": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "command_id": {
+                "type": "string"
+              },
+              "data": {
+                "description": "What the page answered, e.g. the UI state."
+              }
+            },
+            "required": [
+              "ok",
+              "command_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "name": "ui.getFocus",
+      "title": "What the user looks at",
+      "description": "Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe. Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page.",
+      "access": "read",
+      "target": "ui",
+      "destructive": false,
+      "operator": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
