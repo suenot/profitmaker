@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.60.1] - 2026-12-22
+
+SolidJS client 1.7.1 (#318).
+
+### Fixed
+- **Account widgets work on a local install.** Balance, User Balances, Transfer, Leverages, Transaction History and User Trading Data asked for a MarketMaker sign-in, which a local install does not have, and hid the accounts kept in this computer's keychain.
+- No cookie banner on a local install.
+
 ## [3.60.0] - 2026-12-22
 
 Contract 1.11.0, server 0.21.0, MCP 2.10.0 (#316, part 1 of #309).

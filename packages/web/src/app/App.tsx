@@ -3,7 +3,7 @@ import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
 import { createPortfolio } from '../portfolio/service';
-import { needsReload } from '../server/runtime';
+import { needsReload, needsSignIn } from '../server/runtime';
 import type { Stream } from '../server/stream';
 import type { Sessions } from '../session/sessions';
 import type { Sso } from '../session/sso';
@@ -65,7 +65,7 @@ export function App(props: AppProps) {
   const owner = () => props.stream.userId() ?? stores.userSettings.ownerAtStart(props.identity());
   const offWidgets = () => stores.userSettings.builtinOff(owner());
   // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
-  const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => props.sessions.user() !== null });
+  const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => props.sessions.user() !== null || !needsSignIn(runtime()) });
   // Server modules (SDK 2): loaded once the user is known, again when the user hides or shows one.
   const modulesOff = () => stores.userSettings.modulesOff(owner());
   const moduleHost = createModuleHost({ target: { baseUrl: () => stores.connection.serverUrl(), token: props.token }, hidden: modulesOff });
@@ -112,7 +112,7 @@ export function App(props: AppProps) {
               appearance={appearance}
               sso={props.sso}
               sessions={props.sessions}
-              ssoEnabled={() => runtime()?.features.sso !== false}
+              ssoEnabled={() => needsSignIn(runtime())}
               keychain={() => runtime()?.features.keychain === true}
               onOpenAccounts={() => {
                 setAccountsUsed(true);
@@ -130,7 +130,10 @@ export function App(props: AppProps) {
           }
         />
         <RightClickHint prefs={stores.prefs} />
-        <CookieNotice prefs={stores.prefs} />
+        {/* A local install has no site whose visits are counted. */}
+        <Show when={runtime()?.mode !== 'local'}>
+          <CookieNotice prefs={stores.prefs} />
+        </Show>
         {/* The bottom-left corner: the balance footer and the version of the client and the server. */}
         <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2" data-pm-differs="balance-footer">
           <BalanceFooter portfolio={portfolio} />
