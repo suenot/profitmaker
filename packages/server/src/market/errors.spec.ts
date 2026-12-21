@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ccxt from 'ccxt';
-import { ContractError, allowsFailover, countsAgainstHealth, toContractError } from './errors';
+import { ContractError, allowsFailover, countsAgainstHealth, exchangeReason, toContractError } from './errors';
+import { DemoExchangeError } from '@profitmaker/demo-exchange';
 
 const named = (name: string, message = 'boom') => Object.assign(new Error(message), { name });
 
@@ -45,5 +46,22 @@ describe('toContractError', () => {
     expect(allowsFailover('BAD_SYMBOL')).toBe(true);
     expect(allowsFailover('EXCHANGE_ACCESS_DENIED')).toBe(false);
     expect(allowsFailover('BAD_REQUEST')).toBe(false);
+  });
+});
+
+describe('exchangeReason', () => {
+  it("shows the exchange's reason for a refused order, never a long token", () => {
+    const bybit = new (ccxt as any).BadRequest('bybit {"retCode":170131,"retMsg":"Insufficient balance.","result":{},"time":1766291000000}');
+    expect(toContractError(bybit).body.message).toBe('The request is invalid: Insufficient balance.');
+    const binance = new (ccxt as any).InvalidOrder('binance {"code":-1013,"msg":"Filter failure: LOT_SIZE"}');
+    expect(toContractError(binance).body.message).toBe('The exchange rejected the order: Filter failure: LOT_SIZE.');
+    const leaky = new (ccxt as any).BadRequest('x {"msg":"bad signature AbCdEf0123456789AbCdEf0123456789 for key"}');
+    expect(exchangeReason(leaky)).toBe('bad signature … for key');
+  });
+
+  it("shows the demo venue's own message, and nothing for other codes or plain text", () => {
+    expect(toContractError(new DemoExchangeError('BadRequest', 'reduce-only orders are for contracts only')).body.message).toBe('The request is invalid: reduce-only orders are for contracts only.');
+    expect(toContractError(new (ccxt as any).BadRequest('no json here')).body.message).toBe('The request is invalid.');
+    expect(toContractError(new (ccxt as any).ExchangeError('bybit {"retMsg":"system busy"}')).body.message).toBe('The exchange is temporarily unavailable.');
   });
 });

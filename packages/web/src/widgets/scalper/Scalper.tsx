@@ -383,7 +383,7 @@ export default function Scalper(props: WidgetEnv) {
                 {(r) => (
                   <div
                     class="flex items-center gap-1 px-1 leading-4"
-                    style={{ color: r.trade.side === 'buy' ? 'var(--pm-book-bid-text)' : 'var(--pm-book-ask-text)' }}
+                    style={{ color: r.trade.side === 'buy' ? 'var(--price-up)' : 'var(--price-down)' }}
                     data-pm-print=""
                   >
                     <span
@@ -555,7 +555,7 @@ export default function Scalper(props: WidgetEnv) {
                 <button
                   type="button"
                   tabindex={-1}
-                  class={['rounded bg-[var(--pm-book-bid-text)] px-2 py-0.5 text-white hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                  class={['rounded bg-[var(--price-up)] px-2 py-0.5 text-white hover:opacity-90', { 'opacity-40': !!blocked() }]}
                   aria-disabled={blocked() ? 'true' : undefined}
                   title={tradeTitle('Buy at market', keys().buyMarket)}
                   onClick={() => void place('buy', 'market')}
@@ -565,7 +565,7 @@ export default function Scalper(props: WidgetEnv) {
                 <button
                   type="button"
                   tabindex={-1}
-                  class={['rounded bg-[var(--pm-book-ask-text)] px-2 py-0.5 text-white hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                  class={['rounded bg-[var(--price-down)] px-2 py-0.5 text-white hover:opacity-90', { 'opacity-40': !!blocked() }]}
                   aria-disabled={blocked() ? 'true' : undefined}
                   title={tradeTitle('Sell at market', keys().sellMarket)}
                   onClick={() => void place('sell', 'market')}
@@ -630,7 +630,7 @@ export default function Scalper(props: WidgetEnv) {
                       <Show when={position()} fallback={<span class="text-terminal-muted">flat · {working()} working</span>}>
                         {(p) => (
                           <div class="flex flex-wrap items-baseline gap-2">
-                            <span style={{ color: p().side === 'long' ? 'var(--pm-book-bid-text)' : 'var(--pm-book-ask-text)' }}>
+                            <span style={{ color: p().side === 'long' ? 'var(--price-up)' : 'var(--price-down)' }}>
                               {p().side} {formatSize(p().contracts)}
                             </span>
                             <span class="text-terminal-muted">entry {p().entry_price !== null ? p().entry_price!.toFixed(Math.max(printDecimals(), decimalsOf(p().entry_price!, 8))) : '—'}</span>
@@ -706,7 +706,7 @@ function Section(props: { title: string; children: JSX.Element }) {
 
 function Money(props: { label?: string; value: number; strong?: boolean }) {
   return (
-    <span class={props.strong ? 'text-[13px] font-medium' : undefined} style={{ color: props.value >= 0 ? 'var(--pm-book-bid-text)' : 'var(--pm-book-ask-text)' }}>
+    <span class={props.strong ? 'text-[13px] font-medium' : undefined} style={{ color: props.value >= 0 ? 'var(--price-up)' : 'var(--price-down)' }}>
       {props.label ? `${props.label} ` : ''}
       {props.value >= 0 ? '+' : '-'}
       {Math.abs(props.value).toFixed(2)}

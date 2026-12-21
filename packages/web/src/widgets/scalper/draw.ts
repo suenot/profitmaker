@@ -18,6 +18,9 @@ export interface ScalperColors {
   bidBar: string;
   askBar: string;
   mine: string;
+  /** Trade sides (bubbles, clusters, candles): the price-up and price-down colors, never the book's text color. */
+  up: string;
+  down: string;
 }
 
 const TOKENS: Readonly<Record<keyof ScalperColors, string>> = {
@@ -30,6 +33,8 @@ const TOKENS: Readonly<Record<keyof ScalperColors, string>> = {
   bidBar: 'var(--pm-book-bid-bar)',
   askBar: 'var(--pm-book-ask-bar)',
   mine: 'var(--color-amber-400, #fbbf24)',
+  up: 'var(--price-up)',
+  down: 'var(--price-down)',
 };
 
 export const readScalperColors = (el: Element): ScalperColors => readColors(el, TOKENS);
@@ -226,7 +231,7 @@ export function drawClusters(ctx: CanvasRenderingContext2D, w: number, h: number
       const top = Math.round(rowTop(view, h, k));
       const total = cell.buy + cell.sell;
       const share = f.maxCell > 0 ? total / f.maxCell : 0;
-      ctx.fillStyle = rgba(cell.buy >= cell.sell ? c.bid : c.ask, 0.12 + 0.68 * share);
+      ctx.fillStyle = rgba(cell.buy >= cell.sell ? c.up : c.down, 0.12 + 0.68 * share);
       ctx.fillRect(x + 1, top + 1, colW - 2, rh - 2);
       if (colW >= 34 && rh >= TEXT_ROW) {
         ctx.fillStyle = c.text;
@@ -261,7 +266,7 @@ export function drawTicks(ctx: CanvasRenderingContext2D, w: number, h: number, f
     if (x + colW < 0) return;
     const cx = Math.round(x + colW / 2);
     const up = k.close >= k.open;
-    ctx.fillStyle = up ? c.bid : c.ask;
+    ctx.fillStyle = up ? c.up : c.down;
     const hi = yOf(view, h, k.high);
     const lo = yOf(view, h, k.low);
     ctx.fillRect(cx, Math.round(hi), 1, Math.max(1, Math.round(lo - hi)));
@@ -290,7 +295,7 @@ export function drawBubbles(ctx: CanvasRenderingContext2D, w: number, h: number,
     const share = maxVol > 0 ? k.volume / maxVol : 0;
     // Area, not radius, follows volume: a linear radius makes 4x look 16x.
     const r = Math.max(2, Math.sqrt(share) * maxR);
-    const color = k.buy >= k.sell ? c.bid : c.ask;
+    const color = k.buy >= k.sell ? c.up : c.down;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = rgba(color, 0.25 + 0.35 * share);
