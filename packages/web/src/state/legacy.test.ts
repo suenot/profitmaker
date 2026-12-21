@@ -29,6 +29,8 @@ function reactStorage(): Storage {
           { id: 'w1', type: 'chart', title: 'Chart', defaultTitle: 'Chart', userTitle: 'BTC', position: { x: 10, y: 20, width: 650, height: 330, zIndex: 3 }, config: { timeframe: '1m' }, groupId: 'g1', showGroupSelector: true, isVisible: true, isMinimized: false },
           { id: 'w2', type: 'trades', title: 'Trades', defaultTitle: 'Trades', position: { x: 0, y: 0, width: 200, height: 40, zIndex: 1 }, preCollapsePosition: { x: 5, y: 6, width: 600, height: 550, zIndex: 2 }, config: {}, isVisible: true, isMinimized: true },
           { id: 'w3', type: 'orderForm', title: 'Place Order', defaultTitle: 'Place Order', position: { x: 840, y: 80, width: 350, height: 550, zIndex: 4 }, config: {}, isVisible: true, isMinimized: false },
+          { id: 'w4', type: 'userTradingData', title: 'User Trading Data', defaultTitle: 'User Trading Data', position: { x: 0, y: 400, width: 800, height: 650, zIndex: 5 }, config: {}, isVisible: true, isMinimized: false },
+          { id: 'w5', type: 'userBalances', title: 'User Balances', defaultTitle: 'User Balances', position: { x: 820, y: 400, width: 700, height: 600, zIndex: 6 }, config: {}, isVisible: true, isMinimized: false },
           { id: 'broken', type: 'orderbook', position: { x: 'left' } },
         ],
       },
@@ -64,6 +66,12 @@ function reactStorage(): Storage {
       ['bad', 'x'],
     ],
   }, 1);
+  put(LEGACY_KEYS.userBalances, {
+    widgets: [['w5', { widgetId: 'w5', settings: { showTotal: false, hideSmallAmounts: true, displayType: 'pie', smallAmountThreshold: 5, selectedAccountId: 'all', groupByAccount: true } }]],
+  }, 1);
+  put(LEGACY_KEYS.tradingData, {
+    widgets: [['w4', { widgetId: 'w4', settings: { activeTab: 'orders', selectedAccountId: 'acc-1', showZeroPositions: true, showClosedOrders: true, tradesLimit: 5000 } }]],
+  }, 1);
   put(LEGACY_KEYS.notifications, {
     unreadCount: 1,
     notifications: [{ id: 'n1', type: 'error', title: 'Order failed', message: 'x', timestamp: Date.parse(ISO), read: false, persistent: true }],
@@ -95,6 +103,9 @@ describe('moving the React client state', () => {
       expect.objectContaining({ id: 'w2', config: {}, is_minimized: true, user_title: null, pre_collapse_position: { x: 5, y: 6, width: 600, height: 550, z_index: 2 } }),
       // A Stop default opens on Market; the time in force is not carried.
       expect.objectContaining({ id: 'w3', type: 'orderForm', config: { defaultType: 'market', confirm: true, postOnly: true, reduceOnly: false, timeInForce: 'IOC' } }),
+      // showZeroPositions is dropped (API v2 lists open positions only); the limit is put into range.
+      expect.objectContaining({ id: 'w4', type: 'userTradingData', config: { activeTab: 'orders', accountId: 'acc-1', showClosedOrders: true, tradesLimit: 1000 } }),
+      expect.objectContaining({ id: 'w5', type: 'userBalances', config: { accountId: 'all', displayType: 'pie', groupByAccount: true, showTotal: false, hideSmall: true, smallUsd: 5 } }),
     ]);
 
     expect(stores.groups.state.selected_group_id).toBe('g1');

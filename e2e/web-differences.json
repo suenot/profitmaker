@@ -85,6 +85,14 @@
       "reason": "Transaction History (parity fixes 73 to 75): each movement names the account and the wallet it was read from (binance • Paper Binance • funding), where the React widget names the account by its id; the SolidJS client reads the spot, derivatives and funding ledgers of each account (React: the spot ledger only), so the demo list also shows the transfer into the funding wallet; amounts carry the digits they have (-1,000 USDT, React -1000.0000 USDT) and times show seconds in the terminal time zone. The body is painted over in both images; the window frame and title bar are compared."
     },
     {
+      "id": "user-balances",
+      "reason": "User Balances (parity fixes 78 to 80): the SolidJS widget lists each balance of the spot, derivatives and funding wallets once from the app's portfolio, so the demo total is $55,063.10 like Balance; the React widget reads 'trading' and 'funding', which both return the spot wallet, lists each spot balance twice (TRADING and FUNDING) and totals $98,433.81. Amounts carry their own digits (10,006.81, 25.857), the USD value shows the market it came from, and the table sorts by USD value. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "user-trading-data",
+      "reason": "User Trading Data (parity fixes 81 to 83): each row names the account and wallet (binance • Paper Binance • derivatives) where React prints 'binance • Unknown' (it shows account.email, which a central account lacks); fills and orders are read in the spot and derivatives wallets, so the demo Trades tab lists 7 fills to React's 4 spot ones; times show in the terminal time zone; an open order can be canceled from its row. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
       "id": "balance-footer",
       "reason": "The bottom-left corner (3.37.0): the balance footer with the SolidJS total (see the portfolio region) and today's change from its own snapshot history, followed by the client and server version label; the React corner shows the doubled total and no version. The corner is painted over in both images."
     }

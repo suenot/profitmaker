@@ -21,8 +21,8 @@ export default function PortfolioSettings(props: WidgetEnv) {
         />
       </SettingsSection>
       <p class="text-xs text-terminal-muted">
-        Each account is read in its spot wallet and its derivatives wallet; a unified account is counted once. Coins are valued at the bid of a USD market of their
-        exchange, stablecoins 1:1.
+        Each account is read in its spot, derivatives and funding wallets; a wallet read twice (a unified account) is counted once. Coins are valued at the bid of a
+        USD market of their exchange, USD stablecoins 1:1.
       </p>
     </div>
   );

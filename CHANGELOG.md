@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.40.0] - 2026-12-21
+
+SolidJS client 0.18.0.
+
+### Added
+- User Balances in the SolidJS client: every balance of every account in its spot, derivatives and funding wallets, as a sortable table, a section per account, or a pie by asset, with a search and a total. It shares the portfolio with Balance, so both show the same total. The React widget listed each spot balance twice and showed twice the real total.
+- User Trading Data in the SolidJS client: fills, open positions and orders on three tabs, in the spot and derivatives wallets of each account, each row named by its account and wallet. An open order of an account that may trade can be canceled from its row. The React widget named every account "Unknown" and missed futures fills and orders.
+- The React settings of both widgets move into their widget config on the first start.
+
 ## [3.39.0] - 2026-12-21
 
 SolidJS client 0.17.0 on contract 1.5.0.
