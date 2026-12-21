@@ -1,6 +1,7 @@
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { COMMAND_NAMES, COMMANDS, toolNameOf, withToolNames } from '@profitmaker/types/contract';
+import { COMMAND_NAMES, COMMANDS, CONTRACT_VERSION, toolNameOf, withToolNames, type CommandName } from '@profitmaker/types/contract';
+import { request } from '../../server/http';
 import { Check, Copy } from 'lucide';
 import { Segmented } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
@@ -16,16 +17,26 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
+/** One command as GET /api/v2/commands lists it. */
+export interface CatalogCommand {
+  name: string;
+  description: string;
+  access: string;
+  target: string;
+}
+/** The catalog this client was built with: shown when the server's cannot be read. */
+export const BUNDLED_CATALOG: CatalogCommand[] = COMMAND_NAMES.map((name) => ({ name, description: COMMANDS[name].description, access: COMMANDS[name].access, target: COMMANDS[name].target }));
+
 /** The catalog by domain: MCP tool name or "terminal only" for trade commands, and the description. */
-export function commandReference(filter = '') {
+export function commandReference(filter = '', catalog: readonly CatalogCommand[] = BUNDLED_CATALOG) {
   const q = filter.trim().toLowerCase();
   const byDomain = new Map<string, { name: string; tool: string | null; description: string }[]>();
-  for (const name of COMMAND_NAMES) {
-    const spec = COMMANDS[name];
-    const tool = spec.access === 'trade' ? null : toolNameOf(name);
-    const description = withToolNames(spec.description);
+  for (const c of catalog) {
+    const name = c.name;
+    const tool = c.access === 'trade' ? null : toolNameOf(name as CommandName);
+    const description = withToolNames(c.description);
     if (q && !`${name} ${tool ?? ''} ${description}`.toLowerCase().includes(q)) continue;
-    const domain = spec.target === 'ui' ? 'live page' : name.split('.')[0]!;
+    const domain = c.target === 'ui' ? 'live page' : name.split('.')[0]!;
     const list = byDomain.get(domain) ?? [];
     list.push({ name, tool, description });
     byDomain.set(domain, list);
@@ -72,15 +83,30 @@ const Doc = (p: { file: string }) => (
 export default function DocsBody(props: WidgetEnv) {
   const [tab, setTab] = createSignal<Tab>('overview');
   const base = () => props.system.connection.serverUrl();
+  // The server's own catalog: a newer minor version may carry commands this build does not know.
+  const [catalog, setCatalog] = createSignal<{ commands: CatalogCommand[]; version: string; server: boolean }>({ commands: BUNDLED_CATALOG, version: CONTRACT_VERSION, server: false });
+  createEffect(
+    () => base(),
+    () => {
+      let live = true;
+      void request<{ contract_version: string; commands: CatalogCommand[] }>(props.system.target, 'GET', '/api/v2/commands').then(
+        (r) => live && Array.isArray(r.commands) && setCatalog({ commands: r.commands, version: r.contract_version, server: true }),
+        () => undefined,
+      );
+      return () => {
+        live = false;
+      };
+    },
+  );
   return (
     <div class="flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-docs="" data-pm-differs="docs">
       <Segmented label="API & Agents" value={tab()} options={TABS} onChange={setTab} />
       <div class="min-h-0 flex-1 overflow-auto pr-1">
         <Show when={tab() === 'overview'}>
-          <Overview base={base()} signedIn={!!props.system.target.token()} />
+          <Overview base={base()} signedIn={!!props.system.target.token()} count={catalog().commands.length} />
         </Show>
         <Show when={tab() === 'mcp'}>
-          <Mcp base={base()} />
+          <Mcp base={base()} catalog={catalog()} />
         </Show>
         <Show when={tab() === 'cli'}>
           <Cli base={base()} />
@@ -96,11 +122,11 @@ export default function DocsBody(props: WidgetEnv) {
   );
 }
 
-function Overview(props: { base: string; signedIn: boolean }) {
+function Overview(props: { base: string; signedIn: boolean; count: number }) {
   return (
     <div>
       <P>
-        Everything this terminal does by hand can be done from code. One catalog of {COMMAND_NAMES.length} commands runs on the server and is reachable three ways: REST for any language, the <C>profitmaker</C> CLI for people and scripts, and MCP tools for agents. A change made
+        Everything this terminal does by hand can be done from code. One catalog of {props.count} commands runs on the server and is reachable three ways: REST for any language, the <C>profitmaker</C> CLI for people and scripts, and MCP tools for agents. A change made
         through any of them shows in every open page at once.
       </P>
       <H>This terminal's server</H>
@@ -119,9 +145,9 @@ function Overview(props: { base: string; signedIn: boolean }) {
   );
 }
 
-function Mcp(props: { base: string }) {
+function Mcp(props: { base: string; catalog: { commands: CatalogCommand[]; version: string; server: boolean } }) {
   const [filter, setFilter] = createSignal('');
-  const reference = createMemo(() => commandReference(filter()));
+  const reference = createMemo(() => commandReference(filter(), props.catalog.commands));
   const config = () => `{
   "mcpServers": {
     "profitmaker": {
@@ -154,6 +180,9 @@ function Mcp(props: { base: string }) {
       <H>Worked scenario</H>
       <CodeBlock>{scenario}</CodeBlock>
       <H>Commands</H>
+      <p class="mb-2 text-terminal-muted" data-pm-docs-source="">
+        {props.catalog.server ? `${props.catalog.commands.length} commands of this server, contract ${props.catalog.version}.` : `The server's catalog could not be read: the ${props.catalog.commands.length} commands this page was built with, contract ${props.catalog.version}.`}
+      </p>
       <input aria-label="Filter commands" class="mb-2 h-7 w-full rounded border border-terminal-border bg-terminal-widget px-2" placeholder="Filter commands..." value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
       <For each={reference()} fallback={<p class="text-terminal-muted">No command matches.</p>}>
         {(d) => (
@@ -182,7 +211,8 @@ profitmaker dashboards create --help     # flags of one command
 DASH=$(profitmaker dashboards create --title "Scalping BTC" | jq -r .id)
 GROUP=$(profitmaker groups create --name Scalp --trading-pair BTC/USDT \\
           --exchange bybit --market spot | jq -r .id)
-profitmaker widgets add --dashboard-id "$DASH" --type chart --group-id "$GROUP"
+profitmaker widgets add --dashboard-id "$DASH" --type chart --group-id "$GROUP" \\
+  --position '{"x":20,"y":80,"width":700,"height":420}'
 profitmaker market ticker --exchange bybit --symbol BTC/USDT
 profitmaker dashboards set-active --dashboard-id "$DASH"   # needs the open page`;
   return (

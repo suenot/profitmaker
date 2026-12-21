@@ -18,6 +18,7 @@ SolidJS client 0.22.0. Every built-in widget now runs in the SolidJS client.
 - API & Agents in the SolidJS client: drive the terminal through REST, the CLI or MCP.
   - The REST route is the v2 command route.
   - The snippets use this page's server.
+  - The command reference comes from the server's own catalog. If the server cannot be read, it uses the catalog this page was built with and says so.
   - The command reference can be filtered, and it marks trade commands as terminal only.
 
 ### Fixed

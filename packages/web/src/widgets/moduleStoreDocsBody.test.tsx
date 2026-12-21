@@ -1,24 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
-import DocsBody, { commandReference } from './docs/Docs';
+import DocsBody, { BUNDLED_CATALOG, commandReference } from './docs/Docs';
 import ModuleStoreBody from './modules/ModuleStore';
 import { envFor, fakeData, tick } from './testing';
 
-const MOD = { id: 'arb', npmName: 'profitmaker-module-arb', version: '1.0.0', enabled: true, manifest: { title: 'Arbitrage', description: 'Spreads between exchanges' } };
+const MOD = { id: 'arb', npmName: 'profitmaker-module-arb', version: '1.0.0', enabled: true, manifest: { displayName: 'Arbitrage', description: 'Spreads between exchanges' } };
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
 let calls: { method: string; url: string; headers: Record<string, string>; body: unknown }[] = [];
-function stubFetch(canManage: boolean) {
+function stubFetch(canManage: boolean, installAnswer: unknown = { module: { ...MOD, enabled: true } }) {
   calls = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const headers = (init.headers ?? {}) as Record<string, string>;
     calls.push({ method: init.method ?? 'GET', url, headers, body: init.body ? JSON.parse(String(init.body)) : undefined });
     const u = new URL(url);
     if (u.pathname === '/api/modules') return json({ modules: [MOD], viewer: { canManage } });
+    if (u.pathname === '/api/v2/commands') return json({ contract_version: '1.7.0', commands: [...BUNDLED_CATALOG, { name: 'alerts.create', description: 'Create a price alert.', access: 'write', target: 'server' }] });
+    if (u.pathname === '/api/modules/install') return json(installAnswer);
     if (u.pathname === '/api/modules/search') return json({ results: [{ name: 'profitmaker-module-arb', version: '1.1.0' }, { name: 'profitmaker-module-grid', version: '0.2.0', description: 'Grid bot' }] });
     return json({ ok: true });
   });
@@ -67,6 +69,7 @@ describe('Module Store', () => {
     flush();
     expect(document.querySelector('[data-pm-module="arb"]')!.textContent).toContain('profitmaker-module-arb@1.0.0');
     expect(screen.queryByText('Uninstall')).toBeNull();
+    expect(document.querySelector('[data-pm-module-state]')!.textContent).toBe('enabled');
     fireEvent.click(screen.getByRole('switch', { name: 'Show Arbitrage in my terminal' }));
     expect(s.set).toHaveBeenLastCalledWith('modules.disabled', ['arb']);
   });
@@ -109,6 +112,27 @@ describe('Module Store', () => {
     expect(new URL(post.url).pathname).toBe('/api/modules/install');
     expect(post.body).toEqual({ name: 'profitmaker-module-grid', version: '0.2.0' });
   });
+
+  it('says so when an installed module did not start, and every server-wide change asks first', async () => {
+    stubFetch(true, { module: { ...MOD, error: 'boom at start' } });
+    mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: 'Installed' }));
+    flush();
+    fireEvent.click(screen.getByText('Disable for everyone'));
+    flush();
+    expect(screen.getByText('Stop Arbitrage for every user of this server?')).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    fireEvent.click(screen.getByRole('radio', { name: 'Browse' }));
+    flush();
+    fireEvent.click(screen.getByText('Search'));
+    await settle();
+    fireEvent.click(screen.getByText('Install'));
+    flush();
+    fireEvent.click(screen.getAllByText('Install').at(-1)!);
+    await settle();
+    expect(screen.getByText('Install profitmaker-module-grid: the module did not start: boom at start')).toBeTruthy();
+  });
 });
 
 describe('API & Agents', () => {
@@ -124,6 +148,10 @@ describe('API & Agents', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Agents · MCP' }));
     flush();
     expect(document.body.textContent).toContain('"PROFITMAKER_URL": "http://localhost:3001"');
+    expect(document.querySelector('[data-pm-docs-source]')!.textContent).toContain('commands of this server, contract 1.7.0');
+    fireEvent.input(screen.getByLabelText('Filter commands'), { target: { value: 'price alert' } });
+    flush();
+    expect(document.body.textContent).toContain('alerts_create');
     fireEvent.input(screen.getByLabelText('Filter commands'), { target: { value: 'cancelAll' } });
     flush();
     expect(document.querySelectorAll('[data-pm-docs-domain]')).toHaveLength(1);

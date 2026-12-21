@@ -17,7 +17,7 @@ export interface InstalledModule {
   dev?: boolean;
   pendingRestart?: boolean;
   error?: string;
-  manifest: { name?: string; title?: string; description?: string; widgets?: { type: string; title?: string }[] };
+  manifest: { displayName?: string; description?: string };
 }
 interface ModulesAnswer {
   modules: InstalledModule[];
@@ -38,7 +38,12 @@ const TABS = [
 type Tab = (typeof TABS)[number]['id'];
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const titleOf = (m: InstalledModule) => m.manifest.title || m.manifest.name || m.id;
+const titleOf = (m: InstalledModule) => m.manifest.displayName || m.id;
+/** A lifecycle answer: uninstall says pendingRestart itself; install, enable and upgrade return the module, which carries a start error or a pending restart. */
+interface LifecycleAnswer {
+  pendingRestart?: boolean;
+  module?: { pendingRestart?: boolean; error?: string };
+}
 
 /**
  * Module Store: the built-in widgets a user switches on and off for
@@ -59,11 +64,20 @@ export default function ModuleStoreBody(props: WidgetEnv) {
   const [token, setToken] = createSignal(getAdminToken());
   const [tokenOpen, setTokenOpen] = createSignal(false);
 
+  /** Bumped per read: an older read that answers late is dropped. */
+  let readGen = 0;
   createEffect(
     () => reload(),
     () => {
-      setListError(null);
-      void request<ModulesAnswer>(s.target, 'GET', '/api/modules').then(setList, (err: unknown) => setListError(message(err)));
+      const mine = ++readGen;
+      void request<ModulesAnswer>(s.target, 'GET', '/api/modules').then(
+        (r) => {
+          if (mine !== readGen) return;
+          setListError(null);
+          setList(r);
+        },
+        (err: unknown) => mine === readGen && setListError(message(err)),
+      );
     },
   );
   const canManage = () => list()?.viewer?.canManage === true || token() !== '';
@@ -73,8 +87,10 @@ export default function ModuleStoreBody(props: WidgetEnv) {
     setBusy(label);
     setNote(null);
     try {
-      const r = await request<{ pendingRestart?: boolean }>(s.target, method, path, body, { secretHeaders: adminHeaders(), timeoutMs: 120_000 });
-      setNote({ ok: true, text: `${label}: done${r?.pendingRestart ? '; the server applies it fully after a restart' : ''}` });
+      const r = await request<LifecycleAnswer | null>(s.target, method, path, body, { secretHeaders: adminHeaders(), timeoutMs: 120_000 });
+      // The server keeps a module that failed to start installed, and says why in module.error.
+      if (r?.module?.error) setNote({ ok: false, text: `${label}: the module did not start: ${r.module.error}` });
+      else setNote({ ok: true, text: `${label}: done${r?.pendingRestart || r?.module?.pendingRestart ? '; the server applies it fully after a restart' : ''}` });
     } catch (err) {
       setNote({ ok: false, text: `${label}: ${message(err)}` });
     } finally {
@@ -148,6 +164,9 @@ export default function ModuleStoreBody(props: WidgetEnv) {
                         <Show when={m.dev}>
                           <span class="rounded bg-terminal-accent/40 px-1">dev</span>
                         </Show>
+                        <span class={m.enabled ? 'text-terminal-positive' : 'text-terminal-muted'} data-pm-module-state="">
+                          {m.enabled ? 'enabled' : 'disabled'}
+                        </span>
                         <Show when={m.pendingRestart}>
                           <span class="text-amber-500">restart pending</span>
                         </Show>
@@ -165,23 +184,20 @@ export default function ModuleStoreBody(props: WidgetEnv) {
                       </Show>
                       <Show when={canManage()}>
                         <div class="mt-2 flex gap-2">
-                          <button
-                            type="button"
-                            class="rounded border border-terminal-border px-2 py-0.5 hover:bg-terminal-accent/40 disabled:opacity-50"
+                          <ConfirmButton
+                            label={m.enabled ? 'Disable for everyone' : 'Enable for everyone'}
+                            question={m.enabled ? `Stop ${titleOf(m)} for every user of this server?` : `Start ${titleOf(m)} for every user of this server? Its code runs on the server.`}
+                            danger={m.enabled}
                             disabled={busy() !== null}
-                            onClick={() => void lifecycle(`${m.enabled ? 'Disable' : 'Enable'} ${titleOf(m)}`, 'POST', `/api/modules/${encodeURIComponent(m.id)}/${m.enabled ? 'disable' : 'enable'}`)}
-                          >
-                            {m.enabled ? 'Disable for everyone' : 'Enable for everyone'}
-                          </button>
-                          <button
-                            type="button"
-                            class="rounded border border-terminal-border px-2 py-0.5 hover:bg-terminal-accent/40 disabled:opacity-50"
+                            onConfirm={() => void lifecycle(`${m.enabled ? 'Disable' : 'Enable'} ${titleOf(m)}`, 'POST', `/api/modules/${encodeURIComponent(m.id)}/${m.enabled ? 'disable' : 'enable'}`)}
+                          />
+                          <ConfirmButton
+                            label="Upgrade"
+                            question={`Upgrade ${titleOf(m)} to its latest version on npm?`}
                             disabled={busy() !== null}
-                            onClick={() => void lifecycle(`Upgrade ${titleOf(m)}`, 'POST', `/api/modules/${encodeURIComponent(m.id)}/upgrade`)}
-                          >
-                            Upgrade
-                          </button>
-                          <ConfirmButton label="Uninstall" question={`Remove ${titleOf(m)} from the server?`} disabled={busy() !== null} onConfirm={() => void lifecycle(`Uninstall ${titleOf(m)}`, 'DELETE', `/api/modules/${encodeURIComponent(m.id)}`)} />
+                            onConfirm={() => void lifecycle(`Upgrade ${titleOf(m)}`, 'POST', `/api/modules/${encodeURIComponent(m.id)}/upgrade`)}
+                          />
+                          <ConfirmButton label="Uninstall" question={`Remove ${titleOf(m)} from the server?`} danger disabled={busy() !== null} onConfirm={() => void lifecycle(`Uninstall ${titleOf(m)}`, 'DELETE', `/api/modules/${encodeURIComponent(m.id)}`)} />
                         </div>
                       </Show>
                     </div>
@@ -306,7 +322,7 @@ function Browse(props: { target: WidgetEnv['system']['target']; installed: Reado
   );
 }
 
-function ConfirmButton(props: { label: string; question: string; disabled: boolean; onConfirm: () => void }) {
+function ConfirmButton(props: { label: string; question: string; disabled: boolean; danger?: boolean; onConfirm: () => void }) {
   const [asking, setAsking] = createSignal(false);
   return (
     <Show
@@ -324,8 +340,10 @@ function ConfirmButton(props: { label: string; question: string; disabled: boole
         </button>
         <button
           type="button"
-          class="rounded bg-terminal-negative/20 px-2 py-0.5 text-terminal-negative"
+          class={['rounded px-2 py-0.5 disabled:opacity-50', props.danger ? 'bg-terminal-negative/20 text-terminal-negative' : 'bg-brand text-brand-ink']}
+          disabled={props.disabled}
           onClick={() => {
+            if (props.disabled) return;
             setAsking(false);
             props.onConfirm();
           }}
