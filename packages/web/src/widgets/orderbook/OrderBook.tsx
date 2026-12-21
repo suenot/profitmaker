@@ -75,8 +75,11 @@ export default function OrderBook(props: WidgetEnv) {
 
   // The levels per side fill the body; before it is measured, the configured depth.
   const [bodyHeight, setBodyHeight] = createSignal(0);
+  // One observer, on the body drawn now: the Book/Depth switch removes and redraws it.
   let observer: ResizeObserver | undefined;
   const measure = (el: HTMLDivElement) => {
+    observer?.disconnect();
+    observer = undefined;
     if (typeof ResizeObserver === 'undefined') return;
     observer = new ResizeObserver(([e]) => setBodyHeight(e?.contentRect.height ?? 0));
     observer.observe(el);
@@ -92,9 +95,17 @@ export default function OrderBook(props: WidgetEnv) {
     const b = book();
     return b ? topOf(b.bids, b.asks) : null;
   });
+  const exactTick = () => usableStep(rules()?.price_step) !== undefined;
+  /** Decimals of the raw tick: the exchange's exactly, an inferred one no fewer than the configured minimum. */
+  const tickDecimals = () => {
+    const t = tick();
+    if (!t) return cfg().priceDecimals;
+    return exactTick() ? stepDecimals(t) : Math.max(stepDecimals(t), cfg().priceDecimals);
+  };
   const priceDecimals = createMemo(() => {
-    const s = step() ?? tick();
-    if (s) return Math.max(stepDecimals(s), 0);
+    const s = step();
+    if (s) return stepDecimals(s);
+    if (tick()) return tickDecimals();
     const r = rows();
     if (!r) return cfg().priceDecimals;
     return adaptivePriceDecimals([...r.asks.map((x) => x.price), ...r.bids.map((x) => x.price)], cfg().priceDecimals);
@@ -104,10 +115,7 @@ export default function OrderBook(props: WidgetEnv) {
     return lot ? stepDecimals(lot) : cfg().amountDecimals;
   };
   // The depth chart draws the raw book: its decimals follow the tick, not the grouping step.
-  const depthDecimals = () => {
-    const t = tick();
-    return t ? stepDecimals(t) : cfg().priceDecimals;
-  };
+  const depthDecimals = () => tickDecimals();
   const price = (p: number) => formatGrouped(p, priceDecimals());
   const amount = (a: number) => formatGrouped(a, amountDecimals());
 
@@ -117,7 +125,8 @@ export default function OrderBook(props: WidgetEnv) {
   };
   const pick = (p: number, side: 'bid' | 'ask') => {
     const g = pickGroup();
-    if (g) props.picks.pick(g, { price: p, side });
+    const k = instKey();
+    if (g && k) props.picks.pick(g, { price: p, side, instrument: k });
   };
 
   const rowH = () => look().rowHeight;
@@ -181,10 +190,10 @@ export default function OrderBook(props: WidgetEnv) {
                     {(t) => (
                       <>
                         <span class="font-semibold text-terminal-text" title="Mid price">
-                          {formatGrouped(t().mid, priceDecimals(), Math.min(12, Math.max(priceDecimals(), decimalsOf(t().mid, priceDecimals() + 1))))}
+                          {formatGrouped(t().mid, tickDecimals(), Math.min(12, Math.max(tickDecimals(), decimalsOf(t().mid, tickDecimals() + 1))))}
                         </span>
                         <span class="text-terminal-muted" title="Spread between the best ask and the best bid">
-                          spread {formatGrouped(t().spread, tick() ? stepDecimals(tick()!) : priceDecimals())} · {t().spreadBps.toFixed(t().spreadBps < 10 ? 2 : 1)} bps
+                          spread {formatGrouped(t().spread, tickDecimals())} · {t().spreadBps.toFixed(t().spreadBps < 10 ? 2 : 1)} bps
                         </span>
                       </>
                     )}
@@ -255,8 +264,14 @@ function BookSide(props: {
         {(row) => (
           <div
             role={props.onPick ? 'button' : undefined}
+            tabindex={props.onPick ? 0 : undefined}
             title={props.onPick ? 'Use this price in Place Order' : undefined}
             onClick={() => props.onPick?.(row().price, props.side)}
+            onKeyDown={(e) => {
+              if (!props.onPick || (e.key !== 'Enter' && e.key !== ' ')) return;
+              e.preventDefault();
+              props.onPick(row().price, props.side);
+            }}
             style={{
               height: `${rowH()}px`,
               'font-size': 'var(--pm-row-font)',

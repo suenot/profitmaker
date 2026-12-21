@@ -46,7 +46,17 @@ describe('OrderBook body', () => {
     const ask = document.querySelector('[data-pm-book-side=ask] [data-pm-book-row]')!;
     expect(ask.textContent).toBe('88,390.800.007200.00720');
     fireEvent.click(ask);
-    expect(got).toEqual([{ price: 88390.8, side: 'ask' }]);
+    expect(got).toEqual([{ price: 88390.8, side: 'ask', instrument: '["binance","spot","BTC/USDT"]' }]);
+    (ask as HTMLElement).focus();
+    fireEvent.keyDown(ask, { key: 'Enter' });
+    expect(got).toHaveLength(2);
+    // Grouped by 1000 ticks (10.00), the mid keeps the raw tick's precision.
+    const select2 = screen.getByLabelText('Price grouping') as HTMLSelectElement;
+    select2.value = '1000';
+    fireEvent.change(select2);
+    flush();
+    await tick();
+    expect(document.querySelector('[data-pm-book-mid]')!.textContent).toContain('88,385.10spread 11.40');
   });
 
   it('groups by the instrument tick from the header select and saves it in the config', async () => {

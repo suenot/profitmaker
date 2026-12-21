@@ -218,6 +218,8 @@ export default function OrderForm(props: WidgetEnv) {
     (gid) => {
       if (!gid) return;
       return props.picks.on(gid, (p) => {
+        // Only a price of the instrument this form trades: no form, or another pair, ignores it.
+        if (!instKey() || p.instrument !== instKey()) return;
         const r = rules();
         let at = p.price;
         try {

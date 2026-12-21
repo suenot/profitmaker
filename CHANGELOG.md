@@ -19,7 +19,7 @@ SolidJS client 0.23.0. The Order Book is redone (#273).
 
 ### Added
 - A bar under the Order Book compares the bid and ask size shown.
-- In a coloured group, clicking a level of the Order Book puts that price, rounded to the tick, into the group's Place Order as a limit order.
+- In a coloured group, clicking a level of the Order Book puts that price, rounded to the tick, into the group's Place Order as a limit order. The keyboard works too (Tab, then Enter). A price of another pair is ignored.
 
 ## [3.45.0] - 2026-12-21
 

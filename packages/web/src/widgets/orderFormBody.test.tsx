@@ -59,10 +59,14 @@ describe('Place Order body', () => {
     setup({ picks, config: { defaultOrderType: 'market' } });
     for (let i = 0; i < 3; i++) await tick();
     flush();
-    picks.pick('g-red', { price: 88390.804, side: 'ask' });
+    const btc = '["binance","spot","BTC/USDT"]';
+    picks.pick('g-red', { price: 88390.804, side: 'ask', instrument: btc });
     flush();
     expect(field('price').value).toBe('88390.8');
-    picks.pick('other-group', { price: 1, side: 'bid' });
+    picks.pick('g-red', { price: 2000, side: 'ask', instrument: '["binance","spot","ETH/USDT"]' });
+    flush();
+    expect(field('price').value).toBe('88390.8');
+    picks.pick('other-group', { price: 1, side: 'bid', instrument: btc });
     flush();
     expect(field('price').value).toBe('88390.8');
   });

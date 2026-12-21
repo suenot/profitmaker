@@ -5,6 +5,8 @@
  */
 export interface PricePick {
   price: number;
+  /** The instrument the price belongs to: [exchange, market, symbol] as JSON. A widget on another instrument ignores it. */
+  instrument: string;
   /** The side of the book the price was picked on. */
   side: 'bid' | 'ask';
 }
@@ -16,7 +18,8 @@ export function createPicks() {
   return {
     /** Sends a price to the widgets of the group. */
     pick(groupId: string, p: PricePick): void {
-      for (const fn of [...(listeners.get(groupId) ?? [])]) fn(p);
+      // A copy: a listener may unsubscribe while the pick goes round.
+      for (const fn of Array.from(listeners.get(groupId) ?? [])) fn(p);
     },
     /** Listens to the group's picks; returns the unsubscribe. */
     on(groupId: string, fn: (p: PricePick) => void): () => void {
