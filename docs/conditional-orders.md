@@ -18,7 +18,7 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
 - **Firing once:** when the price crosses, the order moves from `active` to `triggered` in one database statement. It therefore fires once, even with two server processes or two quick ticks. The server then places it with the owner's keys, fetched from the account service server-to-server with trade access, and marks it `placed` (with the exchange order id) or `failed` (with the exchange's reason). The client order id is `pm` plus the order id, so the order can be traced on the exchange.
 - **OCO:** an order that is placed cancels the active orders of its `oco_group`, such as a take profit and a stop loss on one position. A failed take profit leaves the stop loss on guard.
 - **Restarts:** active orders live in the `conditional_orders` table and are watched again at start. A trailing stop's best price is saved at most every 5 seconds.
-- **Groups created leg by leg:** a leg whose group already fired is canceled at once (CONFLICT), so a stop loss created just after its take profit filled never stays armed.
+- **Groups created leg by leg:** a leg whose group already has a placed order is canceled at once (CONFLICT), so a stop loss created just after its take profit was placed never stays armed. A sibling still being placed does not cancel it: if that placement fails, the new leg keeps guarding.
 - **Owner:** an order keeps the SSO identity that created it. That identity's keys place it, so the account must still allow trading when it fires.
 - **Pages:** every change arrives as `state:changed` with the domain `conditional_order` and a `ConditionalOrder`.
 - **Limit:** at most 50 active orders per user.
