@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAppearance, DEFAULT_APPEARANCE, normalizeAppearance } from './appearance';
+import { inkOn, applyAppearance, DEFAULT_APPEARANCE, normalizeAppearance } from './appearance';
 
 const themes = [{ id: 'graphite' }, { id: 'onyx' }, { id: 'gold' }, { id: 'dusk' }, { id: 'ladder' }];
 
@@ -21,5 +21,14 @@ describe('appearance', () => {
     applyAppearance(DEFAULT_APPEARANCE, true, el);
     expect(el.dataset.accent).toBeUndefined();
     expect(el.dataset).toMatchObject({ theme: 'graphite', mode: 'dark' });
+  });
+});
+
+describe('inkOn', () => {
+  it('picks the text that reads better on a solid button', () => {
+    expect(inkOn('#f2780d')).toBe('#0b0b0b'); // colorblind orange
+    expect(inkOn('#2b8ff0')).toBe('#0b0b0b'); // colorblind blue, dark mode
+    expect(inkOn('#1168d0')).toBe('#ffffff'); // colorblind blue, light mode
+    expect(inkOn('#d52a3b')).toBe('#ffffff');
   });
 });

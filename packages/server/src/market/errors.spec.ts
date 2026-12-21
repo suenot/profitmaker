@@ -55,6 +55,8 @@ describe('exchangeReason', () => {
     expect(toContractError(bybit).body.message).toBe('The request is invalid: Insufficient balance.');
     const binance = new (ccxt as any).InvalidOrder('binance {"code":-1013,"msg":"Filter failure: LOT_SIZE"}');
     expect(toContractError(binance).body.message).toBe('The exchange rejected the order: Filter failure: LOT_SIZE.');
+    const okx = new (ccxt as any).BadRequest('okx {"code":"1","msg":"All operations failed","data":[{"sCode":"51000","sMsg":"Parameter posSide error"}]}');
+    expect(exchangeReason(okx)).toBe('Parameter posSide error');
     const leaky = new (ccxt as any).BadRequest('x {"msg":"bad signature AbCdEf0123456789AbCdEf0123456789 for key"}');
     expect(exchangeReason(leaky)).toBe('bad signature … for key');
   });

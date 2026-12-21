@@ -1,4 +1,5 @@
 import type { CatalogTheme } from './catalog';
+import { readColors } from '../widgets/chart/palette';
 
 /**
  * Appearance: the theme (from the catalog) and the viewer's own choices on top
@@ -157,7 +158,8 @@ export function inkOn(hex: string): string {
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   };
   const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-  return l > 0.4 ? '#0b0b0b' : '#ffffff';
+  // Whichever reads better (WCAG contrast): white wins below a luminance of about 0.18.
+  return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? '#0b0b0b' : '#ffffff';
 }
 
 /** Sets the data attributes of an appearance on an element (<html> by default). */
@@ -179,6 +181,12 @@ export function applyAppearance(a: Appearance, prefersDark = systemPrefersDark()
   set('font', a.font === 'default' ? null : a.font);
   set('scale', a.scale === 'default' ? null : a.scale);
   set('grain', a.grain ? 'on' : null);
+  // Text on solid price-colored buttons (Buy, Sell): black or white, whichever reads better on the up and down colors in force.
+  const price = readColors(root, { up: 'var(--price-up)', down: 'var(--price-down)' });
+  for (const [name, hex] of [['--price-up-ink', price.up], ['--price-down-ink', price.down]] as const) {
+    if (/^#[0-9a-f]{6}/i.test(hex)) root.style.setProperty(name, inkOn(hex.slice(0, 7)));
+    else root.style.removeProperty(name);
+  }
   if (a.accent === 'custom') {
     root.style.setProperty('--custom-accent', a.customAccent);
     root.style.setProperty('--custom-accent-ink', inkOn(a.customAccent));

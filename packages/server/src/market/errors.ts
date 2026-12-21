@@ -86,6 +86,11 @@ const SECRETISH = /[A-Za-z0-9+/=_-]{24,}/g;
 function reasonOf(body: unknown): string | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, unknown>;
+  // OKX puts the per-order reason in data[0].sMsg and a summary ("All operations failed") in msg.
+  if (Array.isArray(b.data)) {
+    const item = b.data[0] as Record<string, unknown> | undefined;
+    if (item && typeof item.sMsg === 'string' && item.sMsg) return item.sMsg;
+  }
   for (const key of ['retMsg', 'msg', 'message', 'error_description', 'sMsg']) if (typeof b[key] === 'string' && b[key]) return b[key] as string;
   if (b.error && typeof b.error === 'object') return reasonOf(b.error);
   if (Array.isArray(b.data)) return reasonOf(b.data[0]);

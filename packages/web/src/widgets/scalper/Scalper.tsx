@@ -555,7 +555,7 @@ export default function Scalper(props: WidgetEnv) {
                 <button
                   type="button"
                   tabindex={-1}
-                  class={['rounded bg-[var(--price-up)] px-2 py-0.5 text-white hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                  class={['rounded bg-[var(--price-up)] px-2 py-0.5 text-[var(--price-up-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
                   aria-disabled={blocked() ? 'true' : undefined}
                   title={tradeTitle('Buy at market', keys().buyMarket)}
                   onClick={() => void place('buy', 'market')}
@@ -565,7 +565,7 @@ export default function Scalper(props: WidgetEnv) {
                 <button
                   type="button"
                   tabindex={-1}
-                  class={['rounded bg-[var(--price-down)] px-2 py-0.5 text-white hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                  class={['rounded bg-[var(--price-down)] px-2 py-0.5 text-[var(--price-down-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
                   aria-disabled={blocked() ? 'true' : undefined}
                   title={tradeTitle('Sell at market', keys().sellMarket)}
                   onClick={() => void place('sell', 'market')}
