@@ -100,6 +100,15 @@ describe('runCommand', () => {
     expect((out.value as { pre_collapse_position: unknown }).pre_collapse_position).toBeNull();
   });
 
+  it('widgets.duplicate copies a collapsed widget with the frame it had before, not its strip slot', async () => {
+    const collapsed = { ...widgetRow, isMinimized: true, userTitle: 'Mine', position: { x: 0, y: 860, width: 200, height: 40, zIndex: 3 }, preCollapsePosition: { x: 10, y: 20, width: 300, height: 200, zIndex: 3 } };
+    routes['GET /api/dashboards'] = () => ({ status: 200, body: { data: [dashRow] } });
+    routes['GET /api/dashboards/d1'] = () => ({ status: 200, body: { data: { ...dashRow, widgets: [collapsed] } } });
+    routes['POST /api/widgets'] = (body) => ({ status: 201, body: { data: { ...widgetRow, id: 'w2', ...(body as object) } } });
+    await runCommand('widgets.duplicate', { widget_id: 'w1' }, req());
+    expect(seen.at(-1)!.body).toMatchObject({ dashboardId: 'd1', type: 'chart', userTitle: 'Mine', position: { x: 34, y: 44, width: 300, height: 200 }, isVisible: true });
+  });
+
   it('widgets.setFrames writes every frame in one batch', async () => {
     routes['PUT /api/widgets/batch'] = (body) => ({
       status: 200,

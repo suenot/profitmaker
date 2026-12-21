@@ -21,6 +21,7 @@ function fakeBus(query: (name: string, input: unknown) => Promise<unknown>) {
     bus: {
       proposals: list,
       dismissProposal: (id: string) => setList((l) => l.filter((x) => x.proposal_id !== id)),
+      holdProposal: () => undefined,
       accounts: () => [{ id: 'a1', label: 'Paper Binance' }],
       query,
     } as never,
@@ -54,6 +55,17 @@ describe('order proposals', () => {
     await Promise.resolve();
     flush();
     expect(document.body.textContent).toContain('insufficient balance');
+    // Settled as failed: only Close is left.
+    expect(screen.queryByText('Confirm and place')).toBeNull();
+    fireEvent.click(screen.getByText('Close'));
+    await new Promise((r) => setTimeout(r, 5));
+    flush();
+    expect(list()).toEqual([]);
+  });
+
+  it('rejects', async () => {
+    const { bus, list } = fakeBus(vi.fn(async () => ({ status: 'rejected' })));
+    render(() => <OrderProposals bus={bus} />);
     fireEvent.click(screen.getByText('Reject'));
     await new Promise((r) => setTimeout(r, 5));
     flush();

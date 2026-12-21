@@ -643,7 +643,7 @@ export const COMMANDS = {
     input: orderFields
       .extend({
         note: z.string().max(500).optional().describe('Why this order: shown to the owner with it.'),
-        wait_s: z.number().int().min(0).max(300).default(60).describe('Seconds to wait for the owner (0: return at once).'),
+        wait_s: z.number().int().min(0).max(120).default(60).describe('Seconds to wait for the owner (0: return at once).'),
       })
       .refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] }),
     output: orderProposalSchema,

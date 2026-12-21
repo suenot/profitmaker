@@ -6695,7 +6695,7 @@
             "description": "Seconds to wait for the owner (0: return at once).",
             "type": "integer",
             "minimum": 0,
-            "maximum": 300
+            "maximum": 120
           }
         },
         "required": [

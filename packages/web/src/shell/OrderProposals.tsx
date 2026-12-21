@@ -36,20 +36,30 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
   const account = () => props.bus.accounts().find((a) => a.id === o().account_id);
   const close = (after = 0) => setTimeout(() => props.bus.dismissProposal(props.p.proposal_id), after);
 
+  // Settled with a failure (the exchange refused it): the card can only be closed.
+  const [failed, setFailed] = createSignal(false);
+
   async function answer(confirm: boolean) {
     setBusy(true);
     setError(null);
+    props.bus.holdProposal(props.p.proposal_id, true);
     try {
       const r = confirm
         ? await props.bus.query('orders.confirmProposal', { proposal_id: props.p.proposal_id })
         : await props.bus.query('orders.rejectProposal', { proposal_id: props.p.proposal_id });
-      if (r.status === 'failed') setError(r.message ?? 'the exchange refused the order');
-      else {
+      if (r.status === 'failed') {
+        setError(r.message ?? 'the exchange refused the order');
+        setFailed(true);
+      } else if (r.status === 'pending') {
+        props.bus.holdProposal(props.p.proposal_id, false);
+      } else {
         setDone(r.status === 'placed' ? `Placed${r.order ? `: order ${r.order.id}` : ''}.` : 'Rejected.');
         close(r.status === 'placed' ? 2500 : 0);
       }
     } catch (err) {
       setError(message(err));
+      // Nothing settled here (no trade access, a lost connection): another page may still answer it.
+      props.bus.holdProposal(props.p.proposal_id, false);
     } finally {
       setBusy(false);
     }
@@ -81,6 +91,13 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
       </div>
       <Show when={props.p.note}>{(n) => <p class="mb-2 rounded bg-terminal-accent/40 p-2 leading-snug">{n()}</p>}</Show>
       <Show when={error()}>{(e) => <p class="mb-2 text-red-500">{e()}</p>}</Show>
+      <Show when={!failed()} fallback={
+        <div class="flex justify-end">
+          <button type="button" class="rounded-ui border border-terminal-border px-3 py-1.5 hover:bg-terminal-accent/40" onClick={() => close()}>
+            Close
+          </button>
+        </div>
+      }>
       <Show
         when={!done()}
         fallback={<p class="text-terminal-positive">{done()}</p>}
@@ -93,6 +110,7 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
             {busy() ? 'Placing…' : 'Confirm and place'}
           </button>
         </div>
+      </Show>
       </Show>
     </div>
   );

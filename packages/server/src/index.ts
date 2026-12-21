@@ -260,6 +260,8 @@ const streamSocket = createStreamSocket({
 
 // Use Bun.serve to wrap Elysia with static file fallback
 bunServer = Bun.serve({
+  // orders.propose may wait up to 120 s for the owner before it answers (Bun's default closes an idle request after 10 s).
+  idleTimeout: 255,
   port: PORT,
   hostname: LISTEN_HOST,
   websocket: streamSocket.websocket,

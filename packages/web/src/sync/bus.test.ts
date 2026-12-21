@@ -357,7 +357,7 @@ describe('command bus', () => {
     expect(await server.uiCommand('explode', {})).toMatchObject({ ok: false, error: "Unknown command 'explode'" });
     // Agent verbs (contract 1.7.0): the focus, collapse and expand, and order proposals.
     expect(await server.uiCommand('set_active_dashboard', { dashboardId: 'd1' })).toMatchObject({ ok: true });
-    expect(await server.uiCommand('get_focus', {})).toMatchObject({ ok: true, data: { widget: { id: 'w1', type: 'chart' }, group: { id: 'g1', exchange: 'binance', symbol: 'BTC/USDT' } } });
+    expect(await server.uiCommand('get_focus', {})).toMatchObject({ ok: true, data: { widget: { id: 'w1', type: 'chart' }, group: { id: 'g1', exchange: 'binance', symbol: 'BTC/USDT' }, chart: { timeframe: '5m' } } });
     expect(await server.uiCommand('collapse_widget', { widgetId: 'w1' })).toMatchObject({ ok: true });
     await tick(20);
     flush();
@@ -370,7 +370,14 @@ describe('command bus', () => {
     expect(await server.uiCommand('propose_order', proposal)).toMatchObject({ ok: true });
     flush();
     expect(bus.proposals().map((p) => p.proposal_id)).toEqual(['p1']);
-    expect(await server.uiCommand('proposal_settled', { proposal_id: 'p1', status: 'placed' })).toMatchObject({ ok: true });
+    // The card answering it keeps it until it shows its result; another tab's answer closes it.
+    bus.holdProposal('p1', true);
+    expect(await server.uiCommand('proposal_settled', { proposal_id: 'p1', status: 'failed' })).toMatchObject({ ok: true });
+    flush();
+    expect(bus.proposals().map((p) => p.status)).toEqual(['failed']);
+    bus.dismissProposal('p1');
+    expect(await server.uiCommand('propose_order', { ...proposal, proposal_id: 'p2' })).toMatchObject({ ok: true });
+    expect(await server.uiCommand('proposal_settled', { proposal_id: 'p2', status: 'placed' })).toMatchObject({ ok: true });
     flush();
     expect(bus.proposals()).toEqual([]);
   });

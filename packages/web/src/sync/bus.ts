@@ -22,6 +22,7 @@ import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../stat
 import type { Stores } from '../state/stores';
 import { collapsePatch } from '../windows/frames';
 import type { Order } from '@profitmaker/types/contract';
+import { readChartConfig } from '../widgets/chart/config';
 
 /**
  * The command bus: the page as a live mirror of the user's state on the
@@ -338,6 +339,16 @@ export function createBus(deps: BusDeps) {
   // ---- order proposals (orders.propose): shown until the owner answers or another page settles them ----
   const [proposals, setProposals] = createSignal<readonly ProposalView[]>([]);
   const dropProposal = (id: string) => setProposals((list) => list.filter((p) => p.proposal_id !== id));
+  // A card this page is answering stays until it shows its own result: the broadcast only marks it settled.
+  const holding = new Set<string>();
+  // Proposals belong to one signed-in user: another sign-in clears them.
+  let proposalsOwner: string | null = null;
+  const proposalsFor = (uid: string | null) => {
+    if (uid === proposalsOwner) return;
+    holding.clear();
+    setProposals([]);
+    proposalsOwner = uid;
+  };
 
   /** What the user looks at: the active dashboard, the widget in front, its group and a chart's timeframe. */
   function focusState() {
@@ -350,7 +361,8 @@ export function createBus(deps: BusDeps) {
       dashboard: d ? { id: d.id, title: d.title } : null,
       widget: front ? { id: front.id, type: front.type, title: front.user_title ?? front.default_title } : null,
       group: g ? { id: g.id, name: g.name, color: g.color, account: g.account, exchange: g.exchange, market: g.market, symbol: g.trading_pair } : null,
-      chart: front?.type === 'chart' ? { timeframe: (front.config as { timeframe?: unknown }).timeframe ?? null } : null,
+      // The timeframe the chart shows (its defaults and fallbacks), not the raw config.
+      chart: front?.type === 'chart' ? { timeframe: readChartConfig(front.config).timeframe } : null,
     };
   }
 
@@ -397,19 +409,24 @@ export function createBus(deps: BusDeps) {
           if (!w) return { ok: false, error: `widget ${id} is not in this page` };
           // Already as asked: nothing to do.
           if (w.is_minimized === (type === 'collapse_widget')) return { ok: true };
-          const siblings = workspace.active()?.widgets ?? [w];
+          // Slots of the widget's own dashboard, which may not be the active one.
+          const siblings = workspace.dashboard(w.dashboard_id)?.widgets ?? [w];
           api.widgets.update(id, collapsePatch(w, siblings, { width: globalThis.innerWidth ?? 1440, height: globalThis.innerHeight ?? 900 }));
           return { ok: true };
         }
         case 'propose_order': {
           const view = p as unknown as ProposalView;
           if (typeof view.proposal_id !== 'string') return { ok: false, error: 'a proposal needs an id' };
+          proposalsFor(stream.userId());
           setProposals((list) => (list.some((x) => x.proposal_id === view.proposal_id) ? list : [...list, view]));
           return { ok: true };
         }
-        case 'proposal_settled':
-          dropProposal(String(p.proposal_id ?? ''));
+        case 'proposal_settled': {
+          const id = String(p.proposal_id ?? '');
+          if (holding.has(id)) setProposals((list) => list.map((x) => (x.proposal_id === id ? { ...x, status: String(p.status ?? 'settled') } : x)));
+          else dropProposal(id);
           return { ok: true };
+        }
         default:
           return { ok: false, error: `Unknown command '${type}'` };
       }
@@ -685,7 +702,15 @@ export function createBus(deps: BusDeps) {
     accountsOwner,
     /** Orders an agent proposed, waiting for the owner's Confirm or Reject. */
     proposals,
-    dismissProposal: dropProposal,
+    dismissProposal: (id: string) => {
+      holding.delete(id);
+      dropProposal(id);
+    },
+    /** The card answering a proposal keeps it until it has shown the result. */
+    holdProposal: (id: string, on: boolean) => {
+      if (on) holding.add(id);
+      else holding.delete(id);
+    },
     /** A read command of the catalog (market lists, account data), over the stream when it is open, else HTTP. */
     query: <N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandOutput<N>> => exec(name, input),
     /**
@@ -703,6 +728,7 @@ export function createBus(deps: BusDeps) {
           lastRev = 0; // the server's counter may have restarted
         }),
         stream.on('authenticated', () => {
+          proposalsFor(stream.userId());
           void hydrate().catch(() => undefined);
         }),
         stream.on('state:changed', (m) => onStateChanged(m.event)),

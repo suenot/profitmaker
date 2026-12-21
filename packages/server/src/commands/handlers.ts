@@ -155,10 +155,12 @@ export const handlers: CommandHandlers = {
   'widgets.rename': (ctx, i) => putWidget(ctx, i.widget_id, { userTitle: i.title }),
   'widgets.duplicate': async (ctx, i) => {
     const w = await findWidget(ctx, i.widget_id);
+    // A collapsed widget sits in the strip: copy the frame it had before, not the strip slot.
+    const frame = w.is_minimized && w.pre_collapse_position ? w.pre_collapse_position : w.position;
     const body = given({
       dashboardId: w.dashboard_id,
       type: w.type,
-      position: fromPosition({ ...w.position, x: w.position.x + 24, y: w.position.y + 24 }),
+      position: fromPosition({ ...frame, x: frame.x + 24, y: frame.y + 24 }),
       defaultTitle: w.default_title,
       userTitle: w.user_title ?? undefined,
       groupId: w.group_id ?? undefined,
@@ -243,6 +245,8 @@ export const handlers: CommandHandlers = {
     // The open pages show it; the first page's acknowledgement says it is on screen.
     const shown = await dispatchUiCommand({ userId: ctx.userId, type: 'propose_order', payload: { ...view(p), order, note: p.note } });
     if (!shown.ok) {
+      // The page may have answered on a new socket (a lost acknowledgement): a Confirm already under way settles it.
+      if (p.status !== 'pending') return { value: view(wait_s > 0 ? await waitFor(p, wait_s * 1000) : p) };
       settle(p, 'failed', null, 'no terminal page showed it');
       if (shown.error?.includes('No UI client')) throw ContractError.of('NO_UI_CLIENT', 'No terminal page is connected. Open the terminal and try again.');
       throw ContractError.of('TIMEOUT', 'The terminal page did not show the proposal in time.');
