@@ -108,6 +108,16 @@ All widgets render **live data** — the demo/placeholder ("not ready") widgets 
 - **Self-host mode** -- without SSO, exchange keys are passed inline per request and held in memory for the call only (never persisted). Legacy browser-stored keys are migrated into the vault and purged; a persistent encrypted self-host store is on the roadmap.
 - **Dual server auth** -- `API_TOKEN` for server-to-server + the user's JWT/session for browser calls (every `/api/*` requires a bearer token).
 
+## Run it on your Mac
+
+One command installs the terminal for one person on this machine. The server and the page listen on 127.0.0.1 only, the data is SQLite in `~/.profitmaker`, and launchd starts it with macOS:
+
+```bash
+bash deploy/local/install.sh      # then open http://127.0.0.1:8770
+```
+
+The page takes its token from the local server by itself. `profitmaker doctor` checks the install. See [deploy/local/README.md](deploy/local/README.md).
+
 ## Quick Start
 
 ### Prerequisites
