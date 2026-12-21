@@ -113,7 +113,7 @@ export function exchangeReason(error: Error): string | null {
     }
   }
   if (!text) return null;
-  const clean = text.replace(SECRETISH, '…').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = text.replace(SECRETISH, '…').replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim();
   if (!clean || clean.toLowerCase() === 'ok') return null;
   return clean.length > 160 ? `${clean.slice(0, 159)}…` : clean;
 }

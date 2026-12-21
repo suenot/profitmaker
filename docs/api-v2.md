@@ -25,7 +25,7 @@ for the React client until the cutover.
 
 ## HTTP
 
-Every route below needs `Authorization: Bearer <token>` (API token, session or SSO JWT). A success answers the contract object itself; the provider that answered is in the `X-Profitmaker-Provider` header. A failure answers `{ "error": { "code", "message", "retryable", "provider"? } }` with the status of the code (`BAD_REQUEST` 400, `BAD_SYMBOL` 400, `NOT_FOUND` 404, `NO_PROVIDER` 503, `RATE_LIMITED` 429, `TIMEOUT` 504, `UPSTREAM_UNAVAILABLE` 502, ...). Clients branch on the code, never on the message.
+Every route below needs `Authorization: Bearer <token>` (API token, session or SSO JWT). A success answers the contract object itself; the provider that answered is in the `X-Profitmaker-Provider` header. A failure answers `{ "error": { "code", "message", "retryable", "provider"? } }` with the status of the code (`BAD_REQUEST` 400, `BAD_SYMBOL` 400, `NOT_FOUND` 404, `NO_PROVIDER` 503, `RATE_LIMITED` 429, `TIMEOUT` 504, `UPSTREAM_UNAVAILABLE` 502, ...). Clients branch on the code, never on the message. The message is a fixed text for the code. For a refused request (`BAD_REQUEST`, `INVALID_ORDER`, `INSUFFICIENT_FUNDS`), the exchange's own reason follows it, for example `The exchange rejected the order: Filter failure: LOT_SIZE.`. The reason is cut to 160 characters and stripped of long tokens such as keys, signatures and ids.
 
 Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures`), `symbol`, and `provider` to pin one provider (no failover then).
 
