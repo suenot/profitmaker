@@ -30,6 +30,7 @@ beforeAll(() => {
 
 const as = (token: string) => new Request('http://127.0.0.1:8771/api/v2/commands/x', { headers: { authorization: `Bearer ${token}` } });
 const NEW = { source: 'keychain', exchange: 'binance', label: 'Paper', api_key: 'local-paper-key-1', secret: 'local-paper-secret-1' };
+const addAccount = async () => ((await runCommand('accounts.create', NEW, as(PAGE))).value as { id: string }).id;
 
 describe('local trading through the keychain', () => {
   it('offers the keychain to the local page only', async () => {
@@ -49,7 +50,7 @@ describe('local trading through the keychain', () => {
   });
 
   it('places a paper order with the keychain keys; the API token cannot trade', async () => {
-    const id = ((await runCommand('accounts.list', {}, as(PAGE))).value as { accounts: { id: string }[] }).accounts[0]!.id;
+    const id = await addAccount();
     const order = { account_id: id, exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.01, price: 1000 } as const;
     await expect(runCommand('orders.place', order, as('api-token'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN' } });
     const placed = (await runCommand('orders.place', order, as(PAGE))).value as { status: string };
@@ -61,9 +62,10 @@ describe('local trading through the keychain', () => {
   });
 
   it('removes the account and its keys', async () => {
-    const id = ((await runCommand('accounts.list', {}, as(PAGE))).value as { accounts: { id: string }[] }).accounts[0]!.id;
+    const id = await addAccount();
     await runCommand('accounts.remove', { account_id: id }, as(PAGE));
-    expect((await runCommand('accounts.list', {}, as(PAGE))).value).toEqual({ accounts: [] });
-    expect([...items.keys()].filter((k) => k.startsWith('account:'))).toEqual([]);
+    const left = (await runCommand('accounts.list', {}, as(PAGE))).value as { accounts: { id: string }[] };
+    expect(left.accounts.map((a) => a.id)).not.toContain(id);
+    expect(items.has(`account:${id.slice('keychain:'.length)}`)).toBe(false);
   });
 });

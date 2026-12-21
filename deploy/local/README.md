@@ -15,7 +15,7 @@ bash deploy/local/install.sh
 open http://127.0.0.1:8770
 ```
 
-The page connects by itself. The server hands it its tokens at `GET /local-config`, and only to a same-origin page of this server on loopback: the API token and the page's own token (`PROFITMAKER_PAGE_TOKEN`), which alone trades. Exchange accounts are added in the page (the key button in the header): their keys go to this computer's keychain. See docs/security.md, "Key Sources and Local Mode".
+The page connects by itself: the server hands it the API token at `GET /local-config`, and only to a same-origin page of this server on loopback. That token reads and writes the terminal but does not trade. To trade, open the terminal with `profitmaker open`: it gives the page its own page token (`PROFITMAKER_PAGE_TOKEN` from `state/env`) in the URL fragment, never through an endpoint. Then add exchange accounts in the page (the key button in the header): their keys go to this computer's keychain. See docs/security.md, "Key Sources and Local Mode".
 
 To update after a release: `git pull`, then run `bash deploy/local/install.sh` again. Options:
 - `--dry-run` shows the steps without changing anything.

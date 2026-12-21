@@ -74,8 +74,8 @@ const RUNTIME_MODE = readRuntimeMode();
 // before (Docker publishes the ports). 127.0.0.1 keeps the server off the
 // network, for a reverse proxy on the same host or the browser tests.
 const LOCAL = RUNTIME_MODE === 'local';
-// The local page's own token: it alone trades (the API token is the CLI's and an agent's).
-const PAGE_TOKEN = initPageToken(process.env, LOCAL);
+// The local page's own token (state/env): it alone trades; `profitmaker open` hands it to the owner's page.
+initPageToken(process.env, LOCAL);
 // Local mode listens on loopback only (refusing anything else); other modes listen where LISTEN_HOST says.
 const LISTEN_HOST = LOCAL ? loopbackListenHost(process.env.LISTEN_HOST) : process.env.LISTEN_HOST || undefined;
 // The web client this server can serve: STATIC_DIR, else (local mode) the pinned build in PROFITMAKER_HOME/app/web, else this repo's SolidJS build.
@@ -311,7 +311,7 @@ bunServer = Bun.serve({
     if (LOCAL) {
       // Only this machine, by this server's own name: a rebinding page arrives with its own host name.
       if (!hostAllowed(req, PORT)) return new Response('host not allowed', { status: 403 });
-      if (pathname === '/local-config') return localConfigResponse(req, { port: PORT, token: configuredApiToken(), pageToken: PAGE_TOKEN });
+      if (pathname === '/local-config') return localConfigResponse(req, { port: PORT, token: configuredApiToken() });
     }
 
     if (pathname === STREAM_PATH) return streamSocket.upgrade(req, server);

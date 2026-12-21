@@ -21,7 +21,13 @@ function setup(initial: ExchangeAccount[] = []) {
     }
     throw new Error(name);
   });
-  const bus = { accounts, query, reloadAccounts: vi.fn(async () => undefined) };
+  const bus = {
+    accounts,
+    query,
+    reloadAccounts: vi.fn(async () => undefined),
+    upsertAccount: (a: ExchangeAccount) => setAccounts((l) => [...l.filter((x) => x.id !== a.id), a]),
+    dropAccount: (id: string) => setAccounts((l) => l.filter((x) => x.id !== id)),
+  };
   render(() => <ExchangeAccounts open={true} onOpenChange={() => undefined} bus={bus as never} />);
   flush();
   return { query, bus };
@@ -44,6 +50,19 @@ describe('Exchange accounts', () => {
     expect(input('Secret').value).toBe('');
     expect(bus.reloadAccounts).toHaveBeenCalled();
     expect(document.querySelector('[data-pm-exchange-account="keychain:n1"]')!.textContent).toContain('Main');
+  });
+
+  it('keeps a saved account in the list when only the refresh fails, and says so apart', async () => {
+    const { bus } = setup();
+    bus.reloadAccounts.mockRejectedValueOnce(new Error('offline'));
+    input('API key').value = 'k-1';
+    input('Secret').value = 's-1';
+    fireEvent.submit(document.querySelector('[data-pm-add-account]')!);
+    await tick();
+    await tick();
+    flush();
+    expect(document.querySelector('[data-pm-exchange-account="keychain:n1"]')).toBeTruthy();
+    expect(screen.getByText('The list could not be refreshed: offline')).toBeTruthy();
   });
 
   it('asks for both keys before sending anything', async () => {

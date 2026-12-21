@@ -179,20 +179,28 @@ The API v2 paths resolve keys through a key-source registry
   keychain read (`keys.resolve`: account id, source, access, no key material).
   Read-only accounts never trade.
 
-**Who trades in local mode.** `GET /local-config` hands the page two tokens:
-the API token (the CLI and an agent use it too) and a page token of its own
-(`PROFITMAKER_PAGE_TOKEN` in `state/env`, written by `profitmaker setup`;
-random per start when absent). Only the page token and an SSO session get trade
-access and account data; the API token reads and writes the terminal, and an
-agent places nothing: it proposes orders (`orders.propose`) that the owner
-confirms in the page. `accounts.create` and `accounts.remove` need trade
-access, so they are never MCP tools.
+**Who trades in local mode.** Only the page token
+(`PROFITMAKER_PAGE_TOKEN` in `state/env`, mode 600, written by
+`profitmaker setup`) and an SSO session get trade access and account data.
+The page token never leaves the server through an endpoint: any local process,
+another OS user's included, can call `GET /local-config`, so that answers only
+the API token. The owner runs `profitmaker open`. It reads `state/env` and
+writes a one-time file (600) that sends the browser to the terminal with the
+token in the URL fragment, which reaches no server and no log; the page keeps it
+for its origin and clears the address bar. Without a page token nothing trades
+locally (`features.keychain` is off). The API token reads and writes the
+terminal, and an agent places nothing: it proposes orders (`orders.propose`)
+that the owner confirms in the page. `accounts.create` and `accounts.remove`
+need trade access, so they are never MCP tools.
 
 **Threat model.** The keychain protects keys at rest and from other users of
-the machine. A program running as the owner (an agent with a shell included)
-can read `state/env` and so the page token; run agents in the agent host with
-its own restricted token, not in the owner's shell, when that matters. Use
-exchange keys without withdrawal rights.
+the machine; the page token keeps other users and the API token from trading.
+A program running as the owner (an agent with a shell included) can read
+`state/env` and so the page token; run agents in the agent host with its own
+restricted token, not in the owner's shell, when that matters. The API token is
+still served to any local process: it reads and writes the terminal layout and
+can propose orders, which only the owner's page confirms. Use exchange keys
+without withdrawal rights.
 
 ### Legacy browser-side encryption (being phased out)
 

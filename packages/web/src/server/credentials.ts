@@ -28,3 +28,30 @@ export function setApiToken(token: string | null): void {
     pageToken = token;
   }
 }
+
+/**
+ * The page token of a local install (3.58.0): the only one that trades
+ * there. It comes in the fragment of the owner's `profitmaker open` link,
+ * never from an endpoint, and is kept in this origin's localStorage.
+ */
+const PAGE_TOKEN_KEY = 'pm-local-page-token';
+let pageTokenMemory: string | null | undefined;
+
+export function localPageToken(): string | undefined {
+  if (pageTokenMemory !== undefined) return pageTokenMemory ?? undefined;
+  try {
+    return localStorage.getItem(PAGE_TOKEN_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function setLocalPageToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(PAGE_TOKEN_KEY, token);
+    else localStorage.removeItem(PAGE_TOKEN_KEY);
+    pageTokenMemory = undefined;
+  } catch {
+    pageTokenMemory = token;
+  }
+}

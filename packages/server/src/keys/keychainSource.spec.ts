@@ -90,4 +90,34 @@ describe('keychain key source', () => {
     await Promise.all([1, 2, 3].map((i) => source.create!(owner, { exchange: 'binance', label: String(i), apiKey: KEY, secret: SECRET, readOnly: false })));
     expect((await source.list(owner)).map((a) => a.label).sort()).toEqual(['1', '2', '3']);
   });
+
+  it('drops expired keys from memory on the next read, and rolls back or retries failed writes', async () => {
+    const store = fakeStore();
+    const { source, tick } = make(store);
+    await source.create!(owner, { exchange: 'binance', label: 'a', apiKey: KEY, secret: SECRET, readOnly: false });
+    await source.create!(owner, { exchange: 'bybit', label: 'b', apiKey: KEY, secret: SECRET, readOnly: false });
+    await source.resolve(owner, 'id1', 'read');
+    tick(61_000);
+    const get = vi.spyOn(store, 'get');
+    await source.resolve(owner, 'id2', 'read');
+    // id1's expired keys were swept: its next read goes to the keychain again.
+    await source.resolve(owner, 'id1', 'read');
+    expect(get.mock.calls.filter(([n]) => n === 'account:id1')).toHaveLength(1);
+    // An index write that fails takes the new keys with it.
+    const set = vi.spyOn(store, 'set').mockImplementation(async (n, v) => {
+      if (n.startsWith('accounts:')) throw new Error('keychain busy');
+      store.items.set(n, v);
+    });
+    await expect(source.create!(owner, { exchange: 'okx', label: null, apiKey: KEY, secret: SECRET, readOnly: false })).rejects.toThrow('keychain busy');
+    expect(store.items.has('account:id3')).toBe(false);
+    set.mockRestore();
+    // A failed key delete leaves the account listed, so a second remove finishes it.
+    const del = vi.spyOn(store, 'delete').mockRejectedValueOnce(new Error('locked'));
+    await expect(source.remove!(owner, 'id1')).rejects.toThrow('locked');
+    expect((await source.list(owner)).map((a) => a.id)).toContain('keychain:id1');
+    del.mockRestore();
+    await source.remove!(owner, 'id1');
+    expect(store.items.has('account:id1')).toBe(false);
+    expect((await source.list(owner)).map((a) => a.id)).toEqual(['keychain:id2']);
+  });
 });

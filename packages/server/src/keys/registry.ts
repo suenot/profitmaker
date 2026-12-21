@@ -39,6 +39,12 @@ export function sourceOf(accountId: string): { source: KeySource; localId: strin
   return { source: authSource, localId: accountId };
 }
 
+/** One spelling of an account id: `auth:c1` and `c1` are the same auth account (c1). */
+export function canonicalAccountId(accountId: string): string {
+  const { source, localId } = sourceOf(accountId);
+  return source.id === 'auth' ? localId : `${source.id}:${localId}`;
+}
+
 /** The keys of one account for its owner. Throws KeyError. */
 export async function resolveKeys(owner: KeyOwner, accountId: string, want: KeyAccess): Promise<ExchangeKeys> {
   const { source, localId } = sourceOf(accountId);

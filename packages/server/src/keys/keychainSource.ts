@@ -114,6 +114,9 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
       if (!entry) throw new KeyError('NOT_FOUND', 'no such keychain account');
       if (want === 'trade' && entry.read_only) throw new KeyError('FORBIDDEN', 'this account can only read');
       const key = `${userId}|${localId}`;
+      // Expired keys leave memory on the next read of any account, not only on their own.
+      const at = now();
+      for (const [k, v] of cache) if (v.until <= at) cache.delete(k);
       const hit = cache.get(key);
       if (hit && hit.until > now()) return hit.keys;
       const raw = await s.get(`account:${localId}`);
@@ -145,7 +148,13 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
         // The keys first: an index entry never points at nothing.
         await s.set(`account:${id}`, JSON.stringify(keys));
         const entry: Entry = { id, exchange, label, read_only: input.readOnly, created_ts_us: now() * 1000 };
-        await s.set(indexName(userId), JSON.stringify([...(await readIndex(s, userId)), entry]));
+        try {
+          await s.set(indexName(userId), JSON.stringify([...(await readIndex(s, userId)), entry]));
+        } catch (error) {
+          // Not listed means not reachable: the keys go too, so none stay behind unmanaged.
+          await s.delete(`account:${id}`).catch(() => false);
+          throw error;
+        }
         return toAccount(entry);
       });
     },
@@ -155,12 +164,13 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
       return serial(async () => {
         const list = await readIndex(s, userId);
         if (!list.some((e) => e.id === localId)) throw new KeyError('NOT_FOUND', 'no such keychain account');
+        // The keys go first: if that fails, the account stays listed, so removing it again retries.
+        cache.delete(`${userId}|${localId}`);
+        await s.delete(`account:${localId}`);
         const rest = list.filter((e) => e.id !== localId);
         // The last account gone: no index item stays behind in the keychain.
         if (rest.length) await s.set(indexName(userId), JSON.stringify(rest));
         else await s.delete(indexName(userId));
-        await s.delete(`account:${localId}`);
-        cache.delete(`${userId}|${localId}`);
       });
     },
     clearCache: () => cache.clear(),

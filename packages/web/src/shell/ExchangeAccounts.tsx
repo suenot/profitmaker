@@ -25,6 +25,13 @@ export default function ExchangeAccounts(props: { open: boolean; onOpenChange: (
   const [passphrase, setPassphrase] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  // A refresh that failed after a change went through: the change stands, only the list may be behind.
+  const [stale, setStale] = createSignal<string | null>(null);
+  const refresh = () =>
+    props.bus.reloadAccounts().then(
+      () => setStale(null),
+      (err: unknown) => setStale(`The list could not be refreshed: ${message(err)}`),
+    );
   const [asking, setAsking] = createSignal<string | null>(null);
   let keyInput: HTMLInputElement | undefined;
   let secretInput: HTMLInputElement | undefined;
@@ -40,7 +47,7 @@ export default function ExchangeAccounts(props: { open: boolean; onOpenChange: (
     setBusy(true);
     setError(null);
     try {
-      await props.bus.query('accounts.create', {
+      const account = await props.bus.query('accounts.create', {
         source: 'keychain',
         exchange: exchange().trim().toLowerCase(),
         ...(label().trim() ? { label: label().trim() } : {}),
@@ -52,7 +59,8 @@ export default function ExchangeAccounts(props: { open: boolean; onOpenChange: (
       for (const input of [keyInput, secretInput, passInput]) if (input) input.value = '';
       setLabel('');
       setReadOnly(false);
-      await props.bus.reloadAccounts();
+      props.bus.upsertAccount(account);
+      void refresh();
     } catch (err) {
       setError(message(err));
     } finally {
@@ -66,7 +74,8 @@ export default function ExchangeAccounts(props: { open: boolean; onOpenChange: (
     try {
       await props.bus.query('accounts.remove', { account_id: id });
       setAsking(null);
-      await props.bus.reloadAccounts();
+      props.bus.dropAccount(id);
+      void refresh();
     } catch (err) {
       setError(message(err));
     } finally {
@@ -158,6 +167,7 @@ export default function ExchangeAccounts(props: { open: boolean; onOpenChange: (
             </span>
           </div>
           <Show when={error()}>{(e) => <p class="text-xs text-red-500">{e()}</p>}</Show>
+          <Show when={stale()}>{(s) => <p class="text-xs text-amber-500">{s()}</p>}</Show>
           <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-ui bg-brand px-3 py-1.5 text-sm font-medium text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={busy()}>
             <Show when={busy()}>
               <Icon icon={LoaderCircle} size={14} class="animate-spin" />

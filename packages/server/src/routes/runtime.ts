@@ -8,6 +8,7 @@ import {
 } from '@profitmaker/types/contract';
 import { isDemoMode } from '../providers/demoMode';
 import { localKeychainStore } from '../keys/registry';
+import { hasPageToken } from '../local';
 import { RELEASE_VERSION } from '../version';
 
 type Env = Record<string, string | undefined>;
@@ -40,7 +41,7 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
     features: {
       agent_dock: false,
       local_files: false,
-      keychain: mode === 'local' && localKeychainStore() !== null,
+      keychain: mode === 'local' && localKeychainStore() !== null && hasPageToken(),
       sso: mode !== 'local',
       stream_v2: true,
     },

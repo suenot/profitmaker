@@ -75,6 +75,8 @@ export function createBus(deps: BusDeps) {
   const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>([]);
   /** The identity (`deps.identity`) the accounts were loaded for: a list that arrives after a switch belongs to the old one. */
   const [accountsOwner, setAccountsOwner] = createSignal<string | null>(null);
+  // Account-list reads in flight: only the newest one's answer is applied.
+  let accountsRead = 0;
   let buffered: StateChangedEvent[] = [];
   const chains = new Map<string, Promise<unknown>>();
   /** Optimistic id -> the server's id, once its create is answered. */
@@ -266,8 +268,11 @@ export function createBus(deps: BusDeps) {
       .then(() => {
         // The identity of the transport exec is about to use: the socket's token while it is ready, else the HTTP one.
         const owner = deps.identity?.(stream.ready() ? stream.authToken() : target.token()) ?? null;
+        const seq = ++accountsRead;
         void exec('accounts.list', {})
           .then((r) => {
+            // A later read (after an account was added or removed) wins over this one.
+            if (seq !== accountsRead) return;
             setAccounts(r.accounts);
             setAccountsOwner(owner);
           })
@@ -731,13 +736,19 @@ export function createBus(deps: BusDeps) {
     synced,
     accounts,
     accountsOwner,
-    /** Reads the exchange accounts again: after one was added or removed (accounts.create, accounts.remove). */
+    /** Reads the exchange accounts again: after one was added or removed (accounts.create, accounts.remove). Only the latest read is applied. */
     reloadAccounts: async () => {
       const owner = deps.identity?.(stream.ready() ? stream.authToken() : target.token()) ?? null;
+      const seq = ++accountsRead;
       const r = await exec('accounts.list', {});
+      if (seq !== accountsRead) return;
       setAccounts(r.accounts);
       setAccountsOwner(owner);
     },
+    /** Puts an account the server just added into the list at once. */
+    upsertAccount: (a: ExchangeAccount) => setAccounts((list) => [...list.filter((x) => x.id !== a.id), a]),
+    /** Takes an account the server just removed off the list at once. */
+    dropAccount: (id: string) => setAccounts((list) => list.filter((x) => x.id !== id)),
     /** Active conditional orders the server keeps (take profit, stop loss, trailing stop, stop entries). */
     conditionals,
     /** Called for every change of a conditional order (fired, failed, canceled); returns the unsubscribe. */

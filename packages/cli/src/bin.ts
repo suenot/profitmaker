@@ -4,7 +4,7 @@ import pkg from '../package.json';
 import { runStdio } from '@profitmaker/mcp';
 import { registerRegistryCommands } from './registryCli';
 import { scaffoldModule } from './scaffold';
-import { SERVER_LABEL, doctor, down, setup, up } from './local';
+import { SERVER_LABEL, doctor, down, openLink, setup, up } from './local';
 
 const program = new Command();
 
@@ -42,6 +42,27 @@ program
   .action(async (opts: { home?: string }) => {
     process.stdout.write(`started ${SERVER_LABEL} (${await up(opts)})\n`);
   });
+program
+  .command('open')
+  .description('Open the local terminal in your browser as its owner: the page gets its page token, the only one that trades (from state/env; never printed).')
+  .option('--home <dir>', 'PROFITMAKER_HOME (default ~/.profitmaker)')
+  .action(async (opts: { home?: string }) => {
+    const link = openLink(opts);
+    if (!link) {
+      console.error('No page token in state/env: run `profitmaker setup` first.');
+      process.exitCode = 1;
+      return;
+    }
+    const { execFile } = await import('node:child_process');
+    const { rmSync } = await import('node:fs');
+    const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+    execFile(opener, [link.file], () => undefined);
+    console.log(`Opening ${link.url} in your browser.`);
+    // The browser reads the file at once; it does not stay on disk.
+    await new Promise((r) => setTimeout(r, 15_000));
+    rmSync(link.file, { force: true });
+  });
+
 program
   .command('down')
   .description('Stop and unload the launchd agent of the local server; data stays.')

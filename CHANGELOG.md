@@ -13,7 +13,7 @@ Contract 1.10.0, server 0.19.0, SolidJS client 1.7.0, MCP and CLI 2.9.0 (#305, p
 ### Added
 - **Local trading.** A local install keeps exchange keys in this computer's keychain (macOS Keychain, libsecret, Windows Credential Manager). The key button in the header opens Exchange accounts: add an account with its API key and secret, or remove it. The page then trades and reads balances, orders and positions with those keys, and conditional orders fire with them too.
 - `accounts.sources`, `accounts.create` and `accounts.remove`; `ExchangeAccount.source`; runtime `features.keychain`.
-- The local page gets a token of its own (`PROFITMAKER_PAGE_TOKEN`, written by `profitmaker setup`). Only it trades: the API token of the CLI and agents reads and writes the terminal, and agents still only propose orders.
+- `profitmaker open` opens the local terminal as its owner: the page gets its own page token (`PROFITMAKER_PAGE_TOKEN`, written by `profitmaker setup`) in the link, never from an endpoint, so another user of the computer cannot trade. Only that token trades: the API token of the CLI and agents reads and writes the terminal, and agents still only propose orders.
 
 ### Changed
 - The server resolves exchange keys through a key-source registry (`auth` for central accounts, `keychain` locally). Central accounts work as before.

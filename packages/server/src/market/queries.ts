@@ -2,7 +2,7 @@ import { asTsUs, type ExchangeAccount, type Market, type Timeframe } from '@prof
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requireUser';
-import { listAccounts, resolveKeys } from '../keys/registry';
+import { canonicalAccountId, listAccounts, resolveKeys } from '../keys/registry';
 import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
 export { toExchangeAccount } from '../keys/authSource';
 import { ContractError } from './errors';
@@ -101,11 +101,10 @@ export function accountRequestFor(ownerKeyValue: string, q: AccountScope, want: 
 export async function accountRequestForOwner(owner: KeyOwner, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
   try {
     const creds = await resolveKeys(owner, q.account_id, want);
-    const config = withCentralAccount(
-      { exchangeId: q.exchange, marketType: q.market, apiKey: creds.apiKey, secret: creds.secret, password: creds.password },
-      q.account_id,
-    );
-    return { exchange: q.exchange, ...(q.market ? { market: q.market } : {}), accountId: q.account_id, config };
+    // One identity per account whatever its spelling: a provider keys its state (a paper account) on it.
+    const accountId = canonicalAccountId(q.account_id);
+    const config = withCentralAccount({ exchangeId: q.exchange, marketType: q.market, apiKey: creds.apiKey, secret: creds.secret, password: creds.password }, accountId);
+    return { exchange: q.exchange, ...(q.market ? { market: q.market } : {}), accountId, config };
   } catch (error) {
     if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
     throw ContractError.of('UPSTREAM_UNAVAILABLE', 'failed to resolve account credentials');

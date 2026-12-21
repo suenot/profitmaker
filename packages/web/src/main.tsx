@@ -6,7 +6,7 @@ import { App } from './app/App';
 import { createDataClient } from './data/client';
 import { createSessions, SESSIONS_KEY } from './session/sessions';
 import { createSso } from './session/sso';
-import { apiToken } from './server/credentials';
+import { apiToken, localPageToken } from './server/credentials';
 import { adoptLocalConfig } from './server/localConfig';
 import { CLIENT_ID } from './server/http';
 import { createStream, streamUrlOf } from './server/stream';
@@ -28,10 +28,12 @@ window.addEventListener('storage', (e) => {
 });
 const sso = createSso(sessions);
 
-const token = () => sessions.token() ?? apiToken();
-/** The local identity that holds a token: "sso:<session id>", "token" (the API token) or null. */
+// A local install's page token first: it is the owner at this terminal (it trades; an SSO session there would not reach the keychain).
+const token = () => localPageToken() ?? sessions.token() ?? apiToken();
+/** The local identity that holds a token: "page" (a local install's page token), "sso:<session id>", "token" (the API token) or null. */
 const identityOf = (tok: string | undefined): string | null => {
   if (!tok) return null;
+  if (tok === localPageToken()) return 'page';
   const s = sessions.state().sessions.find((x) => x.token === tok);
   if (s) return `sso:${s.id}`;
   return tok === apiToken() ? 'token' : null;
