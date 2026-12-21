@@ -82,11 +82,14 @@ export const comboFromEvent = (e: KeyLike): string | null => {
 };
 
 /**
- * The digit keys 1 to 5 toggle the Scalper panes, so they cannot be trading
- * hotkeys. (React used Ctrl or Cmd with a digit, which browsers keep for
- * switching tabs.)
+ * What a key the terminal keeps for itself does, null for a free one: such a
+ * key cannot be a trading hotkey. The digits 1 to 5 toggle the Scalper panes.
+ * (React used Ctrl or Cmd with a digit, which browsers keep for switching
+ * tabs.)
  */
-export const isReservedCombo = (combo: string): boolean => /^[1-5]$/.test(combo);
+export const reservedUse = (combo: string): string | null => (/^[1-5]$/.test(combo) ? 'toggles Scalper panes' : combo === 'Ctrl+Backquote' ? 'opens the agent column' : null);
+
+export const isReservedCombo = (combo: string): boolean => reservedUse(combo) !== null;
 
 export const resolveHotkey = (e: KeyLike, bindings: Readonly<HotkeyBindings>): HotkeyAction | null => {
   const combo = comboFromEvent(e);

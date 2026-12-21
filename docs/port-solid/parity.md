@@ -265,6 +265,7 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 99 | The default style ("Rows") draws no depth bars, and the middle block takes two lines for the spread and a 4-decimal percentage, with no mid price. | Depth bars in every style (the running sum, or each level's size with the notional total); one middle line with the mid price and the spread in price and basis points; prices with thousands separators. | `bodies.test.tsx`, "subscribes to the group instrument…" | Changed (3.46.0) |
 | 100 | Nothing compares the two sides. | A bar under the book splits the size of the bids and asks shown (B 32% · 68% S). | `bodies.test.tsx` | Changed (3.46.0) |
 | 101 | A click on a level does nothing. | In a coloured group, a click on a level fills that price, rounded to the tick, in the group's Place Order and switches it to a limit order (`state/picks.ts`). | `orderFormBody.test.tsx`, "takes a price picked in the Order Book…" | Changed (3.46.0) |
+| 102 | The chart is at least 300 px high, so in the default dashboard's window its time axis is cut off at the bottom. | The chart takes the height of its window. | E2E `agent` screenshots; the chart box is the documented region `chart-canvas` | Fixed (3.62.0) |
 | 17 | The chart's time axis is always UTC, whatever the terminal's time zone. | The time axis follows the terminal's time zone (one offset for the whole chart). | `chartBody.test.tsx` (the engine gets `prefs.tz`) | Changed (3.28.0) |
 
 ## Third-party modules

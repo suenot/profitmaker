@@ -1,4 +1,4 @@
-import { For, Loading, Show, createMemo, lazy } from 'solid-js';
+import { For, Loading, Show, createMemo, lazy, onCleanup } from 'solid-js';
 import { Clock, RefreshCw } from 'lucide';
 import type { Timeframe } from '@profitmaker/types/contract';
 import { Icon } from '../../ui/Icon';
@@ -6,7 +6,7 @@ import type { WidgetEnv } from '../env';
 import { useMarketHandle } from '../market';
 import { NoInstrument } from '../parts';
 import { CHART_TIMEFRAMES, readChartConfig, type ChartEngine } from './config';
-import type { ChartEngineProps } from './engine';
+import type { ChartEngineProps, ReadView } from './engine';
 import { themeVersion } from './palette';
 import { seriesTitle } from './series';
 
@@ -51,10 +51,14 @@ export default function Chart(props: WidgetEnv) {
     const err = h.error();
     return h.status() === 'error' && err ? { kind: 'error', message: err.message } : { kind: 'loading' };
   });
+  // What this chart shows, for an agent that asks what is on screen (ui.getFocus).
+  let view: ReadView | null = null;
+  onCleanup(props.bus.registerChart(() => props.widget().id, () => view?.() ?? null));
   const loadEarlier = () => void handle()?.loadEarlier().catch((err: unknown) => console.warn('[chart] older candles failed', err));
 
   return (
-    <div class="flex h-full flex-col rounded-lg border border-terminal-border bg-terminal-bg" data-pm-chart="">
+    // No bottom border: the window's own is right under it.
+    <div class="flex h-full flex-col rounded-lg border border-b-0 border-terminal-border bg-terminal-bg" data-pm-chart="">
       <Show when={props.instrument()} fallback={<NoInstrument />}>
         <div class="relative flex-1">
           <div class="absolute right-4 bottom-4 z-10 flex items-center gap-1 rounded-lg border border-terminal-border bg-terminal-bg/90 p-1 shadow-lg backdrop-blur-sm" data-pm-part="timeframe">
@@ -78,7 +82,7 @@ export default function Chart(props: WidgetEnv) {
               const Engine = ENGINES[m.engine] as (p: ChartEngineProps) => ReturnType<typeof NoInstrument>;
               return (
                 <Loading>
-                  <Engine candles={candles} indicators={indicators} title={m.title} tz={m.tz} onNeedEarlier={loadEarlier} />
+                  <Engine candles={candles} indicators={indicators} title={m.title} tz={m.tz} onNeedEarlier={loadEarlier} exposeView={(read) => (view = read)} />
                 </Loading>
               );
             }}

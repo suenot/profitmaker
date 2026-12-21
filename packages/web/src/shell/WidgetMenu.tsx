@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal, flush, onCleanup, onSettled } from 'solid-js';
 import { BookOpen, Bug, ChevronRight, Package } from 'lucide';
 import { newWidgetPosition, nextZIndex } from '@profitmaker/wm-core';
+import { freeViewport } from '../lib/viewport';
 import type { Groups } from '../state/groups';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
@@ -94,7 +95,7 @@ export function WidgetMenu(props: {
   const add = (info: WidgetInfo) => {
     const dash = props.workspace.active();
     if (!dash) return;
-    const { x, y } = newWidgetPosition(info.defaultSize, { width: window.innerWidth, height: window.innerHeight });
+    const { x, y } = newWidgetPosition(info.defaultSize, freeViewport());
     const z = nextZIndex(dash.widgets.map((w) => w.position.z_index));
     const transparent = info.needsTransparentGroup ? props.groups.transparent() : undefined;
     props.bus.widgets.add(dash.id, {

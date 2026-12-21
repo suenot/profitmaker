@@ -90,7 +90,7 @@ export function Terminal(props: {
 
   return (
     <div
-      class="flex h-full min-h-screen flex-col bg-terminal-bg text-terminal-text"
+      class="flex h-full min-h-screen flex-col bg-terminal-bg pr-[var(--pm-dock,0px)] text-terminal-text"
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuAt({ x: e.clientX, y: e.clientY });
@@ -167,7 +167,7 @@ export function Terminal(props: {
       <Show when={menuAt()}>
         {(at) => <WidgetMenu x={at().x} y={at().y} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} />}
       </Show>
-      <div class="fixed bottom-2 right-2 flex items-center gap-2">
+      <div class="fixed right-[calc(0.5rem+var(--pm-dock,0px))] bottom-2 flex items-center gap-2">
         <div class="flex items-center rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted">
           <StatusClock tz={props.prefs.state.tz} />
         </div>
@@ -204,7 +204,7 @@ export function Terminal(props: {
 }
 
 /** A part of the page whose code failed to load (a dropped connection, a new release): retry or close. */
-function LoadFailed(props: { what: string; error: unknown; onRetry: () => void; onClose: () => void }) {
+export function LoadFailed(props: { what: string; error: unknown; onRetry: () => void; onClose: () => void }) {
   return (
     <div class="fixed top-4 right-4 z-[10003] w-80 rounded-ui border border-terminal-border bg-terminal-widget p-4 text-sm shadow-lg" role="alert">
       <div class="font-medium text-terminal-text">{props.what} could not load</div>

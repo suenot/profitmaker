@@ -1,6 +1,7 @@
 import type { AccountGrant, ExchangeAccount } from '@profitmaker/types/contract';
 import { authSource } from './authSource';
-import { bunSecretStore, createKeychainSource, type SecretStore } from './keychainSource';
+import { isDemoMode } from '../providers/demoMode';
+import { bunSecretStore, createKeychainSource, memorySecretStore, type SecretStore } from './keychainSource';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type KeyOwner, type KeySource, type NewKeyAccount } from './types';
 
 /**
@@ -10,11 +11,11 @@ import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type 
  */
 
 let keychainStore: SecretStore | null | undefined;
-/** The keychain of a local install; null elsewhere (a cloud server keeps no keys). */
+/** The keychain of a local install (in demo mode a store in memory instead); null elsewhere (a cloud server keeps no keys). */
 export function localKeychainStore(): SecretStore | null {
   if (keychainStore === undefined) {
     const local = (process.env.PROFITMAKER_MODE ?? '').trim().toLowerCase() === 'local';
-    keychainStore = local ? bunSecretStore('cc.marketmaker.profitmaker') : null;
+    keychainStore = !local ? null : isDemoMode() ? memorySecretStore() : bunSecretStore('cc.marketmaker.profitmaker');
   }
   return keychainStore;
 }
@@ -48,7 +49,7 @@ export function canonicalAccountId(accountId: string): string {
 /** The keys of one account for its owner. Throws KeyError. */
 export async function resolveKeys(owner: KeyOwner, accountId: string, want: KeyAccess): Promise<ExchangeKeys> {
   const { source, localId } = sourceOf(accountId);
-  if (!source.accepts(owner)) throw new KeyError('FORBIDDEN', `${source.label} accounts are not available to this sign-in`);
+  if (!source.accepts(owner)) throw new KeyError('FORBIDDEN', `this sign-in cannot use exchange accounts kept in: ${source.label}`);
   return source.resolve(owner, localId, want);
 }
 

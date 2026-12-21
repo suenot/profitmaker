@@ -19,6 +19,8 @@ export interface AccountSession {
   signIn: () => void;
 }
 
+/** A label of the server inside a sentence: "This computer's keychain" as "this computer's keychain". */
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const logo = (exchange: string) => `https://logos.marketmaker.cc/exchange-logos/sm/${exchange}.webp`;
 
 /**
@@ -112,7 +114,7 @@ export default function ExchangeAccounts(props: {
       title="Exchange accounts"
       description={
         keychain()
-          ? "Their keys stay in this computer's keychain and are used only by the local server."
+          ? `Their keys stay in ${lowerFirst(target()!.label)} and are used only by the local server.`
           : props.session
             ? 'Their keys are kept encrypted in your MarketMaker account and are used only by the server.'
             : undefined

@@ -374,7 +374,12 @@ describe('command bus', () => {
     expect(await server.uiCommand('explode', {})).toMatchObject({ ok: false, error: "Unknown command 'explode'" });
     // Agent verbs (contract 1.7.0): the focus, collapse and expand, and order proposals.
     expect(await server.uiCommand('set_active_dashboard', { dashboardId: 'd1' })).toMatchObject({ ok: true });
-    expect(await server.uiCommand('get_focus', {})).toMatchObject({ ok: true, data: { widget: { id: 'w1', type: 'chart' }, group: { id: 'g1', exchange: 'binance', symbol: 'BTC/USDT' }, chart: { timeframe: '5m' } } });
+    expect(await server.uiCommand('get_focus', {})).toMatchObject({ ok: true, data: { widget: { id: 'w1', type: 'chart' }, group: { id: 'g1', exchange: 'binance', symbol: 'BTC/USDT' }, chart: { timeframe: '5m', range: null } } });
+    // A chart on screen adds the candles in view (ms from the chart, µs in the answer).
+    const gone = bus.registerChart(() => 'w1', () => [1_765_324_800_000, 1_766_016_000_000]);
+    expect(await server.uiCommand('get_focus', {})).toMatchObject({ data: { chart: { timeframe: '5m', range: { from_ts_us: 1_765_324_800_000_000, to_ts_us: 1_766_016_000_000_000 } } } });
+    gone();
+    expect(await server.uiCommand('get_focus', {})).toMatchObject({ data: { chart: { range: null } } });
     expect(await server.uiCommand('collapse_widget', { widgetId: 'w1' })).toMatchObject({ ok: true });
     await tick(20);
     flush();

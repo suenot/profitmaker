@@ -85,7 +85,15 @@ export default function LightweightChart(props: ChartEngineProps) {
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     chart.subscribeCrosshairMove(onMove);
     setApi({ chart, candles, volume, palette: p });
+    props.exposeView(() => {
+      const r = chart.timeScale().getVisibleLogicalRange();
+      // The view is counted in candles and may reach past both ends of them.
+      const first = r && rows[Math.max(0, Math.ceil(r.from))];
+      const last = r && rows[Math.min(rows.length - 1, Math.floor(r.to))];
+      return first && last && first[0]! <= last[0]! ? [first[0]!, last[0]!] : null;
+    });
     return () => {
+      props.exposeView(null);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
       chart.unsubscribeCrosshairMove(onMove);
       chart.remove();
@@ -188,7 +196,7 @@ export default function LightweightChart(props: ChartEngineProps) {
   const fmt = (v: number) => v.toFixed(precision);
 
   return (
-    <div class="absolute inset-0 h-full w-full" style={{ 'min-height': '300px' }} data-pm-chart-engine="lightweight" data-pm-differs="chart-canvas">
+    <div class="absolute inset-0 h-full w-full" data-pm-chart-engine="lightweight" data-pm-differs="chart-canvas">
       <div ref={(e) => (host = e)} class="absolute inset-0" />
       <div class="pointer-events-none absolute top-2 left-2 z-[5] space-y-0.5 rounded-md bg-terminal-bg/75 px-1.5 py-1 font-mono text-xs text-terminal-muted" data-pm-part="legend">
         <div class="text-sm text-terminal-text">{props.title}</div>

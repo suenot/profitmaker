@@ -14,17 +14,28 @@ const message = (err: unknown) => {
  * Orders an agent proposed (orders.propose): one card each, on top of the
  * terminal, until the owner answers. Confirm places it on the server, exactly
  * once; Reject drops it. Another open page that answers first closes the card
- * here too. A card shows when it expires.
+ * here too. A card shows when it expires. While the agent column is open, the
+ * cards are in it instead (agent/AgentColumn.tsx).
  */
 export function OrderProposals(props: { bus: Bus }) {
   return (
     <div class="pointer-events-none fixed inset-x-0 top-14 z-[9000] flex flex-col items-center gap-2" data-pm-proposals="">
-      <For each={props.bus.proposals()}>{(p) => <ProposalCard bus={props.bus} p={p} />}</For>
+      <ProposalCards bus={props.bus} />
     </div>
   );
 }
 
-function ProposalCard(props: { bus: Bus; p: ProposalView }) {
+/** A card per proposal; `fluid` cards take the width they are given. */
+export function ProposalCards(props: { bus: Bus; fluid?: boolean }) {
+  // By id: the bus replaces a proposal when it settles, and its card still has the answer to show.
+  return (
+    <For each={props.bus.proposals()} keyed={(p) => p.proposal_id}>
+      {(p) => <ProposalCard bus={props.bus} p={p()} fluid={props.fluid} />}
+    </For>
+  );
+}
+
+function ProposalCard(props: { bus: Bus; p: ProposalView; fluid?: boolean }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [done, setDone] = createSignal<string | null>(null);
@@ -38,6 +49,8 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
 
   // Settled with a failure (the exchange refused it): the card can only be closed.
   const [failed, setFailed] = createSignal(false);
+  // Made anew after the answer (the agent column opened or closed): the order is not offered again.
+  const answered = () => props.p.status !== 'pending' && !busy() && !done();
 
   async function answer(confirm: boolean) {
     setBusy(true);
@@ -66,14 +79,16 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
   }
 
   return (
-    <div class="pointer-events-auto w-[420px] rounded-window border border-terminal-border bg-terminal-widget p-3 text-xs text-terminal-text shadow-xl" data-pm-proposal={props.p.proposal_id}>
+    <div class={`pointer-events-auto rounded-window border border-terminal-border bg-terminal-widget p-3 text-xs text-terminal-text ${props.fluid ? '' : 'w-[420px] shadow-xl'}`} data-pm-proposal={props.p.proposal_id}>
       <div class="mb-2 flex items-center gap-2">
         <Icon icon={Bot} size={14} class="text-terminal-muted" />
         <span class="font-medium">An agent proposes an order</span>
         <span class="flex-1" />
-        <span class="tabular-nums text-terminal-muted" title="The proposal lapses then">
-          {Math.floor(left() / 60)}:{String(Math.floor(left() % 60)).padStart(2, '0')}
-        </span>
+        <Show when={props.p.status === 'pending'}>
+          <span class="tabular-nums text-terminal-muted" title="The proposal lapses then">
+            {Math.floor(left() / 60)}:{String(Math.floor(left() % 60)).padStart(2, '0')}
+          </span>
+        </Show>
       </div>
       <div class="mb-1 flex flex-wrap items-baseline gap-x-2 text-sm">
         <span class={o().side === 'buy' ? 'font-semibold text-terminal-positive' : 'font-semibold text-terminal-negative'}>{o().side.toUpperCase()}</span>
@@ -94,7 +109,8 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
       </div>
       <Show when={props.p.note}>{(n) => <p class="mb-2 rounded bg-terminal-accent/40 p-2 leading-snug">{n()}</p>}</Show>
       <Show when={error()}>{(e) => <p class="mb-2 text-red-500">{e()}</p>}</Show>
-      <Show when={!failed()} fallback={
+      <Show when={answered() && !error()}><p class="mb-2 text-terminal-muted">This proposal is already answered: {props.p.status}.</p></Show>
+      <Show when={!failed() && !answered()} fallback={
         <div class="flex justify-end">
           <button type="button" class="rounded-ui border border-terminal-border px-3 py-1.5 hover:bg-terminal-accent/40" onClick={() => close()}>
             Close

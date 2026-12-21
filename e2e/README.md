@@ -19,9 +19,10 @@ download.
 | `bun run e2e:update` | Runs every scenario and writes the run as the new reference. |
 | `bun run e2e -- serve` | Starts the stack and keeps it up for 30 minutes (`--for <seconds>`), to write scenarios against. |
 | `bun run e2e -- --client web` | Runs the scenarios on the SolidJS client (`packages/web`) and compares it with the same reference. |
+| `bun run e2e -- agent` | Runs the `agent` scenario on a local install of the SolidJS client, with a stand-in for the agent host. Nothing is compared: it checks what the column does and leaves screenshots in `e2e/out/agent/`. |
 | `bun run e2e -- perf` | Runs the window gestures on both clients, one after the other, and fails when the SolidJS client's frames are slower (`e2e/out/perf.json`, see `docs/port-solid/perf.md`). |
 
-Flags: `--client react|web` picks the client under test (`react` by default), `--only a,b` runs the named scenarios, `--keep` keeps the temp dir.
+Flags: `--client react|web` picks the client under test (`react` by default), `--only a,b` runs the named scenarios, `--sqlite` stores the run in a SQLite file instead of Postgres, `--keep` keeps the temp dir.
 `--update` writes the reference from the React client only, until the cutover.
 `E2E_PYTHON` points the runner at another Python that has the packages of
 `e2e/requirements.txt`.
@@ -47,6 +48,14 @@ Everything listens on 127.0.0.1 and lives in a temp dir that the run removes:
 The demo provider answers every market and account request, so no exchange is
 called and no exchange key is needed; orders are paper orders.
 
+`bun run e2e -- agent` starts a local install instead: the server with
+`PROFITMAKER_MODE=local`, a page token, SQLite in a home of its own and one paper
+account (demo keys stay in the server's memory, the keychain is not opened), and
+`e2e/lib/agentHost.ts`, a stand-in for
+[profitmaker-agent](https://github.com/suenot/profitmaker-agent) with the same
+API and a scripted agent in its terminal. No Claude Code or Codex runs. The
+clock is real, as dock tokens and order proposals expire by it.
+
 ## Scenarios
 
 | Scenario | Covers |
@@ -60,6 +69,7 @@ called and no exchange key is needed; orders are paper orders.
 | `settings` | The settings drawer of every default widget that has one. |
 | `context-menu` | The add-widget menu, its Diagnostics submenu, and the menu opened near the bottom-right corner. |
 | `widgets` | Every widget type of the add menu on demo data. A widget that asks for an instrument gets the paper one. |
+| `agent` | Only with `bun run e2e -- agent`: Ctrl+\` opens the agent column, the agent reads what is on screen, one order proposal is confirmed and one rejected, the width and the session survive a reload, a closed column stays closed, an ended session starts again. |
 
 ## Results
 
@@ -141,6 +151,9 @@ classes. A client that runs these scenarios keeps them:
 | `data-pm-group-menu`, `data-pm-group="<name>"` | The group menu. |
 | `data-pm-instrument-menu`, `data-pm-instrument-search`, `data-pm-instrument-row` | The instrument picker. |
 | `data-pm-settings-drawer` | The settings drawer. |
+| `data-pm-toggle-agent`, `data-pm-agent` | The header button of the agent column and the column. |
+| `data-pm-agent-terminal`, `data-pm-agent-sees` | The column's terminal and the line that says what the agent sees. |
+| `data-pm-proposal` | A card of an order an agent proposes. |
 | `data-pm-volatile="live\|env"` | Masked in screenshots (see Determinism). |
 | `data-pm-pending="port"` | Not ported yet in the SolidJS client: painted over in both images when compared. |
 | `data-pm-differs="<id>"` | Differs from the React client on purpose: painted over in both images when `e2e/web-differences.json` documents the id under `regions`. |

@@ -57,7 +57,7 @@ Names and fields are snake_case; times are integer microseconds (`*_us`).
 - **Account tools** read a central exchange account and need an SSO token.
 - **No trade tools; agents propose orders.** The trade commands (placing, canceling, leverage, transfers) are left out of the tool list. An agent calls `orders_propose`, and the open terminal shows the order with the agent's note. The owner places it with Confirm or drops it with Reject. The Confirm is `orders.confirmProposal`: it needs the terminal's trade access and places the order exactly once. A proposal nobody answers lapses after 10 minutes.
 - **Reading sessions.** Over `/mcp` a session token with `read` access (an agent session of a local install) is offered the read tools only.
-- **Focus.** `ui_get_focus` says what the user looks at: the dashboard, the widget in front, its group and a chart's timeframe. Use it to resolve "this chart" or "here".
+- **Focus.** `ui_get_focus` says what the user looks at: the dashboard, the widget in front, its group, and a chart's timeframe and the candles in view. Use it to resolve "this chart" or "here".
 
 ## How errors surface
 
@@ -146,7 +146,7 @@ down. Agents can branch on the code.
 | `ui_set_widget_settings` | `ui set-widget-settings` | write, page | `widget_id`, `widget_type`, `settings` | Apply settings to a widget in the open page, e.g. { timeframe: '5m' } for a chart. Takes effect at once with no undo: ask the user before changing a widget they work in. Needs a connected page. |
 | `ui_collapse_widget` | `ui collapse-widget` | write, page | `widget_id` | Collapse a widget into the strip at the bottom of the open page; ui_expand_widget brings it back where it was. Needs a connected page. |
 | `ui_expand_widget` | `ui expand-widget` | write, page | `widget_id` | Bring a collapsed widget back to where it was in the open page. Needs a connected page. |
-| `ui_get_focus` | `ui get-focus` | read, page | — | Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe. Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page. |
+| `ui_get_focus` | `ui get-focus` | read, page | — | Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe and the candles in view (`range`: the open times of the first and the last one, µs; null while the chart has none). Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page. |
 
 _60 MCP tools. 14 trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._
 

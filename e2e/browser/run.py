@@ -14,6 +14,10 @@ and <out>/browser.json: console messages, page errors, blocked requests,
 failed checks, screenshot stability. compare.py diffs the scenario folders
 against e2e/reference.
 
+The agent scenario (`bun run e2e -- agent`) opens a local install instead: the
+page token comes in E2E_PAGE_TOKEN, the page keeps the real clock and nothing
+is compared with the reference.
+
 Determinism: Date in the page is frozen at the demo clock (timers still run),
 Math.random is seeded per scenario, the browser reaches only 127.0.0.1, and a
 screenshot is kept only once the page has stopped changing.
@@ -23,6 +27,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import signal
 import sys
@@ -324,19 +329,19 @@ class Scenario:
         self.page.mouse.click(x, VIEWPORT['height'] / 2)
         popover.wait_for(state='detached')
 
-    def select_instrument(self, wtype: str, shot: str | None = None) -> str:
+    def select_instrument(self, wtype: str, shot: str | None = None, row_selector: str = f'[data-pm-instrument-row="{PAPER_ROW}"]') -> str:
         self.press(wtype, 'instrument')
         popover = self.page.locator('[data-pm-instrument-menu]')
         popover.wait_for()
         self.page.locator('[data-pm-instrument-search]').fill(PAPER_QUERY)
-        row = self.page.locator(f'[data-pm-instrument-row="{PAPER_ROW}"]')
+        row = self.page.locator(row_selector)
         try:
             row.wait_for(timeout=20000)
         except Exception as error:
             rows = self.page.evaluate(
                 "() => [...document.querySelectorAll('[data-pm-instrument-row]')].map((e) => e.dataset.pmInstrumentRow).slice(0, 20)"
             )
-            raise RuntimeError(f'no instrument row {PAPER_ROW}; rows: {rows}') from error
+            raise RuntimeError(f'no instrument row {row_selector}; rows: {rows}') from error
         if shot:
             self.shot(shot, target=popover, park=False)
         row.click()
@@ -816,6 +821,118 @@ def perf_drag(s: Scenario) -> None:
     s.step('done')
 
 
+# ------------------------------------------------------------- agent column
+# A local install with a stand-in for the agent host (e2e/lib/agentHost.ts),
+# whose scripted agent answers `focus`, `propose buy|sell` and `exit`.
+AGENT_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
+
+
+def agent_scenario(fn: Callable[[Scenario], None]) -> Callable[[Scenario], None]:
+    AGENT_SCENARIOS[fn.__name__.replace('_', '-')] = fn
+    return fn
+
+
+# The terminal's text without white space: a long line wraps at any character.
+TERMINAL_JS = """() => [...document.querySelectorAll('[data-pm-agent-terminal] .xterm-rows > div')]
+  .map((e) => e.textContent).join('').replace(/\\s+/g, '')"""
+
+
+@agent_scenario
+def agent(s: Scenario) -> None:
+    """The agent column: opens with Ctrl+`, tells the agent what is on screen, shows its order proposals, remembers its width."""
+    page = s.page
+    column = page.locator('[data-pm-agent]')
+    proposal = column.locator('[data-pm-proposal]')
+
+    def terminal_says(text: str, times: int = 1) -> None:
+        want = re.sub(r'\s+', '', text)
+        deadline = time.monotonic() + 20
+        while (said := page.evaluate(TERMINAL_JS)).count(want) < times:
+            if time.monotonic() > deadline:
+                raise CheckFailed(f'the terminal does not show {text!r} {times} time(s); its end: {said[-300:]!r}')
+            page.wait_for_timeout(100)
+
+    def tell(line: str) -> None:
+        page.locator('[data-pm-agent-terminal] .xterm-helper-textarea').focus()
+        page.keyboard.type(line)
+        page.keyboard.press('Enter')
+
+    def dock() -> list[Any]:
+        """The column's width, and what the page leaves free for it."""
+        box = column.bounding_box()
+        return [round(box['width']) if box else None,
+                page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--pm-dock').trim()")]
+
+    s.check('load', 'the page token left the address bar', False, 'page_token' in page.url)
+    page.locator('[data-pm-toggle-agent]').wait_for()
+    s.check('load', 'open columns', 0, column.count())
+
+    # The host has a session for it at once, and the keys go to the terminal.
+    page.keyboard.press('Control+Backquote')
+    column.wait_for()
+    terminal_says('Scripted agent ready.')
+    s.check('open', 'width', [440, '440px'], dock())
+    s.check('open', 'the terminal has the keys', True,
+            page.evaluate("() => document.activeElement?.classList.contains('xterm-helper-textarea') ?? false"))
+
+    # What the owner looks at reaches the agent.
+    s.select_instrument('chart', row_selector='[data-pm-instrument-row$="|binance|spot|BTC/USDT"]')
+    s.part('chart', 'header').click(position={'x': 200, 'y': 8})
+    page.wait_for_function(
+        "() => /Agent sees: .*BTC\\/USDT on Binance spot, 1h, .+ to /.test(document.querySelector('[data-pm-agent-sees]').textContent)")
+    tell('focus')
+    terminal_says('widget chart; market binance spot BTC/USDT; chart 1h; range known')
+    s.shot('open', need=1)
+
+    # A proposed order waits in the column for the owner.
+    tell('propose buy')
+    proposal.wait_for()
+    s.check('proposal', 'proposals outside the column', 0, page.locator('[data-pm-proposal]').count() - proposal.count())
+    s.shot('proposal', need=1)
+    proposal.get_by_role('button', name='Confirm and place').click()
+    proposal.get_by_text('Placed: order').wait_for()
+    terminal_says('proposal placed, order')
+    proposal.wait_for(state='detached')
+    tell('propose sell')
+    proposal.get_by_role('button', name='Reject').click()
+    terminal_says('proposal rejected')
+    proposal.wait_for(state='detached')
+
+    # Width: drag the edge, then find it again after a reload, with the session as it was left.
+    edge = column.get_by_role('separator').bounding_box()
+    s.gesture(edge['x'] + edge['width'] / 2, 500, -160, 0)
+    s.check('resize', 'width', [600, '600px'], dock())
+    page.reload(wait_until='load')
+    column.wait_for()
+    terminal_says('proposal rejected')
+    s.check('reload', 'width', [600, '600px'], dock())
+    s.shot('reload', need=1)
+
+    # Closed from inside the terminal, it stays closed.
+    page.locator('[data-pm-agent-terminal] .xterm-helper-textarea').focus()
+    page.keyboard.press('Control+Backquote')
+    column.wait_for(state='detached')
+    # The page writes a change to IndexedDB 150 ms after it.
+    page.wait_for_timeout(500)
+    page.reload(wait_until='load')
+    page.locator('[data-pm-toggle-agent]').wait_for()
+    page.wait_for_timeout(1000)
+    s.check('closed', 'open columns', 0, column.count())
+    s.check('closed', 'space kept for it', '', page.evaluate("() => document.documentElement.style.getPropertyValue('--pm-dock')"))
+
+    # The agent ends; the button starts another.
+    page.locator('[data-pm-toggle-agent]').click()
+    column.wait_for()
+    terminal_says('proposal rejected')
+    tell('exit')
+    column.get_by_text('Claude Code ended.').wait_for()
+    s.shot('ended', need=1)
+    column.get_by_role('button', name='Start again').click()
+    column.get_by_text('Claude Code ended.').wait_for(state='detached')
+    # A new session with its own screen, not the old one under it.
+    page.wait_for_function(f"() => ({TERMINAL_JS})() === 'Scriptedagentready.>'")
+
+
 # ------------------------------------------------------------------- runner
 def launch_options(proxy_port: int) -> dict[str, Any]:
     major = resolve_verstr().split('.', 1)[0]
@@ -865,7 +982,12 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
         user = f'{name}-{CLIENT}' if name in PERF_SCENARIOS else name
         page.context.add_cookies([{'name': USER_COOKIE, 'value': user, 'url': base}])
         seed = zlib.crc32(name.encode()) & 0xFFFFFFFF
-        page.add_init_script('mw:' + MAIN_WORLD_JS % {'fixed': fixed_ms, 'seed': seed})
+        local = name in AGENT_SCENARIOS
+        if local:
+            # The real clock: the server hands out tokens and proposals that expire by it.
+            page.add_init_script("mw:try { localStorage.setItem('cookie-consent', 'accepted'); } catch (e) {}")
+        else:
+            page.add_init_script('mw:' + MAIN_WORLD_JS % {'fixed': fixed_ms, 'seed': seed})
 
         def route(r) -> None:
             url = r.request.url
@@ -879,7 +1001,7 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
         page.on('console', lambda m: record['console'].append(f'{m.type}: {redact(m.text)}'))
         page.on('pageerror', lambda e: record['pageErrors'].append(redact(str(e))))
 
-        page.goto(base + '/', wait_until='load')
+        page.goto(base + (f'/#page_token={os.environ["E2E_PAGE_TOKEN"]}' if local else '/'), wait_until='load')
         page.wait_for_selector('[data-pm-workspace]', timeout=30000)
         page.wait_for_selector('[data-pm-widget]', timeout=30000)
         page.evaluate('() => document.fonts.ready.then(() => true)')
@@ -891,12 +1013,13 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
             'offset': page.evaluate('mw:new Date().getTimezoneOffset()'),
         }
         record['clock'] = clock
-        s.check('load', 'frozen clock', fixed_ms, clock['now'])
+        if not local:
+            s.check('load', 'frozen clock', fixed_ms, clock['now'])
         s.check('load', 'time zone offset', 0, clock['offset'])
         if s.failed:
             raise CheckFailed('the page clock is not frozen at the demo clock')
 
-        (SCENARIOS.get(name) or PERF_SCENARIOS[name])(s)
+        {**SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}[name](s)
         record['ok'] = not s.failed
     except Exception as error:  # one scenario failing must not stop the others
         record['error'] = redact(f'{type(error).__name__}: {error}')
@@ -931,7 +1054,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.list:
-        for name, fn in {**SCENARIOS, **PERF_SCENARIOS}.items():
+        for name, fn in {**SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}.items():
             print(f'{name:14} {(fn.__doc__ or "").strip()}')
         return 0
     if not (args.base and args.proxy and args.out and args.demo_now):
@@ -942,9 +1065,12 @@ def main() -> int:
     names = list(SCENARIOS)
     if args.only:
         names = [n.strip() for n in args.only.split(',') if n.strip()]
-        unknown = [n for n in names if n not in SCENARIOS and n not in PERF_SCENARIOS]
+        known = [*SCENARIOS, *PERF_SCENARIOS, *AGENT_SCENARIOS]
+        unknown = [n for n in names if n not in known]
         if unknown:
-            parser.error(f'unknown scenario(s): {", ".join(unknown)}; known: {", ".join([*SCENARIOS, *PERF_SCENARIOS])}')
+            parser.error(f'unknown scenario(s): {", ".join(unknown)}; known: {", ".join(known)}')
+        if any(n in AGENT_SCENARIOS for n in names) and not os.environ.get('E2E_PAGE_TOKEN'):
+            parser.error('the agent scenario needs the page token of a local server in E2E_PAGE_TOKEN (bun run e2e -- agent)')
 
     fixed_ms = int(datetime.fromisoformat(args.demo_now.replace('Z', '+00:00')).timestamp() * 1000)
     args.out.mkdir(parents=True, exist_ok=True)

@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import { createKeychainSource, type SecretStore } from './keychainSource';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createKeychainSource, memorySecretStore, type SecretStore } from './keychainSource';
+import { keychainSource, localKeychainStore, setKeychainStoreForTests } from './registry';
 import { KeyError } from './types';
 
 /** An in-memory keychain. */
@@ -168,5 +169,42 @@ describe('keychain key source', () => {
     await source.remove!(owner, 'id1');
     expect(store.items.has('account:id1')).toBe(false);
     expect((await source.list(owner)).map((a) => a.id)).toEqual(['keychain:id2']);
+  });
+});
+
+describe('the store of a local server in demo mode', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    setKeychainStoreForTests(undefined);
+  });
+
+  it('is memory, never the keychain, and says so', async () => {
+    vi.stubEnv('PROFITMAKER_MODE', 'local');
+    vi.stubEnv('PROFITMAKER_DEMO', '1');
+    setKeychainStoreForTests(undefined);
+    expect(localKeychainStore()?.label).toBe("This server's memory (demo mode)");
+    expect(keychainSource.label).toBe("This server's memory (demo mode)");
+    const made = await keychainSource.create!(owner, { exchange: 'binance', label: 'paper', apiKey: KEY, secret: SECRET, readOnly: false });
+    expect((await keychainSource.list(owner)).map((a) => a.id)).toEqual([made.id]);
+    // Another run of the server starts with none.
+    setKeychainStoreForTests(undefined);
+    expect(await keychainSource.list(owner)).toEqual([]);
+  });
+
+  it('is absent on a cloud server, demo or not', () => {
+    vi.stubEnv('PROFITMAKER_MODE', '');
+    vi.stubEnv('PROFITMAKER_DEMO', '1');
+    setKeychainStoreForTests(undefined);
+    expect(localKeychainStore()).toBeNull();
+  });
+
+  it('keeps, replaces and drops items', async () => {
+    const store = memorySecretStore();
+    expect(await store.get('a')).toBeNull();
+    await store.set('a', '1');
+    await store.set('a', '2');
+    expect(await store.get('a')).toBe('2');
+    expect(await store.delete('a')).toBe(true);
+    expect(await store.delete('a')).toBe(false);
   });
 });

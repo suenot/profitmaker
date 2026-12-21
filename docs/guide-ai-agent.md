@@ -59,9 +59,15 @@ On a [local install](../deploy/local/README.md) the
 [agent host](https://github.com/suenot/profitmaker-agent) starts your own Claude
 Code or Codex next to the terminal and connects it for you: no `.mcp.json`, no
 token to paste. Each session gets its own token, which you limit to reading or
-let change the terminal and propose orders. It never trades. The column in the
-page that shows the session is being built
-([#310](https://github.com/suenot/profitmaker/issues/310)).
+let change the terminal and propose orders. It never trades.
+
+The robot button in the header, or Ctrl+`, opens the agent in a column at the
+right edge. The line under its terminal says what the agent sees: the widget in
+front, its market, the timeframe and the dates on the chart, so "this one" means
+what you look at. An order it proposes waits above the terminal until you
+confirm or reject it. The agent settings in the column's header choose the
+agents, what a session may do and for how long. Closing the column or reloading
+the page does not end the session.
 
 ## 3. Ask for a layout
 
@@ -76,7 +82,7 @@ you watch the widgets appear. Then:
 
 > Switch the left group to SOL/USDT and set its chart to 5-minute candles.
 
-That is `groups_set_context` and `ui_set_widget_settings`. "This chart" means the widget in front: the agent asks `ui_get_focus`.
+That is `groups_set_context` and `ui_set_widget_settings`. "This chart" means the widget in front: the agent asks `ui_get_focus`, which also tells the dates the chart shows.
 
 > Buy 0.01 BTC at 88,000 if you think the breakout holds.
 

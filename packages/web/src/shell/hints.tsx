@@ -13,7 +13,7 @@ export function RightClickHint(props: { prefs: Prefs }) {
   });
   return (
     <Show when={!props.prefs.state.right_click_info_dismissed}>
-      <div class="fixed bottom-2 left-1/2 z-[5000] -translate-x-1/2 rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted" data-testid="right-click-hint">
+      <div class="fixed bottom-2 left-[calc(50%-var(--pm-dock,0px)/2)] z-[5000] -translate-x-1/2 in-data-pm-docked:bottom-12 rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted" data-testid="right-click-hint">
         <span>Right-click to add widgets</span>
       </div>
     </Show>

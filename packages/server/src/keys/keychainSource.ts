@@ -10,6 +10,8 @@ import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type 
  */
 
 export interface SecretStore {
+  /** Where the keys are, when it is not the keychain: shown to the owner. */
+  label?: string;
   get(name: string): Promise<string | null>;
   set(name: string, value: string): Promise<void>;
   delete(name: string): Promise<boolean>;
@@ -29,6 +31,20 @@ export function bunSecretStore(service: string): SecretStore | null {
     get: (name) => secrets.get({ service, name }),
     set: (name, value) => secrets.set({ service, name, value }),
     delete: (name) => secrets.delete({ service, name }),
+  };
+}
+
+/**
+ * Keys kept in this process only, gone when it stops: for a server in demo
+ * mode. Its accounts are paper ones, so it never opens the owner's keychain.
+ */
+export function memorySecretStore(): SecretStore {
+  const items = new Map<string, string>();
+  return {
+    label: "This server's memory (demo mode)",
+    get: async (name) => items.get(name) ?? null,
+    set: async (name, value) => void items.set(name, value),
+    delete: async (name) => items.delete(name),
   };
 }
 
@@ -112,7 +128,9 @@ export function createKeychainSource(store: () => SecretStore | null, opts: Keyc
 
   return {
     id: 'keychain',
-    label: 'This computer\'s keychain',
+    get label() {
+      return store()?.label ?? "This computer's keychain";
+    },
     accepts: (owner) => owner.kind === 'local' && store() !== null,
     writable: (owner) => owner.kind === 'local' && store() !== null,
     async list(owner) {

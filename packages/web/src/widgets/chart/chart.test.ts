@@ -4,7 +4,7 @@ import { timeframeUs } from '../../data/structures';
 import { CHART_DEFAULTS, readChartConfig, toggleIndicator } from './config';
 import { flush } from 'solid-js';
 import { themeVersion, withAlpha } from './palette';
-import { rowOf, seriesTitle, syncRows } from './series';
+import { candlesBetween, rowOf, seriesTitle, syncRows } from './series';
 
 const MIN_US = 60_000_000;
 const T0 = 1_766_000_000_000_000;
@@ -70,6 +70,24 @@ describe('chart rows', () => {
     expect(rows).toEqual(gap.map(rowOf));
     expect(syncRows(rows, [])).toEqual({ kind: 'full' });
     expect(rows).toEqual([]);
+  });
+});
+
+describe('candles in view', () => {
+  const rows = [10, 20, 30, 40].map((t) => [t, 1, 1, 1, 1, 1] as [number, number, number, number, number, number]);
+
+  it('names the first and the last candle between two times', () => {
+    expect(candlesBetween(rows, 15, 35)).toEqual([20, 30]);
+    expect(candlesBetween(rows, 20, 30)).toEqual([20, 30]);
+    // The view may reach past both ends of the candles.
+    expect(candlesBetween(rows, -100, 900)).toEqual([10, 40]);
+  });
+
+  it('is null when no candle is in view', () => {
+    expect(candlesBetween(rows, 21, 29)).toBeNull();
+    expect(candlesBetween(rows, 41, 90)).toBeNull();
+    expect(candlesBetween(rows, 1, 9)).toBeNull();
+    expect(candlesBetween([], 0, 100)).toBeNull();
   });
 });
 

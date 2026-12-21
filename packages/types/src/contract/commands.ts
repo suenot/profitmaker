@@ -1011,7 +1011,7 @@ export const COMMANDS = {
     name: 'ui.getFocus',
     title: 'What the user looks at',
     description:
-      "Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe. Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page.",
+      "Ask the open page what the user is looking at: the active dashboard, the widget in front, its group (account, exchange, market, pair) and, for a chart, its timeframe and the candles in view (`range`: the open times of the first and the last one, µs; null while the chart has none). Use it to resolve 'this', 'here' or 'the chart'. Needs a connected page.",
     input: empty,
     output: uiResultSchema,
     access: 'read',

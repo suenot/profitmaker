@@ -1,7 +1,7 @@
 {
   "name": "@profitmaker/web",
   "private": true,
-  "version": "1.8.0",
+  "version": "1.9.0",
   "type": "module",
   "description": "Profitmaker terminal on SolidJS 2: serves terminal.marketmaker.cc since 3.50.0.",
   "scripts": {
@@ -19,6 +19,10 @@
     "@profitmaker/wm-core": "workspace:*",
     "@solidjs/router": "2.0.1",
     "@solidjs/web": "2.0.5",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-unicode11": "0.9.0",
+    "@xterm/addon-web-links": "0.12.0",
+    "@xterm/xterm": "6.0.0",
     "idb": "8.0.4",
     "lightweight-charts": "5.4.0",
     "lucide": "1.94.0",

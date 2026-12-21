@@ -1,6 +1,7 @@
 import { Show, createEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import { COMMANDS, type CommandName } from '@profitmaker/types/contract';
 import type { GroupSnapshot, MarketKey, MarketSnapshot, WidgetContext, WidgetInstance } from '@profitmaker/module-sdk/v2';
+import { freeViewport } from '../../lib/viewport';
 import { canSendToken } from '../../server/http';
 import { collapsePatch } from '../../windows/frames';
 import type { WidgetEnv } from '../env';
@@ -167,7 +168,7 @@ export default function ModuleWidgetBody(props: WidgetEnv & { part?: 'body' | 's
     },
     reveal() {
       const w = untrack(() => props.widget());
-      if (w.is_minimized) void props.bus.widgets.update(w.id, collapsePatch(w, [w], { width: window.innerWidth, height: window.innerHeight }));
+      if (w.is_minimized) void props.bus.widgets.update(w.id, collapsePatch(w, [w], freeViewport()));
     },
   });
 

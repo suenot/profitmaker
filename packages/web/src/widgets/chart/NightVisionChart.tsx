@@ -5,7 +5,7 @@ import { EARLIER_BUFFER, type ChartEngineProps } from './engine';
 import { refreshIndicators, withIndicators, type IndicatorId, type NvPane, type OhlcvRow } from './indicators';
 import { readPalette, withAlpha, type ChartPalette } from './palette';
 import { onRangeUpdate, type NightVisionEventBus } from './rangeListener';
-import { syncRows } from './series';
+import { candlesBetween, syncRows } from './series';
 
 let seq = 0;
 
@@ -103,7 +103,13 @@ export default function NightVisionChart(props: ChartEngineProps) {
     });
     resize.observe(el);
     setChart(nv);
+    props.exposeView(() => {
+      // Null or empty before NightVision has data.
+      const [from, to] = (nv.range ?? []) as number[];
+      return Number.isFinite(from) && Number.isFinite(to) ? candlesBetween(rows, from!, to!) : null;
+    });
     return () => {
+      props.exposeView(null);
       destroyed = true;
       cancelAnimationFrame(frame);
       resize.disconnect();
@@ -143,5 +149,5 @@ export default function NightVisionChart(props: ChartEngineProps) {
     },
   );
 
-  return <div ref={(e) => (host = e)} class="absolute inset-0 h-full w-full" style={{ 'min-height': '300px' }} data-pm-chart-engine="nightvision" data-pm-differs="chart-canvas" />;
+  return <div ref={(e) => (host = e)} class="absolute inset-0 h-full w-full" data-pm-chart-engine="nightvision" data-pm-differs="chart-canvas" />;
 }

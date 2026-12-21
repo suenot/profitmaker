@@ -19,6 +19,7 @@ Profitmaker is an **API-managed project**. All functionality is exposed through 
 
 - **LLM Integration** -- AI agents (Claude Code, etc.) can manage the entire platform via API: register users, create dashboards, arrange widgets, read the market and accounts, and propose orders that the owner confirms in the terminal
 - **Headless Mode** -- run the backend without the browser UI for automated trading, data collection, or bot integration
+- **Your agent next to the charts** -- on a [local install](deploy/local/README.md), your own Claude Code or Codex runs in a column of the terminal, sees what you look at and proposes orders you confirm
 - **Multi-Client** -- the same API serves the SolidJS frontend, the CLI, MCP agents, mobile apps, or third-party integrations
 - **Per-User Persistence** -- every user gets their own dashboards, widgets, groups, exchange accounts, and settings stored in PostgreSQL
 
