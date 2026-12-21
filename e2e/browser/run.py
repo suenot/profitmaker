@@ -676,10 +676,10 @@ PERF_STOP_JS = """() => {
 }"""
 
 
-def measure(s: Scenario, name: str, action: Callable[[], None]) -> dict[str, Any]:
+def measure(s: Scenario, name: str, action: Callable[[], None], wtype: str = 'chart') -> dict[str, Any]:
     s.park()
     s.page.wait_for_timeout(500)
-    sel = f'[data-pm-widget="{s.widget("chart").get_attribute("data-pm-widget")}"]'
+    sel = f'[data-pm-widget="{s.widget(wtype).get_attribute("data-pm-widget")}"]'
     s.page.evaluate(PERF_START_JS, sel)
     s.page.wait_for_timeout(100)
     started = time.monotonic()
@@ -780,7 +780,7 @@ def perf_scenario(fn: Callable[[Scenario], None]) -> Callable[[Scenario], None]:
 
 @perf_scenario
 def perf_drag(s: Scenario) -> None:
-    """Speed of window gestures: three header drags and three resizes of the Chart, 120 pointer moves each."""
+    """Speed of window gestures: three header drags and three resizes of the Chart, and three resizes of the Order Book, whose levels follow its height; 120 pointer moves each."""
     for wtype in ('orderForm', 'transactionHistory'):
         s.close(wtype)
     steps = 120
@@ -796,8 +796,23 @@ def perf_drag(s: Scenario) -> None:
             point = s.widget('chart').evaluate(HANDLE_JS, 'nw')
             s.gesture(point[0], point[1], dx, dy, steps=steps)
 
+    # An Order Book where the Place Order was: its levels follow its height, so a resize redraws rows.
+    menu = open_menu(s, 900, 120)
+    menu.locator('[data-pm-menu-item="orderbook"]').click()
+    s.widget('orderbook').wait_for()
+    s.page.wait_for_timeout(300)
+    if s.part('orderbook', 'instrument').count() and 'No Trading Instrument Selected' in s.widget('orderbook').inner_text():
+        s.select_instrument('orderbook')
+    s.page.wait_for_timeout(1500)
+
+    def book_resizes() -> None:
+        for dx, dy in ((-100, 80), (100, -80), (-60, 40)):
+            point = s.widget('orderbook').evaluate(HANDLE_JS, 'nw')
+            s.gesture(point[0], point[1], dx, dy, steps=steps)
+
     measure(s, 'drag', drags)
     measure(s, 'resize', resizes)
+    measure(s, 'book', book_resizes, 'orderbook')
     s.step('done')
 
 

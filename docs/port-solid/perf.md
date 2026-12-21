@@ -9,8 +9,9 @@ measurement runs both clients side by side.
 
 `bun run e2e -- perf` starts the E2E stack (demo server, Postgres, headless
 Camoufox at 1600×1000), builds both clients and runs the `perf-drag` scenario
-on each, as its own user: Balance and Chart stay on the dashboard, then three
-header drags and three resizes (top-left corner) of the Chart, 120 pointer
+on each, as its own user: Balance and Chart stay on the dashboard, an Order
+Book opens where Place Order was, then three header drags and three resizes
+(top-left corner) of the Chart and three resizes of the Order Book, 120 pointer
 moves each. During each group of gestures the page records:
 
 - the intervals between animation frames (`requestAnimationFrame`): mean, p50,
@@ -49,3 +50,33 @@ The machine's frame clock runs at about 120 Hz (8.3 ms). Two runs, the second:
   visible, so it is now off while a window moves or resizes and back when the
   pointer goes up. A `will-change: transform` layer is used for drags only: a
   layer that changes size every frame would be re-rasterized.
+
+## With every widget ported (3.47.1, 2026-12-21, #278)
+
+Measured again before the cutover, now with real content in every window: the
+Chart draws its candles, and the Order Book fits its levels to its height. The
+machine's display switched between about 60 Hz and 120 Hz during these runs.
+The p50 is the frame clock, not the client: compare p95 and the frames over
+20 ms. Two runs after the fix below, the second:
+
+| Gesture | Client | p50 | p95 | max | over 20 ms | window style writes | body writes | wall time |
+|---|---|---|---|---|---|---|---|---|
+| drag | React | 16.66 ms | 25.6 ms | 41.38 ms | 118 | 544 | 0 | 7519 ms |
+| drag | SolidJS | 16.66 ms | 25 ms | 32.4 ms | 44 | 361 | 0 | 6859 ms |
+| resize (Chart) | React | 16.66 ms | 25 ms | 33.34 ms | 54 | 994 | 4886 | 6738 ms |
+| resize (Chart) | SolidJS | 8.86 ms | 17.56 ms | 33.6 ms | 14 | 1000 | 4748 | 5502 ms |
+| resize (Order Book) | React | 16.62 ms | 25.08 ms | 42.12 ms | 125 | 926 | 0 | 6974 ms |
+| resize (Order Book) | SolidJS | 8.34 ms | 16.84 ms | 25.28 ms | 2 | 921 | 153 | 5200 ms |
+
+- **Chart resize, the fix.** The first runs passed once and failed once (SolidJS
+  p95 25 ms against 17.6 ms, 36 frames over 20 ms against 20). The cause was
+  NightVision's public `width` and `height` setters. Each one schedules a full
+  update on a timer. A corner drag changes both sizes, so every frame ran two
+  updates, a frame late. The chart now sets both sizes in one call and updates
+  once in the same animation frame. After the fix, both runs pass with about a
+  quarter of React's slow frames.
+- **Order Book.** The React book does not redraw on a resize: its depth is
+  fixed (0 body writes). The SolidJS book adds or removes levels as the height
+  crosses a row (153 writes) and still keeps the frame clock.
+- **Drag.** As in Phase 3: the window moves by `transform` only, and the store
+  is written once at the end.
