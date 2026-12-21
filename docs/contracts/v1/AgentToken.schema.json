@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentToken.schema.json",
+  "type": "object",
+  "properties": {
+    "token": {
+      "type": "string",
+      "description": "Bearer token for /mcp and /api/v2/commands."
+    },
+    "access": {
+      "type": "string",
+      "enum": [
+        "read",
+        "write"
+      ],
+      "description": "read: market data and the terminal, changing nothing. write: also changes the terminal and proposes orders. Neither places orders."
+    },
+    "accounts": {
+      "type": "boolean"
+    },
+    "expires_ts_us": {
+      "$ref": "TsUs.schema.json"
+    }
+  },
+  "required": [
+    "token",
+    "access",
+    "accounts",
+    "expires_ts_us"
+  ],
+  "description": "A token of one agent session. It dies when revoked, when it expires, and with the host or the server that made it."
+}

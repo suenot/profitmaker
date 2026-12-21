@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentTokenRequest.schema.json",
+  "type": "object",
+  "properties": {
+    "access": {
+      "type": "string",
+      "enum": [
+        "read",
+        "write"
+      ],
+      "description": "read: market data and the terminal, changing nothing. write: also changes the terminal and proposes orders. Neither places orders."
+    },
+    "accounts": {
+      "type": "boolean",
+      "description": "Also reads the local exchange accounts: list, balances, orders, positions. Never their keys."
+    },
+    "ttl_s": {
+      "default": 43200,
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 604800
+    }
+  },
+  "required": [
+    "access",
+    "accounts"
+  ],
+  "description": "Input of POST /api/v2/agent/tokens, sent by the agent host once per session."
+}

@@ -18,3 +18,4 @@ export * from './stream';
 export * from './state';
 export * from './commands';
 export * from './conditional';
+export * from './agent';

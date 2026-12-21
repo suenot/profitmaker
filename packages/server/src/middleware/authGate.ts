@@ -2,7 +2,10 @@ import { validateSession } from '../services/auth';
 import { matchesApiToken } from '../services/apiToken';
 import { isPageToken } from '../local';
 import { getSsoUserFromToken } from '../services/ssoAuth';
+import { isAgentHostKey } from '../services/agentHost';
+import { agentGrantOf } from '../services/agentTokens';
 import { recordRequestIdentity } from '../modules/requestIdentity';
+import { isInternalRequest } from './internalRequest';
 
 /**
  * The root auth gate, registered as `onBeforeHandle` in src/index.ts (BEFORE
@@ -15,6 +18,10 @@ import { recordRequestIdentity } from '../modules/requestIdentity';
  * ever see. The SSO path also records the JWT's verified roles; they are
  * host-internal (used by privileged routes) and never forwarded to modules.
  * API_TOKEN callers are services, not users: nothing is recorded.
+ *
+ * On a local install an agent session's token reaches commands only (what it
+ * may run is decided there), and the agent host's key only asks for such
+ * tokens.
  *
  * Kept as a standalone function (not inline in index.ts) so the gate — the
  * security boundary of the whole HTTP surface — is unit-testable without
@@ -43,6 +50,16 @@ export async function authGate({
 
   // Allow server-to-server API_TOKEN (no-op when none is configured), and a local install's page token
   if (matchesApiToken(token) || isPageToken(token)) return;
+
+  // An agent session: commands, ending its own token, and what a command it runs asks of this server in-process.
+  if (agentGrantOf(token)) {
+    const commands = pathname === '/api/v2/commands' || pathname.startsWith('/api/v2/commands/');
+    if (commands || pathname === '/api/v2/agent/tokens/self' || isInternalRequest(request)) return;
+    set.status = 403;
+    return { error: 'An agent token works through /api/v2/commands and /mcp only' };
+  }
+  // The local agent host's key opens one route.
+  if (pathname === '/api/v2/agent/tokens' && isAgentHostKey(token)) return;
 
   // Allow valid local user session token. A local session carries no
   // auth-service identity (validateSession does not expose the users.sso_user_id

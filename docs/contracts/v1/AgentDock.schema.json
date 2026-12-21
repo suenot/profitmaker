@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentDock.schema.json",
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Address of the agent host."
+    },
+    "token": {
+      "type": "string",
+      "description": "Dock token for the host: <expires_ts_us>.<base64url HMAC-SHA256 of \"dock:<expires_ts_us>\" with the host key>. Only the host can check it, and it opens nothing else."
+    },
+    "expires_ts_us": {
+      "$ref": "TsUs.schema.json"
+    }
+  },
+  "required": [
+    "url",
+    "token",
+    "expires_ts_us"
+  ],
+  "description": "Answer of POST /api/v2/agent/dock: how a local install's own page reaches the agent host."
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentHost.schema.json",
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "pattern": "^http:\\/\\/127\\.0\\.0\\.1:\\d{1,5}$",
+      "description": "Address of the agent host, loopback only."
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43,128}$",
+      "description": "Random key of this run of the host. It signs dock tokens and lets the host ask for agent tokens; it never reaches a page."
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 50
+    },
+    "started_ts_us": {
+      "$ref": "TsUs.schema.json"
+    }
+  },
+  "required": [
+    "url",
+    "key",
+    "version",
+    "started_ts_us"
+  ],
+  "description": "PROFITMAKER_HOME/agent/host.json (mode 600), written by a running agent host and removed when it stops."
+}

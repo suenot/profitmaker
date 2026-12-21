@@ -41,6 +41,13 @@ describe('tools from the command catalog', () => {
     expect(def('widgets_list_types').description).toContain('Call before widgets_add.');
   });
 
+  it('a read-only server offers the reading tools only', () => {
+    const defs = toolDefinitions({ readOnly: true });
+    expect(defs.length).toBeGreaterThan(0);
+    expect(defs.every((d) => d.spec.access === 'read')).toBe(true);
+    expect(defs.some((d) => d.tool === 'orders_propose')).toBe(false);
+  });
+
   it('a tool calls /api/v2/commands and returns structured content', async () => {
     const seen = stubFetch(200, { dashboards: [] });
     const api = new ApiClient({ baseUrl: 'http://x', token: 'bearer', modulesAdminToken: 'op' });

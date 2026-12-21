@@ -1,6 +1,7 @@
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { ApiClient, createMcpServer } from '@profitmaker/mcp';
 import { getBearerToken, getUserFromRequest } from '../middleware/requireUser';
+import { agentGrantOf } from './agentTokens';
 
 /**
  * Remote MCP (Streamable HTTP at /mcp): the owner's own Claude Code or
@@ -10,12 +11,13 @@ import { getBearerToken, getUserFromRequest } from '../middleware/requireUser';
  * command, none that trades or touches keys (an agent proposes orders, the
  * owner confirms them in the page). Each tool call goes through the server's
  * own command route with the caller's token, so every check of the API holds.
+ * An agent session limited to reading is offered the reading tools only.
  */
 export function createRemoteMcp(opts: { selfUrl: string }) {
   const handler = createMcpHandler(
     (ctx) => {
       const token = ctx.authInfo?.token;
-      return createMcpServer(new ApiClient({ baseUrl: opts.selfUrl, ...(token ? { token } : {}) }));
+      return createMcpServer(new ApiClient({ baseUrl: opts.selfUrl, ...(token ? { token } : {}) }), { readOnly: agentGrantOf(token)?.access === 'read' });
     },
     { legacy: 'stateless', onerror: (err) => console.warn('[mcp] request failed:', err.message) },
   );

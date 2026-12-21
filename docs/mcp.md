@@ -56,6 +56,7 @@ Names and fields are snake_case; times are integer microseconds (`*_us`).
 - **Market tools** answer contract v1 from the server's providers; pass `provider` to pin one (see `providers_list`).
 - **Account tools** read a central exchange account and need an SSO token.
 - **No trade tools; agents propose orders.** The trade commands (placing, canceling, leverage, transfers) are left out of the tool list. An agent calls `orders_propose`, and the open terminal shows the order with the agent's note. The owner places it with Confirm or drops it with Reject. The Confirm is `orders.confirmProposal`: it needs the terminal's trade access and places the order exactly once. A proposal nobody answers lapses after 10 minutes.
+- **Reading sessions.** Over `/mcp` a session token with `read` access (an agent session of a local install) is offered the read tools only.
 - **Focus.** `ui_get_focus` says what the user looks at: the dashboard, the widget in front, its group and a chart's timeframe. Use it to resolve "this chart" or "here".
 
 ## How errors surface

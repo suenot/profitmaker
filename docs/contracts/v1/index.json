@@ -1,8 +1,12 @@
 {
-  "contract_version": "1.10.0",
+  "contract_version": "1.11.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountScope.schema.json",
+    "AgentDock.schema.json",
+    "AgentHost.schema.json",
+    "AgentToken.schema.json",
+    "AgentTokenRequest.schema.json",
     "ApiError.schema.json",
     "Balance.schema.json",
     "Balances.schema.json",
