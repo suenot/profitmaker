@@ -6,6 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.57.0] - 2026-12-21
+
+Contract 1.9.0, server 0.18.0, SolidJS client 1.6.0, MCP and CLI 2.8.0, demo exchange 0.2.0 (#275).
+
+### Added
+- **Stops, take profits and stop losses kept by the exchange.** Where the exchange can keep them itself, Place Order offers "Kept by Server | Exchange". A stop then goes out as a trigger order, and a fixed take profit and stop loss are attached to the entry; they work while our server is down. The server keeps them on any exchange and keeps trailing stops.
+- `orders.place` takes `trigger_price` with `trigger_when`, and `take_profit` and `stop_loss`; `market.info` says whether the exchange can keep them (`trigger_orders`, `attached_tp_sl`). An exchange that cannot gets a NOT_SUPPORTED answer before anything is sent. Agents can propose such orders too, and the proposal card says what the exchange will keep.
+- **The paper exchange runs trigger orders and attached take profit and stop loss**, so the demo account checks the whole flow without real money.
+- User Trading Data shows the level a trigger order waits for.
+
 ## [3.56.0] - 2026-12-21
 
 SolidJS client 1.5.0, server 0.17.2 (#302).

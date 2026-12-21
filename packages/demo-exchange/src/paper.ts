@@ -1,6 +1,6 @@
 import { US_PER_DAY, US_PER_MINUTE, US_PER_SECOND } from './clock';
 import { DemoExchangeError, type DemoErrorName } from './errors';
-import { costOf, snap, type MarketData } from './market-data';
+import { costOf, snap, type MarketData, type MinuteTop } from './market-data';
 import type { DemoMarket } from './markets';
 
 /** Wallets of a paper account. Funds move between them only by transfer. */
@@ -28,6 +28,8 @@ export type OrderType = 'market' | 'limit';
 export type OrderSide = 'buy' | 'sell';
 export type TimeInForce = 'GTC' | 'IOC' | 'FOK' | 'PO';
 export type OrderStatus = 'open' | 'closed' | 'canceled';
+/** A trigger order fires when the market rises to its level (above) or falls to it (below). */
+export type TriggerDirection = 'above' | 'below';
 export type LedgerType = 'transaction' | 'trade' | 'fee' | 'transfer';
 
 export interface PaperBalance {
@@ -61,6 +63,14 @@ export interface PaperOrder {
   lastTradeTsUs?: number;
   lastUpdateTsUs: number;
   fee: PaperFee;
+  /** A trigger order waits off the book until the market reaches this level, then goes out as its type. */
+  triggerPrice?: number;
+  triggerDirection?: TriggerDirection;
+  /** When the trigger fired. */
+  triggeredTsUs?: number;
+  /** Levels attached to an entry: once it fills, a take profit and a stop loss for what filled, one canceling the other. */
+  takeProfitPrice?: number;
+  stopLossPrice?: number;
 }
 
 export interface PaperTrade {
@@ -134,6 +144,13 @@ export interface CreateOrderRequest {
   postOnly?: boolean;
   reduceOnly?: boolean;
   clientOrderId?: string;
+  /** Makes it a trigger order: it waits until the market reaches this price. */
+  triggerPrice?: number;
+  /** above or below; without it, from where the trigger sits against the current price. */
+  triggerDirection?: string;
+  /** Attaches a take profit and a stop loss to the entry (plain orders only). */
+  takeProfitPrice?: number;
+  stopLossPrice?: number;
 }
 
 export interface TransferRequest {
@@ -264,6 +281,12 @@ interface OrderState {
   lock?: Lock;
   /** What a resting contract order locks margin for, to re-price the lock when leverage changes. */
   margin?: { notional: number; fee: number };
+  /** A trigger order not fired yet: what it sends when the market reaches its level. */
+  held?: CreateOrderRequest;
+  /** Take profit and stop loss still to attach once the entry fills. */
+  legs?: { takeProfit?: number; stopLoss?: number };
+  /** The other leg of a take profit and stop loss pair: the first to fire cancels it. */
+  oco?: OrderState;
 }
 
 interface PositionState {
@@ -371,6 +394,15 @@ export class PaperAccount {
 
   createOrder(request: CreateOrderRequest, atUs?: number): PaperOrder {
     const t = this.at(atUs);
+    if (request.triggerPrice !== undefined) return copyOrder(this.hold(request, t).order);
+    return this.submit(request, t);
+  }
+
+  /**
+   * Places an order at time t: at once as taker when it crosses the book, else it
+   * rests. `held` is a trigger order whose level the market reached: it keeps its id.
+   */
+  private submit(request: CreateOrderRequest, t: number, held?: OrderState): PaperOrder {
     const market = this.data.market(request.symbol, t);
     if (!market.active) fail('BadRequest', `market ${market.symbol} has expired`);
     this.checkSymbol(market.symbol);
@@ -407,36 +439,53 @@ export class PaperAccount {
       if (crosses) amount = Math.min(amount, Math.abs(size));
     }
     const refPrice = crosses || price === undefined ? touch : price;
+    const legs = this.legsOf(request, market, side, refPrice);
     const cost = costOf(refPrice, amount, market);
     if (!reduceOnly && cost < market.minCost) {
       fail('InvalidOrder', `order value ${cost} is below the minimum ${market.minCost}`);
     }
-    if (!crosses && timeInForce !== 'IOC' && timeInForce !== 'FOK' && this.resting.size >= MAX_OPEN_ORDERS) {
+    if (!held && !crosses && timeInForce !== 'IOC' && timeInForce !== 'FOK' && this.resting.size >= MAX_OPEN_ORDERS) {
       fail('InvalidOrder', `an account can hold at most ${MAX_OPEN_ORDERS} open orders`);
     }
-    const order: PaperOrder = {
-      id: this.nextId(),
-      symbol: market.symbol,
-      type,
-      side,
-      timeInForce,
-      postOnly,
-      reduceOnly,
-      amount,
-      filled: 0,
-      remaining: amount,
-      cost: 0,
-      status: 'open',
-      tsUs: t,
-      lastUpdateTsUs: t,
-      fee: { cost: 0, currency: settle ?? market.quote },
-    };
-    if (price !== undefined) order.price = price;
-    if (request.clientOrderId !== undefined) order.clientOrderId = request.clientOrderId;
-    const state: OrderState = { order, market };
+    let state: OrderState;
+    if (held) {
+      state = held;
+      state.order.amount = amount;
+      state.order.remaining = amount;
+      state.order.lastUpdateTsUs = t;
+    } else {
+      const fresh: PaperOrder = {
+        id: this.nextId(),
+        symbol: market.symbol,
+        type,
+        side,
+        timeInForce,
+        postOnly,
+        reduceOnly,
+        amount,
+        filled: 0,
+        remaining: amount,
+        cost: 0,
+        status: 'open',
+        tsUs: t,
+        lastUpdateTsUs: t,
+        fee: { cost: 0, currency: settle ?? market.quote },
+      };
+      if (price !== undefined) fresh.price = price;
+      if (request.clientOrderId !== undefined) fresh.clientOrderId = request.clientOrderId;
+      if (legs.takeProfit !== undefined) fresh.takeProfitPrice = legs.takeProfit;
+      if (legs.stopLoss !== undefined) fresh.stopLossPrice = legs.stopLoss;
+      state = { order: fresh, market };
+      if (legs.takeProfit !== undefined || legs.stopLoss !== undefined) state.legs = legs;
+    }
+    const { order } = state;
     if (!crosses && (timeInForce === 'IOC' || timeInForce === 'FOK')) {
-      order.status = 'canceled';
-      this.remember(state);
+      if (held) {
+        this.close(state, 'canceled', t);
+      } else {
+        order.status = 'canceled';
+        this.remember(state);
+      }
       return copyOrder(order);
     }
     const rate = crosses ? market.taker : market.maker;
@@ -464,9 +513,163 @@ export class PaperAccount {
         state.margin = { notional, fee };
       }
     }
-    this.remember(state);
+    if (!held) this.remember(state);
     if (crosses) this.fill(state, touch, amount, t, 'taker');
     return copyOrder(order);
+  }
+
+  /** Take profit and stop loss of an entry, on the tick: each on its side of the price the entry fills at. */
+  private legsOf(request: CreateOrderRequest, market: DemoMarket, side: OrderSide, entry: number): { takeProfit?: number; stopLoss?: number } {
+    const out: { takeProfit?: number; stopLoss?: number } = {};
+    const buy = side === 'buy';
+    for (const [key, raw] of [
+      ['takeProfit', request.takeProfitPrice],
+      ['stopLoss', request.stopLossPrice],
+    ] as const) {
+      if (raw === undefined) continue;
+      const name = key === 'takeProfit' ? 'take profit' : 'stop loss';
+      if (!(raw > 0 && Number.isFinite(raw))) fail('BadRequest', `the ${name} price must be a positive number`);
+      const level = snap(raw, market.priceDecimals);
+      const above = key === 'takeProfit' ? buy : !buy;
+      if (above ? !(level > entry) : !(level < entry)) {
+        fail('InvalidOrder', `the ${name} of a ${side} must be ${above ? 'above' : 'below'} the entry price ${entry}`);
+      }
+      out[key] = level;
+    }
+    return out;
+  }
+
+  /**
+   * Keeps a trigger order off the book until the market reaches its level. Funds are
+   * checked when it fires, as the exchange would place it then. A level the market
+   * already reached is refused, unless `fireNow` (a leg attached to a fill), which fires it at once.
+   */
+  private hold(request: CreateOrderRequest, t: number, fireNow = false): OrderState {
+    const market = this.data.market(request.symbol, t);
+    if (!market.active) fail('BadRequest', `market ${market.symbol} has expired`);
+    this.checkSymbol(market.symbol);
+    const { type, side } = request;
+    if (!isOrderType(type)) fail('NotSupported', `the demo venue does not support ${String(type)} orders`);
+    if (!isSide(side)) fail('BadRequest', 'order side must be buy or sell');
+    const timeInForce = (request.timeInForce ?? 'GTC').toUpperCase();
+    if (!isTimeInForce(timeInForce)) fail('BadRequest', `time in force ${timeInForce} is not supported`);
+    if (request.postOnly === true || timeInForce === 'PO') fail('InvalidOrder', 'a trigger order cannot be post-only');
+    const reduceOnly = request.reduceOnly === true;
+    if (reduceOnly && !market.contract) fail('BadRequest', 'reduce-only orders are for contracts only');
+    if (request.takeProfitPrice !== undefined || request.stopLossPrice !== undefined) {
+      fail('NotSupported', 'the demo venue attaches a take profit and a stop loss to plain orders only');
+    }
+    if (!(request.amount > 0 && Number.isFinite(request.amount))) fail('BadRequest', 'order amount must be a positive number');
+    const amount = snap(request.amount, market.amountDecimals, 'floor');
+    if (amount <= 0) fail('InvalidOrder', `order amount must be at least ${market.step}`);
+    let price: number | undefined;
+    if (type === 'limit') {
+      if (request.price === undefined) fail('ArgumentsRequired', 'a limit order needs a price');
+      if (!(request.price > 0 && Number.isFinite(request.price))) fail('BadRequest', 'order price must be a positive number');
+      price = snap(request.price, market.priceDecimals);
+      if (price <= 0) fail('InvalidOrder', `order price must be at least ${market.tick}`);
+    }
+    const raw = request.triggerPrice ?? NaN;
+    if (!(raw > 0 && Number.isFinite(raw))) fail('BadRequest', 'trigger price must be a positive number');
+    const triggerPrice = snap(raw, market.priceDecimals);
+    if (triggerPrice <= 0) fail('InvalidOrder', `trigger price must be at least ${market.tick}`);
+    const direction = request.triggerDirection ?? (triggerPrice >= this.data.priceAt(market, t) ? 'above' : 'below');
+    if (direction !== 'above' && direction !== 'below') fail('BadRequest', 'trigger direction must be above or below');
+    const reached = this.reached(market, direction, triggerPrice, t);
+    if (reached && !fireNow) fail('InvalidOrder', `the market already reached the trigger price ${triggerPrice}: the order would fire at once`);
+    if (this.resting.size >= MAX_OPEN_ORDERS) fail('InvalidOrder', `an account can hold at most ${MAX_OPEN_ORDERS} open orders`);
+    const settle = market.contract ? this.settleOf(market) : undefined;
+    const order: PaperOrder = {
+      id: this.nextId(),
+      symbol: market.symbol,
+      type,
+      side,
+      timeInForce,
+      postOnly: false,
+      reduceOnly,
+      amount,
+      filled: 0,
+      remaining: amount,
+      cost: 0,
+      status: 'open',
+      tsUs: t,
+      lastUpdateTsUs: t,
+      fee: { cost: 0, currency: settle ?? market.quote },
+      triggerPrice,
+      triggerDirection: direction,
+    };
+    if (price !== undefined) order.price = price;
+    if (request.clientOrderId !== undefined) order.clientOrderId = request.clientOrderId;
+    const sent: CreateOrderRequest = { symbol: market.symbol, type, side, amount, timeInForce };
+    if (price !== undefined) sent.price = price;
+    if (reduceOnly) sent.reduceOnly = true;
+    const state: OrderState = { order, market, held: sent };
+    this.remember(state);
+    if (reached) this.fire(state, t);
+    return state;
+  }
+
+  /** Whether the market is at a trigger level: a bid at or above it (above), an ask at or below it (below). */
+  private reached(market: DemoMarket, direction: TriggerDirection, level: number, tUs: number): boolean {
+    const best = this.data.bestPrices(market, tUs);
+    return direction === 'above' ? best.bid >= level : best.ask <= level;
+  }
+
+  /**
+   * A trigger order whose level the market reached goes out as its type at that
+   * second; its other leg is canceled first. One the account cannot fund, or a
+   * reduce-only one with nothing to reduce, is canceled.
+   */
+  private fire(state: OrderState, tUs: number): void {
+    const request = state.held;
+    if (!request || state.order.status !== 'open') return;
+    delete state.held;
+    const sibling = state.oco;
+    if (sibling) {
+      delete state.oco;
+      delete sibling.oco;
+      if (sibling.order.status === 'open') this.close(sibling, 'canceled', tUs);
+    }
+    state.order.triggeredTsUs = tUs;
+    try {
+      this.submit(request, tUs, state);
+    } catch {
+      if (state.order.status === 'open') this.close(state, 'canceled', tUs);
+    }
+  }
+
+  /** Once an entry with a take profit or stop loss has filled, places them for what filled: trigger orders, one canceling the other. */
+  private attachLegs(state: OrderState, tUs: number): void {
+    const { legs, order, market } = state;
+    if (!legs || order.filled <= 0) return;
+    delete state.legs;
+    const buy = order.side === 'buy';
+    const close: CreateOrderRequest = { symbol: order.symbol, type: 'market', side: buy ? 'sell' : 'buy', amount: order.filled };
+    if (market.contract) close.reduceOnly = true;
+    const made: OrderState[] = [];
+    for (const [level, direction] of [
+      [legs.takeProfit, buy ? 'above' : 'below'],
+      [legs.stopLoss, buy ? 'below' : 'above'],
+    ] as const) {
+      if (level === undefined) continue;
+      let leg: OrderState;
+      try {
+        leg = this.hold({ ...close, triggerPrice: level, triggerDirection: direction }, tUs, true);
+      } catch {
+        continue; // The account cannot hold more orders: the leg is not placed.
+      }
+      if (leg.order.triggeredTsUs !== undefined) {
+        // The market already passed this level: it fired at once and closed what filled, so no other leg stays.
+        for (const m of made) if (m.order.status === 'open') this.close(m, 'canceled', tUs);
+        return;
+      }
+      made.push(leg);
+    }
+    const [a, b] = made;
+    if (a && b && a.order.status === 'open' && b.order.status === 'open') {
+      a.oco = b;
+      b.oco = a;
+    }
   }
 
   cancelOrder(id: string, symbol?: string, atUs?: number): PaperOrder {
@@ -615,26 +818,58 @@ export class PaperAccount {
    */
   private advance(fromUs: number, toUs: number): void {
     if (this.resting.size === 0) return;
-    const events: { tUs: number; state: OrderState; expiry: boolean }[] = [];
+    const events: { tUs: number; state: OrderState; kind: 'expiry' | 'fill' | 'trigger' }[] = [];
     for (const state of this.resting) {
       const { order, market } = state;
       const expiryUs = market.expiryUs ?? Number.POSITIVE_INFINITY;
-      if (expiryUs <= toUs) events.push({ tUs: expiryUs, state, expiry: true });
-      if (order.price === undefined) continue;
+      if (expiryUs <= toUs) events.push({ tUs: expiryUs, state, kind: 'expiry' });
       const startUs = Math.max(fromUs, order.tsUs, toUs - FILL_LOOKBACK_US);
       const endUs = Math.min(toUs, expiryUs - 1);
-      const tUs = endUs > startUs ? this.firstCross(order, market, startUs, endUs) : null;
-      if (tUs !== null) events.push({ tUs, state, expiry: false });
+      if (!(endUs > startUs)) continue;
+      if (state.held) {
+        const { triggerPrice = 0, triggerDirection = 'above' } = order;
+        const tUs = this.firstSecond(market, startUs, endUs, (top) => (triggerDirection === 'above' ? top.maxBid >= triggerPrice : top.minAsk <= triggerPrice), (t) => this.reached(market, triggerDirection, triggerPrice, t));
+        if (tUs !== null) events.push({ tUs, state, kind: 'trigger' });
+        continue;
+      }
+      if (order.price === undefined) continue;
+      const tUs = this.firstCross(order, market, startUs, endUs);
+      if (tUs !== null) events.push({ tUs, state, kind: 'fill' });
     }
     events.sort(
       (a, b) =>
-        a.tUs - b.tUs || Number(b.expiry) - Number(a.expiry) || compareIds(a.state.order.id, b.state.order.id),
+        a.tUs - b.tUs || Number(b.kind === 'expiry') - Number(a.kind === 'expiry') || compareIds(a.state.order.id, b.state.order.id),
     );
-    for (const { tUs, state, expiry } of events) {
+    for (const { tUs, state, kind } of events) {
       if (state.order.status !== 'open') continue;
-      if (expiry) this.close(state, 'canceled', tUs);
-      else this.fillResting(state, tUs);
+      if (kind === 'expiry') this.close(state, 'canceled', tUs);
+      else if (kind === 'fill') this.fillResting(state, tUs);
+      else {
+        this.fire(state, tUs);
+        // A fired trigger changes the orders (a new resting limit, a canceled other leg, a changed
+        // position): the rest of the span is replayed from that second, so it is counted again.
+        this.advance(tUs - 1, toUs);
+        return;
+      }
     }
+  }
+
+  /**
+   * First whole second after startUs, up to endUs, where `hit` holds. Whole minutes whose
+   * book extremes rule it out (`may` is false) are skipped. The grid is fixed, so the
+   * answer is the same however often the account is called.
+   */
+  private firstSecond(market: DemoMarket, startUs: number, endUs: number, may: (top: MinuteTop) => boolean, hit: (tUs: number) => boolean): number | null {
+    let tUs = (Math.floor(startUs / CROSS_STEP_US) + 1) * CROSS_STEP_US;
+    while (tUs <= endUs) {
+      if (tUs % US_PER_MINUTE === 0 && tUs + US_PER_MINUTE - CROSS_STEP_US <= endUs && !may(this.data.minuteTop(market, tUs / US_PER_MINUTE))) {
+        tUs += US_PER_MINUTE;
+        continue;
+      }
+      if (hit(tUs)) return tUs;
+      tUs += CROSS_STEP_US;
+    }
+    return null;
   }
 
   /**
@@ -742,6 +977,7 @@ export class PaperAccount {
     this.fills.push(trade);
     dropOldest(this.fills);
     this.pruneOrders();
+    if (order.status === 'closed') this.attachLegs(state, tUs);
   }
 
   /** Applies a signed fill to the position; returns the realized PnL. */
@@ -864,7 +1100,10 @@ export class PaperAccount {
     this.closedStates.add(state);
     state.order.status = status;
     state.order.lastUpdateTsUs = tUs;
+    delete state.held;
     this.pruneOrders();
+    // A partly filled entry that closes keeps its take profit and stop loss for what filled.
+    this.attachLegs(state, tUs);
   }
 
   private lock(state: OrderState, wallet: WalletId, code: string, amount: number): void {

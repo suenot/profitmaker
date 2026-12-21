@@ -819,6 +819,11 @@ export interface ProposalView {
     reduce_only?: boolean;
     post_only?: boolean;
     time_in_force?: string;
+    /** Kept by the exchange as a trigger order, and an attached take profit and stop loss (contract 1.9.0). */
+    trigger_price?: number;
+    trigger_when?: 'above' | 'below';
+    take_profit?: { trigger_price: number };
+    stop_loss?: { trigger_price: number };
   };
   /** The order the exchange accepted (placed), when known. */
   placed?: Order | null;

@@ -115,9 +115,25 @@ const orderFields = account.extend({
     .optional()
     .describe('GTC: rest until canceled (the default); IOC: fill what can be filled at once, cancel the rest; FOK: fill all at once or cancel. Limit orders.'),
   client_order_id: z.string().min(1).max(64).optional(),
+  trigger_price: z
+    .number()
+    .positive()
+    .optional()
+    .describe('Kept on the exchange as a trigger order: it waits until the price reaches this level, then goes out as its type (market, or limit at price). Needs trigger_orders in market.info; conditional.create keeps one on the server for any exchange.'),
+  trigger_when: z.enum(['above', 'below']).optional().describe('With trigger_price: fire when the price rises to it (above) or falls to it (below).'),
+  take_profit: z
+    .object({ trigger_price: z.number().positive() })
+    .optional()
+    .describe('A take profit the exchange attaches to the entry: once it fills, a closing order at market when the price reaches this level. Needs attached_tp_sl in market.info.'),
+  stop_loss: z.object({ trigger_price: z.number().positive() }).optional().describe('A stop loss the exchange attaches to the entry, as take_profit.'),
 });
 const needsPrice = (o: { type: string; price?: number | undefined }) => o.type === 'market' || o.price !== undefined;
-const orderInput = orderFields.refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] });
+type TriggerFields = { trigger_price?: number | undefined; trigger_when?: string | undefined; post_only?: boolean | undefined; take_profit?: unknown; stop_loss?: unknown };
+const triggerPaired = (o: TriggerFields) => (o.trigger_price === undefined) === (o.trigger_when === undefined);
+const triggerPlain = (o: TriggerFields) => o.trigger_price === undefined || (!o.post_only && o.take_profit === undefined && o.stop_loss === undefined);
+const PAIRED = { message: 'trigger_price and trigger_when go together', path: ['trigger_when'] };
+const PLAIN = { message: 'a trigger order cannot be post-only or carry a take profit or a stop loss', path: ['trigger_price'] };
+const orderInput = orderFields.refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] }).refine(triggerPaired, PAIRED).refine(triggerPlain, PLAIN);
 
 export const orderProposalSchema = z
   .object({
@@ -598,7 +614,7 @@ export const COMMANDS = {
     name: 'orders.place',
     title: 'Place an order',
     description:
-      'Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price.',
+      'Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.',
     input: orderInput,
     output: orderSchema,
     access: 'trade',
@@ -646,7 +662,9 @@ export const COMMANDS = {
         note: z.string().max(500).optional().describe('Why this order: shown to the owner with it.'),
         wait_s: z.number().int().min(0).max(120).default(60).describe('Seconds to wait for the owner (0: return at once).'),
       })
-      .refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] }),
+      .refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] })
+      .refine(triggerPaired, PAIRED)
+      .refine(triggerPlain, PLAIN),
     output: orderProposalSchema,
     access: 'write',
     target: 'server',

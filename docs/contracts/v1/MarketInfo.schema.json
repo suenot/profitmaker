@@ -112,6 +112,14 @@
         "number",
         "null"
       ]
+    },
+    "trigger_orders": {
+      "description": "The exchange keeps trigger (stop) orders itself: orders.place takes trigger_price (1.9.0).",
+      "type": "boolean"
+    },
+    "attached_tp_sl": {
+      "description": "The exchange attaches a take profit and a stop loss to an entry: orders.place takes take_profit and stop_loss (1.9.0).",
+      "type": "boolean"
     }
   },
   "required": [

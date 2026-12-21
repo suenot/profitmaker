@@ -131,6 +131,13 @@ describe('User Trading Data body', () => {
     expect(calls(query, 'conditional.cancel')).toEqual([{ id: 'c1' }]);
   });
 
+  it('shows the level an exchange trigger order waits for', async () => {
+    const query = fakeBus({ orders: { 'acc-7f3a': { spot: [order('o9', { type: 'market', price: null, trigger_price: 91234.5 })] } } });
+    setup({ query, config: { activeTab: 'orders' } });
+    await settle();
+    expect(document.querySelector('[data-pm-order-row="o9"]')!.textContent).toContain('trigger 91,234.5');
+  });
+
   it('asks for recent closed orders too when the settings say so', async () => {
     const query = fakeBus({ orders: { 'acc-7f3a': { spot: [order('o1', { status: 'closed', filled: 0.01 })] } } });
     setup({ query, config: { activeTab: 'orders', showClosedOrders: true, accountId: 'acc-7f3a' } });

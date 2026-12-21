@@ -3,7 +3,7 @@ import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
 import { tradesSchema, tickerSchema, orderBookSchema, candlesSchema, marketInfoSchema, balancesSchema } from '@profitmaker/types/contract';
 import { createDemoProviderFactory } from '../providers/demoProvider';
 import { withCentralAccount } from '../providers/centralAccount';
-import { fromServerFactory } from './adapter';
+import { fromServerFactory, nativeOrders } from './adapter';
 
 /** The ccxt-shape adapter on the demo provider: answers in contract v1. */
 
@@ -60,5 +60,52 @@ describe('fromServerFactory on the demo provider', () => {
     expect(balancesSchema.safeParse(b).success).toBe(true);
     expect(b.account_id).toBe('acc-1');
     expect(b.balances.length).toBeGreaterThan(0);
+  });
+
+  it('keeps trigger orders and attached take profit and stop loss where the exchange can (contract 1.9.0)', async () => {
+    const config = withCentralAccount({ exchangeId: 'binance', apiKey: 'k', secret: 's' }, 'acc-tr');
+    const req = { exchange: 'binance', accountId: 'acc-tr', config } as const;
+    const info = await provider.marketInfo(spot);
+    expect(info).toMatchObject({ trigger_orders: true, attached_tp_sl: true });
+    const t = await provider.ticker(spot);
+    const up = Math.round(t.ask! * 1.05);
+    const down = Math.round(t.bid! * 0.95);
+    const stop = await provider.account!.placeOrder!({ ...req, order: { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01, trigger_price: up, trigger_when: 'above' } });
+    expect(stop).toMatchObject({ status: 'open', trigger_price: up });
+    // A buy that fires below goes as ccxt's take profit trigger: the paper account fires it when the ask falls to it.
+    const dip = await provider.account!.placeOrder!({ ...req, order: { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01, trigger_price: down, trigger_when: 'below' } });
+    expect(dip).toMatchObject({ status: 'open', trigger_price: down });
+    const entry = await provider.account!.placeOrder!({ ...req, order: { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01, take_profit: { trigger_price: up }, stop_loss: { trigger_price: down } } });
+    expect(entry).toMatchObject({ status: 'closed', take_profit_price: up, stop_loss_price: down });
+    const open = await provider.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'open' });
+    expect(open.orders.filter((o) => o.side === 'sell').map((o) => o.trigger_price)).toEqual([up, down]);
+  });
+
+  it('refuses native triggers on an exchange without them, before anything is sent', async () => {
+    const bare = fromServerFactory(
+      {
+        ...factory,
+        create: async (cfg) => {
+          const inst = await factory.create(cfg);
+          const wrapped = Object.create(inst);
+          wrapped.getCapabilities = async () => ({ ...(await inst.getCapabilities()), has: { createOrder: true } });
+          return wrapped;
+        },
+      },
+      { kind: 'builtin', allExchanges: () => ['binance'] },
+    );
+    const config = withCentralAccount({ exchangeId: 'binance', apiKey: 'k', secret: 's' }, 'acc-bare');
+    const req = { exchange: 'binance', accountId: 'acc-bare', config } as const;
+    expect(await bare.marketInfo(spot)).toMatchObject({ trigger_orders: false, attached_tp_sl: false });
+    // The paper account starts with a history of its own: nothing is added to it.
+    const before = (await bare.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'all' })).orders.length;
+    await expect(bare.account!.placeOrder!({ ...req, order: { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01, trigger_price: 1_000_000, trigger_when: 'above' } })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+    await expect(bare.account!.placeOrder!({ ...req, order: { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01, stop_loss: { trigger_price: 1 } } })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+    expect((await bare.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'all' })).orders).toHaveLength(before);
+  });
+
+  it('reads native abilities from ccxt has', () => {
+    expect(nativeOrders({ createStopLossOrder: true, createTakeProfitOrder: 'emulated', createOrderWithTakeProfitAndStopLoss: false })).toEqual({ trigger_orders: true, attached_tp_sl: false });
+    expect(nativeOrders(undefined)).toEqual({ trigger_orders: false, attached_tp_sl: false });
   });
 });

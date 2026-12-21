@@ -27,6 +27,12 @@ import {
 } from './normalize';
 import type { AccountApi, AccountRequest, MarketProvider, StreamRequest, StreamUpdate } from './provider';
 
+/** What the exchange keeps itself, from ccxt's `has`: trigger orders, and a take profit and stop loss attached to an entry. */
+export function nativeOrders(has: Record<string, unknown> | undefined): { trigger_orders: boolean; attached_tp_sl: boolean } {
+  const yes = (k: string) => has?.[k] === true || has?.[k] === 'emulated';
+  return { trigger_orders: yes('createStopLossOrder') && yes('createTakeProfitOrder'), attached_tp_sl: yes('createOrderWithTakeProfitAndStopLoss') };
+}
+
 export interface AdapterOptions {
   kind: ProviderKind;
   moduleId?: string;
@@ -158,13 +164,28 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       return { account_id: req.accountId, exchange: req.exchange, entries };
     },
     async placeOrder(req) {
-      const { trading } = await tradingOf(req);
+      const { inst, trading } = await tradingOf(req);
       const o = req.order;
       const params: Record<string, unknown> = {};
       if (o.reduce_only) params.reduceOnly = true;
       if (o.post_only) params.postOnly = true;
       if (o.time_in_force) params.timeInForce = o.time_in_force;
       if (o.client_order_id) params.clientOrderId = o.client_order_id;
+      if (o.trigger_price !== undefined || o.take_profit || o.stop_loss) {
+        const can = nativeOrders((await inst.getCapabilities()).has);
+        if (o.trigger_price !== undefined) {
+          if (!can.trigger_orders) throw ContractError.of('NOT_SUPPORTED', `${req.exchange} does not keep trigger orders; conditional.create keeps one on the server`);
+          // ccxt places triggers through stopLossPrice and takeProfitPrice: a stop loss fires against
+          // the order's side (a buy above, a sell below), a take profit with it.
+          const breakout = (o.side === 'buy') === (o.trigger_when === 'above');
+          params[breakout ? 'stopLossPrice' : 'takeProfitPrice'] = o.trigger_price;
+        }
+        if (o.take_profit || o.stop_loss) {
+          if (!can.attached_tp_sl) throw ContractError.of('NOT_SUPPORTED', `${req.exchange} does not attach a take profit or a stop loss to an order; conditional.create keeps them on the server`);
+          if (o.take_profit) params.takeProfit = { triggerPrice: o.take_profit.trigger_price };
+          if (o.stop_loss) params.stopLoss = { triggerPrice: o.stop_loss.trigger_price };
+        }
+      }
       const raw = await trading.createOrder(o.symbol, o.type, o.side, o.amount, o.type === 'limit' ? o.price : undefined, params);
       const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());
       if (!order) throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the exchange took the order but did not describe it; check the open orders');
@@ -261,7 +282,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const inst = await instance(req.exchange, req.market);
       const raw = (await inst.getMarket(req.symbol)) as Record<string, unknown> | null;
       if (!raw) return null;
-      return toMarketInfo(raw, req, await inst.precisionMode?.());
+      return { ...toMarketInfo(raw, req, await inst.precisionMode?.()), ...nativeOrders((await inst.getCapabilities()).has) };
     },
 
     async ticker(req) {

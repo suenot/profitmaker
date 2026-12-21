@@ -234,6 +234,9 @@ function placeWith(req: AccountRequest, q: OrderInput) {
     ...(q.post_only ? { post_only: true } : {}),
     ...(q.time_in_force ? { time_in_force: q.time_in_force } : {}),
     ...(q.client_order_id ? { client_order_id: q.client_order_id } : {}),
+    ...(q.trigger_price !== undefined && q.trigger_when ? { trigger_price: q.trigger_price, trigger_when: q.trigger_when } : {}),
+    ...(q.take_profit ? { take_profit: { trigger_price: q.take_profit.trigger_price } } : {}),
+    ...(q.stop_loss ? { stop_loss: { trigger_price: q.stop_loss.trigger_price } } : {}),
   };
   return marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
 }

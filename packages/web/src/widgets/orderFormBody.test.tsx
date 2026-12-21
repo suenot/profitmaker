@@ -414,3 +414,56 @@ describe('stop orders and take profit / stop loss (kept by the server)', () => {
     expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('The take profit must be above the entry');
   });
 });
+
+describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
+  const NATIVE = { ...SPOT, trigger_orders: true, attached_tp_sl: true };
+
+  it('sends a stop to the exchange as a trigger order when it is chosen and the exchange can', async () => {
+    const { query, writes } = setup({ info: NATIVE, config: { keepOn: 'exchange' } });
+    await tick();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(document.querySelector('[data-pm-order-keeper="exchange"]')).toBeTruthy();
+    fireEvent.input(field('price'), { target: { value: '95' } });
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    flush();
+    fireEvent.click(document.querySelector('[data-pm-order-side="sell"]')!);
+    await tick();
+    flush();
+    expect(placed(query)).toEqual([expect.objectContaining({ side: 'sell', type: 'market', amount: 0.1, trigger_price: 95, trigger_when: 'below' })]);
+    expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
+    // Server again: the choice is saved in the widget config.
+    fireEvent.click(screen.getByText('Server'));
+    flush();
+    expect(writes.at(-1)).toMatchObject({ keepOn: 'server' });
+  });
+
+  it('attaches the take profit and stop loss to the entry; a trailing stop stays with the server', async () => {
+    const { query } = setup({ info: NATIVE, config: { keepOn: 'exchange' } });
+    await tick();
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    const switches = document.querySelectorAll('[data-pm-order-protection] [role="switch"]');
+    fireEvent.click(switches[0]!);
+    fireEvent.click(switches[1]!);
+    flush();
+    fireEvent.input(screen.getByLabelText('Take profit percent'), { target: { value: '5' } });
+    fireEvent.input(screen.getByLabelText('Stop loss percent'), { target: { value: '2' } });
+    flush();
+    fireEvent.click(document.querySelector('[data-pm-order-side="buy"]')!);
+    await tick();
+    await tick();
+    flush();
+    expect(placed(query)).toEqual([expect.objectContaining({ side: 'buy', type: 'market', amount: 0.1, take_profit: { trigger_price: 105 }, stop_loss: { trigger_price: 98 } })]);
+    expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
+    expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('kept by the exchange');
+  });
+
+  it('shows no choice where the exchange keeps none', async () => {
+    setup({ config: { keepOn: 'exchange' } });
+    await tick();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(document.querySelector('[data-pm-order-keeper]')).toBeNull();
+    expect(document.querySelector('[data-pm-order-stop-note]')!.textContent).toContain('The server keeps a stop');
+  });
+});

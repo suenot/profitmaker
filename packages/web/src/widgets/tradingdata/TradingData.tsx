@@ -312,7 +312,9 @@ function OrderRow(props: { row: AccountRow<Order>; tz: string; busy: boolean; on
         <span class={['rounded px-2 py-0.5 font-medium', sideClass(o().side === 'buy')]}>{o().side.toUpperCase()}</span>
       </div>
       <Cell i={3} n={8}>{fmtQty(o().amount)}</Cell>
-      <Cell i={4} n={8}>{o().price === null ? 'Market' : fmtQty(o().price!)}</Cell>
+      <Cell i={4} n={8} sub={o().trigger_price != null ? `trigger ${exactPrice(o().trigger_price!)}` : undefined}>
+        {o().price === null ? 'Market' : fmtQty(o().price!)}
+      </Cell>
       <Cell i={5} n={8} sub={`${pct().toFixed(1)}%`}>
         {fmtQty(o().filled)}
       </Cell>

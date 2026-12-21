@@ -23,6 +23,10 @@ export interface Rules {
   minCost: number | null;
   minPrice: number | null;
   maxPrice: number | null;
+  /** The exchange keeps trigger (stop) orders itself (market.info trigger_orders, contract 1.9.0). */
+  nativeTrigger: boolean;
+  /** The exchange attaches a take profit and a stop loss to an entry (market.info attached_tp_sl). */
+  nativeAttached: boolean;
 }
 
 const positive = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
@@ -43,6 +47,8 @@ export function rulesOf(i: MarketInfo): Rules {
     minCost: positive(i.min_cost),
     minPrice: positive(i.min_price),
     maxPrice: positive(i.max_price),
+    nativeTrigger: i.trigger_orders === true,
+    nativeAttached: i.attached_tp_sl === true,
   };
 }
 

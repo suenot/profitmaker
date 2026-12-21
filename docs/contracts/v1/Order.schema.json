@@ -46,6 +46,21 @@
       ]
     },
     "trigger_price": {
+      "description": "A trigger order: the level it waits for on the exchange.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "take_profit_price": {
+      "description": "Take profit the exchange attached to this entry (1.9.0).",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "stop_loss_price": {
+      "description": "Stop loss the exchange attached to this entry (1.9.0).",
       "type": [
         "number",
         "null"

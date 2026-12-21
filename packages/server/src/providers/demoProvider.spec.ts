@@ -244,10 +244,27 @@ describe('demo paper trading', () => {
     expect(history.find((o) => o.id === order.id)?.status).toBe('canceled');
   });
 
-  it('refuses trigger orders, which the paper account does not run', async () => {
-    const t = trading(frozenFactory().create(SWAP));
-    await expect(t.createOrder('BTC/USDT:USDT', 'limit', 'sell', 0.01, 90_000, { stopPrice: 80_000 })).rejects.toMatchObject({ name: 'NotSupported' });
-    await expect(t.createOrder('BTC/USDT:USDT', 'market', 'buy', 0.01, undefined, { stopLoss: { triggerPrice: 70_000 } })).rejects.toMatchObject({ name: 'NotSupported' });
+  it('keeps trigger orders and attached take profit and stop loss in ccxt params; refuses trailing ones', async () => {
+    const instance = frozenFactory().create(SPOT);
+    const t = trading(instance);
+    const ticker: any = await instance.fetchTicker('BTC/USDT');
+    const up = Math.round(ticker.ask * 1.05);
+    const down = Math.round(ticker.bid * 0.95);
+    // triggerPrice with a direction, and ccxt's stopLossPrice alone (a buy stop fires above).
+    const stop: any = await t.createOrder('BTC/USDT', 'market', 'buy', 0.01, undefined, { triggerPrice: up, triggerDirection: 'above' });
+    expect(stop).toMatchObject({ status: 'open', triggerPrice: up, stopPrice: up, info: { triggerDirection: 'above' } });
+    const sl: any = await t.createOrder('BTC/USDT', 'market', 'buy', 0.01, undefined, { stopLossPrice: up + 10 });
+    expect(sl.info).toEqual({ triggerDirection: 'above' });
+    // Attached to an entry: two legs for what filled.
+    const entry: any = await t.createOrder('BTC/USDT', 'market', 'buy', 0.01, undefined, { takeProfit: { triggerPrice: up }, stopLoss: { triggerPrice: down } });
+    expect(entry).toMatchObject({ status: 'closed', takeProfitPrice: up, stopLossPrice: down });
+    const open = (await t.fetchOpenOrders('BTC/USDT')) as any[];
+    expect(open.filter((o) => o.side === 'sell').map((o) => [o.triggerPrice, o.amount])).toEqual([
+      [up, 0.01],
+      [down, 0.01],
+    ]);
+    await expect(t.createOrder('BTC/USDT', 'market', 'sell', 0.01, undefined, { trailingPercent: 1 })).rejects.toMatchObject({ name: 'NotSupported' });
+    expect((await instance.getCapabilities()).has).toMatchObject({ createTriggerOrder: true, createOrderWithTakeProfitAndStopLoss: true, createTrailingPercentOrder: false });
   });
 
   it('reports paper errors under ccxt error names', async () => {
