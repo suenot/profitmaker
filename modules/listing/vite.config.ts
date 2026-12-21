@@ -1,14 +1,18 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
-import { profitmakerModule } from '@profitmaker/module-sdk/vite';
+import solid from '@solidjs/vite-plugin';
 
-const preset = profitmakerModule();
-
+/**
+ * The frontend bundle of an SDK 2 module: one ES module whose default export
+ * is defineModule(...), with Solid bundled in (the terminal shares no
+ * framework with modules), and its stylesheet as dist/frontend/style.css.
+ */
 export default defineConfig({
-  ...preset,
-  // Under vitest, drop the host-runtime shims (react -> window.__PROFITMAKER__
-  // singletons): tests link the real react and the SDK's TS source directly,
-  // with a fake __PROFITMAKER__ installed per test. The shims exist so the
-  // PUBLISHED bundle borrows the host's single React instance — a build-only
-  // concern.
-  ...(process.env.VITEST ? { resolve: { alias: [] } } : {}),
+  plugins: [solid()],
+  build: {
+    outDir: 'dist/frontend',
+    emptyOutDir: true,
+    lib: { entry: 'src/frontend/index.ts', formats: ['es'], fileName: () => 'index.js', cssFileName: 'style' },
+  },
+  test: { environment: 'jsdom' },
 });

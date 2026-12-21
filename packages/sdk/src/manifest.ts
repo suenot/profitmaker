@@ -77,7 +77,11 @@ export const ModuleManifestSchema = z.object({
   }),
   displayName: z.string().min(1),
   description: z.string().default(''),
-  /** Semver range checked against the host TERMINAL_API_VERSION */
+  /**
+   * Semver range of the terminal API the module needs. The server installs a
+   * module whose range admits any of TERMINAL_API_VERSIONS. The SolidJS
+   * terminal loads a frontend only when the range admits the widget API 2.0.0.
+   */
   minTerminalApi: z.string().default('>=1.0.0'),
   /** Declarative (not enforced) — surfaced in the Module Store so users know what a module touches */
   permissions: z.array(ModulePermissionSchema).default([]),
@@ -120,3 +124,11 @@ export function parseModuleManifest(pkgJson: unknown): ModuleManifest {
   const pkg = z.object({ profitmaker: z.unknown() }).parse(pkgJson);
   return ModuleManifestSchema.parse(pkg.profitmaker);
 }
+
+/**
+ * The terminal API versions this release implements: 1.0.0 (the backend
+ * context, and the React widgets of the React client until the cutover) and
+ * 2.0.0 (SDK 2 widgets of the SolidJS terminal). A manifest range that admits
+ * either can be installed.
+ */
+export const TERMINAL_API_VERSIONS = ['1.0.0', '2.0.0'] as const;

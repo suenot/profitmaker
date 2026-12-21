@@ -6,6 +6,7 @@ import type { Server as SocketIOServer } from 'socket.io';
 import {
   ModuleManifestSchema,
   TERMINAL_API_VERSION,
+  TERMINAL_API_VERSIONS,
   type ModuleManifest,
   type InstalledModule,
   type BackendModule,
@@ -474,9 +475,9 @@ class ModuleManager {
       if (!pkg) throw new Error(`installed package.json not found for ${opts.name}`);
       const manifest = ModuleManifestSchema.parse(pkg.profitmaker);
 
-      if (!Bun.semver.satisfies(TERMINAL_API_VERSION, manifest.minTerminalApi)) {
+      if (!TERMINAL_API_VERSIONS.some((v) => Bun.semver.satisfies(v, manifest.minTerminalApi))) {
         throw new Error(
-          `module ${manifest.id} requires terminal API ${manifest.minTerminalApi}, host is ${TERMINAL_API_VERSION}`,
+          `module ${manifest.id} requires terminal API ${manifest.minTerminalApi}, host implements ${TERMINAL_API_VERSIONS.join(' and ')}`,
         );
       }
 

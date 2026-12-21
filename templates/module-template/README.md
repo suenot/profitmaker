@@ -3,13 +3,13 @@
 A reference Profitmaker terminal module. Copy this directory to start your own
 module. It ships both halves of a module:
 
-- **Backend** (`src/backend/index.ts`) — an Elysia plugin mounted under
-  `/api/modules/example`, a 10s heartbeat job that persists a counter via
-  `ctx.storage` and pushes it over the module's Socket.IO namespace, and a
-  CCXT-backed `/ticker` route.
-- **Frontend** (`src/frontend/index.tsx`) — a widget (`example.hello`) that
-  reads its group's ticker via the host hooks and shows the live heartbeat,
-  plus a settings panel.
+- **Backend** (`src/backend/index.ts`): an Elysia plugin mounted under
+  `/api/modules/example`. A 10 s heartbeat job persists a counter through
+  `ctx.storage`, and a `/ticker` route uses CCXT.
+- **Frontend** (`src/frontend/index.ts`): a module SDK 2 widget
+  (`example.hello`) in plain DOM. It shows its group's ticker through
+  `ctx.market` and the heartbeat read from `/state`, and it has a settings
+  panel for its label.
 
 A module is a normal npm package whose `package.json` carries a `profitmaker`
 key (the manifest) and the `profitmaker-module` keyword (the discovery key).
@@ -20,10 +20,10 @@ key (the manifest) and the `profitmaker-module` keyword (the discovery key).
 module-template/
   package.json        # manifest (profitmaker key) + scripts + deps
   tsconfig.json
-  vite.config.ts      # uses profitmakerModule() preset from the SDK
+  vite.config.ts      # library build: one ES module + style.css
   src/
     backend/index.ts  # export default { start(ctx) }
-    frontend/index.tsx# export default defineModule({ id, widgets })
+    frontend/index.ts # export default defineModule({ id, widgets }) from /v2
     frontend/style.css
   dist/               # build output (gitignored in real modules)
     backend/index.js
@@ -41,9 +41,9 @@ a workspace package:
 ```
 
 When you copy this module **out** of the monorepo to publish it, replace
-`workspace:*` with a real version range, e.g. `"^1.0.0"`. `@profitmaker/module-sdk`
-is only needed at build time (its vite preset and types); the runtime React /
-zustand / SDK singletons come from the host, so they are **not** bundled.
+`workspace:*` with a real version range, e.g. `"^2.0.0"`. The SDK is only needed
+at build time (`defineModule` and the types). The terminal shares nothing else
+with the bundle, so a framework you use is bundled.
 
 ## Build
 
@@ -53,10 +53,9 @@ bun run build          # builds frontend (vite) + backend (bun build)
 # -> dist/frontend/index.js, dist/frontend/style.css, dist/backend/index.js
 ```
 
-`bun run build:frontend` uses the SDK's vite preset, which aliases
-`react` / `react-dom` / `zustand` / `@profitmaker/module-sdk` to runtime shims
-that pull the host's singletons off `window.__PROFITMAKER__`. That guarantees a
-single React instance, so the host hooks work and the bundle stays tiny.
+`bun run build:frontend` is a Vite library build: one ES module whose default
+export is `defineModule(...)`, and `style.css` beside it. The manifest asks for
+`"minTerminalApi": ">=2.0.0"`, the widget API of the SolidJS terminal.
 
 `bun run build:backend` bundles the Elysia plugin for the Bun runtime.
 
@@ -101,11 +100,11 @@ new Elysia().get('/hello', () => ({ ok: true }))   // NOT '/api/modules/example/
 
 The host mounts the plugin under `/api/modules/<id>` and strips that prefix
 before dispatching, so the request `/api/modules/example/hello` arrives at your
-plugin as `/hello`. From the frontend, call the **full** path via the host's
-authenticated fetch:
+plugin as `/hello`. From the frontend, call it through the widget context. The
+path is relative to your module, and the user's sign-in goes with it:
 
 ```ts
-getTerminal().api.fetch('/api/modules/example/hello')
+ctx.fetch('/hello')
 ```
 
 ## Publish & install

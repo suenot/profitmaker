@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.49.0] - 2026-12-21
+
+Server 0.14.0, module SDK 2.1.0. This release closes #280.
+
+### Changed
+- The ListingAPIs module (profitmaker-module-listing 0.3.0) now works in the SolidJS terminal. It is built with module SDK 2 and Solid 2, has no React and loads as a 67 KB bundle. The settings panel no longer reconnects the live stream when a setting changes. Alerts use `ctx.notify` and `ctx.reveal`. It needs terminal API 2.0.0, so the React client keeps 0.2.x until the cutover.
+- The module template (profitmaker-module-example 0.2.0) is now an SDK 2 widget in plain DOM. Its README and AGENTS.md explain how to build it and check it in the SolidJS terminal.
+- The server installs a module whose `minTerminalApi` admits either API this release implements: 1.0.0 (backend context and React widgets) or 2.0.0 (SDK 2 widgets). The SDK exports the list as `TERMINAL_API_VERSIONS`.
+
 ## [3.48.0] - 2026-12-21
 
 SolidJS client 0.25.0, module SDK 2.0.0 (#280, #207).
