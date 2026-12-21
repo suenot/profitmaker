@@ -127,7 +127,7 @@ export default function TradingDataBody(props: WidgetEnv) {
     >
       <Show
         when={p.accounts().length > 0}
-        fallback={<EmptyState icon={ChartColumn} title="No exchange accounts" text="Add an exchange account (Accounts panel) to view trading data" />}
+        fallback={<EmptyState icon={ChartColumn} title="No exchange accounts" text="Add an exchange account to view trading data" />}
       >
         <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-trading-data="" data-pm-differs="user-trading-data">
           <div class="mb-2 flex items-center gap-2">

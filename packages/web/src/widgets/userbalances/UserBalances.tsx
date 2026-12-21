@@ -78,7 +78,7 @@ export default function UserBalancesBody(props: WidgetEnv) {
     <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view balances" />}>
       <Show
         when={p.accounts().length > 0}
-        fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account (Accounts panel) to view balances" />}
+        fallback={<EmptyState icon={Wallet} title="No exchange accounts" text="Add an exchange account to view balances" />}
       >
         <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-user-balances="" data-pm-differs="user-balances">
           <div class="mb-2 flex items-center gap-2 text-xs text-terminal-muted">

@@ -14,6 +14,11 @@ export function loadRuntime(target: ServerTarget, signal?: AbortSignal): Promise
   return request<RuntimeInfo>(target, 'GET', '/api/runtime', undefined, { timeoutMs: 5000, ...(signal ? { signal } : {}) });
 }
 
+/** A server without sign-in is a local install: the page belongs to its owner, and no MarketMaker user is needed to see the accounts. */
+export function needsSignIn(info: { features: Pick<RuntimeInfo['features'], 'sso'> } | null): boolean {
+  return info?.features.sso !== false;
+}
+
 export function needsReload(info: Pick<RuntimeInfo, 'contract'>): boolean {
   return info.contract.major !== CONTRACT_MAJOR;
 }
