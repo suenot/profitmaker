@@ -19,7 +19,7 @@ Profitmaker is an **API-managed project**. All functionality is exposed through 
 
 - **LLM Integration** -- AI agents (Claude Code, etc.) can manage the entire platform via API: register users, create dashboards, arrange widgets, place orders, manage exchange accounts
 - **Headless Mode** -- run the backend without the browser UI for automated trading, data collection, or bot integration
-- **Multi-Client** -- the same API serves the React frontend, CLI tools, mobile apps, or third-party integrations
+- **Multi-Client** -- the same API serves the SolidJS frontend, the CLI, MCP agents, mobile apps, or third-party integrations
 - **Per-User Persistence** -- every user gets their own dashboards, widgets, groups, exchange accounts, and settings stored in PostgreSQL
 
 ```bash
@@ -42,7 +42,7 @@ UI verbs (switch tab, focus widget, read UI state) are executable over an API.
 Run `bun scripts/control-demo.ts` to see it end to end.
 
 AI agents drive the terminal over **MCP**, and humans/scripts over a
-**`profitmaker` CLI** — both on one shared command registry (31 tools). See
+**`profitmaker` CLI** — both on one shared command catalog (51 MCP tools; trade commands stay in the terminal). See
 [docs/mcp.md](docs/mcp.md) and [docs/cli.md](docs/cli.md).
 
 ---
@@ -51,18 +51,18 @@ AI agents drive the terminal over **MCP**, and humans/scripts over a
 
 | Layer | Technology |
 |-------|-----------|
-| UI Framework | React 18, TypeScript |
-| Build | Vite 5 + SWC |
-| Components | shadcn/ui (Radix UI + Tailwind CSS) |
-| State | Zustand 5 + Immer, synced to API |
-| Data Fetching | TanStack React Query |
-| Charts | Night Vision (OHLCV candlestick) + Recharts (pie, bar) |
+| UI Framework | SolidJS 2, TypeScript (the React 18 client stays one release for rollback) |
+| Build | Vite 8 + @solidjs/vite-plugin |
+| Components | Kobalte, Tailwind CSS 4, lucide icons; themes from themes.marketmaker.cc |
+| State | Documents in IndexedDB (workspace, groups, settings), synced through API v2 commands and the v2 stream |
+| Data Fetching | DataClient: one shared subscription per market key over the v2 stream (WebSocket), REST polling as fallback |
+| Charts | Night Vision or TradingView Lightweight Charts (OHLCV), SVG (depth, donut) |
 | Exchange API | CCXT 4.5 (100+ exchanges, REST + WebSocket) |
-| Backend | **Bun + Elysia** (HTTP API) + Socket.IO (WebSocket streaming) |
+| Backend | **Bun + Elysia** (HTTP API v1 and v2) + the v2 stream (Bun WebSocket); Socket.IO for the React client until 4.0 |
 | Database | **PostgreSQL** via Drizzle ORM |
 | Auth | Local sessions (bcrypt) **or** ecosystem SSO via `auth.marketmaker.cc` (RS256 JWT, verified through public JWKS) |
 | Exchange keys | **SSO/central accounts:** kept server-side in the `auth.marketmaker.cc` vault (AES-256-GCM) — the browser never holds secrets. **Self-host:** passed inline per request, held in memory for the call (not persisted) |
-| Testing | Vitest + JSDOM |
+| Testing | Vitest + JSDOM; E2E in headless Camoufox against the React reference screenshots |
 | Monorepo | Bun workspaces (4 packages) |
 
 ## Features
@@ -139,18 +139,19 @@ cd packages/server && bun db:push && cd ../..
 # Start the API server (port 3001)
 bun server:dev
 
-# Start the frontend (port 8080)
+# Start the frontend (port 5173)
 bun dev
 ```
 
-Open http://localhost:8080 -- register an account to get a default dashboard with 6 widgets.
+Open http://localhost:5173. Sign in, or enter the server's `API_TOKEN`, and a default dashboard opens.
 
 ### Scripts
 
 | Command | Description |
 |---------|-------------|
-| `bun dev` | Start Vite dev server (port 8080) |
-| `bun run build` | Production build |
+| `bun dev` | Start the SolidJS client (Vite, port 5173) |
+| `bun run build` | Production build of the SolidJS client (`packages/web/dist`, what Vercel serves) |
+| `bun dev:react` / `bun run build:react` | The React client (port 8080), kept one release for rollback |
 | `bun server` | Start Elysia API server (port 3001) |
 | `bun server:dev` | Start API server with auto-reload |
 | `bun test` | Run tests (Vitest) |
@@ -166,7 +167,8 @@ Open http://localhost:8080 -- register an account to get a default dashboard wit
 ```
 profitmaker/
 ├── packages/
-│   ├── client/             # @profitmaker/client -- React frontend
+│   ├── web/                # @profitmaker/web -- SolidJS 2 frontend (terminal.marketmaker.cc since 3.50.0)
+│   ├── client/             # @profitmaker/client -- React frontend, kept one release for rollback (removed in 4.0)
 │   │   └── src/
 │   │       ├── components/   # Widgets, UI, AuthPage, AuthGate
 │   │       ├── store/        # Zustand stores (synced to API)
@@ -183,7 +185,6 @@ profitmaker/
 │   │       └── middleware/    # requireUser (session validation)
 │   ├── types/              # @profitmaker/types -- shared types (incl. provider contracts)
 │   ├── wm-core/            # @profitmaker/wm-core -- window rules (snapping, resize, z-order)
-│   ├── web/                # @profitmaker/web -- the SolidJS 2 client being ported (replaces client/)
 │   └── sdk/                # @profitmaker/module-sdk -- module SDK
 ├── package.json            # Bun workspace root
 └── vite.config.ts          # Frontend build config
