@@ -38,7 +38,7 @@ Needs: Bun, Python 3.12 for `setup`, PostgreSQL 16 or later (`initdb` and
 Everything listens on 127.0.0.1 and lives in a temp dir that the run removes:
 
 - a throwaway Postgres cluster;
-- an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account;
+- an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account, and keeps the accounts a user adds, edits, shares (with `e2e+<name>@example.test`) and removes until the run ends;
 - the server in demo mode (`PROFITMAKER_DEMO=1`, clock frozen at `2026-12-18T12:00:00Z`), started with `--no-env-file`;
 - the client under test, built like production (`vite build`, with the Vite of that client) with an empty env dir, so no `.env` file of the repo is read;
 - a blocking proxy for the browser and the server: a request meant for the internet gets 403 and is logged;
