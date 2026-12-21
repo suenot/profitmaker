@@ -82,10 +82,42 @@ describe('Transfer body', () => {
     expect((screen.getByLabelText('From') as HTMLSelectElement).selectedIndex).toBe(1);
   });
 
-  it('offers no transfer for an account that can only read', async () => {
+  it('offers no transfer controls for an account that can only read, but shows its wallets', async () => {
     mount(TransferBody, 'transfer', bus(), [RO]);
     await settle();
     expect(screen.getByText('This account can only read: moving funds needs trade access.')).toBeTruthy();
+    expect(screen.queryByLabelText('Amount')).toBeNull();
+    expect(screen.queryByText('Max')).toBeNull();
+    expect(screen.getByLabelText('From')).toBeTruthy();
+  });
+
+  it('withdraws the confirmation when the form changes, and fills Max without exponent', async () => {
+    const query = vi.fn(async (name: string, i: Record<string, unknown>) => {
+      if (name === 'account.transferWallets') return { account_id: i.account_id, exchange: 'binance', supported: true, wallets: [{ id: 'spot', label: 'Spot' }, { id: 'funding', label: 'Funding' }] };
+      if (name === 'account.transferBalances') return { account_id: i.account_id, wallet: i.wallet, balances: i.wallet === 'spot' ? [{ currency: 'BTC', free: 0.0000001 }] : [] };
+      if (name === 'account.transfer') return { account_id: i.account_id, transfer: { id: null, status: 'pending', currency: i.currency, amount: i.amount, from: i.from, to: i.to, ts_us: null } };
+      throw new Error(name);
+    });
+    mount(TransferBody, 'transfer', query);
+    await settle();
+    fireEvent.click(screen.getByText('Max'));
+    flush();
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('0.0000001');
+    fireEvent.click(screen.getByText('Transfer'));
+    flush();
+    expect(document.querySelector('[data-pm-transfer-confirm]')!.textContent).toContain('Move 0.0000001 BTC');
+    fireEvent.input(screen.getByLabelText('Amount'), { target: { value: '0' } });
+    flush();
+    expect(document.querySelector('[data-pm-transfer-confirm]')).toBeNull();
+    fireEvent.input(screen.getByLabelText('Amount'), { target: { value: '0.0000001' } });
+    flush();
+    fireEvent.click(screen.getByText('Transfer'));
+    flush();
+    fireEvent.click(document.querySelector('[data-pm-transfer-confirm] button:last-child')!);
+    await settle();
+    const r = document.querySelector('[data-pm-transfer-result]')!;
+    expect(r.textContent).toBe('Transfer pending: 0.0000001 BTC from Spot to Funding.');
+    expect(r.className).toContain('text-amber-500');
   });
 
   it('pure helpers', () => {
@@ -142,7 +174,8 @@ describe('Leverages body', () => {
     await settle();
     expect(query.mock.calls.find(([n]) => n === 'account.setLeverage')![1]).toMatchObject({ symbols: ['ETH/USDT:USDT'], leverage: 5 });
     expect(document.querySelector('[data-pm-leverage-row="ETH/USDT:USDT"]')!.textContent).toContain('5×');
-    fireEvent.click(screen.getByText('Set all to max'));
+    expect(row()).toContain('1–125×');
+    fireEvent.click(screen.getByText('Set shown to max'));
     flush();
     expect(document.querySelector('[data-pm-leverage-confirm]')!.textContent).toContain('Set 2 pairs to their max on Paper Binance?');
     fireEvent.click(screen.getByText('Apply'));
@@ -155,7 +188,26 @@ describe('Leverages body', () => {
     mount(LeveragesBody, 'leverages', bus(), [RO]);
     await settle();
     expect(screen.getByText('This account can only read: setting leverage needs trade access.')).toBeTruthy();
-    expect(screen.queryByText('Set all to max')).toBeNull();
+    expect(screen.queryByText('Set shown to max')).toBeNull();
+  });
+
+  it('reads every pair shown in chunks of 50, and drops a confirmation when the market type changes', async () => {
+    const markets = Array.from({ length: 60 }, (_, i) => ({ symbol: `C${String(i).padStart(2, '0')}/USDT:USDT`, market_type: 'swap', min_leverage: 1, max_leverage: 20 }));
+    const query = vi.fn(async (name: string, i: Record<string, unknown>) => {
+      if (name === 'account.leverageMarkets') return { account_id: i.account_id, exchange: 'binance', markets: i.market_type === 'swap' ? markets : [] };
+      if (name === 'account.leverages') return { account_id: i.account_id, exchange: 'binance', leverages: [] };
+      throw new Error(name);
+    });
+    const { writes } = mount(LeveragesBody, 'leverages', query);
+    await settle();
+    expect(query.mock.calls.filter(([n]) => n === 'account.leverages').map(([, i]) => (i.symbols as string[]).length)).toEqual([50, 10]);
+    fireEvent.click(screen.getByText('Set shown to max'));
+    flush();
+    expect(document.querySelector('[data-pm-leverage-confirm]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Dated futures' }));
+    await settle();
+    expect(writes).toEqual([{ marketType: 'future' }]);
+    expect(document.querySelector('[data-pm-leverage-confirm]')).toBeNull();
   });
 
   it('pure helpers', () => {

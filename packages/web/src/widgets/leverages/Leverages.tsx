@@ -17,6 +17,16 @@ type MarketType = (typeof TYPES)[number]['id'];
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** The published bounds: 1–125×, up to 125×, from 1×, or —. */
+function rangeText(m: LeverageMarket): string {
+  const lo = m.min_leverage;
+  const hi = m.max_leverage;
+  if (lo !== null && hi !== null) return `${lo}–${hi}×`;
+  if (hi !== null) return `up to ${hi}×`;
+  if (lo !== null) return `from ${lo}×`;
+  return '—';
+}
+
 /**
  * Leverages: the leverage bounds of every derivatives pair of an account,
  * the leverage set for the pairs on screen, and setting it for one pair or for
@@ -40,53 +50,63 @@ export default function LeveragesBody(props: WidgetEnv) {
   const [search, setSearch] = createSignal('');
   const [reload, setReload] = createSignal(0);
 
+  /** Bumped on every new account, market type or reload: a late answer of a load before is dropped. */
+  let gen = 0;
   createEffect(
     () => [account(), marketType(), reload()] as const,
     ([a, type]) => {
+      gen += 1;
+      const mine = gen;
       setMarkets(null);
       setError(null);
       setCurrent(new Map());
       setAsked(new Set<string>());
+      // A confirmation was for the pairs of the load before.
+      setPending(null);
       if (!a) return;
-      let live = true;
       void props.bus.query('account.leverageMarkets', { account_id: a.id, exchange: a.exchange, market_type: type }).then(
-        (r) => live && setMarkets(r.markets),
-        (err: unknown) => live && setError(message(err)),
+        (r) => mine === gen && setMarkets(r.markets),
+        (err: unknown) => mine === gen && setError(message(err)),
       );
-      return () => {
-        live = false;
-      };
     },
   );
+  /** Reads the leverage of some pairs (in chunks) into the table, unless a new load came since. */
+  const readSettings = (symbols: readonly string[], refresh = false) => {
+    const a = account();
+    if (!a || symbols.length === 0) return;
+    const mine = gen;
+    for (const part of chunk(symbols, READ_CHUNK)) {
+      void props.bus.query('account.leverages', { account_id: a.id, exchange: a.exchange, symbols: part, ...(refresh ? { refresh: true } : {}) }).then(
+        (r) => mine === gen && setCurrent((m) => new Map([...m, ...r.leverages.map((l) => [l.symbol, l] as const)])),
+        () => undefined,
+      );
+    }
+  };
   const filtered = createMemo(() => filterMarkets(markets() ?? [], search()));
   const shown = createMemo(() => filtered().slice(0, SHOWN_ROWS));
-  // The leverage of the pairs on screen, read in chunks as they show.
+  // The leverage of every pair on screen, read in chunks of 50 as they show.
   createEffect(
     () => shown().map((m) => m.symbol).join(','),
     () => {
-      const a = account();
-      if (!a) return;
-      const missing = pickMissing(shown().map((m) => m.symbol), new Set(current().keys()), asked(), READ_CHUNK);
+      const missing = pickMissing(shown().map((m) => m.symbol), new Set(current().keys()), asked(), SHOWN_ROWS);
       if (missing.length === 0) return;
       setAsked((s) => new Set([...s, ...missing]));
-      void props.bus.query('account.leverages', { account_id: a.id, exchange: a.exchange, symbols: missing }).then(
-        (r) => setCurrent((m) => new Map([...m, ...r.leverages.map((l) => [l.symbol, l] as const)])),
-        () => undefined,
-      );
+      readSettings(missing);
     },
   );
 
   const writable = () => !!account() && canTrade(account()!);
   const [rowValues, setRowValues] = createSignal<Record<string, string>>({});
   const [bulkText, setBulkText] = createSignal('10');
-  const [pending, setPending] = createSignal<{ target: number | 'max'; symbols: string[] } | null>(null);
+  const [pending, setPending] = createSignal<{ target: number | 'max'; symbols: string[]; gen: number } | null>(null);
   const [progress, setProgress] = createSignal<{ done: number; total: number } | null>(null);
   const [results, setResults] = createSignal<LeverageResult[]>([]);
   let stop = false;
 
   async function run(target: number | 'max', symbols: string[]) {
     const a = account();
-    if (!a || progress()) return;
+    if (!a || progress() || !canTrade(a)) return;
+    const mine = gen;
     stop = false;
     setPending(null);
     setResults([]);
@@ -94,7 +114,7 @@ export default function LeveragesBody(props: WidgetEnv) {
     const out: LeverageResult[] = [];
     try {
       for (const part of chunk(symbols, WRITE_CHUNK)) {
-        if (stop) break;
+        if (stop || mine !== gen) break;
         try {
           const r = await props.bus.query('account.setLeverage', { account_id: a.id, exchange: a.exchange, symbols: part, leverage: target });
           out.push(...r.results);
@@ -106,16 +126,12 @@ export default function LeveragesBody(props: WidgetEnv) {
       }
     } finally {
       setProgress(null);
-      // Read the written pairs again.
-      const done = new Set(out.map((r) => r.symbol));
-      setCurrent((m) => new Map([...m].filter(([s]) => !done.has(s))));
-      setAsked((s) => new Set([...s].filter((x) => !done.has(x))));
-      const again = [...done];
-      for (const part of chunk(again, READ_CHUNK)) {
-        void props.bus.query('account.leverages', { account_id: a.id, exchange: a.exchange, symbols: part, refresh: true }).then(
-          (r) => setCurrent((m) => new Map([...m, ...r.leverages.map((l) => [l.symbol, l] as const)])),
-          () => undefined,
-        );
+      // Read the written pairs again, unless the table now shows another account or market type.
+      if (mine === gen) {
+        const done = new Set(out.map((r) => r.symbol));
+        setCurrent((m) => new Map([...m].filter(([s]) => !done.has(s))));
+        setAsked((s) => new Set([...s, ...done]));
+        readSettings([...done], true);
       }
     }
   }
@@ -179,7 +195,7 @@ export default function LeveragesBody(props: WidgetEnv) {
                 type="button"
                 class="rounded border border-terminal-border px-2 py-1 hover:bg-terminal-accent/40 disabled:opacity-50"
                 disabled={!!progress() || parseLeverage(bulkText()) === null || filtered().length === 0}
-                onClick={() => setPending({ target: parseLeverage(bulkText())!, symbols: filtered().map((m) => m.symbol) })}
+                onClick={() => setPending({ target: parseLeverage(bulkText())!, symbols: shown().map((m) => m.symbol), gen })}
               >
                 Set all shown
               </button>
@@ -187,9 +203,9 @@ export default function LeveragesBody(props: WidgetEnv) {
                 type="button"
                 class="rounded border border-terminal-border px-2 py-1 hover:bg-terminal-accent/40 disabled:opacity-50"
                 disabled={!!progress() || filtered().length === 0}
-                onClick={() => setPending({ target: 'max', symbols: filtered().map((m) => m.symbol) })}
+                onClick={() => setPending({ target: 'max', symbols: shown().map((m) => m.symbol), gen })}
               >
-                Set all to max
+                Set shown to max
               </button>
               <Show when={progress()}>
                 {(pr) => (
@@ -218,7 +234,14 @@ export default function LeveragesBody(props: WidgetEnv) {
                   <button type="button" class="rounded px-2 py-1 hover:bg-terminal-accent/40" onClick={() => setPending(null)}>
                     Cancel
                   </button>
-                  <button type="button" class="rounded-ui bg-brand px-2 py-1 text-brand-ink" onClick={() => void run(pd().target, pd().symbols)}>
+                  <button
+                    type="button"
+                    class="rounded-ui bg-brand px-2 py-1 text-brand-ink disabled:opacity-50"
+                    disabled={pd().gen !== gen || !writable()}
+                    onClick={() => {
+                      if (pd().gen === gen) void run(pd().target, pd().symbols);
+                    }}
+                  >
                     Apply
                   </button>
                 </span>
@@ -248,7 +271,7 @@ export default function LeveragesBody(props: WidgetEnv) {
               <div class="sticky top-0 flex items-center border-b border-terminal-border bg-terminal-widget px-2 py-2 font-medium text-terminal-muted">
                 <div class="min-w-0 flex-[1.6]">Pair</div>
                 <div class="min-w-0 flex-1 text-right">Leverage</div>
-                <div class="w-16 text-right">Max</div>
+                <div class="w-20 text-right">Range</div>
                 <div class="w-20 text-right">Margin</div>
                 <Show when={writable()}>
                   <div class="w-32 text-right">Set</div>
@@ -262,7 +285,7 @@ export default function LeveragesBody(props: WidgetEnv) {
                     <div class="flex items-center border-b border-terminal-border/30 px-2 py-1.5 hover:bg-terminal-accent/10" data-pm-leverage-row={m.symbol}>
                       <div class="min-w-0 flex-[1.6] truncate">{m.symbol}</div>
                       <div class="min-w-0 flex-1 text-right tabular-nums">{leverageText(setting()) ?? (asked().has(m.symbol) ? '—' : '…')}</div>
-                      <div class="w-16 text-right tabular-nums text-terminal-muted">{m.max_leverage === null ? '—' : `${m.max_leverage}×`}</div>
+                      <div class="w-20 text-right tabular-nums text-terminal-muted">{rangeText(m)}</div>
                       <div class="w-20 text-right text-terminal-muted">{setting()?.margin_mode ?? '—'}</div>
                       <Show when={writable()}>
                         <div class="flex w-32 justify-end gap-1">

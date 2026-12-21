@@ -98,7 +98,7 @@
     },
     {
       "id": "leverages",
-      "reason": "Leverages (parity fix 88): the SolidJS widget names the account by its name with a labelled select, the market type as Perpetual or Dated futures, and the leverage groups as a line of counts (React draws them as a donut and puts 5.5x in 50x+); a bulk write asks for a confirmation and reports set, unchanged and failed pairs. Bounds and settings come from account.leverageMarkets and account.leverages (contract 1.6.0). The body is painted over in both images; the window frame and title bar are compared."
+      "reason": "Leverages (parity fix 88): the SolidJS widget names the account by its name with a labelled select, the market type as Perpetual or Dated futures, and the leverage groups as a line of counts (React draws them as a donut and puts 5.5x in 50x+); a bulk write on the pairs shown asks for a confirmation and reports set, unchanged and failed pairs; the table shows the published range (1–125×) where React shows the maximum. Bounds and settings come from account.leverageMarkets and account.leverages (contract 1.6.0). The body is painted over in both images; the window frame and title bar are compared."
     },
     {
       "id": "transfer",

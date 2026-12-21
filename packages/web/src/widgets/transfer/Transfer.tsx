@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { ArrowDownUp, ArrowRightLeft, LoaderCircle, User, Wallet } from 'lucide';
 import type { ExchangeAccount, TransferBalances, TransferResult, TransferWallets } from '@profitmaker/types/contract';
-import { fmtQty } from '../../lib/qty';
+import { fmtQty, plainDecimal } from '../../lib/qty';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
@@ -37,10 +37,13 @@ export default function TransferBody(props: WidgetEnv) {
   const [result, setResult] = createSignal<TransferResult['transfer'] | null>(null);
   const [error, setError] = createSignal<string | null>(null);
 
+  /** Bumped when the account changes: a late answer of the account before is dropped. */
+  let gen = 0;
   // The wallets of the account; a new account starts again.
   createEffect(
     () => account(),
     (a) => {
+      gen += 1;
       setWallets(null);
       setWalletsError(null);
       setResult(null);
@@ -94,23 +97,37 @@ export default function TransferBody(props: WidgetEnv) {
   const problem = () => (currency() ? amountProblem(amount(), available()) : 'No asset to move');
   const labelOf = (id: string) => wallets()?.wallets.find((w) => w.id === id)?.label ?? id;
   const holding = (side: 'from' | 'to') => balances()[side]?.balances.find((b) => b.currency === currency())?.free ?? 0;
+  const writable = () => !!account() && canTrade(account()!);
+  /** The transfer can go as the form stands: checked again on Confirm, the form may have changed. */
+  const ready = () => writable() && problem() === null && !!pair().from && !!pair().to && pair().from !== pair().to;
+  // A changed form withdraws the confirmation.
+  createEffect(
+    () => [amountText(), currency(), pair().from, pair().to, accountId()] as const,
+    () => {
+      setConfirming(false);
+    },
+  );
 
   async function send() {
     const a = account();
     const n = amount();
-    if (!a || n === null || sending()) return;
+    if (!a || n === null || sending() || !ready()) return;
+    const mine = gen;
+    const req = { currency: currency(), amount: n, from: pair().from, to: pair().to };
     setSending(true);
     setError(null);
     try {
-      const r = await props.bus.query('account.transfer', { account_id: a.id, exchange: a.exchange, currency: currency(), amount: n, from: pair().from, to: pair().to });
+      const r = await props.bus.query('account.transfer', { account_id: a.id, exchange: a.exchange, ...req });
+      if (mine !== gen) return;
       setResult(r.transfer);
       setAmountText('');
     } catch (err) {
-      setError(message(err));
+      if (mine === gen) setError(message(err));
     } finally {
       setSending(false);
       setConfirming(false);
-      setReload((x) => x + 1);
+      if (mine === gen) setReload((x) => x + 1);
+      // Every total shows the move: the portfolio reads again after the transfer.
       void p.refresh(0);
     }
   }
@@ -163,6 +180,7 @@ export default function TransferBody(props: WidgetEnv) {
                         <For each={assets()}>{(a) => <option selected={a.currency === currency()}>{a.currency}</option>}</For>
                       </select>
                     </label>
+                    <Show when={writable()}>
                     <label class="flex flex-[1.4] flex-col gap-1 text-xs">
                       <span class="flex justify-between text-terminal-muted">
                         Amount
@@ -179,23 +197,25 @@ export default function TransferBody(props: WidgetEnv) {
                           onInput={(e) => setAmountText(e.currentTarget.value)}
                           placeholder="0"
                         />
-                        <button type="button" class="rounded-md border border-terminal-border px-2 text-xs hover:bg-terminal-accent/40" onClick={() => setAmountText(String(available()))}>
+                        <button type="button" class="rounded-md border border-terminal-border px-2 text-xs hover:bg-terminal-accent/40" onClick={() => setAmountText(plainDecimal(available()))}>
                           Max
                         </button>
                       </span>
                     </label>
+                    </Show>
                   </div>
                   <p class="text-xs text-terminal-muted">
                     {labelOf(pair().from)}: {fmtQty(holding('from'))} {currency()} → {labelOf(pair().to)}: {fmtQty(holding('to'))} {currency()}
                   </p>
                 </Show>
+                <Show when={writable()}>
                 <Show
                   when={confirming()}
                   fallback={
                     <button
                       type="button"
                       class="flex h-9 items-center justify-center gap-2 rounded-ui bg-brand text-sm text-brand-ink disabled:opacity-50"
-                      disabled={!!problem() || !account() || !canTrade(account()!)}
+                      disabled={!ready()}
                       title={problem() ?? undefined}
                       onClick={() => {
                         setResult(null);
@@ -211,13 +231,13 @@ export default function TransferBody(props: WidgetEnv) {
                   <div class="rounded-md border border-terminal-border bg-terminal-accent/20 p-3 text-xs" data-pm-transfer-confirm="">
                     <p class="mb-2 font-medium">Confirm transfer</p>
                     <p class="mb-3">
-                      Move {fmtQty(amount() ?? 0)} {currency()} from {labelOf(pair().from)} to {labelOf(pair().to)} of {account()?.label || account()?.exchange}?
+                      Move {plainDecimal(amount() ?? 0)} {currency()} from {labelOf(pair().from)} to {labelOf(pair().to)} of {account()?.label || account()?.exchange}?
                     </p>
                     <div class="flex justify-end gap-2">
                       <button type="button" class="rounded px-3 py-1 hover:bg-terminal-accent/40" onClick={() => setConfirming(false)}>
                         Cancel
                       </button>
-                      <button type="button" class="flex items-center gap-1 rounded-ui bg-brand px-3 py-1 text-brand-ink disabled:opacity-50" disabled={sending()} onClick={() => void send()}>
+                      <button type="button" class="flex items-center gap-1 rounded-ui bg-brand px-3 py-1 text-brand-ink disabled:opacity-50" disabled={sending() || !ready()} onClick={() => void send()}>
                         <Show when={sending()}>
                           <Icon icon={LoaderCircle} size={12} class="animate-spin" />
                         </Show>
@@ -226,14 +246,19 @@ export default function TransferBody(props: WidgetEnv) {
                     </div>
                   </div>
                 </Show>
+                </Show>
                 <Show when={result()}>
-                  {(r) => (
-                    <p class="text-xs text-terminal-positive" data-pm-transfer-result="">
-                      Moved {fmtQty(r().amount)} {r().currency} from {labelOf(r().from)} to {labelOf(r().to)}
-                      {r().status && r().status !== 'ok' ? ` (${r().status})` : ''}
-                      {r().id ? `. Transfer ${r().id}.` : '.'}
-                    </p>
-                  )}
+                  {(r) => {
+                    // ok (or no status) moved the funds; pending is under way; anything else did not move them.
+                    const st = () => r().status;
+                    const done = () => !st() || st() === 'ok';
+                    return (
+                      <p class={['text-xs', done() ? 'text-terminal-positive' : st() === 'pending' ? 'text-amber-500' : 'text-red-500']} data-pm-transfer-result="">
+                        {done() ? 'Moved' : st() === 'pending' ? 'Transfer pending:' : `Transfer ${st()}:`} {plainDecimal(r().amount)} {r().currency} from {labelOf(r().from)} to {labelOf(r().to)}
+                        {r().id ? `. Transfer ${r().id}.` : '.'}
+                      </p>
+                    );
+                  }}
                 </Show>
                 <Show when={error()}>
                   <p class="text-xs text-red-500" data-pm-transfer-error="">

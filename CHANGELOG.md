@@ -11,7 +11,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 SolidJS client 0.20.0 on contract 1.6.0.
 
 ### Added
-- Leverages in the SolidJS client: the leverage bounds and settings of every derivatives pair of an account, with a search and a count per leverage group. You can set one pair, or all pairs shown to a number or to each pair's maximum, after a confirmation, with progress and a Stop.
+- Leverages in the SolidJS client: the leverage bounds and settings of every derivatives pair of an account, with a search and a count per leverage group. You can set one pair at once, or all pairs shown to a number or to each pair's maximum after a confirmation, with progress and a Stop.
 - Transfer in the SolidJS client: move funds between two wallets of an account after a confirmation. Both wallets and every portfolio total are then read again. An account that can only read gets a note instead of the controls.
 
 ## [3.42.0] - 2026-12-21
