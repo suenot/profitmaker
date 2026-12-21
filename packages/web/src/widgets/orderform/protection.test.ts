@@ -37,5 +37,10 @@ describe('protectionPlan', () => {
   it('a stop entry fires above the price when the level is above it, else below', () => {
     expect(triggerOrder('buy', 1, 105, 100, spot)).toMatchObject({ kind: 'trigger', when: 'above', trigger_price: 105, side: 'buy' });
     expect(triggerOrder('sell', 1, 95, 100, spot)).toMatchObject({ when: 'below' });
+    // A sell stop just under the price stays under it after rounding to the tick.
+    expect(triggerOrder('sell', 1, 99.95, 100, spot)).toMatchObject({ when: 'below', trigger_price: 99.9 });
+    expect(triggerOrder('buy', 1, 100.01, 100, spot)).toMatchObject({ when: 'above', trigger_price: 100.1 });
+    expect(triggerOrder('sell', 1, 95, 100, perp, true)).toMatchObject({ reduce_only: true });
+    expect(triggerOrder('sell', 1, 95, 100, spot, true)).toMatchObject({ reduce_only: false });
   });
 });

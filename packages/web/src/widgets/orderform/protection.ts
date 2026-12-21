@@ -86,9 +86,15 @@ export function protectionPlan(side: Side, amount: number, entry: number, d: Pro
   return { orders, tpPrice, slPrice };
 }
 
-/** A trigger entry (Stop order type): fires when the price reaches the level from where it is now. */
-export function triggerOrder(side: Side, amount: number, trigger: number, live: number, r: Rules): ProtectionOrder {
-  return { side, amount, kind: 'trigger', when: trigger >= live ? 'above' : 'below', trigger_price: round(trigger, r, 'nearest'), order_type: 'market', reduce_only: false };
+/**
+ * A trigger entry (Stop order type): fires when the price reaches the level
+ * from where it is now. The direction comes from the level as typed, and the
+ * level rounds away from the price, so rounding never puts it on the other
+ * side and fires it at once.
+ */
+export function triggerOrder(side: Side, amount: number, typed: number, live: number, r: Rules, reduceOnly = false): ProtectionOrder {
+  const when = typed >= live ? 'above' : 'below';
+  return { side, amount, kind: 'trigger', when, trigger_price: round(typed, r, when === 'above' ? 'ceil' : 'floor'), order_type: 'market', reduce_only: r.contract && reduceOnly };
 }
 
 export const KIND_LABEL: Record<ConditionalOrder['kind'], string> = {

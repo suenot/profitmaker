@@ -341,21 +341,29 @@ export function createBus(deps: BusDeps) {
   // ---- conditional orders (kept by the server, contract 1.8.0) ----
   const [conditionals, setConditionals] = createSignal<readonly ConditionalOrder[]>([]);
   const conditionalListeners = new Set<(o: ConditionalOrder) => void>();
+  const upsertConditional = (list: readonly ConditionalOrder[], o: ConditionalOrder) => {
+    const rest = list.filter((x) => x.id !== o.id);
+    return o.status === 'active' ? [o, ...rest] : rest;
+  };
+  // Events that arrive while a list is loading: the reply may predate them, so they go on top of it.
+  let duringLoad: ConditionalOrder[] | null = null;
   async function loadConditionals(): Promise<void> {
+    const seen: ConditionalOrder[] = [];
+    duringLoad = seen;
     try {
       const r = await exec('conditional.list', { status: 'active' });
-      setConditionals(r.orders);
+      if (duringLoad === seen) setConditionals(seen.reduce(upsertConditional, r.orders));
     } catch {
       // Signed out or an older server: no list.
+    } finally {
+      if (duringLoad === seen) duringLoad = null;
     }
   }
   function onConditionalEvent(data: unknown): void {
     if (!isRow(data) || typeof data.id !== 'string' || typeof data.status !== 'string') return;
     const o = data as unknown as ConditionalOrder;
-    setConditionals((list) => {
-      const rest = list.filter((x) => x.id !== o.id);
-      return o.status === 'active' ? [o, ...rest] : rest;
-    });
+    duringLoad?.push(o);
+    setConditionals((list) => upsertConditional(list, o));
     for (const fn of conditionalListeners) fn(o);
   }
 

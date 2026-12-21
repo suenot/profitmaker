@@ -295,8 +295,9 @@ export default function OrderForm(props: WidgetEnv) {
     if ('error' in p) return setOutcome({ ok: false, title: 'Not sent', detail: p.error.replace('limit price', 'stop price') });
     if (d.type === 'stop') {
       const now = live();
-      if (now === null || p.price === undefined) return setOutcome({ ok: false, title: 'Not sent', detail: 'Waiting for a live price to place a stop' });
-      const order = triggerOrder(side, p.amount, p.price, now, r);
+      if (now === null || d.price === undefined) return setOutcome({ ok: false, title: 'Not sent', detail: 'Waiting for a live price to place a stop' });
+      // The level as typed decides above or below; triggerOrder rounds it away from the price.
+      const order = triggerOrder(side, p.amount, d.price, now, r, reduceOnly());
       const stopInput: CommandInput<'conditional.create'> = { ...t, ...order };
       const stopSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}`;
       const run = () => sendStop(stopInput, stopSummary);
@@ -336,8 +337,7 @@ export default function OrderForm(props: WidgetEnv) {
   }
 
   /** Keeps the take profit and stop loss of a filled entry on the server; says what was set. */
-  async function attachProtection(side: Side, amount: number, entry: number | null, guard: ProtectionDraft, input: CommandInput<'orders.place'>): Promise<{ ok: boolean; text: string }> {
-    const r = rules();
+  async function attachProtection(side: Side, amount: number, entry: number | null, guard: ProtectionDraft, input: CommandInput<'orders.place'>, r: Rules | null): Promise<{ ok: boolean; text: string }> {
     if (!r || entry === null) return { ok: false, text: 'Take profit and stop loss not set: no fill price' };
     const plan = protectionPlan(side, amount, entry, guard, r, `oco-${clientOrderId()}`.slice(0, 40));
     if ('error' in plan) return { ok: false, text: `Take profit and stop loss not set: ${plan.error}` };
@@ -359,13 +359,15 @@ export default function OrderForm(props: WidgetEnv) {
   async function sendStop(input: CommandInput<'conditional.create'>, summary: string) {
     if (lock) return;
     lock = true;
+    // The entry this stop was made from; a newer one typed while it is in flight stays.
+    const entry = [amountText(), priceText()].join('|');
     setBusy(input.side);
     setPending(null);
     setOutcome(null);
     try {
       await props.bus.query('conditional.create', input);
       setOutcome({ ok: true, title: 'Stop kept by the server', detail: `${summary}. It fires while the terminal is closed too.` });
-      clearEntry();
+      if ([amountText(), priceText()].join('|') === entry) clearEntry();
     } catch (err) {
       setOutcome({ ok: false, title: 'Stop not kept', detail: message(err) });
     } finally {
@@ -377,6 +379,9 @@ export default function OrderForm(props: WidgetEnv) {
   async function send(side: Side, input: CommandInput<'orders.place'>, summary: string, guard: ProtectionDraft | null = null) {
     if (lock) return;
     lock = true;
+    // The rules and price of the instrument this entry is for: the group may switch while it is in flight.
+    const entryRules = rules();
+    const entryLive = live();
     // The entry this order was made from; a newer one typed while it is in flight stays.
     const entry = [amountText(), priceText()].join('|');
     const clearOwnEntry = () => {
@@ -390,7 +395,7 @@ export default function OrderForm(props: WidgetEnv) {
       // A filled entry gets its take profit and stop loss for what actually filled.
       const guarded = async (base: Outcome): Promise<Outcome> => {
         if (!guard || !(o.filled > 0)) return base;
-        const pr = await attachProtection(side, o.filled, o.average ?? o.price ?? live(), guard, input);
+        const pr = await attachProtection(side, o.filled, o.average ?? o.price ?? entryLive, guard, input, entryRules);
         const text = pr.text.charAt(0).toUpperCase() + pr.text.slice(1);
         return { ok: base.ok && pr.ok, title: pr.ok ? base.title : `${base.title}; protection failed`, detail: `${base.detail} ${text}.` };
       };
@@ -632,6 +637,7 @@ export default function OrderForm(props: WidgetEnv) {
                     at={(side) => levelsAt(side)?.slPrice ?? null}
                     show={showPrice}
                     mode={{ value: slMode(), onChange: setSlMode }}
+                    distance={slMode() === 'trailing'}
                   />
                   <Show when={tpOn() || slOn()}>
                     <p class="text-terminal-muted">Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.</p>
@@ -854,6 +860,8 @@ function LevelRow(props: {
   at: (side: Side) => number | null;
   show: (p: number) => string;
   mode?: { value: StopMode; onChange: (m: StopMode) => void };
+  /** A trailing stop: a value in quote is the distance behind the best price, not a level. */
+  distance?: boolean;
 }): JSX.Element {
   const unitLabel = () => (props.unit === 'percent' ? '%' : props.quote);
   return (
@@ -886,9 +894,9 @@ function LevelRow(props: {
             type="text"
             inputmode="decimal"
             autocomplete="off"
-            aria-label={`${props.label} ${props.unit === 'percent' ? 'percent' : 'price'}`}
+            aria-label={`${props.label} ${props.unit === 'percent' ? 'percent' : props.distance ? 'distance' : 'price'}`}
             class="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-terminal-text outline-none placeholder:text-terminal-muted"
-            placeholder={props.unit === 'percent' ? 'e.g. 2' : 'Price'}
+            placeholder={props.unit === 'percent' ? 'e.g. 2' : props.distance ? 'Distance behind the best price' : 'Price'}
             value={props.text}
             onInput={(e) => {
               const v = e.currentTarget.value;

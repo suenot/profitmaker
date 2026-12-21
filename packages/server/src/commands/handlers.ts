@@ -274,6 +274,15 @@ export const handlers: CommandHandlers = {
       reduceOnly: i.reduce_only,
       ocoGroup: i.oco_group ?? null,
     });
+    // Legs of one group are created one by one: if a sibling already fired, this one must not stay armed.
+    // Checked after the insert, so a sibling that fires meanwhile either sees this row (and cancels it) or is seen here.
+    if (row.ocoGroup) {
+      const fired = (await repos.conditional.list(ctx.userId, true)).some((r) => r.ocoGroup === row.ocoGroup && r.id !== row.id && (r.status === 'triggered' || r.status === 'placed'));
+      if (fired) {
+        await repos.conditional.cancel(ctx.userId, row.id);
+        throw ContractError.of('CONFLICT', 'another order of its group already fired');
+      }
+    }
     conditionalEngine()?.add(row);
     const value = toConditionalOrder(row);
     emitStateChanged({ userId: ctx.userId, domain: 'conditional_order', action: 'created', id: row.id, data: value });

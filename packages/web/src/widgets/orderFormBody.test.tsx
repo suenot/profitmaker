@@ -391,7 +391,8 @@ describe('stop orders and take profit / stop loss (kept by the server)', () => {
     const created = query.mock.calls.filter(([n]) => n === 'conditional.create').map(([, i]) => i as Record<string, unknown>);
     expect(created).toHaveLength(2);
     expect(created[0]).toMatchObject({ side: 'sell', amount: 0.1, kind: 'take_profit', when: 'above', trigger_price: 105, reduce_only: false });
-    expect(created[1]).toMatchObject({ side: 'sell', kind: 'stop_loss', when: 'below', trigger_price: 98 });
+    expect(created[1]).toMatchObject({ side: 'sell', amount: 0.1, kind: 'stop_loss', when: 'below', trigger_price: 98 });
+    expect(typeof created[0]!.oco_group === 'string' && (created[0]!.oco_group as string).length > 0).toBe(true);
     expect(created[0]!.oco_group).toBe(created[1]!.oco_group);
     expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('Take profit at 105.00 and stop loss at 98.00 kept by the server');
   });
