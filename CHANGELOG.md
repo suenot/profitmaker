@@ -6,6 +6,20 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.52.1] - 2026-12-21
+
+Server 0.16.1, SolidJS client 1.2.1; terminal themes from the catalog 0.4.0 (#293, #288).
+
+### Fixed
+- **Scalper and DOM Ladder readable in every theme.** Trade sides (bubbles, clusters, tick candles, the tape, Buy and Sell, the position, P&L) use the price up and down colors. Before, they used the order book's text color, which a theme may make neutral: Ladder made it black, and in dark mode black on dark. Book numbers keep the book text colors.
+- **Themes from the catalog 0.4.0:**
+  - Ladder dark has its own book and header text colors.
+  - Gold and Onyx windows have a thin border.
+  - Graphite light price-up green is darker, readable on white.
+- **Canvas widgets get their colors without a canvas readback** (#288). Browsers that resist fingerprinting (Firefox with protection, Camoufox) answered the readback with noise, so charts, the order book and the scalper painted random colors there.
+- **Buy and Sell buttons pick black or white text**, whichever reads better on the price colors in force (the blue and orange scheme used to put white on orange).
+- **A refused order says why.** The exchange's own reason (OKX's per-order reason first) or the demo venue's follows the fixed message ("The request is invalid: …"), cut short and without long tokens. Before, every refusal read only "The request is invalid.".
+
 ## [3.52.0] - 2026-12-21
 
 Contract 1.7.0, server 0.16.0, SolidJS client 1.2.0, MCP and CLI 2.6.0. What an agent needs to work beside the owner (#291, Phase 7).

@@ -156,7 +156,7 @@ export default function DomLadder(props: WidgetEnv) {
     const b = blocked();
     return b ? TRADE_BLOCK_NOTICE[b].title : `Limit ${side} at ${price(row.price)}`;
   };
-  const tradeButton = 'rounded px-2 py-0.5 text-white';
+  const tradeButton = 'rounded px-2 py-0.5';
 
   return (
     <div
@@ -237,7 +237,7 @@ export default function DomLadder(props: WidgetEnv) {
               <button
                 type="button"
                 tabindex={-1}
-                class={[tradeButton, 'bg-[var(--pm-book-bid-text)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                class={[tradeButton, 'bg-[var(--price-up)] text-[var(--price-up-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
                 aria-disabled={blocked() ? 'true' : undefined}
                 title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey('Buy at market', props.hotkeys.state.bindings.buyMarket)}
                 onClick={() => void place('buy', 'market')}
@@ -247,7 +247,7 @@ export default function DomLadder(props: WidgetEnv) {
               <button
                 type="button"
                 tabindex={-1}
-                class={[tradeButton, 'bg-[var(--pm-book-ask-text)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                class={[tradeButton, 'bg-[var(--price-down)] text-[var(--price-down-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
                 aria-disabled={blocked() ? 'true' : undefined}
                 title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey('Sell at market', props.hotkeys.state.bindings.sellMarket)}
                 onClick={() => void place('sell', 'market')}
@@ -273,7 +273,7 @@ export default function DomLadder(props: WidgetEnv) {
               <Show when={market() !== 'spot'}>
                 <Show when={position()} fallback={<span>flat</span>}>
                   {(p) => (
-                    <span style={{ color: p().side === 'long' ? 'var(--pm-book-bid-text)' : 'var(--pm-book-ask-text)' }}>
+                    <span style={{ color: p().side === 'long' ? 'var(--price-up)' : 'var(--price-down)' }}>
                       {p().side} {formatSize(p().contracts)}
                       {p().entry_price !== null ? ` @ ${price(p().entry_price!)}` : ''}
                       {p().unrealized_pnl !== null ? ` · PnL ${p().unrealized_pnl! >= 0 ? '+' : ''}${p().unrealized_pnl!.toFixed(2)}` : ''}

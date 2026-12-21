@@ -78,9 +78,55 @@ function codeFor(error: Error): ErrorCode {
   return 'INTERNAL';
 }
 
+/** Codes about the request itself, where the exchange's reason tells the user what to change. */
+const WITH_REASON: ReadonlySet<ErrorCode> = new Set(['BAD_REQUEST', 'INVALID_ORDER', 'INSUFFICIENT_FUNDS']);
+// Long tokens (keys, signatures, ids) never leave the server.
+const SECRETISH = /[A-Za-z0-9+/=_-]{24,}/g;
+
+function reasonOf(body: unknown): string | null {
+  if (!body || typeof body !== 'object') return null;
+  const b = body as Record<string, unknown>;
+  // OKX puts the per-order reason in data[0].sMsg and a summary ("All operations failed") in msg.
+  if (Array.isArray(b.data)) {
+    const item = b.data[0] as Record<string, unknown> | undefined;
+    if (item && typeof item.sMsg === 'string' && item.sMsg) return item.sMsg;
+  }
+  for (const key of ['retMsg', 'msg', 'message', 'error_description', 'sMsg']) if (typeof b[key] === 'string' && b[key]) return b[key] as string;
+  if (b.error && typeof b.error === 'object') return reasonOf(b.error);
+  if (Array.isArray(b.data)) return reasonOf(b.data[0]);
+  return null;
+}
+
+/**
+ * The exchange's own reason for a refused request, made safe to show: the
+ * demo venue's message (our own text), or the message field of the JSON an
+ * exchange answered (bybit retMsg, binance msg, okx sMsg), without long
+ * tokens, at most 160 characters. Null when there is none.
+ */
+export function exchangeReason(error: Error): string | null {
+  const names = errorNames(error);
+  let text: string | null = null;
+  if (names.includes('DemoExchangeError')) text = error.message;
+  else {
+    const at = error.message.indexOf('{');
+    if (at >= 0) {
+      try {
+        text = reasonOf(JSON.parse(error.message.slice(at)));
+      } catch {
+        text = null;
+      }
+    }
+  }
+  if (!text) return null;
+  const clean = text.replace(SECRETISH, '…').replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.toLowerCase() === 'ok') return null;
+  return clean.length > 160 ? `${clean.slice(0, 159)}…` : clean;
+}
+
 /**
  * Any thrown value as a {@link ContractError}. ccxt and demo errors are read
- * by class name; the message is replaced by a fixed one for the code.
+ * by class name; the message is a fixed one for the code, followed by the
+ * exchange's reason for a refused request (see {@link exchangeReason}).
  */
 export function toContractError(error: unknown, provider?: string): ContractError {
   if (error instanceof ContractError) {
@@ -90,6 +136,8 @@ export function toContractError(error: unknown, provider?: string): ContractErro
   if (!(error instanceof Error)) return ContractError.of('INTERNAL', MESSAGES.INTERNAL, provider ? { provider } : {});
   const code = codeFor(error);
   let message = MESSAGES[code];
+  const reason = WITH_REASON.has(code) ? exchangeReason(error) : null;
+  if (reason) message = `${message.replace(/\.$/, '')}: ${reason.replace(/\.?$/, '.')}`;
   if (code === 'EXCHANGE_IP_NOT_ALLOWED') {
     const ip = getCachedEgressIp();
     if (ip) message = `The exchange rejected the API key IP address. Add the server egress IP ${ip} to the key's IP whitelist.`;
