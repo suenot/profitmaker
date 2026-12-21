@@ -6,6 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.47.0] - 2026-12-21
+
+SolidJS client 0.24.0.
+
+### Fixed
+- Some React widget settings were lost on the switch to the SolidJS client: chart indicators, Place Order defaults, and the User Trading Data and User Balances settings. This hit a signed-in user whose dashboards were already on the server, because the server's copy won and the local move never reached it. After the first load, the SolidJS client now writes those settings to the server widgets, once per user. It only adds a key that the server config does not have yet (#274).
+
 ## [3.46.0] - 2026-12-21
 
 SolidJS client 0.23.0. The Order Book is redone (#273).

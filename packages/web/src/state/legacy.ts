@@ -119,6 +119,44 @@ export function legacyWidgetPatches(state: Row | undefined, toPatch: (settings: 
   return out;
 }
 
+/** Meta flag of the backfill, per user: `legacy.backfill.v1:<user id>`. */
+export const LEGACY_BACKFILL_FLAG = 'legacy.backfill.v1';
+
+/** A config patch the React client kept for one widget in a store of its own. */
+export interface LegacyPatch {
+  type: string;
+  patch: Row;
+}
+
+/**
+ * The settings the React client kept per widget (chart indicators, order
+ * forms, trading data, balances), read from its stores, which stay one
+ * release after the move: widget id to patches. For a signed-in profile whose
+ * dashboards live on the server, the local move never reaches the server
+ * widgets; the bus backfills them from this once per user (#274).
+ */
+export function legacyWidgetBackfill(storage: Storage | null): Map<string, LegacyPatch[]> {
+  const out = new Map<string, LegacyPatch[]>();
+  if (!storage) return out;
+  const add = (type: string, patches: ReadonlyMap<string, Row>) => {
+    for (const [id, patch] of patches) out.set(id, [...(out.get(id) ?? []), { type, patch }]);
+  };
+  const indicators = legacyChartIndicators(readPersisted(storage, LEGACY_KEYS.chartIndicators)?.state);
+  add('chart', new Map([...indicators].map(([id, list]) => [id, { indicators: list } as Row])));
+  add('orderForm', legacyOrderForms(readPersisted(storage, LEGACY_KEYS.orderForm)?.state));
+  add('userTradingData', legacyWidgetPatches(readPersisted(storage, LEGACY_KEYS.tradingData)?.state, legacyTradingDataConfig));
+  add('userBalances', legacyWidgetPatches(readPersisted(storage, LEGACY_KEYS.userBalances)?.state, legacyUserBalancesConfig));
+  return out;
+}
+
+/** The keys of a legacy patch a widget config does not have yet: the server's values are never overwritten. */
+export function missingKeys(config: unknown, patch: Row): Row {
+  const have = isRow(config) ? config : {};
+  const out: Row = {};
+  for (const [k, v] of Object.entries(patch)) if (!(k in have)) out[k] = v;
+  return out;
+}
+
 /** Settings the React client kept beside the dashboards, per widget id. */
 export interface LegacyWidgetSettings {
   chartIndicators?: ReadonlyMap<string, string[]>;

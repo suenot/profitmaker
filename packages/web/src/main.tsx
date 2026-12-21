@@ -11,6 +11,7 @@ import { CLIENT_ID } from './server/http';
 import { createStream, streamUrlOf } from './server/stream';
 import { initState } from './state';
 import { createBus } from './sync/bus';
+import { legacyWidgetBackfill } from './state/legacy';
 
 // Read the saved state before the first render: the page opens as it was left.
 const app = await initState();
@@ -43,6 +44,7 @@ const bus = createBus({
   identity: identityOf,
   ownOrigins: () => [CLIENT_ID, stream.connectionId() ?? ''].filter(Boolean),
   notify: (title, message) => app.stores.notifications.add({ type: 'error', title, ...(message ? { message } : {}) }),
+  legacyPatches: () => legacyWidgetBackfill(safeStorage()),
 });
 bus.start();
 const data = createDataClient({ stream, target, fetchSettings: () => app.stores.connection.state.fetch });

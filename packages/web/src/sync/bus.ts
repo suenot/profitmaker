@@ -17,7 +17,7 @@ import type { Backend } from '../persist/backend';
 import { runCommand } from '../server/commands';
 import { ApiError, requestAny, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
-import { SYNC_IMPORTED_FLAG } from '../state/legacy';
+import { LEGACY_BACKFILL_FLAG, SYNC_IMPORTED_FLAG, missingKeys, type LegacyPatch } from '../state/legacy';
 import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../state/sanitize';
 import type { Stores } from '../state/stores';
 
@@ -49,6 +49,8 @@ export interface BusDeps {
   framesDelayMs?: number;
   /** The local identity (SSO session id or "token") that holds a token, kept with the settings copy. */
   identity?: (token: string | undefined) => string | null;
+  /** The React client's per-widget settings, backfilled into the server widgets once per user (#274). */
+  legacyPatches?: () => ReadonlyMap<string, readonly LegacyPatch[]>;
 }
 
 const LOCAL = 'local-';
@@ -224,6 +226,35 @@ export function createBus(deps: BusDeps) {
     groups.setAll(groupList.groups);
   }
 
+  /**
+   * The React client's per-widget settings for the server widgets of this
+   * user, once: only keys the server config lacks, so a value set since is
+   * kept. The flag is set when every write went through; a failure tries
+   * again on the next load.
+   */
+  async function backfillLegacy(): Promise<void> {
+    const user = owner();
+    const patches = deps.legacyPatches?.();
+    if (!user || !patches || patches.size === 0) return;
+    const flag = `${LEGACY_BACKFILL_FLAG}:${user}`;
+    if (await backend.getMeta(flag)) return;
+    const writes: Promise<unknown>[] = [];
+    for (const d of workspace.state.dashboards) {
+      for (const w of d.widgets) {
+        if (isLocal(w.id)) continue;
+        const add: Record<string, unknown> = {};
+        for (const p of patches.get(w.id) ?? []) if (p.type === w.type) Object.assign(add, missingKeys(w.config, p.patch));
+        if (Object.keys(add).length === 0) continue;
+        const config = { ...(w.config as Record<string, unknown>), ...add };
+        // Not through write(): a failure must reach this function, so the flag waits for the next load.
+        writes.push(inOrder(w.id, async () => workspace.upsertWidget(withLocalFrame(await exec('widgets.update', { widget_id: w.id, config })))));
+      }
+    }
+    await Promise.all(writes);
+    await backend.setMeta(flag, { ts_us: Date.now() * 1000, widgets: writes.length });
+    if (writes.length > 0) console.info(`[bus] carried the React settings of ${writes.length} widget(s) to the server`);
+  }
+
   /** Loads the user's state from the server; events that arrive meanwhile are applied after it. */
   function hydrate(): Promise<void> {
     if (hydrating) return hydrating;
@@ -243,6 +274,7 @@ export function createBus(deps: BusDeps) {
         hydrating = null;
         for (const e of replay) applyEvent(e);
         setSynced(true);
+        void backfillLegacy().catch((err: unknown) => console.warn('[bus] could not carry the React widget settings to the server', err));
       })
       .catch((err: unknown) => {
         hydrating = null;

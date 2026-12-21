@@ -138,5 +138,8 @@ before the server answers.
 
 On the first start the page moves the React client's localStorage state into
 these documents once (`src/state/legacy.ts`) and leaves the old keys for one
-release, so a rollback finds them. `docs/port-solid/parity.md` lists every key
-and where it went.
+release, so a rollback finds them. The React per-widget settings (chart
+indicators, order forms, trading data, balances) also reach widgets that
+already live on the server. After the first load of a signed-in user, the bus
+adds the keys that the server config lacks, once per user (`legacy.backfill.v1:<user>`).
+`docs/port-solid/parity.md` lists every key and where it went.
