@@ -445,7 +445,7 @@ the rest of the terminal running.
 
 A module's frontend is an ES module bundle with one default export. Build it
 with Vite in library mode (`build.lib`, `formats: ['es']`, entry
-`src/frontend/index.ts`). Add `vite-plugin-solid` for Solid. Do not mark
+`src/frontend/index.ts`). Add `@solidjs/vite-plugin` for Solid 2. Do not mark
 anything external: the bundle carries its framework. A stylesheet next to it
 is listed as `frontend.style` and loaded once per module version.
 

@@ -37,9 +37,11 @@ export default function ModuleWidgetBody(props: WidgetEnv & { part?: 'body' | 's
   const themeListeners = new Set<(m: 'dark' | 'light') => void>();
   let group = untrack(() => groupSnapshot(props));
 
+  // Every key, nested ones included: a change from another tab reconciles the config in place.
   createEffect(
-    () => props.widget().config,
-    (config) => {
+    () => JSON.stringify(props.widget().config),
+    () => {
+      const config = untrack(() => props.widget().config);
       for (const fn of configListeners) fn(config);
     },
   );
@@ -63,14 +65,14 @@ export default function ModuleWidgetBody(props: WidgetEnv & { part?: 'body' | 's
   themeObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode'] });
 
   const markets = new Set<() => void>();
-  const closeAll = () => {
+  /** Closes what a mount opened through its context: group signals abort, listeners and market data go. */
+  const closeMount = () => {
     for (const [, ctrl] of groupListeners) ctrl.abort(abortError());
     groupListeners.clear();
     configListeners.clear();
     themeListeners.clear();
     // A copy: each unsubscribe removes itself from the set.
     for (const off of Array.from(markets)) off();
-    themeObserver?.disconnect();
   };
 
   const ctxFor = (moduleId: string): WidgetContext => ({
@@ -189,11 +191,16 @@ export default function ModuleWidgetBody(props: WidgetEnv & { part?: 'body' | 's
         } catch (err) {
           console.warn(`[modules] ${e.def.type} failed to dispose`, err);
         }
+        // Whatever the module forgot to close goes with its mount (a new module version mounts afresh).
+        closeMount();
         host.replaceChildren();
       };
     },
   );
-  onCleanup(closeAll);
+  onCleanup(() => {
+    closeMount();
+    themeObserver?.disconnect();
+  });
 
   return (
     <div class="relative h-full w-full" data-pm-module-widget={props.widget().type}>

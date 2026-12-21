@@ -17,8 +17,12 @@ describe('satisfies', () => {
     expect(satisfies('2.0.0', '*')).toBe(true);
   });
 
-  it('fails closed on a range it cannot read', () => {
+  it('fails closed on a range it cannot read, anywhere in it', () => {
     expect(satisfies('2.0.0', 'latest')).toBe(false);
     expect(satisfies('2.0.0', '>= two')).toBe(false);
+    expect(satisfies('2.0.0', '>=2.0.0 || garbage')).toBe(false);
+    expect(satisfies('2.0.0', 'garbage || >=2.0.0')).toBe(false);
+    expect(satisfies('2.0.0', '<=2.0.0-rc.1')).toBe(false);
+    expect(satisfies('2.0.0', '2.X')).toBe(true);
   });
 });

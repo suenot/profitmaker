@@ -48,7 +48,31 @@ describe('module host', () => {
     expect(styles.add).toHaveBeenCalledWith('news', 'http://localhost:3001/modules/news/style.css?v=1.0.0');
   });
 
+  it('drops a module the user hid even when the list cannot be read, with its stylesheet', async () => {
+    let fail = false;
+    vi.stubGlobal('fetch', async () => {
+      if (fail) throw new TypeError('offline');
+      return new Response(JSON.stringify({ modules: [mod('news')] }), { headers: { 'content-type': 'application/json' } });
+    });
+    const hidden: string[] = [];
+    const styles = { add: vi.fn(), remove: vi.fn() };
+    const host = createModuleHost({
+      target: { baseUrl: () => 'http://localhost:3001', token: () => undefined },
+      hidden: () => hidden,
+      styles,
+      importBundle: async () => ({ default: defineModule({ id: 'news', widgets: [widget('news.feed')] }) }),
+    });
+    await host.reload();
+    expect([...moduleWidgets().keys()]).toEqual(['news.feed']);
+    fail = true;
+    hidden.push('news');
+    await host.reload();
+    expect([...moduleWidgets().keys()]).toEqual([]);
+    expect(styles.remove).toHaveBeenCalledWith('news');
+  });
+
   it('checks what a bundle exports', () => {
+    expect(bundleProblem('a', { sdk: 2, id: 'a', widgets: [widget('a.x'), null] })).toContain('widget 2');
     expect(bundleProblem('a', undefined)).toBe('the bundle has no default export');
     expect(bundleProblem('a', { sdk: 2, id: 'b', widgets: [] })).toBe('the bundle says it is "b", the manifest says "a"');
     expect(bundleProblem('a', { sdk: 2, id: 'a', widgets: [{ type: 'other.x', mount: () => undefined }] })).toContain('outside "a."');

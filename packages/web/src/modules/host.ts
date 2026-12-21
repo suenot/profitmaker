@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js';
 import { WIDGET_API_VERSION, type FrontendModule, type WidgetDefinition } from '@profitmaker/module-sdk/v2';
 import { request, type ServerTarget } from '../server/http';
-import { setModuleWidgets, type ModuleWidgetEntry } from '../widgets/moduleRegistry';
+import { moduleWidgets as moduleWidgetsNow, setModuleWidgets, type ModuleWidgetEntry } from '../widgets/moduleRegistry';
 import { satisfies } from './semver';
 
 /** An installed module as GET /api/modules lists it (the fields the host reads). */
@@ -46,8 +46,14 @@ export function bundleProblem(id: string, exported: unknown): string | null {
   if (m.sdk !== 2) return typeof m.register === 'function' ? 'built with SDK 1 for the React client: rebuild it with @profitmaker/module-sdk 2' : 'the default export is not an SDK 2 module';
   if (m.id !== id) return `the bundle says it is "${String(m.id)}", the manifest says "${id}"`;
   if (!Array.isArray(m.widgets)) return 'the module lists no widgets';
-  const bad = (m.widgets as WidgetDefinition[]).find((w) => !w || typeof w.mount !== 'function' || typeof w.type !== 'string' || !w.type.startsWith(`${id}.`));
-  return bad ? `widget "${String(bad?.type)}" has no mount() or a type outside "${id}."` : null;
+  const list = m.widgets as unknown[];
+  const i = list.findIndex((w) => {
+    const d = w as Partial<WidgetDefinition> | null;
+    return !d || typeof d !== 'object' || typeof d.mount !== 'function' || typeof d.type !== 'string' || !d.type.startsWith(`${id}.`);
+  });
+  if (i < 0) return null;
+  const bad = list[i] as { type?: unknown } | null;
+  return `widget ${i + 1} ("${String(bad?.type)}") has no mount() or a type outside "${id}."`;
 }
 
 /**
@@ -61,9 +67,41 @@ export function createModuleHost(opts: ModuleHostOptions) {
   const styles = opts.styles ?? domStyles;
   const [errors, setErrors] = createSignal<Readonly<Record<string, string>>>({});
   const [loaded, setLoaded] = createSignal<readonly string[]>([]);
-  /** Imported bundles by id@version: an ES module is imported once a page. */
+  /** Imported bundles by their full URL (server, id, version): an ES module is imported once a page. */
   const cache = new Map<string, FrontendModule>();
+  /** Module ids whose stylesheet is on the page. */
+  const styled = new Set<string>();
   let run = 0;
+
+  /** Publishes a run: widgets, errors, loaded ids and the stylesheets that go with them. */
+  function publish(widgets: ReadonlyMap<string, ModuleWidgetEntry>, failed: Record<string, string>, ok: readonly string[], style: ReadonlyMap<string, string>) {
+    // A copy: the loop deletes from the set.
+    for (const id of Array.from(styled)) {
+      if (!style.has(id)) {
+        styles.remove(id);
+        styled.delete(id);
+      }
+    }
+    for (const [id, href] of style) {
+      styles.add(id, href);
+      styled.add(id);
+    }
+    setModuleWidgets(widgets);
+    setErrors(failed);
+    setLoaded(ok);
+  }
+
+  /** Without a list from the server: what is loaded stays, minus the modules the user has hidden since. */
+  function dropHidden() {
+    const hidden = new Set(opts.hidden());
+    if (!loaded().some((id) => hidden.has(id))) return;
+    const keep = new Map<string, ModuleWidgetEntry>();
+    for (const [type, e] of moduleWidgetsNow()) if (!hidden.has(e.moduleId)) keep.set(type, e);
+    const style = new Map<string, string>();
+    for (const [id, href] of lastStyles) if (!hidden.has(id)) style.set(id, href);
+    publish(keep, errors(), loaded().filter((id) => !hidden.has(id)), style);
+  }
+  let lastStyles: ReadonlyMap<string, string> = new Map();
 
   async function load(): Promise<void> {
     const mine = ++run;
@@ -72,6 +110,7 @@ export function createModuleHost(opts: ModuleHostOptions) {
       list = (await request<{ modules: ListedModule[] }>(opts.target, 'GET', '/api/modules')).modules ?? [];
     } catch (err) {
       console.warn('[modules] could not list the modules', err);
+      if (mine === run) dropHidden();
       return;
     }
     const hidden = new Set(opts.hidden());
@@ -79,6 +118,7 @@ export function createModuleHost(opts: ModuleHostOptions) {
     const next = new Map<string, ModuleWidgetEntry>();
     const failed: Record<string, string> = {};
     const ok: string[] = [];
+    const style = new Map<string, string>();
     await Promise.all(
       list
         .filter((m) => m.enabled && !m.error && m.manifest.frontend && !hidden.has(m.id))
@@ -89,16 +129,16 @@ export function createModuleHost(opts: ModuleHostOptions) {
             return;
           }
           try {
-            const key = `${m.id}@${m.version}`;
-            let mod = cache.get(key);
+            const url = `${base}/modules/${encodeURIComponent(m.id)}/bundle.js?v=${encodeURIComponent(m.version)}`;
+            let mod = cache.get(url);
             if (!mod) {
-              const exported = ((await importBundle(`${base}/modules/${encodeURIComponent(m.id)}/bundle.js?v=${encodeURIComponent(m.version)}`)) as { default?: unknown }).default;
+              const exported = ((await importBundle(url)) as { default?: unknown }).default;
               const problem = bundleProblem(m.id, exported);
               if (problem) throw new Error(problem);
               mod = exported as FrontendModule;
-              cache.set(key, mod);
+              cache.set(url, mod);
             }
-            if (m.manifest.frontend?.style) styles.add(m.id, `${base}/modules/${encodeURIComponent(m.id)}/style.css?v=${encodeURIComponent(m.version)}`);
+            if (m.manifest.frontend?.style) style.set(m.id, `${base}/modules/${encodeURIComponent(m.id)}/style.css?v=${encodeURIComponent(m.version)}`);
             for (const def of mod.widgets) next.set(def.type, { moduleId: m.id, def });
             ok.push(m.id);
           } catch (err) {
@@ -106,12 +146,10 @@ export function createModuleHost(opts: ModuleHostOptions) {
           }
         }),
     );
+    // A newer run (another user, a hidden module) owns the page now: nothing of this one shows, its stylesheets included.
     if (mine !== run) return;
-    // Stylesheets of modules no longer loaded go.
-    for (const id of loaded()) if (!ok.includes(id)) styles.remove(id);
-    setModuleWidgets(next);
-    setErrors(failed);
-    setLoaded(ok);
+    lastStyles = style;
+    publish(next, failed, ok, style);
   }
 
   return {

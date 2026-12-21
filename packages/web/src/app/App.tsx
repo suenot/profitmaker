@@ -57,7 +57,11 @@ export function App(props: AppProps) {
   const modulesOff = () => stores.userSettings.modulesOff(owner());
   const moduleHost = createModuleHost({ target: { baseUrl: () => stores.connection.serverUrl(), token: props.token }, hidden: modulesOff });
   createEffect(
-    () => (props.bus.synced() && props.stream.userId() ? `${props.stream.userId()}|${stores.connection.serverUrl()}|${modulesOff().join(',')}` : null),
+    () => {
+      // Only once this user's settings are in: before that, modulesOff() may be another user's or empty.
+      const user = props.stream.userId();
+      return user && stores.userSettings.state.owner === user ? `${user}|${stores.connection.serverUrl()}|${modulesOff().join(',')}` : null;
+    },
     (key) => {
       if (key) void moduleHost.reload();
     },

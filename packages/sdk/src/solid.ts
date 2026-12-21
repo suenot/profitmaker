@@ -21,8 +21,9 @@ export function solidWidget(Component: (props: { ctx: WidgetContext }) => JSX.El
  * component.
  */
 export function useGroup(ctx: WidgetContext): { group: Accessor<GroupSnapshot | null>; signal: Accessor<AbortSignal> } {
-  const [group, setGroup] = createSignal<GroupSnapshot | null>(ctx.group.current);
-  const [signal, setSignal] = createSignal<AbortSignal>(new AbortController().signal);
+  // The subscription writes at once, inside the component's scope: the signals allow owned writes.
+  const [group, setGroup] = createSignal<GroupSnapshot | null>(ctx.group.current, { ownedWrite: true });
+  const [signal, setSignal] = createSignal<AbortSignal>(new AbortController().signal, { ownedWrite: true });
   const off = ctx.group.subscribe((g, s) => {
     setSignal(() => s);
     setGroup(() => g);
