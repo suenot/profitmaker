@@ -165,6 +165,8 @@ export function envFor(
       connection: createConnection(createDocHost({ backend: memoryBackend() })),
       stream: { state: () => 'open', failures: () => 0, connectionId: () => 'c1', reconnect: () => undefined },
       runtime: () => null,
+      target: { baseUrl: () => 'http://localhost:3001', token: () => undefined },
+      settings: { builtinOff: () => [], modulesOff: () => [], set: () => undefined },
     },
   };
   return { env, writes, notices };

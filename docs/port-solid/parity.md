@@ -56,8 +56,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `portfolio` | Balance | system | 800×350 | no | yes | no | default (on the default dashboard) | the app's portfolio (`src/portfolio`) shared with the balance footer: spot, derivatives and funding (3.39.0) wallets per account through API v2, USD values at the bid of a listed USD market; the body is a documented region; fixes 66 to 72 and 76 | Changed (3.37.0, 3.39.0) |
 | `transactionHistory` | Transaction History | system | 400×330 | no | no | no | default (on the default dashboard) | balance movements through `account.ledger` (contract 1.5.0) in the spot, derivatives and funding wallets of each account, newest first, grouped by day, with a search; the accounts and their owner are the app's portfolio; the body is a documented region; fixes 73 to 75 | Changed (3.39.0) |
 | `custom` | Custom | system | 800×350 | no | no | no | — | alias of portfolio, hidden from Module Store; drawn by the Balance module | Solid (3.37.0) |
-| `system.moduleStore` | Module Store | system | 700×550 | no | no | no | widgets/system-moduleStore.png | locked: cannot be switched off | React |
-| `system.docs` | API & Agents | system | 760×600 | no | no | no | widgets/system-docs.png |  | React |
+| `system.moduleStore` | Module Store | system | 700×550 | no | no | no | widgets/system-moduleStore.png | locked: cannot be switched off; built-in widgets, installed modules and npm search in three tabs; fix 94 | Changed (3.45.0) |
+| `system.docs` | API & Agents | system | 760×600 | no | no | no | widgets/system-docs.png | catalog v2: REST, CLI, MCP and modules, a filtered command reference; fix 95 | Changed (3.45.0) |
 | `exchanges` | Exchanges Diagnostic | diagnostics | 600×500 | no | no | no | — | dev builds only; the server's providers (`providers.list`) and exchanges (`market.exchanges`); fixes 20 and 22 | Changed (3.29.0) |
 | `markets` | Markets Diagnostic | diagnostics | 500×450 | no | no | no | — | dev builds only; the markets of the providers serving the exchange; fixes 20 and 22 | Changed (3.29.0) |
 | `pairs` | Pairs Diagnostic | diagnostics | 650×550 | no | no | no | — | dev builds only; symbols through `market.symbols`; fixes 20 to 23 | Changed (3.29.0) |
@@ -91,7 +91,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | Solid (3.33.0); quantity, step and row height kept in the widget config (fix 43) |
 | Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). The digit keys 1 to 5 toggle a pane | Solid (3.35.0); everything kept in the widget config (fix 53); the bottom bar has Position and P&L, order entry is in the toolbar only (fix 58) |
 | Balance (portfolio) | Placeholder only | Changed (3.37.0): a threshold under which assets are hidden from the table, kept in the widget config (fix 69); E2E `settings/portfolio.png` in `e2e/web-differences.json` |
-| Data Provider Settings | Fetching method; REST intervals for trades, candles and the order book; active subscriptions | React |
+| Data Provider Settings | Fetching method; REST intervals for trades, candles, the order book and balances; active subscriptions | Changed (3.44.0): the connection document `fetch` |
 
 ## Terminal settings
 
@@ -101,9 +101,9 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Film grain texture, reset to defaults | Appearance | `appearance.v2` | Solid (3.23.0) |
 | Time zone | status bar | `tz` | Solid (3.23.0) |
 | Time unit (µs or ms) | REST request log | `profitmaker.timeUnit` | React |
-| Built-in widgets switched off | Module Store | server setting `builtinWidgets.disabled` (not browser storage) | React |
-| Modules switched off | Module Store | server setting `modules.disabled` (not browser storage) | React |
-| Admin token for installing modules | Module Store | `pm.modules-admin-token` | React |
+| Built-in widgets switched off | Module Store | server setting `builtinWidgets.disabled` (not browser storage) | Same (3.45.0) |
+| Modules switched off | Module Store | server setting `modules.disabled` (not browser storage) | Same (3.45.0) |
+| Admin token for installing modules | Module Store | `pm.modules-admin-token` | Same (3.45.0) |
 | AssetFeed API key and period in days | AssetFeed Mentions | `profitmaker.assetfeed.apiKey`, `profitmaker.assetfeed.days` | React |
 | Right-click hint, dismissed | first right click | `rightClickInfoDismissed` | Solid (3.23.0) |
 | Cookie consent | banner | `cookie-consent` | Changed (3.23.0): Decline is remembered too (the React client asked again on every load) |
@@ -257,6 +257,9 @@ Owner decision, 2026-12-19: the SolidJS client fixes these instead of copying th
 | 91 | Data Provider Settings shows the REST intervals only in REST mode, though the WebSocket mode falls back to REST at those same intervals, and counts subscriptions without saying which feed they are. | The intervals of trades, candles, order book and balances are always there with Apply; each open subscription shows its key, transport (stream or REST), state and how many widgets share it. | `dataSourceBody.test.tsx` | Changed (3.44.0) |
 | 92 | Data Provider Setup builds CCXT providers in the browser: a server URL and token per provider, priorities and exchange lists kept in local storage, a second place to configure what the server already decides. | The server owns its providers (config and modules): the widget lists them from `providers.list` with kind, priority, exchanges, markets, trading and health (the last error and when it may retry). | `dataSourceBody.test.tsx`, "shows the server and its providers…" | Changed (3.44.0) |
 | 93 | Switching the server the page uses is only offered when no server answers (the connection screen). | The setup widget shows the server (address, version, contract, mode, stream state) and changes it with the same tested form, then reloads the page on the new server. | `DataSetup` (`ConnectionForm`, shared with the connection screen) | Changed (3.44.0) |
+| 94 | Module Store mixes built-in widgets into the module list, shows the operator token field above everything, installs on one click and lets a user switch a module off for everyone. | Three tabs: Built-in (switch a widget off for yourself; the store is always on), Installed (show or hide a module for yourself; an operator enables or disables it for everyone, upgrades or uninstalls it after a confirmation) and Browse (npm search with the installed version, install after a warning that it runs third-party code on the server). The operator token sits behind a key button and goes only with lifecycle calls. | `moduleStoreDocsBody.test.tsx` | Changed (3.45.0) |
+| 95 | API & Agents documents the v1 REST endpoint map (removed at the cutover) and lists the trade commands as MCP tools, which they are not. | The REST tab shows the v2 command route (`POST /api/v2/commands/:name`, the catalog at `GET /api/v2/commands`) and the GET reads; the command reference can be filtered and marks trade commands "terminal only"; code blocks have a copy button; the MCP config uses `profitmaker mcp` with this page's server. | `moduleStoreDocsBody.test.tsx`, "lists the catalog…" | Changed (3.45.0) |
+| 96 | (SolidJS only) A switch that is on draws a white knob on the brand colour, which is white in dark themes, so the knob disappears. | The knob of a switch that is on takes the brand's ink colour. | `ui/controls.tsx` | Fixed (3.45.0) |
 | 17 | The chart's time axis is always UTC, whatever the terminal's time zone. | The time axis follows the terminal's time zone (one offset for the whole chart). | `chartBody.test.tsx` (the engine gets `prefs.tz`) | Changed (3.28.0) |
 
 ## Third-party modules

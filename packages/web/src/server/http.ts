@@ -35,7 +35,11 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined>;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Headers carrying a secret of their own (the modules operator token): sent only where the access token may go. */
+  secretHeaders?: Record<string, string>;
 }
+
+export type HttpMethod = 'GET' | 'POST' | 'DELETE';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -76,7 +80,7 @@ export function canSendToken(url: string, pageOrigin: string | undefined = globa
   return u.protocol === 'https:' || LOOPBACK.has(u.hostname) || u.origin === pageOrigin;
 }
 
-export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
+export async function request<T>(target: ServerTarget, method: HttpMethod, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
   return send(target, method, path, body, opts, async (res) => {
     if (!res.ok) throw await errorOf(res);
     return (await res.json()) as T;
@@ -88,7 +92,7 @@ export async function request<T>(target: ServerTarget, method: 'GET' | 'POST', p
  * passes the upstream status through with its own envelope. The body is null
  * when it is not JSON. Network failures and timeouts still throw ApiError.
  */
-export async function requestAny(target: ServerTarget, method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions & { carriesSecret?: boolean } = {}): Promise<{ status: number; body: unknown }> {
+export async function requestAny(target: ServerTarget, method: HttpMethod, path: string, body?: unknown, opts: RequestOptions & { carriesSecret?: boolean } = {}): Promise<{ status: number; body: unknown }> {
   // A request carrying a secret of its own (an outside API key) needs the
   // same channel as the access token, token or not.
   const url = urlOf(target.baseUrl(), path, opts.query);
@@ -106,9 +110,13 @@ export async function requestAny(target: ServerTarget, method: 'GET' | 'POST', p
   });
 }
 
-async function send<T>(target: ServerTarget, method: 'GET' | 'POST', path: string, body: unknown, opts: RequestOptions, read: (res: Response) => Promise<T>): Promise<T> {
+async function send<T>(target: ServerTarget, method: HttpMethod, path: string, body: unknown, opts: RequestOptions, read: (res: Response) => Promise<T>): Promise<T> {
   const url = urlOf(target.baseUrl(), path, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', 'x-client-id': CLIENT_ID };
+  if (opts.secretHeaders && Object.keys(opts.secretHeaders).length > 0) {
+    if (!canSendToken(url)) throw new ApiError('FORBIDDEN', `refusing to send credentials over plain HTTP to ${new URL(url).host}; use https`, 0, false);
+    Object.assign(headers, opts.secretHeaders);
+  }
   const token = target.token();
   if (token) {
     if (!canSendToken(url)) {

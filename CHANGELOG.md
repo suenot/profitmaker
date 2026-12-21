@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.45.0] - 2026-12-21
+
+SolidJS client 0.22.0. Every built-in widget now runs in the SolidJS client.
+
+### Added
+- Module Store in the SolidJS client, with three tabs:
+  - Built-in: switch built-in widgets off for yourself.
+  - Installed: show or hide installed modules for yourself. An operator can enable or disable a module for everyone, upgrade it, or uninstall it after a confirmation.
+  - Browse: search npm and install a module after a warning that its code runs on the server.
+- API & Agents in the SolidJS client: drive the terminal through REST, the CLI or MCP.
+  - The REST route is the v2 command route.
+  - The snippets use this page's server.
+  - The command reference can be filtered, and it marks trade commands as terminal only.
+
+### Fixed
+- A switch that is on now shows its knob in dark themes. The knob used to be white on a white brand colour.
+
 ## [3.44.0] - 2026-12-21
 
 SolidJS client 0.21.0.

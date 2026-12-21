@@ -4,6 +4,7 @@ import type { DataClient } from '../data/client';
 import type { Portfolio } from '../portfolio/service';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { StreamState } from '../server/stream';
+import type { ServerTarget } from '../server/http';
 import type { Connection } from '../state/connection';
 import type { Deals } from '../state/deals';
 import type { Groups } from '../state/groups';
@@ -51,6 +52,10 @@ export interface SystemEnv {
   connection: Connection;
   stream: { state: () => StreamState; failures: () => number; connectionId: () => string | null; reconnect: () => void };
   runtime: () => RuntimeInfo | null;
+  /** HTTP to the server of the page (routes outside the command catalog: /api/modules, /api/v2/commands). */
+  target: ServerTarget;
+  /** The user's server-side settings the Module Store edits. */
+  settings: { builtinOff: () => readonly string[]; modulesOff: () => readonly string[]; set: (key: string, value: unknown) => void };
 }
 
 export interface WidgetEnvDeps {

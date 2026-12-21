@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
+import { flush } from 'solid-js';
+import DocsBody, { commandReference } from './docs/Docs';
+import ModuleStoreBody from './modules/ModuleStore';
+import { envFor, fakeData, tick } from './testing';
+
+const MOD = { id: 'arb', npmName: 'profitmaker-module-arb', version: '1.0.0', enabled: true, manifest: { title: 'Arbitrage', description: 'Spreads between exchanges' } };
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+let calls: { method: string; url: string; headers: Record<string, string>; body: unknown }[] = [];
+function stubFetch(canManage: boolean) {
+  calls = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    calls.push({ method: init.method ?? 'GET', url, headers, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    const u = new URL(url);
+    if (u.pathname === '/api/modules') return json({ modules: [MOD], viewer: { canManage } });
+    if (u.pathname === '/api/modules/search') return json({ results: [{ name: 'profitmaker-module-arb', version: '1.1.0' }, { name: 'profitmaker-module-grid', version: '0.2.0', description: 'Grid bot' }] });
+    return json({ ok: true });
+  });
+}
+
+function mount(Body: typeof ModuleStoreBody, type: string, settings = { builtinOff: () => [] as string[], modulesOff: () => [] as string[], set: vi.fn() }) {
+  const f = fakeData();
+  const r = envFor(type, {}, f.data, {
+    system: {
+      connection: { serverUrl: () => 'http://localhost:3001' } as never,
+      stream: { state: () => 'open', failures: () => 0, connectionId: () => 'c1', reconnect: () => undefined },
+      runtime: () => null,
+      target: { baseUrl: () => 'http://localhost:3001', token: () => 'tok' },
+      settings,
+    },
+  });
+  render(() => <Body {...r.env} />);
+  return settings;
+}
+const settle = async () => {
+  for (let i = 0; i < 4; i++) await tick();
+  flush();
+};
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('Module Store', () => {
+  it('switches a built-in widget off and on for the user; the store itself stays on', async () => {
+    stubFetch(false);
+    const s = mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Chart' }));
+    expect(s.set).toHaveBeenLastCalledWith('builtinWidgets.disabled', ['chart']);
+    expect(document.querySelector('[data-pm-builtin="system.moduleStore"]')!.textContent).toContain('always on');
+  });
+
+  it('lists installed modules; a user hides one for themselves and gets no lifecycle controls', async () => {
+    stubFetch(false);
+    const s = mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: 'Installed' }));
+    flush();
+    expect(document.querySelector('[data-pm-module="arb"]')!.textContent).toContain('profitmaker-module-arb@1.0.0');
+    expect(screen.queryByText('Uninstall')).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Arbitrage in my terminal' }));
+    expect(s.set).toHaveBeenLastCalledWith('modules.disabled', ['arb']);
+  });
+
+  it('an operator uninstalls after a confirmation, with the operator token in its own header', async () => {
+    stubFetch(false);
+    localStorage.setItem('pm.modules-admin-token', 'op-secret');
+    mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: 'Installed' }));
+    flush();
+    fireEvent.click(screen.getByText('Uninstall'));
+    flush();
+    expect(screen.getByText('Remove Arbitrage from the server?')).toBeTruthy();
+    fireEvent.click(screen.getAllByText('Uninstall').at(-1)!);
+    await settle();
+    const del = calls.find((c) => c.method === 'DELETE')!;
+    expect(new URL(del.url).pathname).toBe('/api/modules/arb');
+    expect(del.headers['x-modules-admin-token']).toBe('op-secret');
+    expect(calls.filter((c) => c.method === 'GET').every((c) => !('x-modules-admin-token' in c.headers))).toBe(true);
+    expect(screen.getByText('Uninstall Arbitrage: done')).toBeTruthy();
+  });
+
+  it('searches npm, marks what is installed, and installs after a warning', async () => {
+    stubFetch(true);
+    mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: 'Browse' }));
+    flush();
+    fireEvent.input(screen.getByLabelText('Search modules'), { target: { value: 'grid' } });
+    fireEvent.click(screen.getByText('Search'));
+    await settle();
+    expect(document.querySelector('[data-pm-module-hit="profitmaker-module-arb"]')!.textContent).toContain('installed 1.0.0');
+    fireEvent.click(screen.getByText('Install'));
+    flush();
+    expect(screen.getByText('Install profitmaker-module-grid@0.2.0? It runs third-party code on the server.')).toBeTruthy();
+    fireEvent.click(screen.getAllByText('Install').at(-1)!);
+    await settle();
+    const post = calls.find((c) => c.method === 'POST')!;
+    expect(new URL(post.url).pathname).toBe('/api/modules/install');
+    expect(post.body).toEqual({ name: 'profitmaker-module-grid', version: '0.2.0' });
+  });
+});
+
+describe('API & Agents', () => {
+  it('lists the catalog by domain, trade commands as terminal only, and filters it', async () => {
+    const all = commandReference();
+    const orders = all.find((d) => d.domain === 'orders')!;
+    expect(orders.commands.every((c) => c.tool === null)).toBe(true);
+    expect(commandReference('ticker').flatMap((d) => d.commands.map((c) => c.tool))).toContain('market_ticker');
+    stubFetch(false);
+    mount(DocsBody as never, 'system.docs');
+    await settle();
+    expect(document.querySelector('[data-pm-volatile="env"]')!.textContent).toBe('http://localhost:3001');
+    fireEvent.click(screen.getByRole('radio', { name: 'Agents · MCP' }));
+    flush();
+    expect(document.body.textContent).toContain('"PROFITMAKER_URL": "http://localhost:3001"');
+    fireEvent.input(screen.getByLabelText('Filter commands'), { target: { value: 'cancelAll' } });
+    flush();
+    expect(document.querySelectorAll('[data-pm-docs-domain]')).toHaveLength(1);
+    expect(document.body.textContent).toContain('terminal only');
+  });
+});

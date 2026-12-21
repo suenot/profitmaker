@@ -107,6 +107,14 @@
       "reason": "Transfer (parity fixes 89 and 90): the From and To wallets sit side by side with the swap between them, the asset select carries the source wallet's free amount, the confirmation and the outcome are inline; the React widget stacks the wallets and prints the available amount with all its digits (10,006.80916418 USDT). Data through account.transferWallets, account.transferBalances and account.transfer (contract 1.6.0). The body is painted over in both images; the window frame and title bar are compared."
     },
     {
+      "id": "module-store",
+      "reason": "Module Store (parity fix 94): three tabs (Built-in, Installed, Browse) with a key button for the operator token; the React store opens on Browse and Installed under an operator token row. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
+      "id": "docs",
+      "reason": "API & Agents (parity fix 95): the catalog v2 reference (REST command route, CLI, MCP with a filtered command list, modules) under a tab row; the React widget has its own header row and the v1 endpoint map. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
       "id": "data-provider-settings",
       "reason": "Data Provider Settings (parity fix 91): a two-way choice of the fetching method (the server stream with REST fallback, or REST polling) where React has a WebSocket switch, the REST intervals of trades, candles, order book and balances always shown with Apply (React shows them only in REST mode), and the open subscriptions with their transport, state and number of users. The body is painted over in both images; the window frame and title bar are compared."
     },
