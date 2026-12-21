@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConditionalOrder } from '@profitmaker/types/contract';
-import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf, createTrailingPeaks } from './conditionals';
+import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf, priceText } from './conditionals';
 
 const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
   id: 'c1', account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.5, kind: 'stop_loss', when: 'below',
@@ -11,33 +11,20 @@ const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
 describe('conditional orders as the widgets show them', () => {
   it('fires a fixed order at its trigger price', () => {
     expect(conditionalLevel(cond())).toBe(96.4);
-    expect(conditionalLevel(cond(), 120)).toBe(96.4);
   });
 
-  it('trails a sell below the best price, moved on by the last price as the server does', () => {
-    const ts = cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 100 });
-    expect(conditionalLevel(ts)).toBeCloseTo(98);
-    expect(conditionalLevel(ts, 110)).toBeCloseTo(107.8);
-    // A lower last price does not pull the best price down.
-    expect(conditionalLevel(ts, 90)).toBeCloseTo(98);
-    // A buy trails above the lowest price, by an amount.
-    const buy = cond({ kind: 'trailing_stop', side: 'buy', trigger_price: null, trail_amount: 5, peak_price: 100 });
-    expect(conditionalLevel(buy, 95)).toBe(100);
-    expect(conditionalLevel(buy, 105)).toBe(105);
-    // No best price and no last price yet: no level.
+  it('trails a sell below the server\'s best price and a buy above it', () => {
+    expect(conditionalLevel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 100 }))).toBeCloseTo(98);
+    expect(conditionalLevel(cond({ kind: 'trailing_stop', side: 'buy', trigger_price: null, trail_amount: 5, peak_price: 100 }))).toBe(105);
+    // Before the server has seen a price: no level.
     expect(conditionalLevel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2 }))).toBeNull();
   });
 
-  it('keeps the best price a widget saw, so a retracement does not pull a trailing level back', () => {
-    const peaks = createTrailingPeaks();
-    const ts = cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 100 });
-    expect(peaks([ts], 110)[0]!.peak_price).toBe(110);
-    const back = peaks([ts], 108)[0]!;
-    expect(back.peak_price).toBe(110);
-    expect(conditionalLevel(back, 108)).toBeCloseTo(107.8);
-    // A fixed order passes through; a gone order is forgotten.
-    expect(peaks([cond()], 120)[0]).toEqual(cond());
-    expect(peaks([ts], 90)[0]!.peak_price).toBe(100);
+  it('writes a price with the digits the server holds', () => {
+    expect(priceText(100000.00001)).toBe('100000.00001');
+    expect(priceText(88738.66, true)).toBe('88,738.66');
+    expect(priceText(0.1 + 0.2)).toBe('0.3');
+    expect(priceText(1e-9)).toBe('1e-9');
   });
 
   it('labels an order', () => {

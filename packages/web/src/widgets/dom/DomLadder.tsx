@@ -4,12 +4,12 @@ import { Crosshair, LocateFixed, Lock, MoveVertical } from 'lucide';
 import type { Market, Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
 import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
-import { conditionalLabel, conditionalsOf, createTrailingPeaks } from '../../trading/conditionals';
+import { conditionalLabel, conditionalsOf, priceText } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
-import { decimalsOf, formatGrouped, formatSize, sizeDecimals } from '../format';
+import { formatGrouped, formatSize, sizeDecimals } from '../format';
 import { useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep } from '../orderbook/book';
 import { NoInstrument, WidgetErrorLine } from '../parts';
@@ -62,8 +62,6 @@ export default function DomLadder(props: WidgetEnv) {
   });
   // Conditional orders the server keeps for this account and instrument.
   const conds = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
-  // Trailing stops keep the best price this widget saw (see createTrailingPeaks).
-  const peaks = createTrailingPeaks();
   const position = createMemo((): Position | null => {
     const t = target();
     return t ? ((positionsH()?.positions()?.positions ?? []).find((p) => p.symbol === t.symbol && p.contracts > 0) ?? null) : null;
@@ -84,8 +82,6 @@ export default function DomLadder(props: WidgetEnv) {
   });
   const { tick, autoStep, ownMultiplier, step, decimals, rowHeight, follow, mid, center, toggleFollow, snap } = grid;
   const price = (p: number) => p.toFixed(decimals());
-  // A conditional order's own price, every digit it has: the grid may be grouped coarser.
-  const levelPrice = (p: number) => p.toFixed(Math.max(decimals(), Math.min(8, decimalsOf(p))));
 
   // The volume window keeps its own prints, per instrument (see PrintWindow).
   let prints: { key: string; window: PrintWindow } | null = null;
@@ -102,11 +98,7 @@ export default function DomLadder(props: WidgetEnv) {
     const s = step();
     const c = center();
     if (!b || !s || c === null) return null;
-    const tape = recent();
-    let last: number | null = null;
-    let lastTs = -Infinity;
-    for (const t of tape) if (t.ts_us >= lastTs) [last, lastTs] = [t.price, t.ts_us];
-    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: peaks(conds(), last), trades: tape, step: s, center: c, count: rowCount() });
+    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds(), trades: recent(), step: s, center: c, count: rowCount() });
   });
 
   // Sizes in a column share their decimals, so they line up: enough for the
@@ -176,7 +168,7 @@ export default function DomLadder(props: WidgetEnv) {
     const c = side === 'buy' ? row.condBuy : row.condSell;
     const parts = [
       ...(mine ? [`your ${side} orders at ${price(row.price)}`] : []),
-      ...(c?.orders ?? []).map((o) => `${conditionalLabel(o, levelPrice, formatSize)} (kept by the server)`),
+      ...(c?.orders ?? []).map((o) => `${conditionalLabel(o, priceText, formatSize)} (kept by the server)`),
     ];
     return parts.length ? `Click to cancel:\n${parts.join('\n')}` : undefined;
   };
@@ -312,7 +304,7 @@ export default function DomLadder(props: WidgetEnv) {
                 <span>{working()} working</span>
               </Show>
               <Show when={conds().length}>
-                <span class="text-sky-400" title={conds().map((o) => conditionalLabel(o, levelPrice, formatSize)).join('\n')} data-pm-conditional-count="">
+                <span class="text-sky-400" title={conds().map((o) => conditionalLabel(o, priceText, formatSize)).join('\n')} data-pm-conditional-count="">
                   {conds().length} on the server
                 </span>
               </Show>

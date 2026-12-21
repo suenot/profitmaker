@@ -171,6 +171,8 @@ describe('ConditionalEngine', () => {
       [ts.id, { peakPrice: 100 }],
       [ts.id, { peakPrice: 102 }],
     ]);
+    // Each write reaches the owner's pages, which draw the level from it.
+    expect(h.notified).toEqual([`${ts.id}:active`, `${ts.id}:active`]);
     await h.tick(101.5);
     expect(h.deps.place).not.toHaveBeenCalled();
     await h.tick(100.9);

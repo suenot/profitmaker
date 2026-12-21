@@ -11,7 +11,8 @@ import type { ConditionalRow, Repositories } from '../db/repositories';
  * server processes), placed with the owner's keys fetched server-to-server,
  * and marked placed or failed. A placed order cancels the rest of its
  * oco_group. Active orders are loaded again at start, so a restart loses none;
- * a trailing stop's best price is saved at most every few seconds.
+ * a trailing stop's best price is saved at most every few seconds, and each
+ * save reaches the owner's pages, which draw the level from it.
  */
 
 export interface PriceWatch {
@@ -123,7 +124,13 @@ export class ConditionalEngine {
         const at = this.now();
         if (at - (this.peakWritten.get(row.id) ?? 0) >= PEAK_WRITE_MS) {
           this.peakWritten.set(row.id, at);
-          void this.deps.repos.update(row.id, { peakPrice: peak }).catch(() => undefined);
+          // The pages show the level from this best price, so they hear of each write (one in PEAK_WRITE_MS at most).
+          void this.deps.repos
+            .update(row.id, { peakPrice: peak })
+            .then((saved) => {
+              if (saved?.status === 'active') this.deps.notify(saved);
+            })
+            .catch(() => undefined);
         }
       }
     }

@@ -5,13 +5,12 @@ import type { ConditionalOrder, ExchangeAccount, MyTrade, Order, Position } from
 import type { AccountReads, AccountRow } from '../../account/reads';
 import { fmtQty } from '../../lib/qty';
 import { formatClock, formatDay } from '../../lib/time';
-import { KIND_LABEL, cancelConditionals } from '../../trading/conditionals';
+import { KIND_LABEL, cancelConditionals, priceText } from '../../trading/conditionals';
 import { cancelOrder } from '../../trading/orders';
 import { Segmented } from '../../ui/controls';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
-import { decimalsOf, formatGrouped } from '../format';
 import { TABS, readTradingDataConfig, type TradingTab } from './config';
 import { ORDERS_LIMIT, canTrade, createTradingData } from './data';
 
@@ -345,11 +344,7 @@ interface CondRowData {
   item: ConditionalOrder;
 }
 
-/** A price the server keeps as given: every digit it has (up to eight), grouped. */
-const exactPrice = (p: number) => {
-  const d = Math.min(8, decimalsOf(p));
-  return formatGrouped(p, d, d);
-};
+const exactPrice = (p: number) => priceText(p, true);
 
 /** Where an order fires: "≤ 97", or for a trailing stop its trail. */
 const condPrice = (o: ConditionalOrder) =>

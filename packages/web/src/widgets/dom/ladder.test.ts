@@ -116,8 +116,8 @@ describe('DOM ladder model', () => {
     const at = (p: number) => l.rows.find((r) => r.price === p)!;
     expect(at(95).condSell).toMatchObject({ size: 1, tag: 'SL/TP' });
     expect(at(95).condSell!.orders.map((o) => o.id)).toEqual(['sl', 'tp']);
-    // The last print (104) moved the trailing stop's best price on: 104 - 2.
-    expect(at(102).condSell?.tag).toBe('TS');
+    // A trailing stop sits at its level behind the server's best price: 100 - 2.
+    expect(at(98).condSell?.tag).toBe('TS');
     expect(at(103).condBuy).toMatchObject({ size: 0.5, tag: 'STP' });
     // One OCO group on one row counts once; a take profit at 96.5 rounds up to 97, a stop loss at 97 stays.
     expect(at(97).condSell).toMatchObject({ size: 0.5, tag: 'TP/SL' });

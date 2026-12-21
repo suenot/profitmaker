@@ -5,7 +5,7 @@ import type { Position } from '@profitmaker/types/contract';
 import { createHotkeyHandler } from '../../lib/hotkeyHandler';
 import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
 import { formatClock } from '../../lib/time';
-import { conditionalLabel, conditionalsOf, createTrailingPeaks } from '../../trading/conditionals';
+import { conditionalLabel, conditionalsOf, priceText } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
@@ -87,8 +87,6 @@ export default function Scalper(props: WidgetEnv) {
   });
   // Conditional orders the server keeps for this account and instrument.
   const conds = createMemo(() => conditionalsOf(props.bus.conditionals(), target()));
-  // Trailing stops keep the best price this widget saw (see createTrailingPeaks).
-  const peaks = createTrailingPeaks();
   const positions = createMemo((): Position[] => {
     const t = target();
     return t ? (positionsH()?.positions()?.positions ?? []).filter((p) => p.symbol === t.symbol && p.contracts > 0) : [];
@@ -120,8 +118,6 @@ export default function Scalper(props: WidgetEnv) {
     return c === null || !s ? null : { center: c, step: s, rowHeight: rowHeight() };
   });
   const price = (p: number) => p.toFixed(decimals());
-  // A conditional order's own price, every digit it has: the grid may be grouped coarser.
-  const levelPrice = (p: number) => p.toFixed(Math.max(decimals(), Math.min(8, decimalsOf(p))));
 
   // Its own prints, per instrument: the shared tape holds the last 1000.
   let prints: { key: string; window: PrintWindow } | null = null;
@@ -207,7 +203,7 @@ export default function Scalper(props: WidgetEnv) {
     const b = book();
     const v = view();
     if (!b || !v || !shown('book')) return null;
-    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds().some((o) => o.kind === 'trailing_stop') ? peaks(conds(), lastPrint()?.price ?? null) : conds(), trades: [], step: v.step, center: v.center, count: Math.ceil(paneHeight() / v.rowHeight) + 3 });
+    return buildLadder({ bids: b.bids, asks: b.asks, orders: myOrders(), conditionals: conds(), trades: [], step: v.step, center: v.center, count: Math.ceil(paneHeight() / v.rowHeight) + 3 });
   });
   // Sizes share their decimals, as on the DOM Ladder.
   const sizeDigits = createMemo(() => {
@@ -316,7 +312,7 @@ export default function Scalper(props: WidgetEnv) {
     const cond = (hv.zone === 'myBid' ? r?.condBuy : r?.condSell)?.orders ?? [];
     const parts = [
       ...(own ? [`your ${hv.zone === 'myBid' ? 'buy' : 'sell'} orders at ${at}`] : []),
-      ...cond.map((o) => `${conditionalLabel(o, levelPrice, formatSize)} (kept by the server)`),
+      ...cond.map((o) => `${conditionalLabel(o, priceText, formatSize)} (kept by the server)`),
     ];
     return parts.length ? `Click to cancel:\n${parts.join('\n')}` : '';
   };
@@ -647,7 +643,7 @@ export default function Scalper(props: WidgetEnv) {
                 <span>{working()} working</span>
               </Show>
               <Show when={conds().length}>
-                <span class="text-sky-400" title={conds().map((o) => conditionalLabel(o, levelPrice, formatSize)).join('\n')} data-pm-conditional-count="">
+                <span class="text-sky-400" title={conds().map((o) => conditionalLabel(o, priceText, formatSize)).join('\n')} data-pm-conditional-count="">
                   {conds().length} on the server
                 </span>
               </Show>

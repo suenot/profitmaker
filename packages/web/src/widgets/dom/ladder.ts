@@ -169,8 +169,6 @@ export function buildLadder(input: {
   trades: readonly Trade[];
   /** Conditional orders of the instrument; each sits on the row of the price it fires at. */
   conditionals?: readonly ConditionalOrder[];
-  /** The last price, for a trailing stop's level; the last print when not given. */
-  last?: number | null;
   step: number;
   /** Row in the middle of the view. */
   center: number;
@@ -209,10 +207,9 @@ export function buildLadder(input: {
   // Orders of one OCO group count once (only one of them fires).
   const cond = { buy: new Map<number, CondCell>(), sell: new Map<number, CondCell>() };
   const condSizes = new Map<CondCell, Map<string, number>>();
-  const lastPrice = input.last ?? lastTrade?.price ?? null;
   for (const o of input.conditionals ?? []) {
     if (o.status !== 'active') continue;
-    const level = conditionalLevel(o, lastPrice);
+    const level = conditionalLevel(o);
     if (level === null || !(level > 0)) continue;
     const k = levelIndex(level, step, o.kind === 'trailing_stop' ? o.side === 'buy' : o.when === 'above');
     const cell = cond[o.side].get(k) ?? { size: 0, tag: '', orders: [] };
