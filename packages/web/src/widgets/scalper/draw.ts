@@ -1,6 +1,7 @@
 import { readColors, rgbOf } from '../chart/palette';
+import { inkOn } from '../../appearance/appearance';
 import { priceAt, type LadderRow } from '../dom/ladder';
-import { rowSpan, rowTop, yOf, type AxisView, type ClusterCandle, type TickCandle } from './model';
+import { clusterSummary, rowSpan, rowTop, yOf, type AxisView, type ClusterCandle, type TickCandle } from './model';
 
 /**
  * Canvas drawing of the Scalper panes. Colors come from the terminal theme
@@ -21,6 +22,8 @@ export interface ScalperColors {
   /** Trade sides (bubbles, clusters, candles): the price-up and price-down colors, never the book's text color. */
   up: string;
   down: string;
+  /** The window fill, under the cluster footer. */
+  surface: string;
 }
 
 const TOKENS: Readonly<Record<keyof ScalperColors, string>> = {
@@ -35,6 +38,7 @@ const TOKENS: Readonly<Record<keyof ScalperColors, string>> = {
   mine: 'var(--color-amber-400, #fbbf24)',
   up: 'var(--price-up)',
   down: 'var(--price-down)',
+  surface: 'var(--window, var(--surface))',
 };
 
 export const readScalperColors = (el: Element): ScalperColors => readColors(el, TOKENS);
@@ -128,6 +132,10 @@ export interface BookFrame {
   size: (v: number) => string;
   /** Width of the own-size columns, px: wide enough for the longest own size. */
   myWidth: number;
+  /** Own order sizes, every digit (book sizes may be compact). */
+  own: (v: number) => string;
+  /** The spread as a share of the price ("0.01%"), shown in the gap between the best ask and bid. */
+  spread: string | null;
   hover: { row: number; zone: BookZone } | null;
 }
 
@@ -179,17 +187,27 @@ export function drawBook(ctx: CanvasRenderingContext2D, w: number, h: number, f:
     if (r.myBid) {
       ctx.textAlign = 'right';
       ctx.fillStyle = c.mine;
-      ctx.fillText(f.size(r.myBid), col.my - 3, y);
+      ctx.fillText(f.own(r.myBid), col.my - 3, y);
     }
     if (r.myAsk) {
       ctx.textAlign = 'left';
       ctx.fillStyle = c.mine;
-      ctx.fillText(f.size(r.myAsk), col.askR + 3, y);
+      ctx.fillText(f.own(r.myAsk), col.askR + 3, y);
     }
     const isLast = f.last === r.index;
+    // The best bid and ask stand out: their price cells take the side's color.
+    const best = r.index === f.bestAsk ? c.down : r.index === f.bestBid ? c.up : null;
+    if (best) {
+      ctx.fillStyle = rgba(best, 0.85);
+      ctx.fillRect(col.bidR, top, col.askL - col.bidR, rh);
+    }
     ctx.textAlign = 'center';
-    ctx.fillStyle = isLast ? c.text : f.mid !== null && r.index > f.mid ? rgba(c.ask, 0.85) : rgba(c.bid, 0.85);
+    ctx.fillStyle = best ? inkOn(best.slice(0, 7)) : isLast ? c.text : f.mid !== null && r.index > f.mid ? rgba(c.ask, 0.85) : rgba(c.bid, 0.85);
     ctx.fillText(r.price.toFixed(f.decimals), col.mid, y);
+    if (f.spread && f.bestAsk !== null && f.bestBid !== null && f.bestAsk - f.bestBid > 1 && r.index === f.bestAsk - 1) {
+      ctx.fillStyle = c.muted;
+      ctx.fillText(f.spread, col.mid, y);
+    }
     if (isLast) {
       ctx.strokeStyle = rgba(c.text, 0.7);
       ctx.lineWidth = 1;
@@ -209,39 +227,86 @@ export interface ClusterFrame {
   maxCell: number;
   lastPrice: number | null;
   volume: (v: number) => string;
+  /** The candle's start as a clock label (08:26, or 08:26:05 under a minute). */
+  time: (us: number) => string;
 }
 
 export const CLUSTER_MAX_WIDTH = 80;
+/** Footer rows under the clusters: volume, delta, time. */
+const FOOTER_ROWS = 3;
 
+/**
+ * Clusters: one column per candle. A cell's bar grows with its share of the
+ * column's biggest cell and takes the color of the side that traded more;
+ * the biggest cell (the point of control) is outlined. Under the columns,
+ * each candle's volume, delta and time.
+ */
 export function drawClusters(ctx: CanvasRenderingContext2D, w: number, h: number, f: ClusterFrame, c: ScalperColors) {
   ctx.clearRect(0, 0, w, h);
   if (!f.candles.length) return waiting(ctx, w, h, c, 'Waiting for trades...');
   const { view } = f;
   const rh = view.rowHeight;
   font(ctx, rh);
-  ctx.textAlign = 'center';
   const n = f.candles.length;
   const colW = Math.max(8, Math.min(CLUSTER_MAX_WIDTH, w / n));
+  const withText = colW >= 26 && rh >= TEXT_ROW;
+  const fh = Math.max(rh, 15);
+  const footer = h > fh * FOOTER_ROWS * 4 ? fh * FOOTER_ROWS : 0;
   const { top: topRow, bottom: bottomRow } = rowSpan(view, h);
+  const sums = f.candles.map(clusterSummary);
   f.candles.forEach((candle, i) => {
     const x = Math.round(w - (n - i) * colW);
     if (x + colW < 0) return;
+    const sum = sums[i]!;
     for (const [k, cell] of candle.cells) {
       if (k > topRow || k < bottomRow) continue;
       const top = Math.round(rowTop(view, h, k));
       const total = cell.buy + cell.sell;
-      const share = f.maxCell > 0 ? total / f.maxCell : 0;
-      ctx.fillStyle = rgba(cell.buy >= cell.sell ? c.up : c.down, 0.12 + 0.68 * share);
-      ctx.fillRect(x + 1, top + 1, colW - 2, rh - 2);
-      if (colW >= 34 && rh >= TEXT_ROW) {
+      const share = sum.max > 0 ? total / sum.max : 0;
+      ctx.fillStyle = rgba(cell.buy >= cell.sell ? c.up : c.down, 0.5);
+      ctx.fillRect(x + 1, top + 1, Math.max(1, (colW - 2) * share), rh - 2);
+      if (k === sum.poc) {
+        ctx.strokeStyle = c.mine;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 1.5, top + 0.5, colW - 3, rh - 1);
+      }
+      if (withText) {
+        ctx.textAlign = 'left';
         ctx.fillStyle = c.text;
-        ctx.fillText(f.volume(total), x + colW / 2, top + rh / 2);
+        ctx.fillText(f.volume(total), x + 4, top + rh / 2);
       }
     }
     ctx.fillStyle = rgba(c.grid, 0.7);
     ctx.fillRect(x, 0, 1, h);
   });
   lastLine(ctx, view, w, h, c, f.lastPrice);
+  if (!footer) return;
+  // The footer covers the lowest rows, so the price rows stay aligned with the other panes.
+  const y0 = h - footer;
+  ctx.fillStyle = c.surface;
+  ctx.fillRect(0, y0, w, footer);
+  ctx.fillStyle = rgba(c.grid, 0.9);
+  ctx.fillRect(0, y0, w, 1);
+  ctx.textAlign = 'center';
+  f.candles.forEach((candle, i) => {
+    const x = Math.round(w - (n - i) * colW);
+    if (x + colW < 0) return;
+    const sum = sums[i]!;
+    const cx = x + colW / 2;
+    if (sum.delta !== 0) {
+      ctx.fillStyle = rgba(sum.delta > 0 ? c.up : c.down, 0.55);
+      ctx.fillRect(x + 1, y0 + fh + 1, colW - 2, fh - 2);
+    }
+    if (colW >= 26) {
+      ctx.fillStyle = c.text;
+      ctx.fillText(f.volume(sum.volume), cx, y0 + fh / 2);
+      ctx.fillText(f.volume(sum.delta), cx, y0 + fh * 1.5);
+      ctx.fillStyle = c.muted;
+      ctx.fillText(f.time(candle.time_us), cx, y0 + fh * 2.5);
+    }
+    ctx.fillStyle = rgba(c.grid, 0.7);
+    ctx.fillRect(x, y0, 1, footer);
+  });
 }
 
 // ---- tick candles and bubbles ----------------------------------------------------

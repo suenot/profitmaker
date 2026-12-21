@@ -18,9 +18,9 @@ import { decimalsOf, formatGrouped, formatSize, sizeDecimals } from '../format';
 import { useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep, stepDecimals } from '../orderbook/book';
 import { NoInstrument, WidgetErrorLine } from '../parts';
-import { CLUSTER_SECONDS, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
+import { CLUSTER_SECONDS, clusterLabel, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
 import { bookZoneAt, drawBook, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
-import { clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
+import { formatShort, clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
 import { SKEW_US, contractSizeOf, dayStartUs, isInverse, netSize, openPnl, openingSize, quoteOf, sessionPnl, unrealizedOf, type SessionPnl } from './pnl';
 
 /** Prints kept for the clusters, ticks and tape: an hour (60 one-minute clusters), at most this many. */
@@ -208,13 +208,31 @@ export default function Scalper(props: WidgetEnv) {
     for (const r of ladder()?.rows ?? []) for (const v of [r.bid, r.ask, r.myBid, r.myAsk]) if (v >= 1e-8 && v < min) min = v;
     return Number.isFinite(min) ? sizeDecimals(min) : 2;
   });
-  const size = (v: number) => (v > 0 && v < 1e-8 ? v.toExponential(1) : formatGrouped(v, sizeDigits(), sizeDigits()));
+  const exact = (v: number) => (v > 0 && v < 1e-8 ? v.toExponential(1) : formatGrouped(v, sizeDigits(), sizeDigits()));
+  // Book volumes compact (2.2K) by default; own orders always with every digit.
+  const size = (v: number) => (cfg().compactSizes ? formatShort(v) : exact(v));
   // The own-size columns fit the longest own size (four characters at least).
   const myWidth = createMemo(() => {
     let chars = 4;
-    for (const r of ladder()?.rows ?? []) for (const v of [r.myBid, r.myAsk]) if (v) chars = Math.max(chars, size(v).length);
+    for (const r of ladder()?.rows ?? []) for (const v of [r.myBid, r.myAsk]) if (v) chars = Math.max(chars, exact(v).length);
     return Math.min(96, Math.ceil(chars * (rowHeight() >= 16 ? 6.7 : 6.1)) + 10);
   });
+
+  // The spread as a share of the mid price, from the top of the book.
+  const spreadText = createMemo((): string | null => {
+    const b = book();
+    const bid = b?.bids[0]?.[0];
+    const ask = b?.asks[0]?.[0];
+    if (bid === undefined || ask === undefined || !(ask > bid) || !(bid > 0)) return null;
+    const pct = ((ask - bid) / ((ask + bid) / 2)) * 100;
+    return `${pct < 0.01 ? pct.toFixed(3) : pct.toFixed(2)}%`;
+  });
+  // A candle's start as a clock label: seconds only when candles are shorter than a minute.
+  const clusterTime = (us: number) => {
+    const d = new Date(us / 1000);
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return cfg().clusterSeconds < 60 ? `${hm}:${String(d.getSeconds()).padStart(2, '0')}` : hm;
+  };
 
   const [hover, setHover] = createSignal<{ row: number; zone: BookZone } | null>(null);
   const bookFrame = createMemo((): BookFrame | null => {
@@ -222,7 +240,7 @@ export default function Scalper(props: WidgetEnv) {
     const v = view();
     if (!l || !v) return null;
     const lp = lastPrint();
-    return { view: v, rows: l.rows, bestBid: l.bestBid, bestAsk: l.bestAsk, mid: grid.mid(), last: lp ? printRow(lp, v.step) : null, maxSize: l.maxSize, decimals: decimals(), size, myWidth: myWidth(), hover: hover() };
+    return { view: v, rows: l.rows, bestBid: l.bestBid, bestAsk: l.bestAsk, mid: grid.mid(), last: lp ? printRow(lp, v.step) : null, maxSize: l.maxSize, decimals: decimals(), size, own: exact, spread: spreadText(), myWidth: myWidth(), hover: hover() };
   });
   const clusters = createMemo(() => {
     const s = step();
@@ -230,7 +248,7 @@ export default function Scalper(props: WidgetEnv) {
   });
   const clusterFrame = createMemo((): ClusterFrame | null => {
     const v = view();
-    return v ? { view: v, ...clusters(), lastPrice: lastPrint()?.price ?? null, volume: formatVolume } : null;
+    return v ? { view: v, ...clusters(), lastPrice: lastPrint()?.price ?? null, volume: cfg().compactSizes ? formatShort : formatVolume, time: clusterTime } : null;
   });
   const ticks = createMemo(() => {
     if (!shown('tick') && !shown('bubble')) return [];
@@ -514,7 +532,7 @@ export default function Scalper(props: WidgetEnv) {
                     <For each={CLUSTER_SECONDS}>
                       {(s) => (
                         <option value={String(s)} class="bg-terminal-widget text-terminal-text" selected={s === cfg().clusterSeconds}>
-                          {s < 60 ? `${s}s` : '1m'}
+                          {clusterLabel(s)}
                         </option>
                       )}
                     </For>
@@ -552,6 +570,23 @@ export default function Scalper(props: WidgetEnv) {
                     class="w-16 rounded border border-terminal-border bg-terminal-accent/30 px-1 py-0.5 text-terminal-text outline-none"
                   />
                 </label>
+                <For each={cfg().presets}>
+                  {(p) => (
+                    <button
+                      type="button"
+                      tabindex={-1}
+                      title={`Order size ${p}`}
+                      aria-pressed={p === cfg().quantity ? 'true' : 'false'}
+                      class={['rounded border px-1.5 py-0.5 font-mono', p === cfg().quantity ? 'border-terminal-text text-terminal-text' : 'border-terminal-border text-terminal-muted hover:text-terminal-text']}
+                      onClick={() => {
+                        setQty(String(p));
+                        props.setConfig({ quantity: p });
+                      }}
+                    >
+                      {formatShort(p)}
+                    </button>
+                  )}
+                </For>
                 <button
                   type="button"
                   tabindex={-1}
@@ -588,6 +623,7 @@ export default function Scalper(props: WidgetEnv) {
             <div class="mb-1 flex shrink-0 items-center gap-3 whitespace-nowrap text-[10px] text-terminal-muted" data-pm-scalper-status="">
               <span>
                 {inst().exchange} · {inst().market} · step {step() ? formatStep(step()) : '—'}
+                <Show when={spreadText()}>{(s) => <> · spread {s()}</>}</Show>
               </span>
               <Show when={target()}>
                 <span>{working()} working</span>

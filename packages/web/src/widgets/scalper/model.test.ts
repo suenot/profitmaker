@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Trade } from '@profitmaker/types/contract';
 import { PrintWindow } from '../dom/ladder';
-import { clusterCandles, printRow, rowAt, rowSpan, rowTop, tapeRows, tickCandles, yOf, type AxisView } from './model';
+import { clusterSummary, formatShort, clusterCandles, printRow, rowAt, rowSpan, rowTop, tapeRows, tickCandles, yOf, type AxisView } from './model';
 
 const print = (i: number, price: number, amount: number, side: 'buy' | 'sell', ts_us = i * 1_000_000): Trade =>
   ({ id: `t${i}`, price, amount, side, ts_us }) as Trade;
@@ -67,5 +67,21 @@ describe('tape rows', () => {
     expect(tapeRows(prints, 0, 10).map((r) => [r.trade.id, r.amount])).toEqual([['t4', 2], ['t3', 0.5], ['t1', 0.5]]);
     expect(tapeRows(prints, 1, 10).map((r) => r.trade.id)).toEqual(['t4']);
     expect(tapeRows(prints, 0, 2).map((r) => r.trade.id)).toEqual(['t4', 't3']);
+  });
+});
+
+describe('cluster summary and short numbers', () => {
+  it('sums a candle and finds its biggest cell', () => {
+    const cells = new Map([
+      [10, { buy: 3, sell: 1 }],
+      [11, { buy: 0, sell: 7 }],
+      [12, { buy: 2, sell: 2 }],
+    ]);
+    expect(clusterSummary({ time_us: 0, cells })).toEqual({ volume: 15, delta: -5, poc: 11, max: 7 });
+    expect(clusterSummary({ time_us: 0, cells: new Map() })).toEqual({ volume: 0, delta: 0, poc: null, max: 0 });
+  });
+
+  it('writes numbers in three or four characters', () => {
+    expect([142_000, 25_100, 2_200, 1_700_000, 426.9, 31.12, 540, 0.00822, 0, -3_400].map(formatShort)).toEqual(['142K', '25.1K', '2.2K', '1.7M', '426.9', '31.1', '540', '0.0082', '0', '-3.4K']);
   });
 });

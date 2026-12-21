@@ -86,7 +86,11 @@ export const BOTTOM_SECTIONS: readonly { id: BottomId; label: string }[] = [
   { id: 'pnl', label: 'P&L today' },
 ];
 
-export const CLUSTER_SECONDS = [1, 5, 15, 30, 60] as const;
+export const CLUSTER_SECONDS = [1, 5, 15, 30, 60, 300] as const;
+/** "5s", "1m", "5m". */
+export const clusterLabel = (s: number) => (s < 60 ? `${s}s` : `${s / 60}m`);
+/** At most this many size presets in the toolbar. */
+export const MAX_PRESETS = 4;
 export const TICKS_PER_CANDLE = [10, 25, 50, 100] as const;
 export const MIN_ROW_HEIGHT = 10;
 export const MAX_ROW_HEIGHT = 34;
@@ -104,6 +108,10 @@ export interface ScalperConfig {
   ticksPerCandle: (typeof TICKS_PER_CANDLE)[number];
   /** The tape hides prints under this size; 0 shows all. */
   volumeFilter: number;
+  /** Order sizes one click away in the toolbar, at most MAX_PRESETS. */
+  presets: number[];
+  /** Book and cluster volumes as 2.2K, 25.1K; off: every digit. */
+  compactSizes: boolean;
   showHeader: boolean;
   showBottomBar: boolean;
   bottom: Record<BottomId, boolean>;
@@ -114,9 +122,11 @@ export const SCALPER_DEFAULTS: ScalperConfig = {
   quantity: 0.001,
   stepMultiplier: null,
   rowHeight: 18,
-  clusterSeconds: 5,
+  clusterSeconds: 60,
   ticksPerCandle: 25,
   volumeFilter: 0,
+  presets: [],
+  compactSizes: true,
   showHeader: true,
   showBottomBar: true,
   bottom: { position: true, pnl: true },
@@ -138,6 +148,8 @@ export function readScalperConfig(raw: Readonly<Record<string, unknown>> | null 
     clusterSeconds: (CLUSTER_SECONDS as readonly unknown[]).includes(r.clusterSeconds) ? (r.clusterSeconds as ScalperConfig['clusterSeconds']) : d.clusterSeconds,
     ticksPerCandle: (TICKS_PER_CANDLE as readonly unknown[]).includes(r.ticksPerCandle) ? (r.ticksPerCandle as ScalperConfig['ticksPerCandle']) : d.ticksPerCandle,
     volumeFilter: typeof r.volumeFilter === 'number' && Number.isFinite(r.volumeFilter) && r.volumeFilter >= 0 ? r.volumeFilter : d.volumeFilter,
+    presets: Array.isArray(r.presets) ? Array.from(new Set(r.presets.filter(positive))).slice(0, MAX_PRESETS) : d.presets,
+    compactSizes: flag(r.compactSizes, d.compactSizes),
     showHeader: flag(r.showHeader, d.showHeader),
     showBottomBar: flag(r.showBottomBar, d.showBottomBar),
     bottom: { position: flag(b.position, d.bottom.position), pnl: flag(b.pnl, d.bottom.pnl) },
