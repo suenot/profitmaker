@@ -12,6 +12,7 @@ import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
 import { widgetInfo } from '../widgets/catalog';
 import { createWidgetEnv, type WidgetEnvDeps } from '../widgets/env';
+import { createPicks } from '../state/picks';
 import type { WidgetLook } from '../widgets/look';
 import { widgetModule } from '../widgets/registry';
 import { CollapsedZone } from '../windows/CollapsedZone';
@@ -65,6 +66,7 @@ export function Terminal(props: {
     const id = settingsId();
     return id ? props.workspace.widget(id) : undefined;
   };
+  const picks = createPicks();
   const deps: WidgetEnvDeps = {
     groups: props.groups,
     data: props.data,
@@ -75,6 +77,7 @@ export function Terminal(props: {
     notify: (n) => void props.notifications.add(n),
     portfolio: props.portfolio,
     deals: props.deals,
+    picks,
     system: props.system,
   };
   let main: HTMLElement | undefined;

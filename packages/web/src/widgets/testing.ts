@@ -5,6 +5,7 @@ import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } f
 import type { Portfolio } from '../portfolio/service';
 import { createDeals, type Deals } from '../state/deals';
 import { createConnection } from '../state/connection';
+import { createPicks, type Picks } from '../state/picks';
 import type { SystemEnv } from './env';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
@@ -134,7 +135,7 @@ export function envFor(
   type: string,
   config: Record<string, unknown>,
   data: DataClient,
-  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio; deals?: Deals; system?: SystemEnv } = {},
+  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio; deals?: Deals; system?: SystemEnv; picks?: Picks } = {},
 ) {
   const [cfg, setCfg] = createSignal(config);
   const writes: Record<string, unknown>[] = [];
@@ -161,6 +162,7 @@ export function envFor(
     notify: (n) => void notices.push(n),
     portfolio: opts.portfolio ?? emptyPortfolio(),
     deals: opts.deals ?? createDeals(createDocHost({ backend: memoryBackend() })),
+    picks: opts.picks ?? createPicks(),
     system: opts.system ?? {
       connection: createConnection(createDocHost({ backend: memoryBackend() })),
       stream: { state: () => 'open', failures: () => 0, connectionId: () => 'c1', reconnect: () => undefined },

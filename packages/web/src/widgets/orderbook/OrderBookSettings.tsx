@@ -3,7 +3,7 @@ import type { WidgetEnv } from '../env';
 import { useMarketHandle } from '../market';
 import { DataSourceInfo, SelectField, SettingsSection, ToggleField } from '../parts';
 import { StyleSection } from '../StyleSection';
-import { AMOUNT_DECIMALS, DEPTHS, ORDERBOOK_DEFAULTS, PRICE_DECIMALS, readOrderBookConfig } from './book';
+import { AMOUNT_DECIMALS, ORDERBOOK_DEFAULTS, PRICE_DECIMALS, readOrderBookConfig } from './book';
 
 /**
  * Order book settings. The subscription follows the widget (it opens with the
@@ -19,28 +19,22 @@ export default function OrderBookSettings(props: WidgetEnv) {
       <SettingsSection title="Data" hint="The book follows the group's instrument">
         <DataSourceInfo instrument={props.instrument()} handle={handle()} />
       </SettingsSection>
-      <SettingsSection title="Display Settings" hint="Configure how order book is displayed">
+      <SettingsSection title="Display Settings" hint="The levels fill the window; the tick and lot come from the exchange, these decimals apply when it gives none">
         <div class="grid grid-cols-2 gap-3">
           <SelectField
-            label="Depth"
-            value={cfg().displayDepth}
-            options={DEPTHS.map((d) => ({ value: d, label: `${d} levels` }))}
-            onChange={(v) => props.setConfig({ displayDepth: v })}
-          />
-          <SelectField
-            label="Minimum price decimals"
+            label="Price decimals without a tick"
             value={cfg().priceDecimals}
             options={PRICE_DECIMALS.map((d) => ({ value: d, label: String(d) }))}
             onChange={(v) => props.setConfig({ priceDecimals: v })}
           />
           <SelectField
-            label="Volume decimals"
+            label="Size decimals without a lot"
             value={cfg().amountDecimals}
             options={AMOUNT_DECIMALS.map((d) => ({ value: d, label: String(d) }))}
             onChange={(v) => props.setConfig({ amountDecimals: v })}
           />
         </div>
-        <ToggleField label="Cumulative volume" checked={cfg().showCumulative} onChange={(v) => props.setConfig({ showCumulative: v })} />
+        <ToggleField label="Running sum (instead of the notional total)" checked={cfg().showCumulative} onChange={(v) => props.setConfig({ showCumulative: v })} />
       </SettingsSection>
       <StyleSection kind="book" look={cfg().look} onChange={(look) => props.setConfig({ look: look ?? null })} />
       <button

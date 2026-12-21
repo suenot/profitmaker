@@ -5,6 +5,7 @@ import type { MarketInfo } from '@profitmaker/types/contract';
 import OrderForm from './orderform/OrderForm';
 import OrderFormSettings from './orderform/OrderFormSettings';
 import { envFor, fakeData, tick } from './testing';
+import { createPicks, type Picks } from '../state/picks';
 
 afterEach(cleanup);
 
@@ -14,7 +15,7 @@ const SPOT: MarketInfo = {
 };
 const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown> } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -29,8 +30,8 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
     }
     throw new Error(name);
   });
-  const group = { account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
-  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query } as never, group });
+  const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
+  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
   render(() => <OrderForm {...env} />);
   f.setTicker({ last: 100 });
   f.setBalances([
@@ -53,6 +54,19 @@ async function ready() {
 }
 
 describe('Place Order body', () => {
+  it('takes a price picked in the Order Book of its group, as a limit order on the tick', async () => {
+    const picks = createPicks();
+    setup({ picks, config: { defaultOrderType: 'market' } });
+    for (let i = 0; i < 3; i++) await tick();
+    flush();
+    picks.pick('g-red', { price: 88390.804, side: 'ask' });
+    flush();
+    expect(field('price').value).toBe('88390.8');
+    picks.pick('other-group', { price: 1, side: 'bid' });
+    flush();
+    expect(field('price').value).toBe('88390.8');
+  });
+
   it('says what the group lacks and reads nothing without an account', async () => {
     const { query } = setup({ account: null });
     await ready();

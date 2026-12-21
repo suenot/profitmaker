@@ -6,6 +6,21 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.46.0] - 2026-12-21
+
+SolidJS client 0.23.0. The Order Book is redone (#273).
+
+### Changed
+- The Order Book takes the tick and lot from the instrument's trading rules. Price grouping now offers 0.01, 0.02, 0.05… for BTC/USDT, where it offered 1, 2, 5…. Sizes show the lot's decimals.
+- The levels fill the window, so the best ask and bid are always next to the middle line. The Depth setting is gone.
+- Depth bars show in every style, including the default Rows style.
+- One middle line shows the mid price and the spread in price and basis points.
+- Prices have thousands separators.
+
+### Added
+- A bar under the Order Book compares the bid and ask size shown.
+- In a coloured group, clicking a level of the Order Book puts that price, rounded to the tick, into the group's Place Order as a limit order.
+
 ## [3.45.0] - 2026-12-21
 
 SolidJS client 0.22.0. Every built-in widget now runs in the SolidJS client.

@@ -107,6 +107,10 @@
       "reason": "Transfer (parity fixes 89 and 90): the From and To wallets sit side by side with the swap between them, the asset select carries the source wallet's free amount, the confirmation and the outcome are inline; the React widget stacks the wallets and prints the available amount with all its digits (10,006.80916418 USDT). Data through account.transferWallets, account.transferBalances and account.transfer (contract 1.6.0). The body is painted over in both images; the window frame and title bar are compared."
     },
     {
+      "id": "orderbook",
+      "reason": "Order Book redone (parity fixes 97 to 101, #273): the tick and lot from market.info (grouping 0.01 where React offers 1, sizes with the lot's 5 decimals), levels that fill the window, depth bars in every style, one middle line with the mid price and the spread in bps, the bid/ask split bar. The body is painted over in both images; the window frame and title bar are compared."
+    },
+    {
       "id": "module-store",
       "reason": "Module Store (parity fix 94): three tabs (Built-in, Installed, Browse) with a key button for the operator token; the React store opens on Browse and Installed under an operator token row. The body is painted over in both images; the window frame and title bar are compared."
     },

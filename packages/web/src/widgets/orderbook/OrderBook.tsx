@@ -1,18 +1,23 @@
-import { For, Show, createMemo } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import type { MarketInfo } from '@profitmaker/types/contract';
 import type { WidgetEnv } from '../env';
-import { adaptivePriceDecimals, formatCompact } from '../format';
+import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped } from '../format';
 import { resolveLook, type WidgetLook } from '../look';
 import { useMarketHandle } from '../market';
 import { NoInstrument, WidgetErrorLine } from '../parts';
-import { TICK_SAMPLE_LEVELS, bookTickSize, buildRows, formatStep, readOrderBookConfig, stepDecimals, GROUP_MULTIPLIERS, type BookRow } from './book';
+import { TICK_SAMPLE_LEVELS, bidShare, buildRows, decimalsTick, formatStep, levelsThatFit, readOrderBookConfig, stepDecimals, topOf, GROUP_MULTIPLIERS, type BookRow } from './book';
 import { DepthChart } from './DepthChart';
 
+const usableStep = (s: number | null | undefined): number | undefined => (typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : undefined);
+
 /**
- * The order book (React: OrderBookWidgetV2): asks above the spread, bids
- * below, best prices meeting in the middle. Price grouping by the
- * instrument's tick, the cumulative or notional column, and a depth chart
- * view. Settings live in the widget config.
+ * The order book: asks above, bids below, the best prices meeting at a middle
+ * line with the mid price and the spread. The levels fill the window, so the
+ * best prices are always in view; bars show the depth; the bar under the book
+ * compares the bid and ask size shown. The tick and lot come from the
+ * instrument's trading rules (`market.info`), the price grouping is in steps
+ * of that tick, and a click on a level fills the price in the group's Place
+ * Order.
  */
 export default function OrderBook(props: WidgetEnv) {
   const cfg = createMemo(() => readOrderBookConfig(props.widget().config));
@@ -20,48 +25,106 @@ export default function OrderBook(props: WidgetEnv) {
   const handle = useMarketHandle(props.data, props.instrument, 'orderbook');
   const book = () => handle()?.book() ?? null;
 
-  // The tick, kept per instrument: it only shrinks as finer gaps show up, so
-  // the grouping steps do not jump.
-  let tickState: { key: string; tick: number } | null = null;
-  const tick = createMemo((): number | undefined => {
+  // The trading rules of the instrument: its exact tick and lot.
+  const instKey = createMemo(() => {
     const i = props.instrument();
+    return i ? JSON.stringify([i.exchange, i.market, i.symbol]) : null;
+  });
+  const [info, setInfo] = createSignal<{ key: string; info: MarketInfo | null } | null>(null);
+  createEffect(
+    () => instKey(),
+    (k) => {
+      if (!k) return;
+      const [exchange, market, symbol] = JSON.parse(k) as [string, MarketInfo['market'], string];
+      let live = true;
+      // A bus that cannot answer leaves the rules unknown: the book still shows.
+      Promise.resolve()
+        .then(() => props.bus.query('market.info', { exchange, market, symbol }))
+        .then(
+        (r) => live && setInfo({ key: k, info: r }),
+        () => live && setInfo({ key: k, info: null }),
+      );
+      return () => {
+        live = false;
+      };
+    },
+  );
+  const rules = () => {
+    const i = info();
+    return i && i.key === instKey() ? i.info : null;
+  };
+
+  // Without a price step from the exchange: the finest decimals the book has shown for this instrument.
+  let seen: { key: string; tick: number } | null = null;
+  const tick = createMemo((): number | undefined => {
+    const exact = usableStep(rules()?.price_step);
+    if (exact) return exact;
+    const k = instKey();
     const b = book();
-    if (!i) return undefined;
-    const key = [i.exchange, i.market, i.symbol].join('|');
-    const prev = tickState?.key === key ? tickState.tick : undefined;
+    if (!k) return undefined;
+    const prev = seen?.key === k ? seen.tick : undefined;
     if (!b) return prev;
-    const prices = [...b.bids.slice(0, TICK_SAMPLE_LEVELS), ...b.asks.slice(0, TICK_SAMPLE_LEVELS)].map((l) => l[0]);
-    if (prices.length === 0) return prev;
-    const next = bookTickSize(prices, prev);
-    tickState = { key, tick: next };
+    const next = decimalsTick([...b.bids.slice(0, TICK_SAMPLE_LEVELS), ...b.asks.slice(0, TICK_SAMPLE_LEVELS)].map((l) => l[0]), prev);
+    if (next !== undefined) seen = { key: k, tick: next };
     return next;
   });
   const step = () => {
     const t = tick();
     return t !== undefined && cfg().groupMultiplier > 1 ? t * cfg().groupMultiplier : undefined;
   };
+
+  // The levels per side fill the body; before it is measured, the configured depth.
+  const [bodyHeight, setBodyHeight] = createSignal(0);
+  let observer: ResizeObserver | undefined;
+  const measure = (el: HTMLDivElement) => {
+    if (typeof ResizeObserver === 'undefined') return;
+    observer = new ResizeObserver(([e]) => setBodyHeight(e?.contentRect.height ?? 0));
+    observer.observe(el);
+  };
+  onCleanup(() => observer?.disconnect());
+  const levels = () => (bodyHeight() > 0 ? levelsThatFit(bodyHeight(), look().rowHeight) : cfg().displayDepth);
+
   const rows = createMemo(() => {
     const b = book();
-    return b ? buildRows(b.bids, b.asks, { depth: cfg().displayDepth, step: step() }) : null;
+    return b ? buildRows(b.bids, b.asks, { depth: levels(), step: step() }) : null;
+  });
+  const top = createMemo(() => {
+    const b = book();
+    return b ? topOf(b.bids, b.asks) : null;
   });
   const priceDecimals = createMemo(() => {
-    const s = step();
-    if (s) return stepDecimals(s);
+    const s = step() ?? tick();
+    if (s) return Math.max(stepDecimals(s), 0);
     const r = rows();
     if (!r) return cfg().priceDecimals;
     return adaptivePriceDecimals([...r.asks.map((x) => x.price), ...r.bids.map((x) => x.price)], cfg().priceDecimals);
   });
-  // The depth chart draws the raw book: its decimals follow the raw prices, not the grouping step.
-  const depthDecimals = createMemo(() => {
-    const b = book();
-    if (!b || cfg().view !== 'depth') return cfg().priceDecimals;
-    return adaptivePriceDecimals([...b.bids.slice(0, TICK_SAMPLE_LEVELS), ...b.asks.slice(0, TICK_SAMPLE_LEVELS)].map((l) => l[0]), cfg().priceDecimals);
-  });
+  const amountDecimals = () => {
+    const lot = usableStep(rules()?.amount_step);
+    return lot ? stepDecimals(lot) : cfg().amountDecimals;
+  };
+  // The depth chart draws the raw book: its decimals follow the tick, not the grouping step.
+  const depthDecimals = () => {
+    const t = tick();
+    return t ? stepDecimals(t) : cfg().priceDecimals;
+  };
+  const price = (p: number) => formatGrouped(p, priceDecimals());
+  const amount = (a: number) => formatGrouped(a, amountDecimals());
+
+  const pickGroup = () => {
+    const g = props.group();
+    return g && g.color !== 'transparent' ? g.id : null;
+  };
+  const pick = (p: number, side: 'bid' | 'ask') => {
+    const g = pickGroup();
+    if (g) props.picks.pick(g, { price: p, side });
+  };
+
+  const rowH = () => look().rowHeight;
   const classic = () => look().book === 'classic';
-  const price = (p: number) => p.toFixed(priceDecimals());
 
   return (
-    <div class="flex h-full w-full flex-col" data-pm-orderbook="">
+    <div class="flex h-full w-full flex-col" data-pm-orderbook="" data-pm-differs="orderbook">
       <Show when={handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
       <Show when={props.instrument()} fallback={<NoInstrument />}>
         <Show
@@ -75,59 +138,61 @@ export default function OrderBook(props: WidgetEnv) {
           {(r) => (
             <Show
               when={cfg().view !== 'depth'}
-              fallback={<DepthChart bids={book()?.bids ?? []} asks={book()?.asks ?? []} priceDecimals={depthDecimals()} amountDecimals={cfg().amountDecimals} />}
+              fallback={<DepthChart bids={book()?.bids ?? []} asks={book()?.asks ?? []} priceDecimals={depthDecimals()} amountDecimals={amountDecimals()} />}
             >
-              <div class={['flex flex-1 flex-col', { 'space-y-1': classic() }]}>
-                <div
-                  class={['grid grid-cols-3 gap-2 border-b border-terminal-border px-2 font-medium text-terminal-muted', classic() ? 'py-1 text-xs' : 'items-center']}
-                  style={classic() ? undefined : { 'font-size': 'var(--pm-row-font)', height: `${look().rowHeight}px` }}
-                >
-                  <div class="flex min-w-0 items-center gap-1">
-                    <span>Price</span>
-                    <Show when={tick()}>
-                      {(t) => (
-                        <select
-                          aria-label="Price grouping"
-                          title="Price grouping"
-                          value={String(cfg().groupMultiplier)}
-                          onChange={(e) => props.setConfig({ groupMultiplier: Number(e.currentTarget.value) })}
-                          class="min-w-0 cursor-pointer rounded border border-terminal-border bg-transparent px-0.5 font-mono text-terminal-muted outline-none hover:text-terminal-text"
-                          style={{ 'font-size': 'inherit' }}
-                        >
-                          <For each={GROUP_MULTIPLIERS}>
-                            {(m) => (
-                              <option value={String(m)} class="bg-terminal-widget text-terminal-text" selected={m === cfg().groupMultiplier}>
-                                {formatStep(t() * m)}
-                              </option>
-                            )}
-                          </For>
-                        </select>
-                      )}
-                    </Show>
-                  </div>
-                  <div class="text-right">Volume</div>
-                  <div class="text-right">{cfg().showCumulative ? 'Cumul.' : 'Total'}</div>
+              <div
+                class="grid shrink-0 grid-cols-3 items-center gap-2 border-b border-terminal-border px-2 font-medium text-terminal-muted"
+                style={{ 'font-size': 'var(--pm-row-font)', height: `${rowH()}px` }}
+              >
+                <div class="flex min-w-0 items-center gap-1">
+                  <span>Price</span>
+                  <Show when={tick()}>
+                    {(t) => (
+                      <select
+                        aria-label="Price grouping"
+                        title="Price grouping"
+                        value={String(cfg().groupMultiplier)}
+                        onChange={(e) => props.setConfig({ groupMultiplier: Number(e.currentTarget.value) })}
+                        class="min-w-0 cursor-pointer rounded border border-terminal-border bg-transparent px-0.5 font-mono text-terminal-muted outline-none hover:text-terminal-text"
+                        style={{ 'font-size': 'inherit' }}
+                      >
+                        <For each={GROUP_MULTIPLIERS}>
+                          {(m) => (
+                            <option value={String(m)} class="bg-terminal-widget text-terminal-text" selected={m === cfg().groupMultiplier}>
+                              {formatStep(t() * m)}
+                            </option>
+                          )}
+                        </For>
+                      </select>
+                    )}
+                  </Show>
                 </div>
-                <BookSide side="ask" rows={r().asks} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amountDecimals={cfg().amountDecimals} />
-                <Show
-                  when={classic()}
-                  fallback={
-                    <div
-                      class="flex shrink-0 items-center justify-center gap-2 border-y border-terminal-border bg-terminal-accent font-mono"
-                      style={{ height: `${look().rowHeight}px`, 'font-size': 'var(--pm-row-font)' }}
-                    >
-                      <span class="text-terminal-text">{price(r().spread)}</span>
-                      <span class="text-terminal-muted">{r().spreadPct.toFixed(4)}%</span>
-                    </div>
-                  }
-                >
-                  <div class="shrink-0 border-y border-terminal-border bg-terminal-accent p-2 text-center">
-                    <div class="text-xs text-terminal-text">Spread: {price(r().spread)}</div>
-                    <div class="text-xs text-terminal-muted">({r().spreadPct.toFixed(4)}%)</div>
-                  </div>
-                </Show>
-                <BookSide side="bid" rows={r().bids} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amountDecimals={cfg().amountDecimals} />
+                <div class="text-right">Size</div>
+                <div class="text-right">{cfg().showCumulative ? 'Sum' : 'Total'}</div>
               </div>
+              <div ref={measure} class="flex min-h-0 flex-1 flex-col justify-center overflow-hidden">
+                <BookSide side="ask" rows={r().asks} levels={levels()} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amount={amount} onPick={pickGroup() ? pick : undefined} />
+                <div
+                  class={['flex shrink-0 items-center justify-center gap-2 border-y border-terminal-border font-mono', classic() ? 'bg-terminal-accent/60' : 'bg-terminal-accent']}
+                  style={{ height: `${rowH()}px`, 'font-size': 'var(--pm-row-font)' }}
+                  data-pm-book-mid=""
+                >
+                  <Show when={top()} fallback={<span class="text-terminal-muted">One side of the book is empty</span>}>
+                    {(t) => (
+                      <>
+                        <span class="font-semibold text-terminal-text" title="Mid price">
+                          {formatGrouped(t().mid, priceDecimals(), Math.min(12, Math.max(priceDecimals(), decimalsOf(t().mid, priceDecimals() + 1))))}
+                        </span>
+                        <span class="text-terminal-muted" title="Spread between the best ask and the best bid">
+                          spread {formatGrouped(t().spread, tick() ? stepDecimals(tick()!) : priceDecimals())} · {t().spreadBps.toFixed(t().spreadBps < 10 ? 2 : 1)} bps
+                        </span>
+                      </>
+                    )}
+                  </Show>
+                </div>
+                <BookSide side="bid" rows={r().bids} levels={levels()} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amount={amount} onPick={pickGroup() ? pick : undefined} />
+              </div>
+              <Imbalance share={bidShare(r())} />
             </Show>
           )}
         </Show>
@@ -136,90 +201,90 @@ export default function OrderBook(props: WidgetEnv) {
   );
 }
 
+/** The bid and ask size of the shown levels, as one split bar. */
+function Imbalance(props: { share: number }) {
+  const pct = () => Math.round(props.share * 100);
+  return (
+    <div class="flex h-5 shrink-0 items-center gap-2 border-t border-terminal-border px-2 font-mono text-[11px]" data-pm-book-imbalance="" title="Size of the bids and asks shown">
+      <span style={{ color: 'var(--pm-book-bid-text)' }}>B {pct()}%</span>
+      <div class="flex h-1 flex-1 overflow-hidden rounded-full">
+        <div style={{ width: `${pct()}%`, background: 'var(--pm-book-bid-text)', opacity: '0.7' }} />
+        <div class="flex-1" style={{ background: 'var(--pm-book-ask-text)', opacity: '0.7' }} />
+      </div>
+      <span style={{ color: 'var(--pm-book-ask-text)' }}>{100 - pct()}% S</span>
+    </div>
+  );
+}
+
 /**
- * One side of the book. Asks are drawn best price at the bottom. Rows are
- * positional: a new book updates the rows in place instead of rebuilding them.
+ * One side of the book, exactly `levels` rows high. Asks are drawn with the
+ * best price at the bottom, against the middle line; a thin book leaves the
+ * space away from the middle empty. Rows are positional: a new book updates
+ * them in place.
  */
 function BookSide(props: {
   side: 'ask' | 'bid';
   rows: readonly BookRow[];
+  levels: number;
   look: WidgetLook;
   cumulative: boolean;
   max: { maxAmount: number; maxCumulative: number };
   price: (p: number) => string;
-  amountDecimals: number;
+  amount: (a: number) => string;
+  onPick: ((price: number, side: 'bid' | 'ask') => void) | undefined;
 }) {
   const isAsk = () => props.side === 'ask';
-  const n = () => props.rows.length;
-  // Asks top to bottom are worst to best.
   const ordered = createMemo(() => (isAsk() ? [...props.rows].reverse() : props.rows));
   const rowH = () => props.look.rowHeight;
-  const third = (r: BookRow) => (props.cumulative ? r.cumulative.toFixed(props.amountDecimals) : formatCompact(r.total));
+  const third = (r: BookRow) => (props.cumulative ? props.amount(r.cumulative) : formatCompact(r.total));
+  // Bars: the depth to here when the third column is the running sum, the level's own size otherwise (and in the ladder).
   const share = (r: BookRow) => {
-    const ladder = props.look.book === 'ladder';
-    const level = ladder || !props.cumulative ? r.amount : r.cumulative;
-    const max = ladder || !props.cumulative ? props.max.maxAmount : props.max.maxCumulative;
+    const own = props.look.book === 'ladder' || !props.cumulative;
+    const level = own ? r.amount : r.cumulative;
+    const max = own ? props.max.maxAmount : props.max.maxCumulative;
     return max > 0 ? Math.min(100, (level / max) * 100) : 0;
   };
-  const position = (i: number): JSX.CSSProperties => ({
-    position: 'absolute',
-    top: '0',
-    left: '0',
-    width: '100%',
-    height: `${rowH()}px`,
-    transform: `translateY(${i * rowH()}px)`,
-  });
 
   return (
-    <div class="flex flex-1 flex-col overflow-auto" data-pm-book-side={props.side}>
-      <div
-        style={{
-          height: `${n() * rowH()}px`,
-          width: '100%',
-          position: 'relative',
-          'flex-shrink': '0',
-          // Asks sit against the spread, so the best prices meet in the middle.
-          'margin-top': isAsk() && props.look.book !== 'classic' ? 'auto' : undefined,
-        }}
-      >
-        <For each={ordered()} keyed={false}>
-          {(row, i) => (
-            <Show
-              when={props.look.book !== 'classic'}
-              fallback={
-                <div style={position(i)} class={['pm-book-row grid grid-cols-3 gap-2 border-l-2 px-2 py-1 text-xs', isAsk() ? 'is-ask' : 'is-bid']}>
-                  <div class="pm-book-price font-mono leading-none">{props.price(row().price)}</div>
-                  <div class="text-right font-mono leading-none text-terminal-text">{row().amount.toFixed(props.amountDecimals)}</div>
-                  <div class="text-right font-mono leading-none text-terminal-muted">{third(row())}</div>
-                </div>
-              }
-            >
-              <div
-                style={{
-                  ...position(i),
-                  'font-size': 'var(--pm-row-font)',
-                  background: props.look.book === 'ladder' ? `var(--pm-book-${props.side}-zone)` : undefined,
-                }}
-                class={['grid grid-cols-3 items-center gap-2 px-2 leading-none hover:bg-terminal-accent/60', { 'border-b border-terminal-border': props.look.book === 'ladder' }]}
-              >
-                <span
-                  aria-hidden="true"
-                  class="pointer-events-none absolute inset-y-0 right-0"
-                  style={{
-                    width: `${share(row())}%`,
-                    background: props.look.book === 'ladder' ? 'var(--pm-book-volume-bar)' : `var(--pm-book-${props.side}-bar)`,
-                  }}
-                />
-                <div class="relative font-mono" style={{ color: `var(--pm-book-${props.side}-text)` }}>
-                  {props.price(row().price)}
-                </div>
-                <div class="relative text-right font-mono text-terminal-text">{row().amount.toFixed(props.amountDecimals)}</div>
-                <div class="relative text-right font-mono text-terminal-muted">{third(row())}</div>
-              </div>
-            </Show>
-          )}
-        </For>
-      </div>
+    <div
+      class={['flex shrink-0 flex-col overflow-hidden', { 'justify-end': isAsk() }]}
+      style={{ height: `${props.levels * rowH()}px` }}
+      data-pm-book-side={props.side}
+    >
+      <For each={ordered()} keyed={false}>
+        {(row) => (
+          <div
+            role={props.onPick ? 'button' : undefined}
+            title={props.onPick ? 'Use this price in Place Order' : undefined}
+            onClick={() => props.onPick?.(row().price, props.side)}
+            style={{
+              height: `${rowH()}px`,
+              'font-size': 'var(--pm-row-font)',
+              background: props.look.book === 'ladder' ? `var(--pm-book-${props.side}-zone)` : undefined,
+            }}
+            class={[
+              'relative grid shrink-0 grid-cols-3 items-center gap-2 px-2 leading-none',
+              props.look.book === 'classic' ? ['pm-book-row border-l-2', isAsk() ? 'is-ask' : 'is-bid'] : 'hover:bg-terminal-accent/60',
+              { 'border-b border-terminal-border': props.look.book === 'ladder', 'cursor-pointer': !!props.onPick },
+            ]}
+            data-pm-book-row={props.side}
+          >
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-y-0 right-0"
+              style={{
+                width: `${share(row())}%`,
+                background: props.look.book === 'ladder' ? 'var(--pm-book-volume-bar)' : `var(--pm-book-${props.side}-bar)`,
+              }}
+            />
+            <div class="pm-book-price relative font-mono" style={{ color: `var(--pm-book-${props.side}-text)` }}>
+              {props.price(row().price)}
+            </div>
+            <div class="relative text-right font-mono text-terminal-text">{props.amount(row().amount)}</div>
+            <div class="relative text-right font-mono text-terminal-muted">{third(row())}</div>
+          </div>
+        )}
+      </For>
     </div>
   );
 }
