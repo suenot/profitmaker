@@ -35,4 +35,12 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
 - **DOM Ladder and Scalper:** a tag (TP, SL, TS, STP) sits in the own-orders column of the side the order places, on the first row the price must reach for it to fire: rounded up for one that fires at or above its level, down for one at or below. A trailing stop sits at its level behind the best price the server saw; the server sends each new best price when it saves it, at most every 5 seconds. Orders of one OCO group on one row count once. A click on the cell cancels them with your orders there.
 - **Toasts:** a fired order shows a toast, and a refused one shows a toast that stays.
 
-Exchange-native take profit, stop loss and trigger orders, placed with the entry, are a separate option of `orders.place` (#275).
+## Kept by the exchange (contract 1.9.0)
+
+Where the exchange can keep them itself, `orders.place` takes them and the server sends nothing later:
+
+- `trigger_price` with `trigger_when` (above or below): a trigger order that waits on the exchange, then goes out as its type. The server sends it through ccxt's `stopLossPrice` (a buy above, a sell below) or `takeProfitPrice` (the other way).
+- `take_profit` and `stop_loss` (`{ trigger_price }`): attached to the entry through ccxt's `takeProfit` and `stopLoss`.
+- `market.info` says what the exchange can: `trigger_orders` (ccxt `has.createStopLossOrder` and `createTakeProfitOrder`) and `attached_tp_sl` (`has.createOrderWithTakeProfitAndStopLoss`). Elsewhere the server refuses with NOT_SUPPORTED before anything is sent.
+- The demo provider's paper exchange runs both, so the flow can be checked without real money.
+- In Place Order, "Kept by Server | Exchange" picks one (saved per widget). The exchange keeps them while our server is down; the server keeps them on any exchange, trailing stops too.

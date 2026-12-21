@@ -98,4 +98,10 @@ describe('trading commands', () => {
     const { price: _price, ...noPrice } = order;
     await expect(runCommand('orders.place', noPrice, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
   });
+
+  it('refuses a trigger without its direction, on orders and on proposals (contract 1.9.0)', async () => {
+    await expect(runCommand('orders.place', { ...order, type: 'market', price: undefined, trigger_price: 120_000 }, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(runCommand('orders.propose', { ...order, trigger_price: 120_000, wait_s: 0 }, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(runCommand('orders.place', { ...order, post_only: true, trigger_price: 120_000, trigger_when: 'above' }, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+  });
 });

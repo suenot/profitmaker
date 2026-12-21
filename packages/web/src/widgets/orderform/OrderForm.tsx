@@ -10,7 +10,7 @@ import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
-import { ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type OrderType, type TimeInForce } from './config';
+import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
 import { KIND_LABEL, cancelConditionals, conditionalLabel, conditionalsOf } from '../../trading/conditionals';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
@@ -138,6 +138,11 @@ export default function OrderForm(props: WidgetEnv) {
     }),
   );
   const protecting = () => type() === 'market' && (tpOn() || slOn());
+  // Who keeps a stop or protection: the exchange where it can (market.info, contract 1.9.0), else the server.
+  // A trailing stop is always the server's.
+  const keepOn = (): Keeper => cfg().keepOn;
+  const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && slMode() !== 'trailing');
+  const onExchange = () => keepOn() === 'exchange' && exchangeCan();
   /** The levels a buy and a sell would get at the live price, for the form to show. */
   const levelsAt = (side: Side) => {
     const r = rules();
@@ -299,6 +304,26 @@ export default function OrderForm(props: WidgetEnv) {
       if (now === null || d.price === undefined) return setOutcome({ ok: false, title: 'Not sent', detail: 'Waiting for a live price to place a stop' });
       // The level as typed decides above or below; triggerOrder rounds it away from the price.
       const order = triggerOrder(side, p.amount, d.price, now, r, reduceOnly());
+      if (onExchange()) {
+        // The exchange keeps it: a trigger order through orders.place.
+        const native: CommandInput<'orders.place'> = {
+          ...t,
+          side,
+          type: 'market',
+          amount: p.amount,
+          trigger_price: order.trigger_price!,
+          trigger_when: order.when!,
+          ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
+          client_order_id: clientOrderId(),
+        };
+        const nativeSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}, kept by the exchange`;
+        if (cfg().confirm) {
+          setOutcome(null);
+          return setPending({ side, summary: nativeSummary, key: targetKey(), run: () => send(side, native, nativeSummary) });
+        }
+        void send(side, native, nativeSummary);
+        return;
+      }
       const stopInput: CommandInput<'conditional.create'> = { ...t, ...order };
       const stopSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}`;
       const run = () => sendStop(stopInput, stopSummary);
@@ -310,10 +335,18 @@ export default function OrderForm(props: WidgetEnv) {
       return;
     }
     // Checked before the entry goes out: a take profit on the losing side never reaches the exchange.
+    let attached: Pick<CommandInput<'orders.place'>, 'take_profit' | 'stop_loss'> = {};
     if (protecting()) {
       const at = live();
       const plan = at === null ? { error: 'Waiting for a live price to set the take profit and stop loss' } : protectionPlan(side, p.amount, at, protection(), r, 'check');
       if ('error' in plan) return setOutcome({ ok: false, title: 'Not sent', detail: plan.error });
+      // Kept by the exchange: attached to the entry at the levels the live price gives now.
+      if (onExchange()) {
+        const level = (kind: string) => plan.orders.find((o) => o.kind === kind)?.trigger_price;
+        const tp = level('take_profit');
+        const sl = level('stop_loss');
+        attached = { ...(tp !== undefined ? { take_profit: { trigger_price: tp } } : {}), ...(sl !== undefined ? { stop_loss: { trigger_price: sl } } : {}) };
+      }
     }
     const input: CommandInput<'orders.place'> = {
       ...t,
@@ -324,17 +357,23 @@ export default function OrderForm(props: WidgetEnv) {
       ...(d.type === 'limit' && postOnly() ? { post_only: true } : {}),
       ...(d.type === 'limit' && sentTif() !== 'GTC' ? { time_in_force: sentTif() } : {}),
       ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
+      ...attached,
       client_order_id: clientOrderId(),
     };
     const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
     const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
-    const guard = protecting() ? protection() : null;
-    const fullSummary = guard ? `${summary}, with ${[guard.tp.on && 'a take profit', guard.sl.on && (guard.sl.mode === 'trailing' ? 'a trailing stop' : 'a stop loss')].filter(Boolean).join(' and ')}` : summary;
+    const native = input.take_profit !== undefined || input.stop_loss !== undefined;
+    const guard = protecting() && !native ? protection() : null;
+    const fullSummary = native
+      ? `${summary}, with ${[input.take_profit && `a take profit at ${showPrice(input.take_profit.trigger_price)}`, input.stop_loss && `a stop loss at ${showPrice(input.stop_loss.trigger_price)}`].filter(Boolean).join(' and ')} kept by the exchange`
+      : guard
+        ? `${summary}, with ${[guard.tp.on && 'a take profit', guard.sl.on && (guard.sl.mode === 'trailing' ? 'a trailing stop' : 'a stop loss')].filter(Boolean).join(' and ')}`
+        : summary;
     if (cfg().confirm) {
       setOutcome(null);
-      return setPending({ side, summary: fullSummary, key: targetKey(), run: () => send(side, input, summary, guard) });
+      return setPending({ side, summary: fullSummary, key: targetKey(), run: () => send(side, input, native ? fullSummary : summary, guard) });
     }
-    void send(side, input, summary, guard);
+    void send(side, input, native ? fullSummary : summary, guard);
   }
 
   /** Keeps the take profit and stop loss of a filled entry on the server; says what was set. */
@@ -600,9 +639,14 @@ export default function OrderForm(props: WidgetEnv) {
                 when={type() === 'market'}
                 fallback={
                   <Show when={type() === 'stop'}>
-                    <p class="text-xs text-terminal-muted" data-pm-order-stop-note="">
-                      The server keeps a stop and places it at market when the price reaches it, on any exchange and while the terminal is closed.
-                    </p>
+                    <div class="space-y-1 text-xs text-terminal-muted" data-pm-order-stop-note="">
+                      <KeepOn can={exchangeCan()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} />
+                      <p>
+                        {onExchange()
+                          ? 'The exchange keeps the stop and places it at market when the price reaches it, also while our server is down.'
+                          : 'The server keeps a stop and places it at market when the price reaches it, on any exchange and while the terminal is closed.'}
+                      </p>
+                    </div>
                   </Show>
                 }
               >
@@ -634,7 +678,12 @@ export default function OrderForm(props: WidgetEnv) {
                     distance={slMode() === 'trailing'}
                   />
                   <Show when={tpOn() || slOn()}>
-                    <p class="text-terminal-muted">Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.</p>
+                    <KeepOn can={exchangeCan()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} trailing={slOn() && slMode() === 'trailing' && !!r().nativeAttached} />
+                    <p class="text-terminal-muted">
+                      {onExchange()
+                        ? 'Attached to the order by the exchange at these levels: it fires also while our server is down.'
+                        : 'Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.'}
+                    </p>
                   </Show>
                 </div>
               </Show>
@@ -918,5 +967,23 @@ function LevelRow(props: {
         </Show>
       </Show>
     </div>
+  );
+}
+
+/**
+ * Who keeps a stop or protection, where the exchange can keep it too: the
+ * server (any exchange, trailing stops, fires after our check) or the exchange
+ * (fires while our server is down). Hidden where the exchange cannot.
+ */
+function KeepOn(props: { can: boolean; value: Keeper; onChange: (k: Keeper) => void; trailing?: boolean }) {
+  return (
+    <Show when={props.can} fallback={<Show when={props.trailing}><p class="text-terminal-muted">A trailing stop is kept by the server.</p></Show>}>
+      <div class="flex items-center gap-2" data-pm-order-keeper={props.value}>
+        <span class="text-terminal-muted">Kept by</span>
+        <div class="flex-1">
+          <Segmented label="Kept by" value={props.value} options={KEEPERS} onChange={props.onChange} />
+        </div>
+      </div>
+    </Show>
   );
 }

@@ -84,6 +84,12 @@ export interface OrderRequest {
   post_only?: boolean;
   time_in_force?: 'GTC' | 'IOC' | 'FOK';
   client_order_id?: string;
+  /** Kept on the exchange as a trigger order (contract 1.9.0). */
+  trigger_price?: number;
+  trigger_when?: 'above' | 'below';
+  /** Attached by the exchange to the entry (contract 1.9.0). */
+  take_profit?: { trigger_price: number };
+  stop_loss?: { trigger_price: number };
 }
 
 export interface AccountApi {

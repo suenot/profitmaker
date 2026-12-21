@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.8.0",
+  "contract_version": "1.9.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3117,6 +3117,14 @@
                   "number",
                   "null"
                 ]
+              },
+              "trigger_orders": {
+                "description": "The exchange keeps trigger (stop) orders itself: orders.place takes trigger_price (1.9.0).",
+                "type": "boolean"
+              },
+              "attached_tp_sl": {
+                "description": "The exchange attaches a take profit and a stop loss to an entry: orders.place takes take_profit and stop_loss (1.9.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -4498,6 +4506,21 @@
                 ]
               },
               "trigger_price": {
+                "description": "A trigger order: the level it waits for on the exchange.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "take_profit_price": {
+                "description": "Take profit the exchange attached to this entry (1.9.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stop_loss_price": {
+                "description": "Stop loss the exchange attached to this entry (1.9.0).",
                 "type": [
                   "number",
                   "null"
@@ -5878,7 +5901,7 @@
     {
       "name": "orders.place",
       "title": "Place an order",
-      "description": "Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price.",
+      "description": "Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -5953,6 +5976,45 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "trigger_price": {
+            "description": "Kept on the exchange as a trigger order: it waits until the price reaches this level, then goes out as its type (market, or limit at price). Needs trigger_orders in market.info; conditional.create keeps one on the server for any exchange.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_when": {
+            "description": "With trigger_price: fire when the price rises to it (above) or falls to it (below).",
+            "type": "string",
+            "enum": [
+              "above",
+              "below"
+            ]
+          },
+          "take_profit": {
+            "description": "A take profit the exchange attaches to the entry: once it fills, a closing order at market when the price reaches this level. Needs attached_tp_sl in market.info.",
+            "type": "object",
+            "properties": {
+              "trigger_price": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "trigger_price"
+            ]
+          },
+          "stop_loss": {
+            "description": "A stop loss the exchange attaches to the entry, as take_profit.",
+            "type": "object",
+            "properties": {
+              "trigger_price": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "trigger_price"
+            ]
           }
         },
         "required": [
@@ -6032,6 +6094,21 @@
                 ]
               },
               "trigger_price": {
+                "description": "A trigger order: the level it waits for on the exchange.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "take_profit_price": {
+                "description": "Take profit the exchange attached to this entry (1.9.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stop_loss_price": {
+                "description": "Stop loss the exchange attached to this entry (1.9.0).",
                 "type": [
                   "number",
                   "null"
@@ -6337,6 +6414,21 @@
                 ]
               },
               "trigger_price": {
+                "description": "A trigger order: the level it waits for on the exchange.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "take_profit_price": {
+                "description": "Take profit the exchange attached to this entry (1.9.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stop_loss_price": {
+                "description": "Stop loss the exchange attached to this entry (1.9.0).",
                 "type": [
                   "number",
                   "null"
@@ -6685,6 +6777,45 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "trigger_price": {
+            "description": "Kept on the exchange as a trigger order: it waits until the price reaches this level, then goes out as its type (market, or limit at price). Needs trigger_orders in market.info; conditional.create keeps one on the server for any exchange.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_when": {
+            "description": "With trigger_price: fire when the price rises to it (above) or falls to it (below).",
+            "type": "string",
+            "enum": [
+              "above",
+              "below"
+            ]
+          },
+          "take_profit": {
+            "description": "A take profit the exchange attaches to the entry: once it fills, a closing order at market when the price reaches this level. Needs attached_tp_sl in market.info.",
+            "type": "object",
+            "properties": {
+              "trigger_price": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "trigger_price"
+            ]
+          },
+          "stop_loss": {
+            "description": "A stop loss the exchange attaches to the entry, as take_profit.",
+            "type": "object",
+            "properties": {
+              "trigger_price": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "trigger_price"
+            ]
+          },
           "note": {
             "description": "Why this order: shown to the owner with it.",
             "type": "string",
@@ -6825,6 +6956,21 @@
                 ]
               },
               "trigger_price": {
+                "description": "A trigger order: the level it waits for on the exchange.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "take_profit_price": {
+                "description": "Take profit the exchange attached to this entry (1.9.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stop_loss_price": {
+                "description": "Stop loss the exchange attached to this entry (1.9.0).",
                 "type": [
                   "number",
                   "null"
@@ -7114,6 +7260,21 @@
                 ]
               },
               "trigger_price": {
+                "description": "A trigger order: the level it waits for on the exchange.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "take_profit_price": {
+                "description": "Take profit the exchange attached to this entry (1.9.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stop_loss_price": {
+                "description": "Stop loss the exchange attached to this entry (1.9.0).",
                 "type": [
                   "number",
                   "null"
@@ -7403,6 +7564,21 @@
                 ]
               },
               "trigger_price": {
+                "description": "A trigger order: the level it waits for on the exchange.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "take_profit_price": {
+                "description": "Take profit the exchange attached to this entry (1.9.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stop_loss_price": {
+                "description": "Stop loss the exchange attached to this entry (1.9.0).",
                 "type": [
                   "number",
                   "null"

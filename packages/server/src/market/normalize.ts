@@ -262,6 +262,8 @@ export function toOrder(raw: Raw, req: { exchange: string; market: Market }, now
     status: orderStatus(raw.status),
     price: num(raw.price),
     trigger_price: num(raw.triggerPrice ?? raw.stopPrice),
+    take_profit_price: num(raw.takeProfitPrice),
+    stop_loss_price: num(raw.stopLossPrice),
     average: num(raw.average),
     amount: Math.max(0, amount),
     filled: Math.max(0, filled),

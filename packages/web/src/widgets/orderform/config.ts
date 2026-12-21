@@ -16,6 +16,13 @@ export const TIMES_IN_FORCE = [
 ] as const;
 export type TimeInForce = (typeof TIMES_IN_FORCE)[number]['id'];
 
+/** Who keeps a stop, a take profit and a stop loss: the server (any exchange, trailing too) or the exchange itself (where it can, contract 1.9.0). */
+export const KEEPERS = [
+  { id: 'server', label: 'Server' },
+  { id: 'exchange', label: 'Exchange' },
+] as const;
+export type Keeper = (typeof KEEPERS)[number]['id'];
+
 /** Settings of one Place Order widget, saved in its config. */
 export interface OrderFormConfig {
   /** The order type the form opens on. */
@@ -28,9 +35,11 @@ export interface OrderFormConfig {
   reduceOnly: boolean;
   /** The time in force a limit order starts with. */
   timeInForce: TimeInForce;
+  /** Who keeps stops and protection where the exchange can keep them too. */
+  keepOn: Keeper;
 }
 
-export const ORDER_FORM_DEFAULTS: OrderFormConfig = { defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC' };
+export const ORDER_FORM_DEFAULTS: OrderFormConfig = { defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC', keepOn: 'server' };
 
 const SCHEMA: Schema<OrderFormConfig> = {
   defaultType: oneOf(ORDER_TYPES.map((t) => t.id)),
@@ -38,6 +47,7 @@ const SCHEMA: Schema<OrderFormConfig> = {
   postOnly: bool,
   reduceOnly: bool,
   timeInForce: oneOf(TIMES_IN_FORCE.map((t) => t.id)),
+  keepOn: oneOf(KEEPERS.map((k) => k.id)),
 };
 
 export function readOrderFormConfig(raw: Readonly<Record<string, unknown>> | null | undefined): OrderFormConfig {

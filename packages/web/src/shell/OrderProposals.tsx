@@ -84,6 +84,9 @@ function ProposalCard(props: { bus: Bus; p: ProposalView }) {
           {o().time_in_force ? ` · ${o().time_in_force}` : ''}
           {o().post_only ? ' · post only' : ''}
           {o().reduce_only ? ' · reduce only' : ''}
+          {o().trigger_price !== undefined ? ` · kept by the exchange until the price ${o().trigger_when === 'above' ? 'rises to' : 'falls to'} ${o().trigger_price}` : ''}
+          {o().take_profit ? ` · take profit ${o().take_profit!.trigger_price}` : ''}
+          {o().stop_loss ? ` · stop loss ${o().stop_loss!.trigger_price}` : ''}
         </span>
       </div>
       <div class="mb-2 text-terminal-muted">

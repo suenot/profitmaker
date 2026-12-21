@@ -80,18 +80,8 @@ const WATCH_TYPES: ReadonlySet<string> = new Set(Object.keys(WATCH_INTERVAL_MS))
 /** Config market types that trade from the futures wallet; every other type trades spot. */
 const DERIVATIVE_MARKET_TYPES: ReadonlySet<string> = new Set(['swap', 'future', 'futures', 'linear', 'inverse', 'delivery']);
 
-/** Order params of trigger, stop and attached SL/TP orders, which the paper account does not run. */
-const TRIGGER_PARAMS = [
-  'triggerPrice',
-  'stopPrice',
-  'stopLossPrice',
-  'takeProfitPrice',
-  'stopLoss',
-  'takeProfit',
-  'trailingPercent',
-  'trailingAmount',
-  'trailingTriggerPrice',
-] as const;
+/** Order params of trailing orders, which the paper account does not run (the server keeps trailing stops itself). */
+const TRAILING_PARAMS = ['trailingPercent', 'trailingAmount', 'trailingTriggerPrice'] as const;
 
 /** What the demo venue offers, in ccxt `has` terms. It has no streams of orders, fills or positions. */
 const DEMO_HAS: Readonly<Record<string, boolean>> = Object.freeze({
@@ -107,6 +97,13 @@ const DEMO_HAS: Readonly<Record<string, boolean>> = Object.freeze({
   fetchOHLCV: true,
   fetchBalance: true,
   createOrder: true,
+  createTriggerOrder: true,
+  createStopOrder: true,
+  createStopLossOrder: true,
+  createTakeProfitOrder: true,
+  createOrderWithTakeProfitAndStopLoss: true,
+  createTrailingPercentOrder: false,
+  createTrailingAmountOrder: false,
   cancelOrder: true,
   fetchOrders: true,
   fetchOpenOrders: true,
@@ -282,8 +279,8 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
     // Paper writes stay in memory, so there is no exchange rate limit to pace for.
     leverageWriteDelayMs: 0,
     async createOrder(symbol, type, side, amount, price, params = {}) {
-      refuseTriggerOrder(params);
-      const request: CreateOrderRequest = { symbol, type, side, amount };
+      refuseTrailingOrder(params);
+      const request: CreateOrderRequest = { symbol, type, side, amount, ...triggerOf(side, params) };
       if (price !== undefined) request.price = price;
       const timeInForce = textParam(params, 'timeInForce');
       if (timeInForce) request.timeInForce = timeInForce;
@@ -482,11 +479,45 @@ function transferAccounts(): TransferAccounts {
   return { supported: true, accounts: WALLETS.map(({ id, label }) => ({ id, label })) };
 }
 
-function refuseTriggerOrder(params: Record<string, unknown>): void {
-  const trigger = TRIGGER_PARAMS.find((key) => params[key] !== undefined && params[key] !== null);
-  if (trigger) {
-    throw new DemoExchangeError('NotSupported', `the demo paper account does not support trigger orders (${trigger})`);
+function refuseTrailingOrder(params: Record<string, unknown>): void {
+  const trailing = TRAILING_PARAMS.find((key) => params[key] !== undefined && params[key] !== null);
+  if (trailing) {
+    throw new DemoExchangeError('NotSupported', `the demo paper account does not run trailing orders (${trailing})`);
   }
+}
+
+const numParam = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+const levelOf = (v: unknown): number | undefined => (v !== null && typeof v === 'object' ? numParam((v as Record<string, unknown>).triggerPrice) : numParam(v));
+
+/**
+ * The ccxt trigger params of an order, as the paper account takes them:
+ * - `triggerPrice` (or `stopPrice`) with an optional `triggerDirection` (above, below);
+ * - `stopLossPrice` and `takeProfitPrice` alone: a trigger in ccxt's sense, a stop loss
+ *   fires against the side (a sell below, a buy above), a take profit with it;
+ * - `stopLoss` and `takeProfit` ({ triggerPrice }): attached to the entry, placed for what fills.
+ */
+function triggerOf(side: string, params: Record<string, unknown>): Partial<CreateOrderRequest> {
+  const out: Partial<CreateOrderRequest> = {};
+  const trigger = numParam(params.triggerPrice) ?? numParam(params.stopPrice);
+  const stopLoss = numParam(params.stopLossPrice);
+  const takeProfit = numParam(params.takeProfitPrice);
+  const sell = side === 'sell';
+  if (trigger !== undefined) {
+    out.triggerPrice = trigger;
+    const dir = textParam(params, 'triggerDirection')?.toLowerCase();
+    if (dir) out.triggerDirection = dir === 'up' || dir === 'ascending' || dir === 'rise' ? 'above' : dir === 'down' || dir === 'descending' || dir === 'fall' ? 'below' : dir;
+  } else if (stopLoss !== undefined) {
+    out.triggerPrice = stopLoss;
+    out.triggerDirection = sell ? 'below' : 'above';
+  } else if (takeProfit !== undefined) {
+    out.triggerPrice = takeProfit;
+    out.triggerDirection = sell ? 'above' : 'below';
+  }
+  const tp = levelOf(params.takeProfit);
+  const sl = levelOf(params.stopLoss);
+  if (tp !== undefined) out.takeProfitPrice = tp;
+  if (sl !== undefined) out.stopLossPrice = sl;
+  return out;
 }
 
 function textParam(params: Record<string, unknown>, key: string): string | undefined {
@@ -653,7 +684,11 @@ function toOrder(order: PaperOrder) {
     fee,
     fees: [{ ...fee }],
     trades: [],
-    info: {},
+    triggerPrice: order.triggerPrice,
+    stopPrice: order.triggerPrice,
+    takeProfitPrice: order.takeProfitPrice,
+    stopLossPrice: order.stopLossPrice,
+    info: order.triggerDirection ? { triggerDirection: order.triggerDirection } : {},
   };
 }
 
