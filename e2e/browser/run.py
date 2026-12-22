@@ -864,6 +864,33 @@ def news(s: Scenario) -> None:
         card.wait_for(state='detached')
 
 
+@web_scenario
+def stop_sign_in(s: Scenario) -> None:
+    """A stop kept by the server where keys come only on the user's sign-in: said before it is set, the time after."""
+    page = s.page
+    form = s.widget('orderForm')
+    menu = page.locator('[data-pm-group-menu]')
+    s.press('orderForm', 'group-selector')
+    menu.locator('[data-pm-group="Red"]').click()
+    menu.wait_for(state='detached')
+    s.select_instrument('orderForm')
+    note = form.locator('[data-pm-order-sign-in-note]')
+    form.locator('[data-pm-order-form="ready"]').wait_for()
+    s.check('form', 'notes on a plain order', 0, note.count())
+    form.get_by_role('radio', name='Stop').click()
+    note.wait_for()
+    s.shot('stop', target=form, need=1)
+    # Far from the market, so that it stays on watch.
+    form.locator('[data-pm-order-field="price"]').fill('200000')
+    form.locator('[data-pm-order-field="amount"]').fill('0.01')
+    form.locator('[data-pm-order-side="buy"]').click()
+    done = form.locator('[data-pm-order-outcome="ok"]')
+    done.wait_for()
+    s.check('set', 'says until when', True, 'until your sign-in ends on' in done.inner_text())
+    form.locator('[data-pm-conditional]').first.wait_for()
+    s.shot('set', target=form, need=1)
+
+
 PERF_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
 
 

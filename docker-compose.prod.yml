@@ -1,7 +1,8 @@
 # Production deploy behind Traefik (host: profitmaker-api.marketmaker.cc).
 # Every ${VAR} below comes from .env on the server, never committed:
 #   required: POSTGRES_PASSWORD, API_TOKEN
-#   trading via central accounts: AUTH_INTERNAL_SECRET (absent: accountId trading answers 503)
+#   trading via central accounts: AUTH_INTERNAL_SECRET (absent: accountId trading answers 503),
+#     or EXCHANGE_KEYS_URL + EXCHANGE_KEYS_SECRET when the keys live in the separate key service
 #   optional: ALLOWED_ORIGINS, USAGE_METERING_ENABLED, PROFITMAKER_MODE, LISTINGAPIS_API_KEY, MODULES_ADMIN_TOKEN,
 #             NEWS_WAREHOUSE_URL, NEWS_WAREHOUSE_TOKEN (absent: no news),
 #             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
@@ -42,6 +43,10 @@ services:
       - AUTH_URL=https://auth.marketmaker.cc
       - AUTH_INTERNAL_URL=https://auth.marketmaker.cc
       - AUTH_INTERNAL_SECRET=${AUTH_INTERNAL_SECRET}
+      # Separate key service: set both and exchange keys come from it, on the user's sign-in
+      # (docs/conditional-orders.md, "Sign-in"). Empty: from the auth service, as above.
+      - EXCHANGE_KEYS_URL=${EXCHANGE_KEYS_URL:-}
+      - EXCHANGE_KEYS_SECRET=${EXCHANGE_KEYS_SECRET:-}
       - USAGE_METERING_ENABLED=${USAGE_METERING_ENABLED:-0}
       # Where the server runs, reported by GET /api/runtime: the hosted terminal is cloud.
       - PROFITMAKER_MODE=${PROFITMAKER_MODE:-cloud}

@@ -42,7 +42,9 @@ import { apiCors, browserOrigins } from './middleware/cors';
 import { isDemoMode, registerBuiltinProviders } from './providers';
 import { RELEASE_VERSION } from './version';
 import { cleanupCache } from './services/ccxtCache';
-import { sweepCredentialCache } from './services/authAccounts';
+import { holdSignIn, sweepCredentialCache } from './services/authAccounts';
+import { heldSignIns } from './services/heldSignIns';
+import { ownerFromKey } from './keys/types';
 import { sweepLoginThrottle } from './services/loginThrottle';
 import { warmEgressIp } from './services/egressIp';
 import { validateSession, sweepExpiredSessions } from './services/auth';
@@ -288,6 +290,11 @@ const conditionalOrders = new ConditionalEngine({
     });
     return { id: r.value.id };
   },
+  // Placing it hours later needs the owner's sign-in: held from now until it fires or is canceled.
+  hold: (row) => {
+    const owner = ownerFromKey(row.ssoUserId);
+    return owner.kind === 'sso' ? holdSignIn(owner.ssoUserId) : () => undefined;
+  },
   notify: (row) => emitStateChanged({ userId: row.userId, domain: 'conditional_order', action: 'updated', id: row.id, data: toConditionalOrder(row) }),
   log: (message) => console.warn(message),
 });
@@ -412,6 +419,8 @@ io.on('connection', (socket) => {
   const ownedSubscriptions = new Set<string>();
   const ownedPrivateSubscriptions = new Set<string>();
   const pendingPrivateSubscriptions = new Set<string>();
+  // The private streams of this socket reconnect on its user's sign-in, held while it is open.
+  let releaseSignIn: (() => void) | null = null;
 
   // Acks for ui:command round-trips (POST /api/ui/command).
   registerUiCommandSocket(socket);
@@ -439,6 +448,12 @@ io.on('connection', (socket) => {
       return;
     }
 
+    releaseSignIn?.();
+    releaseSignIn = null;
+    if (billingUserId && socket.connected) {
+      releaseSignIn = holdSignIn(billingUserId);
+      heldSignIns.offer(billingUserId, data.token);
+    }
     socket.data.userId = userId;
     socket.data.billingUserId = billingUserId;
     socket.join(userRoom(userId));
@@ -652,6 +667,8 @@ io.on('connection', (socket) => {
     pendingPrivateSubscriptions.clear();
     removeSocketSubscriptions(socket.id);
     void stopSocketPrivateSubscriptions(socket.id);
+    releaseSignIn?.();
+    releaseSignIn = null;
   });
 });
 

@@ -23,6 +23,16 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
 - **Pages:** every change arrives as `state:changed` with the domain `conditional_order` and a `ConditionalOrder`.
 - **Limit:** at most 50 active orders per user.
 
+## Sign-in
+
+Where exchange keys come from a separate key service (`EXCHANGE_KEYS_URL`), it gives them only with the owner's session token. An order can then fire only while the server holds a valid sign-in of its owner:
+
+- The server keeps the newest sign-in of a user while they have an active order, in memory only (see [security.md](security.md#sign-ins-held-for-work-with-no-request)). Opening the terminal renews it.
+- `sign_in_until_ts_us` on an active order (contract 1.15.0) says when the held sign-in ends: a time in the past, or 0 when the server holds none, means that the order fails if the price is reached now. It is null where there is no such limit.
+- If the price is reached with no valid sign-in, because it has ended or because the server restarted and the owner has not opened the terminal since, the order ends as `failed` with that reason and nothing is sent to the exchange.
+- `features.conditional_needs_sign_in` in `GET /api/runtime` is true on such a server. Place Order says so before an order is set, and names the time after it is.
+- An order kept by the exchange (below) does not depend on this.
+
 ## In the terminal
 
 - **Place Order:**

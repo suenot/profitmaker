@@ -91,7 +91,7 @@ describe('/leverageMarkets', () => {
     });
     expect(status).toBe(200);
     expect(json.data).toHaveLength(3);
-    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read' });
+    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read', userToken: 'JWT' });
     expect(leverageMarketsMock).toHaveBeenCalledWith('swap');
     expect(lastConfig?.exchangeId).toBe('bybit');
   });
@@ -105,7 +105,7 @@ describe('/fetchLeverages', () => {
     expect(status).toBe(200);
     expect(json.data[0]).toMatchObject({ symbol: 'BTC/USDT:USDT', leverage: 10 });
     expect(fetchLeveragesMock).toHaveBeenCalledWith(['BTC/USDT:USDT'], { refresh: undefined });
-    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read' });
+    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read', userToken: 'JWT' });
   });
 
   it('passes refresh through so a reload bypasses the provider cache', async () => {
@@ -157,7 +157,7 @@ describe('/setLeverages', () => {
       want: 'read',
     });
     expect(status).toBe(200);
-    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'trade' });
+    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'trade', userToken: 'JWT' });
     expect(setLeverageMock).toHaveBeenCalledTimes(2);
     expect(setLeverageMock).toHaveBeenCalledWith(20, 'BTC/USDT:USDT');
     expect(json.data).toHaveLength(2);

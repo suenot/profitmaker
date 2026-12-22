@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConditionalOrder } from '@profitmaker/types/contract';
-import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf, priceText } from './conditionals';
+import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf, priceText, untilSignInEnds } from './conditionals';
 
 const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
   id: 'c1', account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.5, kind: 'stop_loss', when: 'below',
@@ -30,6 +30,14 @@ describe('conditional orders as the widgets show them', () => {
   it('labels an order', () => {
     expect(conditionalLabel(cond(), String, String)).toBe('Stop loss: sell 0.5 at ≤ 96.4');
     expect(conditionalLabel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 104 }), String, String)).toBe('Trailing stop: sell 0.5, 2% behind 104');
+  });
+
+  it('names the end of the sign-in an order waits on, in the zone of the terminal', () => {
+    const until = Date.UTC(2026, 11, 23, 10, 5) * 1000;
+    expect(untilSignInEnds({ sign_in_until_ts_us: until }, 'utc')).toBe(' until your sign-in ends on Dec 23, 2026 at 10:05');
+    expect(untilSignInEnds({ sign_in_until_ts_us: null }, 'utc')).toBe('');
+    expect(untilSignInEnds({}, 'utc')).toBe('');
+    expect(untilSignInEnds({ sign_in_until_ts_us: 0 }, 'utc')).toBe('');
   });
 
   it('keeps the active orders of one account and instrument', () => {

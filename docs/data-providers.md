@@ -181,7 +181,8 @@ What the demo does not do:
 - `GET /api/exchange/list` still lists the exchanges ccxt knows. It reads the
   installed ccxt package and makes no request.
 - A request with an `accountId` still fetches the stored keys from the auth
-  service, so it needs `AUTH_INTERNAL_SECRET` and answers 503 without it. The
+  service, so it needs `AUTH_INTERNAL_SECRET` (or, with `EXCHANGE_KEYS_URL`,
+  `EXCHANGE_KEYS_SECRET`) and answers 503 without it. The
   demo does not use those keys: the account id names the paper account.
 - `InsufficientFunds` and `InvalidOrder` answer HTTP 500 with a generic message,
   as they do on ccxt.

@@ -1,5 +1,6 @@
 import type { ConditionalOrder } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
+import { formatDay, formatHourMinute } from '../lib/time';
 import type { TradeTarget } from './orders';
 
 /**
@@ -58,6 +59,18 @@ export function conditionalLabel(o: ConditionalOrder, price: (p: number) => stri
   if (o.kind !== 'trailing_stop') return `${head} at ${o.when === 'above' ? '≥' : '≤'} ${o.trigger_price !== null ? price(o.trigger_price) : '—'}`;
   const trail = o.trail_percent !== null ? `${o.trail_percent}%` : price(o.trail_amount ?? 0);
   return `${head}, ${trail} behind ${o.peak_price !== null ? price(o.peak_price) : 'the best price'}`;
+}
+
+/**
+ * Said before setting an order where the server places it only on the owner's
+ * sign-in (runtime feature conditional_needs_sign_in, contract 1.15.0).
+ */
+export const SIGN_IN_NOTE = 'It needs your sign-in. If that has ended, or our server has restarted since you last opened the terminal, the order fails when the price is reached.';
+
+/** " until your sign-in ends on Dec 23, 2026 at 10:05", or nothing where the server needs no sign-in for this order. */
+export function untilSignInEnds(o: Pick<ConditionalOrder, 'sign_in_until_ts_us'>, tz: string): string {
+  const until = o.sign_in_until_ts_us;
+  return until ? ` until your sign-in ends on ${formatDay(until, tz)} at ${formatHourMinute(until, tz)}` : '';
 }
 
 /** The active orders of one account and instrument. */

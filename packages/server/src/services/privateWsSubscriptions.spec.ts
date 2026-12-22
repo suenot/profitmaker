@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UnsecuredJWT } from 'jose';
+import { heldSignIns } from './heldSignIns';
 
 const mocks = vi.hoisted(() => ({
   fetchCredentials: vi.fn(),
@@ -93,6 +95,28 @@ describe('private websocket subscriptions', () => {
 
     await stopPrivateSubscription(subscription.id);
     expect(mocks.releaseCCXTInstance).toHaveBeenCalledWith(subscription.runtimeConfig, runtime);
+  });
+
+  it('asks for the keys with the newest sign-in the server holds for the user', async () => {
+    mocks.getCCXTInstance.mockResolvedValue({ has: { watchOrders: false, watchMyTrades: false, watchPositions: false } });
+    const jwt = (hours: number) => new UnsecuredJWT({}).setSubject('sso-user-9').setExpirationTime(`${hours}h`).encode();
+    const [opened, refreshed] = [jwt(1), jwt(24)];
+    const release = heldSignIns.hold('sso-user-9');
+    const start = (id: string) =>
+      startPrivateSubscription({
+        id, socketId: 'socket-9', ssoUserId: 'sso-user-9', accountId: 'account-9', exchangeId: 'kraken', symbol: 'BTC/USD', market: 'spot',
+        emitData: vi.fn(), emitError: vi.fn(), emitHeartbeat: vi.fn(),
+      });
+    heldSignIns.offer('sso-user-9', opened);
+    await start('socket-9:private:a');
+    expect(mocks.fetchCredentials).toHaveBeenLastCalledWith({ ssoUserId: 'sso-user-9', credentialId: 'account-9', want: 'read', userToken: opened });
+    // The page signed in anew; the stream reconnects on the socket it had.
+    heldSignIns.offer('sso-user-9', refreshed);
+    await start('socket-9:private:b');
+    expect(mocks.fetchCredentials).toHaveBeenLastCalledWith(expect.objectContaining({ userToken: refreshed }));
+    await stopPrivateSubscription('socket-9:private:a');
+    await stopPrivateSubscription('socket-9:private:b');
+    release();
   });
 
   it('does not watch positions for spot even if the exchange advertises them', async () => {

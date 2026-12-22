@@ -77,7 +77,8 @@ The answer must contain `"demo":true`.
 Demo mode alone does not give the terminal paper trading. The terminal trades
 through central accounts (`accountId`): the server needs an SSO sign-in and
 fetches the account's keys from the auth service, so without
-`AUTH_INTERNAL_SECRET` those requests answer 503. Without the auth service,
+`AUTH_INTERNAL_SECRET` (or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET`)
+those requests answer 503. Without the auth service,
 trade on paper through the REST API with inline keys: any non-empty
 `config.apiKey` and `config.secret` (`demo`/`demo`) open a paper account of
 their own.
@@ -87,8 +88,8 @@ have no demo mode: they ignore `PROFITMAKER_DEMO` and the terminal's mode
 header and trade live with every key they can reach, including the keys the
 auth service hands out for central accounts and real keys a caller sends
 inline. Give a public demo its own database and either no
-`AUTH_INTERNAL_SECRET` (paper trading through inline keys only) or an auth
-service whose accounts hold no real exchange keys, so a wrong image has no keys
+`AUTH_INTERNAL_SECRET` and no `EXCHANGE_KEYS_SECRET` (paper trading through
+inline keys only) or an auth service whose accounts hold no real exchange keys, so a wrong image has no keys
 of its own to trade with. Only a block on the server's outbound access to
 exchange APIs, at the network or proxy layer, also stops real keys sent inline,
 whatever image runs.

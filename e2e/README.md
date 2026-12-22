@@ -39,7 +39,7 @@ Needs: Bun, Python 3.12 for `setup`, PostgreSQL 16 or later (`initdb` and
 Everything listens on 127.0.0.1 and lives in a temp dir that the run removes:
 
 - a throwaway Postgres cluster;
-- an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account, and keeps the accounts a user adds, edits, shares (with `e2e+<name>@example.test`) and removes until the run ends;
+- an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account, and keeps the accounts a user adds, edits, shares (with `e2e+<name>@example.test`) and removes until the run ends. With `--client web` it is the separate key service too (`EXCHANGE_KEYS_URL`), which gives keys only with the token of the user they are asked for; the React client runs with the auth service's own route;
 - the server in demo mode (`PROFITMAKER_DEMO=1`, clock frozen at `2026-12-18T12:00:00Z`), started with `--no-env-file`;
 - the client under test, built like production (`vite build`, with the Vite of that client) with an empty env dir, so no `.env` file of the repo is read;
 - a blocking proxy for the browser and the server: a request meant for the internet gets 403 and is logged;
@@ -70,9 +70,10 @@ clock is real, as dock tokens and order proposals expire by it.
 | `context-menu` | The add-widget menu, its Diagnostics submenu, and the menu opened near the bottom-right corner. |
 | `widgets` | Every widget type of the add menu on demo data. A widget that asks for an instrument gets the paper one. |
 | `news` | Only with `--client web`: the News widget (feeds, links, paging, the feed kept after a reload) and the news marks on the chart in both engines, with their cards. |
+| `stop-sign-in` | Only with `--client web`: a stop kept by the server where keys need the user's sign-in. The form says so before the stop is set, and until when it can fire after. |
 | `agent` | Only with `bun run e2e -- agent`: Ctrl+\` opens the agent column, the agent reads what is on screen, one order proposal is confirmed and one rejected, the width and the session survive a reload, a closed column stays closed, an ended session starts again. |
 
-A scenario the React client cannot run, such as `news`, is marked `@web_scenario` in `browser/run.py`. It runs by
+A scenario the React client cannot run, such as `news` or `stop-sign-in`, is marked `@web_scenario` in `browser/run.py`. It runs by
 default with `--client web`, checks what it does and leaves screenshots, and is not compared with the reference.
 
 ## Results

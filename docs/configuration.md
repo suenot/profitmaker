@@ -48,7 +48,9 @@ leave all of these unset.
 | `AUTH_REQUIRED_SERVICE` | empty | If set, a token must carry a role for this service. |
 | `AUTH_VERIFY_ISSUER` | off | `1` also checks the token's `iss` against `AUTH_URL`. |
 | `AUTH_INTERNAL_URL` | `AUTH_URL` host | Address for server-to-auth calls that fetch stored exchange keys. |
-| `AUTH_INTERNAL_SECRET` | empty | Shared secret for those calls. Without it, trading with stored accounts answers 503. Keep it out of logs and git. |
+| `AUTH_INTERNAL_SECRET` | empty | Shared secret for those calls and for usage metering. Without it, trading with stored accounts answers 503, unless a separate key service is set below. Keep it out of logs and git. |
+| `EXCHANGE_KEYS_URL` | empty | Address of a separate key service. When set, stored exchange keys come from it and not from the auth service, and only with the user's session token (see [conditional orders](conditional-orders.md#sign-in)). |
+| `EXCHANGE_KEYS_SECRET` | empty | This server's secret at that key service. Without it, trading with stored accounts answers 503: `AUTH_INTERNAL_SECRET` is never sent there. Keep it out of logs and git. |
 | `MODULES_ADMIN_SERVICE` | `profitmaker` | Service whose admin role may manage modules. |
 | `USAGE_METERING_ENABLED` | `0` | Usage analytics for the hosted service. |
 

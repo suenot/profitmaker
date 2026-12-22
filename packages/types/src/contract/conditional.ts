@@ -6,7 +6,9 @@ import { exchangeIdSchema, marketSchema, sideSchema, symbolSchema } from './comm
  * take profit, stop loss, trailing stop and trigger entries that the exchange
  * never sees until they fire. They work for every exchange, also where it has
  * no such order type, and fire while no page is open. Prices are compared
- * with the last price of the server's ticker for the symbol.
+ * with the last price of the server's ticker for the symbol. Where the server
+ * gets an account's keys only on its owner's sign-in, they fire only while
+ * that sign-in lasts (sign_in_until_ts_us, contract 1.15.0).
  */
 
 export const CONDITIONAL_KINDS = ['take_profit', 'stop_loss', 'trailing_stop', 'trigger'] as const;
@@ -53,6 +55,12 @@ export const conditionalOrderSchema = z
     created_ts_us: z.number().int(),
     updated_ts_us: z.number().int(),
     fired_ts_us: z.number().int().nullable(),
+    sign_in_until_ts_us: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe("While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit."),
   })
   .meta({ id: 'ConditionalOrder' });
 export type ConditionalOrder = z.infer<typeof conditionalOrderSchema>;

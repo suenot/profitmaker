@@ -7,6 +7,13 @@
  */
 export const OUTBOUND_TIMEOUT_MS = 10_000;
 
+/**
+ * A connection of its own for each call to the accounts and key services. They
+ * sit behind Cloudflare, and on the way from our server a connection stalls
+ * after about 16 KB received: a reused one would hang after a few answers.
+ */
+export const OWN_CONNECTION = { keepalive: false } as const;
+
 export function outboundTimeout(ms: number = OUTBOUND_TIMEOUT_MS): AbortSignal {
   return AbortSignal.timeout(ms);
 }

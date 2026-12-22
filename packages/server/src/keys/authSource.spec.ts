@@ -125,6 +125,26 @@ describe('reading a shared account', () => {
     await expect(authSource.resolve(owner, 'c2', 'read')).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'the owner has not added read-only keys for this account' });
   });
 
+  it('asks with the token of the sign-in', async () => {
+    answer = () => ({ status: 200, body: keys('read') });
+    await authSource.resolve(owner, 'c4', 'read');
+    expect(seen[0]!.body).toMatchObject({ requester_user_id: 'u1', want: 'read', user_token: 'jwt-u1' });
+  });
+
+  it('does not try the trading key after a refusal another call would get too', async () => {
+    answer = () => ({ status: 403, body: { error: 'user token invalid' } });
+    await expect(authSource.resolve(owner, 'c5', 'read')).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(seen).toHaveLength(1);
+
+    answer = (c) => (c.body?.want === 'trade' ? { status: 200, body: keys('trade') } : noReadKey);
+    await authSource.resolve(owner, 'c5', 'read');
+    clearCredentialCache();
+    seen = [];
+    answer = () => ({ status: 429, body: { error: 'too many requests' } });
+    await expect(authSource.resolve(owner, 'c5', 'read')).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+    expect(seen.map((c) => c.body?.want)).toEqual(['trade']);
+  });
+
   it('uses the read-only key when there is one', async () => {
     answer = () => ({ status: 200, body: keys('read') });
     expect(await authSource.resolve(owner, 'c3', 'read')).toEqual({ apiKey: 'read-key', secret: 'read-secret' });

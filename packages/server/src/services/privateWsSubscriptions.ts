@@ -6,6 +6,7 @@ import type {
   PrivateTradingHeartbeat,
 } from '@profitmaker/types';
 import { fetchCredentials, invalidateCredentialCache } from './authAccounts';
+import { heldSignIns } from './heldSignIns';
 import {
   getCCXTInstance,
   releaseCCXTInstance,
@@ -98,10 +99,14 @@ function remember(subscription: PrivateWebSocketSubscription): void {
 async function buildRuntime(
   subscription: Pick<PrivateWebSocketSubscription, 'id' | 'ssoUserId' | 'accountId' | 'exchangeId' | 'market'>,
 ): Promise<{ runtime: any; config: CCXTInstanceConfig }> {
+  // The newest sign-in of the user, held while their socket is open: a stream
+  // that reconnects hours later outlives the token it was opened with.
+  const userToken = heldSignIns.token(subscription.ssoUserId);
   const credentials = await fetchCredentials({
     ssoUserId: subscription.ssoUserId,
     credentialId: subscription.accountId,
     want: 'read',
+    ...(userToken ? { userToken } : {}),
   });
   const config: CCXTInstanceConfig = {
     exchangeId: subscription.exchangeId,

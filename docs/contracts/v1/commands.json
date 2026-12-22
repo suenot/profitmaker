@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.14.0",
+  "contract_version": "1.15.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -8675,7 +8675,7 @@
     {
       "name": "conditional.create",
       "title": "Add a conditional order",
-      "description": "Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).",
+      "description": "Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -8957,6 +8957,19 @@
                     "type": "null"
                   }
                 ]
+              },
+              "sign_in_until_ts_us": {
+                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -9221,6 +9234,19 @@
                     "type": "null"
                   }
                 ]
+              },
+              "sign_in_until_ts_us": {
+                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -9460,6 +9486,19 @@
                 "maximum": 9007199254740991
               },
               "fired_ts_us": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sign_in_until_ts_us": {
+                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
                 "anyOf": [
                   {
                     "type": "integer",
@@ -10493,6 +10532,10 @@
                   },
                   "news": {
                     "description": "Headlines are available: the news.* commands answer.",
+                    "type": "boolean"
+                  },
+                  "conditional_needs_sign_in": {
+                    "description": "Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order).",
                     "type": "boolean"
                   }
                 },

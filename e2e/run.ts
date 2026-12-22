@@ -283,7 +283,10 @@ async function main(stop: AbortSignal) {
       return;
     }
     const internalSecret = randomToken();
-    const auth = await startAuthStub({ internalSecret });
+    // The SolidJS client runs with the separate key service, which gives keys only
+    // on the user's sign-in; the React client with the auth service's own route.
+    const keyServiceSecret = args.client === 'web' ? randomToken() : undefined;
+    const auth = await startAuthStub({ internalSecret, keyServiceSecret });
     cleanup.push(() => auth.stop());
     stop.throwIfAborted();
 
@@ -315,6 +318,7 @@ async function main(stop: AbortSignal) {
       databaseUrl: pg.url,
       authUrl: auth.url,
       internalSecret,
+      keyServiceSecret,
       apiToken: randomToken(),
       staticDir,
       proxyPort: proxy.port,

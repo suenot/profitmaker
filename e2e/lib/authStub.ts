@@ -5,6 +5,10 @@
  * the server's internal credentials call with dummy keys. Every request is
  * logged for the run report, never with a body.
  *
+ * With `keyServiceSecret` it also stands in for the separate key service: asked
+ * with that secret, it gives keys only with the session token of the user they
+ * are asked for, as that service does.
+ *
  * The browser picks the user with the cookie `pm_e2e_user=<scenario>`: each
  * scenario signs in as its own user, so it starts from an empty server state
  * (the default dashboard) whatever ran before it. Without the cookie it is
@@ -103,7 +107,7 @@ function isLoopbackOrigin(origin: string | null): origin is string {
   }
 }
 
-export async function startAuthStub(opts: { internalSecret: string }): Promise<AuthStub> {
+export async function startAuthStub(opts: { internalSecret: string; keyServiceSecret?: string }): Promise<AuthStub> {
   const keys = (await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
@@ -258,8 +262,11 @@ export async function startAuthStub(opts: { internalSecret: string }): Promise<A
         case 'POST /api/v1/auth/logout':
           return json(200, { ok: true });
         case 'POST /api/v1/internal/exchange-credentials': {
-          if (request.headers.get('x-internal-secret') !== opts.internalSecret) return json(403, { error: 'bad internal secret' });
-          const body = (await request.json().catch(() => ({}))) as { credential_id?: string; requester_user_id?: unknown };
+          const secret = request.headers.get('x-internal-secret');
+          const keyService = !!opts.keyServiceSecret && secret === opts.keyServiceSecret;
+          if (!keyService && secret !== opts.internalSecret) return json(403, { error: 'bad internal secret' });
+          const body = (await request.json().catch(() => ({}))) as { credential_id?: string; requester_user_id?: unknown; user_token?: unknown };
+          if (keyService && (typeof body.user_token !== 'string' || issued.get(body.user_token) !== body.requester_user_id)) return json(403, { error: 'user token invalid' });
           const requester = typeof body.requester_user_id === 'string' ? body.requester_user_id : E2E_USER.id;
           const account = listFor(requester).find((a) => a.id === body.credential_id);
           if (!account) return json(404, { error: 'no such credential' });

@@ -236,6 +236,7 @@ async function resolveAuthedConfig(
         ssoUserId: ctx.ssoUserId,
         credentialId: body.accountId,
         want,
+        userToken: ctx.bearer,
       });
       return {
         config: withCentralAccount(

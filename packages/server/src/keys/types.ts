@@ -8,7 +8,7 @@ import type { AccountGrant, ExchangeAccount } from '@profitmaker/types/contract'
 
 export type KeyAccess = 'read' | 'trade';
 
-/** Whose accounts: an SSO identity (cloud) or the owner of a local install (the local page). */
+/** Whose accounts: an SSO identity (cloud), with the token of the sign-in when there is one, or the owner of a local install (the local page). */
 export type KeyOwner = { kind: 'sso'; ssoUserId: string; bearer?: string } | { kind: 'local'; userId: string };
 
 export interface ExchangeKeys {

@@ -817,7 +817,7 @@ export const COMMANDS = {
     name: 'conditional.create',
     title: 'Add a conditional order',
     description:
-      'Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).',
+      'Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).',
     input: account
       .extend({
         market: marketSchema.default('spot'),
