@@ -1,5 +1,5 @@
 import { BUILTIN_WIDGET_TYPES } from '@profitmaker/types';
-import type { CommandArgs, CommandName, CommandOutput, UiResult, Widget } from '@profitmaker/types/contract';
+import type { CommandArgs, CommandName, CommandOutput, UiResult, Widget, WidgetPosition } from '@profitmaker/types/contract';
 import { ContractError, marketRegistry } from '../market';
 import { accountQueries, marketQueries, tradeQueries } from '../market/queries';
 import { runtimeInfo } from '../routes/runtime';
@@ -9,13 +9,15 @@ import { newsSources, searchNews } from '../services/news';
 import { listSignals } from '../services/signals';
 import { assetFeedKey, assetFeedMentions, removeAssetFeedKey, setAssetFeedKey } from '../services/assetfeed';
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
-import { repos } from '../db';
+import { repos, type WidgetPatch } from '../db';
 import { accountRequestForOwner, NEEDS_OWN_SIGN_IN, ownerOf } from '../market/queries';
 import { accountGrants, createAccount, isAttended, keySourcesFor, removeAccount, revokeAccount, shareAccount, updateAccount } from '../keys/registry';
 import { KeyError, ownerKey, type KeyOwner } from '../keys/types';
 import { emitStateChanged } from '../services/stateEvents';
 import { conditionalEngine, toConditionalOrder } from '../services/conditional';
 import { heldSignIns } from '../services/heldSignIns';
+import * as state from '../services/terminalState';
+import type { Actor } from '../services/terminalState';
 import { internalJson, type CallerHeaders } from './internal';
 import { fromPosition, toDashboard, toGroup, toWidget } from './mappers';
 
@@ -37,10 +39,12 @@ export type CommandHandlers = { [N in CommandName]: Handler<N> };
 const enc = encodeURIComponent;
 type Row = Record<string, unknown>;
 
-/** Only the fields that were given: the v1 routes treat a present key as a change. */
+/** Only the fields that were given: a present key is a change, and null clears. */
 function given<T extends Record<string, unknown>>(fields: T): Partial<T> {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
+
+const actor = (ctx: CommandContext): Actor => ({ userId: ctx.userId, clientId: ctx.caller.clientId });
 
 async function ui(ctx: CommandContext, type: string, payload: unknown): Promise<{ value: UiResult }> {
   const r = await dispatchUiCommand({ userId: ctx.userId, type, payload });
@@ -52,20 +56,14 @@ async function ui(ctx: CommandContext, type: string, payload: unknown): Promise<
   return { value: { ok: true, command_id: r.id, ...(r.data === undefined ? {} : { data: r.data }) } };
 }
 
-/** The widget with this id, found through the caller's dashboards (the v1 API has no GET /api/widgets/:id). */
-async function findWidget(ctx: CommandContext, widgetId: string): Promise<Widget> {
-  const list = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', '/api/dashboards');
-  for (const d of list.data ?? []) {
-    const full = await internalJson<{ data?: { widgets?: Row[] } }>(ctx.caller, 'GET', `/api/dashboards/${enc(String(d.id))}`);
-    const row = (full.data?.widgets ?? []).find((w) => w.id === widgetId);
-    if (row) return toWidget(row);
-  }
-  throw ContractError.of('NOT_FOUND', `widget ${widgetId} is on none of your dashboards`);
+async function patchWidget(ctx: CommandContext, widgetId: string, patch: WidgetPatch): Promise<{ value: Widget }> {
+  return { value: toWidget(await state.updateWidget(actor(ctx), widgetId, patch)) };
 }
 
-async function putWidget(ctx: CommandContext, widgetId: string, patch: Record<string, unknown>): Promise<{ value: Widget }> {
-  const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/widgets/${enc(widgetId)}`, patch);
-  return { value: toWidget(r.data) };
+/** Change a part of a widget's frame, keeping the rest of it. */
+async function reframe(ctx: CommandContext, widgetId: string, change: Partial<WidgetPosition>): Promise<{ value: Widget }> {
+  const current = toWidget(await state.getWidget(actor(ctx), widgetId));
+  return patchWidget(ctx, widgetId, { position: fromPosition({ ...current.position, ...change }) });
 }
 
 async function moduleLifecycle(ctx: CommandContext, path: string, body: unknown) {
@@ -86,27 +84,22 @@ async function withAccounts<T>(ctx: CommandContext, failed: string, run: (owner:
 }
 
 export const handlers: CommandHandlers = {
-  'dashboards.list': async (ctx) => {
-    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', '/api/dashboards');
-    return { value: { dashboards: (r.data ?? []).map(toDashboard) } };
-  },
+  'dashboards.list': async (ctx) => ({ value: { dashboards: (await state.listDashboards(actor(ctx))).map(toDashboard) } }),
   'dashboards.get': async (ctx, i) => {
-    const r = await internalJson<{ data: Row & { widgets?: Row[] } }>(ctx.caller, 'GET', `/api/dashboards/${enc(i.dashboard_id)}`);
-    return { value: { ...toDashboard(r.data), widgets: (r.data.widgets ?? []).map(toWidget) } };
+    const { dashboard, widgets } = await state.getDashboard(actor(ctx), i.dashboard_id);
+    return { value: { ...toDashboard(dashboard), widgets: widgets.map(toWidget) } };
   },
   'dashboards.create': async (ctx, i) => {
-    const body = given({ title: i.title, description: i.description, isDefault: i.is_default });
-    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/dashboards', body);
-    return { value: toDashboard(r.data) };
+    const row = await state.createDashboard(actor(ctx), { title: i.title, ...given({ description: i.description, isDefault: i.is_default }) });
+    return { value: toDashboard(row) };
   },
   'dashboards.update': async (ctx, i) => {
-    const body = given({ title: i.title, description: i.description, isDefault: i.is_default, layout: i.layout });
-    const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/dashboards/${enc(i.dashboard_id)}`, body);
-    return { value: toDashboard(r.data) };
+    const patch = given({ title: i.title, description: i.description, isDefault: i.is_default, layout: i.layout });
+    return { value: toDashboard(await state.updateDashboard(actor(ctx), i.dashboard_id, patch)) };
   },
   'dashboards.delete': async (ctx, i) => {
     if (i.confirm !== true) throw ContractError.of('BAD_REQUEST', 'dashboards.delete needs confirm: true after the user agreed');
-    await internalJson(ctx.caller, 'DELETE', `/api/dashboards/${enc(i.dashboard_id)}`);
+    await state.deleteDashboard(actor(ctx), i.dashboard_id);
     return { value: { deleted: i.dashboard_id } };
   },
   'dashboards.setActive': (ctx, i) => ui(ctx, 'set_active_dashboard', { dashboardId: i.dashboard_id }),
@@ -127,27 +120,25 @@ export const handlers: CommandHandlers = {
     }
     return { value: { builtin: [...BUILTIN_WIDGET_TYPES], modules } };
   },
-  'widgets.list': async (ctx, i) => {
-    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', `/api/widgets/dashboard/${enc(i.dashboard_id)}`);
-    return { value: { widgets: (r.data ?? []).map(toWidget) } };
-  },
+  'widgets.list': async (ctx, i) => ({ value: { widgets: (await state.listWidgets(actor(ctx), i.dashboard_id)).map(toWidget) } }),
   'widgets.add': async (ctx, i) => {
-    const body = given({
+    const row = await state.addWidget(actor(ctx), {
       dashboardId: i.dashboard_id,
       type: i.type,
       position: fromPosition(i.position),
-      defaultTitle: i.default_title,
-      userTitle: i.user_title,
-      groupId: i.group_id,
-      config: i.config,
-      showGroupSelector: i.show_group_selector,
-      isVisible: i.is_visible,
+      ...given({
+        defaultTitle: i.default_title,
+        userTitle: i.user_title,
+        groupId: i.group_id,
+        config: i.config,
+        showGroupSelector: i.show_group_selector,
+        isVisible: i.is_visible,
+      }),
     });
-    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/widgets', body);
-    return { value: toWidget(r.data) };
+    return { value: toWidget(row) };
   },
   'widgets.update': (ctx, i) =>
-    putWidget(
+    patchWidget(
       ctx,
       i.widget_id,
       given({
@@ -162,62 +153,52 @@ export const handlers: CommandHandlers = {
           i.pre_collapse_position === undefined ? undefined : i.pre_collapse_position === null ? null : fromPosition(i.pre_collapse_position),
       }),
     ),
-  'widgets.move': async (ctx, i) => {
-    const current = await findWidget(ctx, i.widget_id);
-    return putWidget(ctx, i.widget_id, { position: fromPosition({ ...current.position, x: i.x, y: i.y }) });
-  },
-  'widgets.resize': async (ctx, i) => {
-    const current = await findWidget(ctx, i.widget_id);
-    return putWidget(ctx, i.widget_id, { position: fromPosition({ ...current.position, width: i.width, height: i.height }) });
-  },
+  'widgets.move': (ctx, i) => reframe(ctx, i.widget_id, { x: i.x, y: i.y }),
+  'widgets.resize': (ctx, i) => reframe(ctx, i.widget_id, { width: i.width, height: i.height }),
   'widgets.setFrames': async (ctx, i) => {
-    const widgets = i.frames.map((f) => ({ id: f.widget_id, position: fromPosition(f.position) }));
-    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'PUT', '/api/widgets/batch', { widgets });
-    return { value: { widgets: (r.data ?? []).map(toWidget) } };
+    const rows = await state.setWidgetFrames(actor(ctx), i.frames.map((f) => ({ id: f.widget_id, position: fromPosition(f.position) })));
+    return { value: { widgets: rows.map(toWidget) } };
   },
-  'widgets.rename': (ctx, i) => putWidget(ctx, i.widget_id, { userTitle: i.title }),
+  'widgets.rename': (ctx, i) => patchWidget(ctx, i.widget_id, { userTitle: i.title }),
   'widgets.duplicate': async (ctx, i) => {
-    const w = await findWidget(ctx, i.widget_id);
+    const w = toWidget(await state.getWidget(actor(ctx), i.widget_id));
     // A collapsed widget sits in the strip: copy the frame it had before, not the strip slot.
     const frame = w.is_minimized && w.pre_collapse_position ? w.pre_collapse_position : w.position;
-    const body = given({
+    const row = await state.addWidget(actor(ctx), {
       dashboardId: w.dashboard_id,
       type: w.type,
       position: fromPosition({ ...frame, x: frame.x + 24, y: frame.y + 24 }),
       defaultTitle: w.default_title,
-      userTitle: w.user_title ?? undefined,
-      groupId: w.group_id ?? undefined,
+      userTitle: w.user_title,
+      groupId: w.group_id,
       config: w.config,
       showGroupSelector: w.show_group_selector,
       isVisible: true,
     });
-    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/widgets', body);
-    return { value: toWidget(r.data) };
+    return { value: toWidget(row) };
   },
   'widgets.remove': async (ctx, i) => {
-    await internalJson(ctx.caller, 'DELETE', `/api/widgets/${enc(i.widget_id)}`);
+    await state.removeWidget(actor(ctx), i.widget_id);
     return { value: { deleted: i.widget_id } };
   },
 
-  'groups.list': async (ctx) => {
-    const r = await internalJson<{ data?: Row[] }>(ctx.caller, 'GET', '/api/groups');
-    return { value: { groups: (r.data ?? []).map(toGroup) } };
-  },
+  'groups.list': async (ctx) => ({ value: { groups: (await state.listGroups(actor(ctx))).map(toGroup) } }),
   'groups.create': async (ctx, i) => {
-    const body = given({
+    const row = await state.createGroup(actor(ctx), {
       name: i.name,
-      color: i.color,
-      tradingPair: i.trading_pair,
-      exchange: i.exchange,
-      market: i.market,
-      account: i.account,
-      description: i.description,
+      ...given({
+        color: i.color,
+        tradingPair: i.trading_pair,
+        exchange: i.exchange,
+        market: i.market,
+        account: i.account,
+        description: i.description,
+      }),
     });
-    const r = await internalJson<{ data: Row }>(ctx.caller, 'POST', '/api/groups', body);
-    return { value: toGroup(r.data) };
+    return { value: toGroup(row) };
   },
   'groups.update': async (ctx, i) => {
-    const body = given({
+    const patch = given({
       name: i.name,
       color: i.color,
       description: i.description,
@@ -226,17 +207,15 @@ export const handlers: CommandHandlers = {
       market: i.market,
       account: i.account,
     });
-    const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/groups/${enc(i.group_id)}`, body);
-    return { value: toGroup(r.data) };
+    return { value: toGroup(await state.updateGroup(actor(ctx), i.group_id, patch)) };
   },
   'groups.setContext': async (ctx, i) => {
-    const body = given({ tradingPair: i.trading_pair, exchange: i.exchange, market: i.market, account: i.account });
-    const r = await internalJson<{ data: Row }>(ctx.caller, 'PUT', `/api/groups/${enc(i.group_id)}`, body);
-    return { value: toGroup(r.data) };
+    const patch = given({ tradingPair: i.trading_pair, exchange: i.exchange, market: i.market, account: i.account });
+    return { value: toGroup(await state.updateGroup(actor(ctx), i.group_id, patch)) };
   },
-  'groups.assignWidget': (ctx, i) => putWidget(ctx, i.widget_id, { groupId: i.group_id }),
+  'groups.assignWidget': (ctx, i) => patchWidget(ctx, i.widget_id, { groupId: i.group_id }),
   'groups.delete': async (ctx, i) => {
-    await internalJson(ctx.caller, 'DELETE', `/api/groups/${enc(i.group_id)}`);
+    await state.deleteGroup(actor(ctx), i.group_id);
     return { value: { deleted: i.group_id } };
   },
 
@@ -415,25 +394,14 @@ export const handlers: CommandHandlers = {
   'orders.cancel': (ctx, i) => tradeQueries.cancel(ctx.request, i),
   'orders.cancelAll': (ctx, i) => tradeQueries.cancelAll(ctx.request, i),
 
-  'settings.list': async (ctx) => {
-    const r = await internalJson<{ data?: Record<string, unknown> }>(ctx.caller, 'GET', '/api/settings');
-    return { value: { settings: r.data ?? {} } };
-  },
-  'settings.get': async (ctx, i) => {
-    try {
-      const r = await internalJson<{ data?: { value?: unknown } }>(ctx.caller, 'GET', `/api/settings/${enc(i.key)}`);
-      return { value: { key: i.key, value: r.data?.value ?? null } };
-    } catch (err) {
-      if (err instanceof ContractError && err.body.code === 'NOT_FOUND') return { value: { key: i.key, value: null } };
-      throw err;
-    }
-  },
+  'settings.list': async (ctx) => ({ value: { settings: await state.listSettings(actor(ctx)) } }),
+  'settings.get': async (ctx, i) => ({ value: { key: i.key, value: await state.getSetting(actor(ctx), i.key) } }),
   'settings.set': async (ctx, i) => {
-    await internalJson(ctx.caller, 'PUT', `/api/settings/${enc(i.key)}`, { value: i.value });
+    await state.setSetting(actor(ctx), i.key, i.value);
     return { value: { key: i.key, value: i.value } };
   },
   'settings.delete': async (ctx, i) => {
-    await internalJson(ctx.caller, 'DELETE', `/api/settings/${enc(i.key)}`);
+    await state.deleteSetting(actor(ctx), i.key);
     return { value: { deleted: i.key } };
   },
 
