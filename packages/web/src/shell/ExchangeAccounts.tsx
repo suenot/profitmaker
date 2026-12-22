@@ -10,23 +10,29 @@ import { ShareAccount } from './accounts/ShareAccount';
 import { createChange, message } from './accounts/change';
 import { FormError, quietButton } from './accounts/fields';
 
-type Source = CommandOutput<'accounts.sources'>['sources'][number];
+export type Source = CommandOutput<'accounts.sources'>['sources'][number];
 type Task = { id: string; kind: 'edit' | 'share' | 'remove' };
 
-/** The MarketMaker sign-in of the page; a local install has none. */
+/** The sign-in of the page; a local install has none. */
 export interface AccountSession {
   state: 'in' | 'out' | 'expired';
+  /** An account of this server (an email and a password), not a MarketMaker one. */
+  here?: boolean;
   signIn: () => void;
 }
 
 /** A label of the server inside a sentence: "This computer's keychain" as "this computer's keychain". */
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/** Where an account's keys are, in a word or two for its row. */
+const PLACE: Record<string, string> = { keychain: 'keychain', db: 'server database', env: 'server settings', auth: 'MarketMaker account' };
+const HOW_TO_ENV = 'https://github.com/suenot/profitmaker/blob/master/docs/key-sources.md#env';
 const logo = (exchange: string) => `https://logos.marketmaker.cc/exchange-logos/sm/${exchange}.webp`;
 
 /**
- * The user's exchange accounts, in the key source the server has for them
+ * The user's exchange accounts, in the key sources the server has for them
  * (accounts.sources): this computer's keychain on a local install, the
- * MarketMaker account with a sign-in. Accounts are added, edited, removed
+ * MarketMaker account with a sign-in, the database or the settings of a
+ * self-hosted server. Accounts are added, edited, removed
  * and, where the source can, shared here. Keys are typed into plain inputs,
  * sent to the server once and cleared; the page never gets them back.
  */
@@ -96,9 +102,22 @@ export default function ExchangeAccounts(props: {
   /** Whether the list in hand is this identity's; until then nothing is said about it. */
   const known = () => props.bus.accountsOwner() === props.identity();
   const accounts = () => (known() ? props.bus.accounts() : []);
-  const target = () => sources()?.find((s) => s.writable);
+  /** Where a new account can be kept. */
+  const targets = () => sources()?.filter((s) => s.writable) ?? [];
+  const fromSettings = () => sources()?.some((s) => s.id === 'env') === true;
   const sourceOf = (a: ExchangeAccount) => (a.shared ? undefined : sources()?.find((s) => s.id === (a.source ?? 'auth') && s.writable));
-  const keychain = () => target()?.id === 'keychain';
+  /** The place in an account's row: always when it is not the MarketMaker account, and that one too when there is a choice. */
+  const placeOf = (a: ExchangeAccount) => {
+    const id = a.source ?? 'auth';
+    return a.shared || (id === 'auth' && (sources()?.length ?? 0) < 2) ? '' : (PLACE[id] ?? id);
+  };
+  const description = () => {
+    const places = targets();
+    if (places.length > 1) return 'You choose where the keys of each account are kept. Only the server uses them.';
+    if (places[0]?.id === 'keychain') return `Their keys stay in ${lowerFirst(places[0].label)} and are used only by the local server.`;
+    if (places[0]?.id === 'db') return `${fromSettings() ? 'The keys you add' : 'Their keys'} are kept encrypted in the database of this server and are used only by the server.`;
+    return props.session && !props.session.here ? 'Their keys are kept encrypted in your MarketMaker account and are used only by the server.' : undefined;
+  };
   /** Applies a server answer, unless the page has moved on to another identity since this was called. */
   const forOwner = <A extends unknown[]>(apply: (...args: A) => void) => {
     const who = props.identity();
@@ -112,13 +131,7 @@ export default function ExchangeAccounts(props: {
       open={props.open}
       onOpenChange={props.onOpenChange}
       title="Exchange accounts"
-      description={
-        keychain()
-          ? `Their keys stay in ${lowerFirst(target()!.label)} and are used only by the local server.`
-          : props.session
-            ? 'Their keys are kept encrypted in your MarketMaker account and are used only by the server.'
-            : undefined
-      }
+      description={description()}
       width="400px"
       testid="exchange-accounts"
     >
@@ -131,6 +144,7 @@ export default function ExchangeAccounts(props: {
                   <AccountRow
                     account={a()}
                     source={sourceOf(a())}
+                    place={placeOf(a())}
                     bus={props.bus}
                     tz={props.tz}
                     task={task()?.id === a().id ? task()!.kind : null}
@@ -167,15 +181,17 @@ export default function ExchangeAccounts(props: {
                 </p>
               )}
             </Match>
-            <Match when={sources() && !target()}>
-              <p class="text-xs text-terminal-muted">This server has no place to keep exchange keys, so accounts cannot be added here.</p>
+            <Match when={sources() && targets().length === 0}>
+              <Show when={!fromSettings()}>
+                <p class="text-xs text-terminal-muted">This server has no place to keep exchange keys, so accounts cannot be added here.</p>
+              </Show>
             </Match>
-            <Match when={target() && (adding() || (known() && accounts().length === 0))}>
+            <Match when={targets().length > 0 && (adding() || (known() && accounts().length === 0))}>
               {/* A field in use keeps the form open when the list arrives late. */}
               <div onFocusIn={() => setAdding(true)}>
                 <AddAccount
                   bus={props.bus}
-                  source={target()!.id}
+                  sources={targets()}
                   onCancel={accounts().length > 0 ? () => setAdding(false) : undefined}
                   onSaved={forOwner((account) => {
                     props.bus.upsertAccount(account);
@@ -186,7 +202,7 @@ export default function ExchangeAccounts(props: {
                 />
               </div>
             </Match>
-            <Match when={target()}>
+            <Match when={targets().length > 0}>
               <button
                 type="button"
                 class="flex w-full items-center justify-center gap-2 rounded-ui border border-terminal-border px-3 py-1.5 text-sm text-terminal-text hover:bg-terminal-accent/40"
@@ -201,6 +217,14 @@ export default function ExchangeAccounts(props: {
               </button>
             </Match>
           </Switch>
+          <Show when={fromSettings()}>
+            <p class="text-xs text-terminal-muted" data-pm-accounts-from-settings="">
+              Whoever runs this server can also add accounts in its settings.{' '}
+              <a class="underline underline-offset-2 hover:text-terminal-text" href={HOW_TO_ENV} target="_blank" rel="noreferrer">
+                How to add one
+              </a>
+            </p>
+          </Show>
         </div>
       </Show>
     </Sheet>
@@ -212,7 +236,11 @@ function SignIn(props: { session: AccountSession }) {
   return (
     <div class="space-y-3 p-4 text-sm" data-pm-accounts-sign-in="">
       <p class="text-terminal-text">
-        {expired() ? 'Your sign-in has expired. Sign in again to see and change your exchange accounts.' : 'Exchange accounts belong to a MarketMaker account. Sign in to add yours.'}
+        {expired()
+          ? 'Your sign-in has expired. Sign in again to see and change your exchange accounts.'
+          : props.session.here
+            ? 'Sign in to see your exchange accounts and add new ones.'
+            : 'Exchange accounts belong to a MarketMaker account. Sign in to add yours.'}
       </p>
       <button type="button" class="flex w-full items-center justify-center gap-2 rounded-ui bg-brand px-3 py-1.5 text-sm font-medium text-brand-ink hover:opacity-90" onClick={() => props.session.signIn()}>
         <Icon icon={LogIn} size={14} />
@@ -226,6 +254,8 @@ function AccountRow(props: {
   account: ExchangeAccount;
   /** The source that lets its owner change the account; undefined for accounts shared with the user. */
   source: Source | undefined;
+  /** Where its keys are, when that is worth saying. */
+  place: string;
   bus: Bus;
   tz: string;
   task: Task['kind'] | null;
@@ -239,7 +269,7 @@ function AccountRow(props: {
   const marks = () => {
     const a = props.account;
     const reads = a.read_only || (a.shared && a.access_level === 'read');
-    return [a.exchange, reads ? 'read only' : '', a.source === 'keychain' ? 'keychain' : a.shared ? 'shared with you' : ''].filter(Boolean).join(' · ');
+    return [a.exchange, reads ? 'read only' : '', a.shared ? 'shared with you' : props.place].filter(Boolean).join(' · ');
   };
   const removal = createChange(() => props.onSignedOut());
   const remove = () => {

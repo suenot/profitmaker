@@ -12,7 +12,7 @@ import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
-import { KIND_LABEL, SIGN_IN_NOTE, cancelConditionals, conditionalLabel, conditionalsOf, untilSignInEnds } from '../../trading/conditionals';
+import { KIND_LABEL, SIGN_IN_NOTE, cancelConditionals, conditionalLabel, conditionalsOf, needsOwnerSignIn, untilSignInEnds } from '../../trading/conditionals';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
 
 /** Statuses with which the exchange answers an order it did not take. */
@@ -143,7 +143,7 @@ export default function OrderForm(props: WidgetEnv) {
   const keepOn = (): Keeper => cfg().keepOn;
   const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && slMode() !== 'trailing');
   const onExchange = () => keepOn() === 'exchange' && exchangeCan();
-  const needsSignIn = () => props.system.runtime()?.features.conditional_needs_sign_in === true;
+  const needsSignIn = () => needsOwnerSignIn(props.system.runtime()?.features, () => props.bus.accounts(), target()?.account_id);
   /** The levels a buy and a sell would get at the live price, for the form to show. */
   const levelsAt = (side: Side) => {
     const r = rules();

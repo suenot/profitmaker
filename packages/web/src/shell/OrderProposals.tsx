@@ -6,7 +6,7 @@ import { Icon } from '../ui/Icon';
 
 const message = (err: unknown) => {
   // No trade grant here (an API token, local mode without exchange keys): say what is missing, not the command name.
-  if (err instanceof ApiError && err.code === 'FORBIDDEN') return 'This page cannot trade: placing an order needs a MarketMaker sign-in in the terminal.';
+  if (err instanceof ApiError && err.code === 'FORBIDDEN') return 'This page cannot trade: placing an order needs a sign-in in the terminal.';
   return err instanceof Error ? err.message : String(err);
 };
 

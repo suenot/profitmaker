@@ -9,6 +9,7 @@ import { Icon } from '../ui/Icon';
 import { AnimatedLogo } from './AnimatedLogo';
 import { COLOR_MODES } from './colorModes';
 import type { AppearanceState } from './appearanceState';
+import type { EmailSignIn } from './EmailSignIn';
 import { UserChip } from './UserChip';
 
 /**
@@ -23,13 +24,15 @@ export function TabNavigation(props: {
   appearance: AppearanceState;
   sso: Sso;
   sessions: Sessions;
+  /** The sign-in with an email that a self-hosted server offers. */
+  email?: EmailSignIn;
   /** False on a server without SSO (local mode): no sign-in control. */
   ssoEnabled?: () => boolean;
   /** The active sign-in is over and could not be renewed. */
   signInEnded?: () => boolean;
   onOpenNotifications: () => void;
   onOpenAppearance: () => void;
-  /** Whether the user can manage exchange accounts here: a local install with an OS keychain, or a MarketMaker identity (an expired one too: the panel asks to sign in again). */
+  /** Whether the user can manage exchange accounts here: a local install with an OS keychain, or a sign-in (an expired one too: the panel asks to sign in again). */
   accounts?: () => boolean;
   onOpenAccounts?: () => void;
   /** Whether this computer runs an agent host: the button that opens the agent column shows. */
@@ -225,7 +228,7 @@ export function TabNavigation(props: {
             </button>
           </Show>
           <AppearanceMenu appearance={props.appearance} onCustomize={() => props.onOpenAppearance()} icon={modeIcon()} />
-          <UserChip sso={props.sso} sessions={props.sessions} {...(props.ssoEnabled ? { enabled: props.ssoEnabled } : {})} {...(props.signInEnded ? { ended: props.signInEnded } : {})} />
+          <UserChip sso={props.sso} sessions={props.sessions} {...(props.email ? { email: props.email } : {})} {...(props.ssoEnabled ? { enabled: props.ssoEnabled } : {})} {...(props.signInEnded ? { ended: props.signInEnded } : {})} />
         </div>
       </div>
     </div>

@@ -52,7 +52,7 @@ export default function TransactionHistoryBody(props: WidgetEnv) {
   return (
     <Show
       when={p.signedIn()}
-      fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view transactions" />}
+      fallback={<EmptyState icon={User} title="Not signed in" text="Sign in to view transactions" />}
     >
       <Show
         when={p.accounts().length > 0}

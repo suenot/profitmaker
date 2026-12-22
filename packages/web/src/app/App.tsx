@@ -5,6 +5,7 @@ import { APP_VERSION } from '../lib/version';
 import { createPortfolio } from '../portfolio/service';
 import { needsReload, needsSignIn } from '../server/runtime';
 import type { Stream } from '../server/stream';
+import type { EmailSession } from '../session/email';
 import type { Sessions } from '../session/sessions';
 import type { Renewal } from '../session/renew';
 import { noticeSignInEnd } from '../session/signInNotice';
@@ -13,6 +14,7 @@ import { createAppearance, TERMINAL_THEMES } from '../shell/appearanceState';
 import { BackendGate } from '../shell/BackendGate';
 import { BalanceFooter } from '../shell/BalanceFooter';
 import type { AccountSession } from '../shell/ExchangeAccounts';
+import type { EmailSignIn } from '../shell/EmailSignIn';
 import { createServerHealth } from '../shell/health';
 import { CookieNotice, RightClickHint } from '../shell/hints';
 import { NotificationToasts } from '../shell/Notifications';
@@ -37,11 +39,12 @@ export interface AppProps {
   stream: Stream;
   sso: Sso;
   sessions: Sessions;
+  email: EmailSession;
   renewal: Renewal;
   bus: Bus;
   data: DataClient;
   token: () => string | undefined;
-  /** The local identity: "sso:<session id>", "token" or null. */
+  /** The local identity: "sso:<session id>", "email:<user id>", "page", "token" or null. */
   identity: () => string | null;
 }
 
@@ -62,12 +65,34 @@ export function App(props: AppProps) {
     setAccountsUsed(true);
     setAccountsOpen(true);
   };
-  // Where exchange accounts can be managed: this computer's keychain, or the MarketMaker account behind a sign-in.
-  const identitySaved = () => needsSignIn(runtime()) && props.sessions.active() !== null;
+  // A self-hosted server signs people in itself too (#190): with an email and a password, next to MarketMaker.
+  const [signInOpen, setSignInOpen] = createSignal(false);
+  const emailSignIn: EmailSignIn = {
+    session: props.email,
+    offered: () => runtime()?.features.email_sign_in === true,
+    signUp: () => runtime()?.features.email_sign_up === true,
+    open: signInOpen,
+    setOpen: setSignInOpen,
+  };
+  const signedIn = () => props.sessions.user() !== null || props.email.user() !== null;
+  // Where exchange accounts can be managed: this computer's keychain, or an account behind a sign-in (an expired one too: the panel asks to sign in again).
+  const identitySaved = () => needsSignIn(runtime()) && (props.sessions.active() !== null || props.email.state() !== 'none');
   const accountsManageable = () => runtime()?.features.keychain === true || identitySaved();
   const accountSession = createMemo((): AccountSession | undefined => {
     if (!needsSignIn(runtime())) return undefined;
     if (props.sessions.user()) return { state: 'in', signIn: () => props.sso.login() };
+    if (props.email.state() !== 'none' || (emailSignIn.offered() && !props.sessions.active())) {
+      return {
+        state: props.email.state() === 'in' ? 'in' : props.email.state() === 'ended' ? 'expired' : 'out',
+        here: true,
+        signIn: () => {
+          // Asked again while the page still holds a token: the server has refused it.
+          props.email.end();
+          setAccountsOpen(false);
+          setSignInOpen(true);
+        },
+      };
+    }
     return props.sessions.active() ? { state: 'expired', signIn: () => props.sso.addLogin() } : { state: 'out', signIn: () => props.sso.login() };
   });
   const target = { baseUrl: () => stores.connection.serverUrl(), token: props.token };
@@ -108,7 +133,7 @@ export function App(props: AppProps) {
   const owner = () => props.stream.userId() ?? stores.userSettings.ownerAtStart(props.identity());
   const offWidgets = () => stores.userSettings.builtinOff(owner());
   // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
-  const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => props.sessions.user() !== null || !needsSignIn(runtime()) });
+  const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => signedIn() || !needsSignIn(runtime()) });
   // Server modules (SDK 2): loaded once the user is known, again when the user hides or shows one.
   const modulesOff = () => stores.userSettings.modulesOff(owner());
   const moduleHost = createModuleHost({ target, hidden: modulesOff });
@@ -123,6 +148,12 @@ export function App(props: AppProps) {
     },
   );
   // Data Provider Settings: open market data moves to the chosen method and provider at once.
+  // Signed in or out with an email, without a reload: the stream follows now, not at its next token check.
+  createEffect(
+    () => props.email.token(),
+    () => props.stream.checkToken(),
+    { defer: true },
+  );
   createEffect(
     () => `${stores.connection.state.fetch.method}|${stores.connection.state.fetch.provider ?? ''}`,
     () => props.data.refresh(),
@@ -131,7 +162,7 @@ export function App(props: AppProps) {
 
   return (
     <>
-      <BackendGate connection={stores.connection} token={props.token} hasSso={() => props.sessions.user() !== null} signInOver={identitySaved} onRuntime={setRuntime} onServerChange={() => props.stream.retarget()}>
+      <BackendGate connection={stores.connection} token={props.token} hasSso={() => props.sessions.user() !== null} signInOver={identitySaved} emailSignIn={emailSignIn.offered} onRuntime={setRuntime} onServerChange={() => props.stream.retarget()}>
         <Terminal
           workspace={stores.workspace}
           groups={stores.groups}
@@ -162,6 +193,7 @@ export function App(props: AppProps) {
               appearance={appearance}
               sso={props.sso}
               sessions={props.sessions}
+              email={emailSignIn}
               ssoEnabled={() => needsSignIn(runtime())}
               signInEnded={() => props.renewal.ended()}
               accounts={accountsManageable}

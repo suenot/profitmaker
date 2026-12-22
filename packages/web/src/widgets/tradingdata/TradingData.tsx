@@ -124,7 +124,7 @@ export default function TradingDataBody(props: WidgetEnv) {
   return (
     <Show
       when={p.signedIn()}
-      fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view trading data" />}
+      fallback={<EmptyState icon={User} title="Not signed in" text="Sign in to view trading data" />}
     >
       <Show
         when={p.accounts().length > 0}

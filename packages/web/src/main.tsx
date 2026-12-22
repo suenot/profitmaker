@@ -4,6 +4,7 @@ import 'solid-sonner/styles.css';
 import './styles.css';
 import { App } from './app/App';
 import { createDataClient } from './data/client';
+import { createEmailSession, EMAIL_SESSION_KEY } from './session/email';
 import { createSessions, SESSIONS_KEY } from './session/sessions';
 import { createRenewal } from './session/renew';
 import { createSso } from './session/sso';
@@ -25,8 +26,11 @@ if (app.legacy?.moved.length) console.info('[persist] moved the React client sta
 
 // Sign-ins are read at once from localStorage, so a reload has its token before any request.
 const sessions = createSessions(safeStorage());
+// A self-hosted server can also sign people in itself, with an email and a password (#190).
+const email = createEmailSession({ storage: safeStorage(), baseUrl: () => app.stores.connection.serverUrl() });
 window.addEventListener('storage', (e) => {
   if (e.key === SESSIONS_KEY) sessions.reload();
+  if (e.key === EMAIL_SESSION_KEY) email.reload();
 });
 const sso = createSso(sessions);
 const renewal = createRenewal({ sso, sessions, storage: safeStorage() });
@@ -43,15 +47,17 @@ const atOwnServer = () => {
   }
 };
 const pageToken = () => (atOwnServer() ? localPageToken() : undefined);
-const token = () => pageToken() ?? sessions.token() ?? apiToken();
-/** The local identity that holds a token: "page" (a local install's page token), "sso:<session id>", "token" (the API token) or null. */
+const token = () => pageToken() ?? sessions.token() ?? email.token() ?? apiToken();
+/** The local identity that holds a token: "page" (a local install's page token), "sso:<session id>", "email:<user id>", "token" (the API token) or null. */
 const identityOf = (tok: string | undefined): string | null => {
   if (!tok) return null;
   if (tok === pageToken()) return 'page';
   if (tok === apiToken()) return 'token';
   // Also a token that was just renewed: it is still its user's.
   const s = sessions.holderOf(tok);
-  return s ? `sso:${s.id}` : null;
+  if (s) return `sso:${s.id}`;
+  const user = email.holderOf(tok);
+  return user ? `email:${user}` : null;
 };
 const sameUser = (a: string, b: string) => {
   const id = identityOf(a);
@@ -77,13 +83,11 @@ const data = createDataClient({ stream, target, fetchSettings: () => app.stores.
 data.start();
 
 // The cookie's session first, then the stream: it signs in with that token. From then on the token is renewed in time.
-void sso
-  .bootstrap()
-  .then((asked) => void renewal.start(asked))
-  .finally(() => stream.start());
+// An email session that the server has ended is dropped before the stream would use it.
+void Promise.allSettled([sso.bootstrap().then((asked) => void renewal.start(asked)), email.check()]).then(() => stream.start());
 
 render(
-  () => <App app={app} stream={stream} sso={sso} sessions={sessions} renewal={renewal} bus={bus} data={data} token={token} identity={identity} />,
+  () => <App app={app} stream={stream} sso={sso} sessions={sessions} email={email} renewal={renewal} bus={bus} data={data} token={token} identity={identity} />,
   document.getElementById('app')!,
 );
 

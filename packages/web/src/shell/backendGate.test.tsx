@@ -41,6 +41,7 @@ describe('BackendGate', () => {
     expect(screen.getByText('terminal')).toBeTruthy();
     // The top bar is 48 px (h-12) with the sign-in button in it.
     expect(screen.getByTestId('token-banner').className).toContain('top-12');
+    expect(screen.getByTestId('token-banner').textContent).toContain('sign in with MarketMaker (top right)');
     setOver(true);
     flush();
     expect(screen.queryByTestId('token-banner')).toBeNull();

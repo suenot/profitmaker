@@ -134,7 +134,7 @@ export default function TransferBody(props: WidgetEnv) {
   }
 
   return (
-    <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to move funds" />}>
+    <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in to move funds" />}>
       <Show
         when={p.accounts().length > 0}
         fallback={<NoAccounts system={props.system} text="Add an exchange account to move funds between its wallets" />}

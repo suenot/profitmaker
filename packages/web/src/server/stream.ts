@@ -272,6 +272,16 @@ export function createStream(opts: StreamOptions) {
     reconnect();
   }
 
+  /** Another token than the socket signed in with: the same user's is handed over, anyone else's needs a new socket. */
+  function checkToken() {
+    if (!running) return;
+    const now = currentToken();
+    if (now === usedToken) return;
+    if (now !== rejectedToken) rejectedToken = undefined;
+    if (now && usedToken && cur.userId !== null && opts.sameUser?.(usedToken, now)) offer(now);
+    else reconnect();
+  }
+
   function send(m: StreamClientMessage): boolean {
     if (!ws || cur.state !== 'open' || ws.readyState !== 1) return false;
     ws.send(JSON.stringify(m));
@@ -292,13 +302,7 @@ export function createStream(opts: StreamOptions) {
       running = true;
       attempts = 0;
       open();
-      tokenTimer = setInterval(() => {
-        const now = currentToken();
-        if (now === usedToken) return;
-        if (now !== rejectedToken) rejectedToken = undefined;
-        if (now && usedToken && cur.userId !== null && opts.sameUser?.(usedToken, now)) offer(now);
-        else reconnect();
-      }, tokenCheckMs);
+      tokenTimer = setInterval(checkToken, tokenCheckMs);
     },
     stop() {
       running = false;
@@ -310,6 +314,8 @@ export function createStream(opts: StreamOptions) {
     /** A new socket now (another identity, another server). */
     reconnect,
     retarget,
+    /** Looks at the token now, not at the next regular check (the user has just signed in or out on the page). */
+    checkToken,
     /** Calls back each time the open socket took a renewed token of its user; returns the unsubscribe. */
     onRenewed(fn: () => void): () => void {
       renewedListeners.add(fn);

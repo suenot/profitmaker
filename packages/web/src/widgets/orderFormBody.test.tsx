@@ -15,7 +15,7 @@ const SPOT: MarketInfo = {
 };
 const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; source?: string } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -32,7 +32,7 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
     throw new Error(name);
   });
   const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
-  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [] } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
+  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => [{ id: 'a1', source: opts.source }] } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
   if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true } }) as never };
   render(() => <OrderForm {...env} />);
   f.setTicker({ last: 100 });
@@ -430,6 +430,13 @@ describe('stop orders and take profit / stop loss (kept by the server)', () => {
     expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('Take profit at 105.00 kept by the server until your sign-in ends on Dec 23, 2026 at 10:05');
     cleanup();
     setup();
+    await tick();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(document.querySelector('[data-pm-order-sign-in-note]')).toBeNull();
+    cleanup();
+    // The server holds the keys of its own accounts, so it needs no one's sign-in for them.
+    setup({ signInUntilUs: 1, source: 'db' });
     await tick();
     fireEvent.click(screen.getByText('Stop'));
     flush();
