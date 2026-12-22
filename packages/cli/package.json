@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/cli",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "profitmaker CLI: drive a Profitmaker terminal from the shell with the command catalog of @profitmaker/types",
   "type": "module",
   "main": "src/index.ts",

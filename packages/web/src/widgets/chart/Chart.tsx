@@ -1,4 +1,4 @@
-import { For, Loading, Show, createMemo, lazy, onCleanup } from 'solid-js';
+import { For, Loading, Show, createMemo, createSignal, lazy, onCleanup } from 'solid-js';
 import { Clock, RefreshCw } from 'lucide';
 import type { Timeframe } from '@profitmaker/types/contract';
 import { Icon } from '../../ui/Icon';
@@ -6,7 +6,7 @@ import type { WidgetEnv } from '../env';
 import { useMarketHandle } from '../market';
 import { NoInstrument } from '../parts';
 import { CHART_TIMEFRAMES, readChartConfig, type ChartEngine } from './config';
-import type { ChartEngineProps, ReadView } from './engine';
+import type { ChartEngineProps, Projection, ReadView } from './engine';
 import { themeVersion } from './palette';
 import { seriesTitle } from './series';
 
@@ -14,6 +14,9 @@ const ENGINES: Record<ChartEngine, (p: ChartEngineProps) => unknown> = {
   nightvision: lazy(() => import('./NightVisionChart')),
   lightweight: lazy(() => import('./LightweightChart')),
 };
+
+// Only a chart that shows news loads the news code.
+const NewsMarks = lazy(() => import('./NewsMarks').then((m) => ({ default: m.NewsMarks })));
 
 const NO_CANDLES: readonly never[] = [];
 
@@ -54,6 +57,10 @@ export default function Chart(props: WidgetEnv) {
   // What this chart shows, for an agent that asks what is on screen (ui.getFocus).
   let view: ReadView | null = null;
   onCleanup(props.bus.registerChart(() => props.widget().id, () => view?.() ?? null));
+  // Where the engine drew the candles, for the marks over them.
+  let projection: (() => Projection | null) | null = null;
+  const [viewVersion, setViewVersion] = createSignal(0);
+  const viewChanged = () => void setViewVersion((v) => v + 1);
   const loadEarlier = () => void handle()?.loadEarlier().catch((err: unknown) => console.warn('[chart] older candles failed', err));
 
   return (
@@ -82,10 +89,24 @@ export default function Chart(props: WidgetEnv) {
               const Engine = ENGINES[m.engine] as (p: ChartEngineProps) => ReturnType<typeof NoInstrument>;
               return (
                 <Loading>
-                  <Engine candles={candles} indicators={indicators} title={m.title} tz={m.tz} onNeedEarlier={loadEarlier} exposeView={(read) => (view = read)} />
+                  <Engine
+                    candles={candles}
+                    indicators={indicators}
+                    title={m.title}
+                    tz={m.tz}
+                    onNeedEarlier={loadEarlier}
+                    exposeView={(read) => (view = read)}
+                    exposeProjection={(read) => (projection = read)}
+                    onViewChange={viewChanged}
+                  />
                 </Loading>
               );
             }}
+          </Show>
+          <Show when={cfg().news}>
+            <Loading>
+              <NewsMarks env={props} candles={candles()} viewVersion={viewVersion()} view={() => view?.() ?? null} project={() => projection?.() ?? null} />
+            </Loading>
           </Show>
           <Show when={cover()}>
             {(c) => (

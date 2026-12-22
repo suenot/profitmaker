@@ -69,7 +69,11 @@ clock is real, as dock tokens and order proposals expire by it.
 | `settings` | The settings drawer of every default widget that has one. |
 | `context-menu` | The add-widget menu, its Diagnostics submenu, and the menu opened near the bottom-right corner. |
 | `widgets` | Every widget type of the add menu on demo data. A widget that asks for an instrument gets the paper one. |
+| `news` | Only with `--client web`: the News widget (feeds, links, paging, the feed kept after a reload) and the news marks on the chart in both engines, with their cards. |
 | `agent` | Only with `bun run e2e -- agent`: Ctrl+\` opens the agent column, the agent reads what is on screen, one order proposal is confirmed and one rejected, the width and the session survive a reload, a closed column stays closed, an ended session starts again. |
+
+A scenario the React client cannot run, such as `news`, is marked `@web_scenario` in `browser/run.py`. It runs by
+default with `--client web`, checks what it does and leaves screenshots, and is not compared with the reference.
 
 ## Results
 

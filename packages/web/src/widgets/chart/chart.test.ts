@@ -19,7 +19,10 @@ describe('chart config', () => {
       timeframe: '15m',
       engine: 'lightweight',
       indicators: ['sma', 'rsi'],
+      news: false,
     });
+    expect(readChartConfig({ news: true }).news).toBe(true);
+    expect(readChartConfig({ news: 'yes' }).news).toBe(false);
   });
 
   it('switches one indicator and keeps catalog order', () => {

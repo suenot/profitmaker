@@ -18,23 +18,25 @@ export const fmtUsd = (n: number): string => `$${n.toLocaleString('en-US', { min
 /** Coins whose logo failed to load in this page: rows are drawn again on each price update, and they do not ask again. */
 const noLogo = new Set<string>();
 
-/** The coin's logo from logos.marketmaker.cc; its first letters when there is none. */
-export function CoinIcon(props: { currency: string }) {
+/** The coin's logo from logos.marketmaker.cc; its first letters when there is none. Small: beside the coin's name in a line of text, so without letters. */
+export function CoinIcon(props: { currency: string; small?: boolean }) {
   const [failed, setFailed] = createSignal(noLogo.has(props.currency));
   return (
     <Show
       when={!failed()}
       fallback={
-        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-terminal-accent/40 text-[10px] font-medium">{props.currency.slice(0, 3)}</span>
+        <Show when={!props.small}>
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-terminal-accent/40 text-[10px] font-medium">{props.currency.slice(0, 3)}</span>
+        </Show>
       }
     >
       <img
         src={`https://logos.marketmaker.cc/coin-logos/sm/${props.currency.toLowerCase()}.webp`}
         alt=""
-        width={24}
-        height={24}
+        width={props.small ? 14 : 24}
+        height={props.small ? 14 : 24}
         loading="lazy"
-        class="h-6 w-6 shrink-0 rounded-full"
+        class={props.small ? 'h-3.5 w-3.5 shrink-0 rounded-full' : 'h-6 w-6 shrink-0 rounded-full'}
         onError={() => {
           noLogo.add(props.currency);
           setFailed(true);

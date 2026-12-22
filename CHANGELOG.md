@@ -6,6 +6,20 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.63.0] - 2026-12-22
+
+Contract 1.14.0, server 0.23.0, SolidJS client 1.10.0, MCP 2.11.0, CLI 2.10.0 (#312).
+
+### Added
+- **News widget.** Headlines about the coin of the selected pair, newest first, each with a link to its source. Four general feeds sit next to it: crypto media, business press, regulators and central banks. Scroll down for older ones.
+- **News on the chart.** Switch on Settings, Marks, News, and every headline about the coin is marked at the candle it was published in, on both chart engines. Point at a mark to read its headlines. The marks are off by default.
+- Commands `news.search` and `news.sources` (MCP `news_search`, `news_sources`): your agent can find headlines by coin, words, source and time.
+- Server settings `NEWS_WAREHOUSE_URL` and `NEWS_WAREHOUSE_TOKEN` connect the news source. Without them the widget says that news is not connected. Demo mode has invented headlines.
+
+### Fixed
+- **The NightVision chart takes its new size at once.** After you maximized or restored its window, it stayed at the old size until the next candle.
+- `widgets.listTypes` names every built-in widget: Futures Stats, AssetFeed Mentions and Transfer were missing, so an agent did not know it could add them.
+
 ## [3.62.0] - 2026-12-22
 
 Contract 1.13.0, server 0.22.1, SolidJS client 1.9.0, MCP 2.10.2 (#310).

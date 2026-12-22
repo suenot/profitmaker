@@ -3,6 +3,7 @@
 #   required: POSTGRES_PASSWORD, API_TOKEN
 #   trading via central accounts: AUTH_INTERNAL_SECRET (absent: accountId trading answers 503)
 #   optional: ALLOWED_ORIGINS, USAGE_METERING_ENABLED, PROFITMAKER_MODE, LISTINGAPIS_API_KEY, MODULES_ADMIN_TOKEN,
+#             NEWS_WAREHOUSE_URL, NEWS_WAREHOUSE_TOKEN (absent: no news),
 #             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
 # Routing: https://profitmaker-api.marketmaker.cc → :3001 (REST + static client),
 #          same host /socket.io → :3002 (Socket.IO). Client provider config:
@@ -58,6 +59,10 @@ services:
       # Listing module: operator key for the SHARED widgets (trends/stats/
       # exchanges/status poller). Live listings bill each user's own key instead.
       - LISTINGAPIS_API_KEY=${LISTINGAPIS_API_KEY:-}
+      # Headlines for the News widget and the marks on the chart, read server-side from the
+      # news-warehouse API over the shared network. No address: the news.* commands answer NOT_SUPPORTED.
+      - NEWS_WAREHOUSE_URL=${NEWS_WAREHOUSE_URL:-}
+      - NEWS_WAREHOUSE_TOKEN=${NEWS_WAREHOUSE_TOKEN:-}
       # Operator credential for module lifecycle routes (Module Store
       # install/enable/disable/upgrade/uninstall). Unset ⇒ management disabled.
       - MODULES_ADMIN_TOKEN=${MODULES_ADMIN_TOKEN:-}

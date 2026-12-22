@@ -105,6 +105,8 @@ exchange. `/health` reports
   Prices, books, trades and candles are pure functions of the seed and the time:
   the same `PROFITMAKER_DEMO_SEED` and `PROFITMAKER_DEMO_NOW` give the same
   answers on every run and every machine.
+- **News.** `news.search` and `news.sources` answer with invented headlines that
+  link to `example.com`, repeatable like the prices.
 - **Paper accounts.** A request with an `accountId` reaches the paper account
   of that central account, whichever of its keys the auth service hands out for
   reading or trading. Inline keys reach an account of their own, one per

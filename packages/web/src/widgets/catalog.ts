@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ArrowUpDown, BookOpen, Bug, ChartColumn, ChartLine, ChartPie, Columns3, FileText, Gauge, Globe, Grid3x3, Handshake, Layers, MessageSquareText, Package, Percent, Puzzle, Rows3, Server, Settings, TrendingUp, Wallet, type IconNode } from 'lucide';
+import { ArrowLeftRight, ArrowUpDown, BookOpen, Bug, ChartColumn, ChartLine, ChartPie, Columns3, FileText, Gauge, Globe, Grid3x3, Handshake, Layers, MessageSquareText, Newspaper, Package, Percent, Puzzle, Rows3, Server, Settings, TrendingUp, Wallet, type IconNode } from 'lucide';
 import { moduleWidget, moduleWidgets, type ModuleWidgetEntry } from './moduleRegistry';
 
 /**
@@ -38,6 +38,7 @@ export const BUILTIN_WIDGETS: readonly WidgetInfo[] = [
   w({ type: 'footprint', title: 'Footprint', description: 'Cluster chart: bid/ask volume per price, imbalances, POC', icon: Grid3x3, category: 'public', defaultSize: { width: 820, height: 560 }, showGroupSelector: true, needsTransparentGroup: true }),
   w({ type: 'heatmap', title: 'Heatmap', description: 'Order-book depth over time, with trades on top', icon: Layers, category: 'public', defaultSize: { width: 760, height: 520 }, showGroupSelector: true, needsTransparentGroup: true }),
   w({ type: 'assetfeedMentions', title: 'AssetFeed Mentions', description: 'How often the selected coin is talked about, and how bullish the talk is (AssetFeed API key)', icon: MessageSquareText, category: 'public', defaultSize: { width: 420, height: 300 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'news', title: 'News', description: "Headlines about the pair's coin, and crypto, business, regulator and central bank news", icon: Newspaper, category: 'public', defaultSize: { width: 440, height: 520 }, showGroupSelector: true, needsTransparentGroup: true }),
   w({ type: 'futuresStats', title: 'Futures Stats', description: "Funding rate and countdown, open interest, mark and index price of the pair's perpetual", icon: Percent, category: 'public', defaultSize: { width: 440, height: 400 }, showGroupSelector: true, needsTransparentGroup: true }),
   w({ type: 'userBalances', hasSettings: true, title: 'User Balances', description: 'Balances across every account, table or pie', icon: Wallet, category: 'private', defaultSize: { width: 700, height: 600 }, showGroupSelector: false }),
   w({ type: 'userTradingData', hasSettings: true, title: 'User Trading Data', description: 'Trades, positions and open orders per account', icon: ChartColumn, category: 'private', defaultSize: { width: 800, height: 650 }, showGroupSelector: false }),

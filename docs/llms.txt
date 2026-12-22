@@ -13,7 +13,7 @@ dashboards & widgets via API, with live updates to open browsers): see
 `bun scripts/control-demo.ts`.
 
 **AI agents drive the terminal via MCP; humans/scripts via CLI** — both over one
-shared command registry (`@profitmaker/mcp`, 31 tools). MCP: `docs/mcp.md`
+shared command registry (`@profitmaker/mcp`). MCP: `docs/mcp.md`
 (`.mcp.json`, tool reference, scalping-dashboard scenario). CLI: `docs/cli.md`
 (`profitmaker <domain> <verb>`). Stdio entrypoint: `profitmaker mcp`.
 

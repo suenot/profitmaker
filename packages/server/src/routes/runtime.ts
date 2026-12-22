@@ -10,6 +10,7 @@ import { isDemoMode } from '../providers/demoMode';
 import { localKeychainStore } from '../keys/registry';
 import { hasPageToken } from '../local';
 import { readAgentHost } from '../services/agentHost';
+import { hasNews } from '../services/newsConfig';
 import { RELEASE_VERSION } from '../version';
 
 type Env = Record<string, string | undefined>;
@@ -30,7 +31,8 @@ export function readRuntimeMode(env: Env = process.env): RuntimeMode {
 /**
  * The answer of GET /api/runtime. Features name what this build serves:
  * the keychain (exchange keys in the OS keychain) on a local install whose OS
- * has one, the agent column while the local agent host runs. Local files arrive later.
+ * has one, the agent column while the local agent host runs, news when a news
+ * warehouse is set. Local files arrive later.
  */
 export function runtimeInfo(env: Env = process.env): RuntimeInfo {
   const mode = readRuntimeMode(env);
@@ -45,6 +47,7 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
       keychain: mode === 'local' && localKeychainStore() !== null && hasPageToken(),
       sso: mode !== 'local',
       stream_v2: true,
+      news: hasNews(env),
     },
   };
 }

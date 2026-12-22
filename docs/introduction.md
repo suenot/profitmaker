@@ -32,7 +32,7 @@ each user keeps their own layouts. Nothing about the default layout is special.
 
 **AI-native.** Everything you can do with the mouse, an agent can do too. The
 server exposes one command registry three ways: a REST API, a `profitmaker`
-CLI, and an MCP server with 31 tools. An agent can create a dashboard, place
+CLI, and an MCP server. An agent can create a dashboard, place
 and bind widgets, read market data and install modules, and the open browser
 updates live while it works. See [Drive the terminal with an AI agent](guide-ai-agent.md).
 
@@ -48,7 +48,7 @@ yourself, but do not sell it as a product or service.
 ## How the pieces fit
 
 ```
-Browser (React + Vite)          Agents and scripts
+Browser (SolidJS + Vite)        Agents and scripts
   widgets, dashboards             MCP server, CLI, curl
         │                                │
         └──── REST + Socket.IO ──────────┘

@@ -17,11 +17,11 @@ for the React client until the cutover.
   "version": "3.20.0",
   "contract": { "version": "1.2.0", "major": 1 },
   "demo": false,
-  "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true }
+  "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true, "news": true }
 }
 ```
 
-`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload. `agent_dock` is true on a local install while its agent host runs.
+`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload. `agent_dock` is true on a local install while its agent host runs. `news` (contract 1.14.0) is true when the server has a news source.
 
 ## Agent host (local install, contract 1.11.0)
 

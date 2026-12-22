@@ -12,6 +12,8 @@ describe('GET /api/runtime', () => {
   it('answers in the contract with the release and contract versions', () => {
     const info = runtimeInfo({ PROFITMAKER_MODE: 'local', PROFITMAKER_DEMO: '1' });
     expect(runtimeInfoSchema.safeParse(info).success).toBe(true);
-    expect(info).toMatchObject({ mode: 'local', demo: true, contract: { major: 1 }, features: { sso: false, stream_v2: true, agent_dock: false } });
+    expect(info).toMatchObject({ mode: 'local', demo: true, contract: { major: 1 }, features: { sso: false, stream_v2: true, agent_dock: false, news: true } });
+    expect(runtimeInfo({}).features.news).toBe(false);
+    expect(runtimeInfo({ NEWS_WAREHOUSE_URL: 'http://news:8799' }).features.news).toBe(true);
   });
 });

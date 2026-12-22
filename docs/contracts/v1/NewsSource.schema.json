@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "NewsSource.schema.json",
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "What sort of source it is: media (crypto press), wire (business press and exchange announcements), regulator, macro (central banks), gdelt (bulk archive)."
+    },
+    "articles": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Headlines kept."
+    },
+    "first_ts_us": {
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "When the first one was seen."
+    },
+    "last_ts_us": {
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "When the latest one was seen."
+    }
+  },
+  "required": [
+    "source",
+    "kind",
+    "articles",
+    "first_ts_us",
+    "last_ts_us"
+  ]
+}

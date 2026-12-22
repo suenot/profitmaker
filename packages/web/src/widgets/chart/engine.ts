@@ -20,6 +20,23 @@ export interface ChartEngineProps {
   onNeedEarlier: () => void;
   /** Hands over how to read the candles on screen, once the chart is drawn; null when the chart goes away. */
   exposeView: (read: ReadView | null) => void;
+  /** Hands over where candles are drawn, for marks laid over the chart; null when the chart goes away. */
+  exposeProjection: (read: (() => Projection | null) | null) => void;
+  /** Candles moved on screen, or are about to in this frame: read the projection again in the next one. */
+  onViewChange: () => void;
+}
+
+/** Where the candles are at this moment, px from the top left corner of the chart. Not to be kept: read it again after a change. */
+export interface Projection {
+  /** The middle of a candle by its index in `candles`; it may be off screen. */
+  x: (index: number) => number;
+  /** The distance between two candles. */
+  step: number;
+  /** The plot of the candles without the price scale. */
+  left: number;
+  right: number;
+  /** The bottom of the pane with the candles. */
+  bottom: number;
 }
 
 /** The open times (ms) of the first and the last candle on screen; null while none is. */

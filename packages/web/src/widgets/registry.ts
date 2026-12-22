@@ -36,6 +36,7 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     Settings: lazy(() => import('./chart/ChartSettings')),
   },
   futuresStats: { Body: lazy(() => import('./futures/FuturesStats')) },
+  news: { Body: lazy(() => import('./news/News')) },
   dom: {
     Body: lazy(() => import('./dom/DomLadder')),
     Settings: lazy(() => import('./dom/DomSettings')),

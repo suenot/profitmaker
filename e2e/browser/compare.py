@@ -3,7 +3,8 @@
 
     compare.py --reference e2e/reference --actual e2e/out/react [--update]
 
-For each scenario of the run (the folders that <actual>/browser.json lists):
+For each scenario of the run (the folders that <actual>/browser.json lists,
+without those it marks "compared": false):
 
 - every screenshot must exist in both folders with the same size, and differ
   in at most --max-ratio of its pixels; a pixel differs when one of its
@@ -253,7 +254,7 @@ def main() -> int:
             allowed[entry['scenario']] = entry
         opts.regions = {r['id'] for r in documented.get('regions', [])}
     browser = json.loads((opts.actual / 'browser.json').read_text())
-    names = list(browser['scenarios'])
+    names = [name for name, record in browser['scenarios'].items() if record.get('compared', True)]
     complete = bool(browser.get('complete'))
     report: dict[str, Any] = {'reference': str(opts.reference), 'scenarios': {}}
     for name in names:

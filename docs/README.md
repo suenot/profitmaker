@@ -40,7 +40,7 @@ These files are also published at
 
 | Page | What it covers |
 |---|---|
-| [MCP tools](mcp.md) | All 31 tools with parameters |
+| [MCP tools](mcp.md) | Every tool with its parameters |
 | [CLI](cli.md) | The `profitmaker` command |
 | [Modules and SDK](modules.md) | Manifest, backend context, widget API, publishing |
 | [Server API](server-api.md) | REST endpoints and Socket.IO events |

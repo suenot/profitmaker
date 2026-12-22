@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.13.0",
+  "contract_version": "1.14.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountGrant.schema.json",
@@ -53,6 +53,10 @@
     "MarketInfo.schema.json",
     "MyTrade.schema.json",
     "MyTrades.schema.json",
+    "NewsItem.schema.json",
+    "NewsPage.schema.json",
+    "NewsSource.schema.json",
+    "NewsSources.schema.json",
     "Order.schema.json",
     "OrderBook.schema.json",
     "OrderBookDelta.schema.json",

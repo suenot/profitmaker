@@ -1,5 +1,5 @@
 import { TIMEFRAMES, type Timeframe } from '@profitmaker/types/contract';
-import { oneOf, readConfig, type Reader, type Schema } from '../config';
+import { bool, oneOf, readConfig, type Reader, type Schema } from '../config';
 import { INDICATOR_IDS, type IndicatorId } from './indicators';
 
 /** The library that draws the chart. */
@@ -17,9 +17,11 @@ export interface ChartConfig {
   engine: ChartEngine;
   /** Indicators drawn on the chart, in catalog order. */
   indicators: IndicatorId[];
+  /** Headlines about the pair's coin, marked at the candle they were published in. */
+  news: boolean;
 }
 
-export const CHART_DEFAULTS: ChartConfig = { timeframe: '1h', engine: 'nightvision', indicators: [] };
+export const CHART_DEFAULTS: ChartConfig = { timeframe: '1h', engine: 'nightvision', indicators: [], news: false };
 
 /** A saved list of indicator ids: known ids in catalog order, each once. */
 const indicatorList: Reader<IndicatorId[]> = (raw, fallback) =>
@@ -29,6 +31,7 @@ const SCHEMA: Schema<ChartConfig> = {
   timeframe: oneOf<Timeframe>(TIMEFRAMES),
   engine: oneOf<ChartEngine>(CHART_ENGINES.map((e) => e.value)),
   indicators: indicatorList,
+  news: bool,
 };
 
 export function readChartConfig(raw: Readonly<Record<string, unknown>> | null | undefined): ChartConfig {
