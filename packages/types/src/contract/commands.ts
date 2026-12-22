@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { BUILTIN_WIDGET_TYPES } from '../dashboard';
-import { GroupColors } from '../groups';
+import { BUILTIN_WIDGET_TYPES } from '../widgetTypes';
+import { GroupColors } from '../groupColors';
 import {
   balancesSchema,
   exchangeAccountSchema,

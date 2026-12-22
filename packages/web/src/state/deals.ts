@@ -1,4 +1,3 @@
-import type { Deal as LegacyDeal } from '@profitmaker/types';
 import type { Market } from '@profitmaker/types/contract';
 import type { DocHost } from '../persist/host';
 import { isRow } from './sanitize';
@@ -45,6 +44,16 @@ export const DEALS_VERSION = 2;
 
 export const fillKey = (f: Pick<DealFill, 'account_id' | 'market' | 'symbol' | 'id'>) => JSON.stringify([f.account_id, f.market, f.symbol, f.id]);
 
+/** What a version 1 deal is trusted to have; the rest is checked when it is read. */
+interface DealV1 {
+  id: string;
+  name?: unknown;
+  note?: unknown;
+  trades: unknown[];
+  /** Stored totals and dates, not read: version 2 counts them from the fills. */
+  [field: string]: unknown;
+}
+
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const quoteOf = (symbol: string) => symbol.split('/')[1]?.split(':')[0] ?? '';
 
@@ -61,9 +70,11 @@ function isFill(v: unknown): v is DealFill {
 }
 
 /** A React deal (version 1) as a version 2 one: its trades become fills, local-time strings become µs. */
-export function dealFromV1(d: LegacyDeal, now: number = Date.now() * 1000): Deal {
-  const fills = (Array.isArray(d.trades) ? d.trades : []).flatMap((t): DealFill[] => {
-    if (!isRow(t) || typeof t.symbol !== 'string' || (t.side !== 'buy' && t.side !== 'sell')) return [];
+export function dealFromV1(d: DealV1, now: number = Date.now() * 1000): Deal {
+  const fills = d.trades.flatMap((t): DealFill[] => {
+    if (!isRow(t) || typeof t.symbol !== 'string') return [];
+    const side = t.side;
+    if (side !== 'buy' && side !== 'sell') return [];
     const price = num(t.price);
     const amount = num(t.amount);
     if (price === null || amount === null) return [];
@@ -71,14 +82,14 @@ export function dealFromV1(d: LegacyDeal, now: number = Date.now() * 1000): Deal
     const ms = typeof t.datetime === 'string' ? Date.parse(t.datetime.replace(' ', 'T')) : Number.NaN;
     const id = typeof t.uuid === 'string' && t.uuid ? t.uuid : `${t.symbol}-${t.datetime}-${t.side}`;
     const fee = num(t.fee);
-    const f = {
+    const f: Omit<DealFill, 'key'> = {
       account_id: null,
       exchange: '',
-      market: (t.symbol.includes(':') ? 'futures' : 'spot') as Market,
+      market: t.symbol.includes(':') ? 'futures' : 'spot',
       symbol: t.symbol,
       id,
       order_id: typeof t.order === 'string' && t.order ? t.order : null,
-      side: t.side,
+      side,
       price,
       amount,
       fee: fee ? { currency: quoteOf(t.symbol), cost: fee } : null,
@@ -98,7 +109,7 @@ export function dealFromV1(d: LegacyDeal, now: number = Date.now() * 1000): Deal
 
 /** React deals (the `deals-store` list) that have an id and trades, in version 2. */
 export function dealsFromV1(list: unknown[]): Deal[] {
-  return list.filter((d): d is LegacyDeal => isRow(d) && typeof d.id === 'string' && Array.isArray(d.trades)).map((d) => dealFromV1(d));
+  return list.filter((d): d is Record<string, unknown> & DealV1 => isRow(d) && typeof d.id === 'string' && Array.isArray(d.trades)).map((d) => dealFromV1(d));
 }
 
 export function loadDeals(data: unknown, version: number): DealsDoc | undefined {
