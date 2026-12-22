@@ -9,6 +9,8 @@ import { isRow } from './sanitize';
 export interface FetchSettings {
   /** websocket: the stream, falling back to REST; rest: polling only. */
   method: 'websocket' | 'rest';
+  /** The provider live data comes from where it carries the market; null: the server picks and fails over. */
+  provider: string | null;
   /** Poll intervals of the REST fallback, ms. */
   rest_intervals_ms: { trades: number; candles: number; orderbook: number; balance: number; ticker: number };
 }
@@ -23,6 +25,7 @@ export const CONNECTION_VERSION = 1;
 
 export const DEFAULT_FETCH: FetchSettings = {
   method: 'websocket',
+  provider: null,
   rest_intervals_ms: { trades: 1000, candles: 5000, orderbook: 500, balance: 30_000, ticker: 600_000 },
 };
 
@@ -34,6 +37,7 @@ export function sanitizeFetch(v: unknown): FetchSettings {
   const d = DEFAULT_FETCH.rest_intervals_ms;
   return {
     method: row.method === 'rest' ? 'rest' : 'websocket',
+    provider: typeof row.provider === 'string' && row.provider.trim() ? row.provider.trim() : null,
     rest_intervals_ms: {
       trades: interval(intervals.trades, d.trades),
       candles: interval(intervals.candles, d.candles),
@@ -87,14 +91,16 @@ export function createConnection(host: DocHost) {
         d.server_url = next;
       });
     },
-    setFetch(next: { method?: FetchSettings['method']; rest_intervals_ms?: Partial<FetchSettings['rest_intervals_ms']> }) {
+    setFetch(next: { method?: FetchSettings['method']; provider?: string | null; rest_intervals_ms?: Partial<FetchSettings['rest_intervals_ms']> }) {
       // Merge inside the draft: two calls in one tick both land.
       doc.update((d) => {
         const merged = sanitizeFetch({
           method: next.method ?? d.fetch.method,
+          provider: next.provider === undefined ? d.fetch.provider : next.provider,
           rest_intervals_ms: { ...d.fetch.rest_intervals_ms, ...next.rest_intervals_ms },
         });
         d.fetch.method = merged.method;
+        d.fetch.provider = merged.provider;
         Object.assign(d.fetch.rest_intervals_ms, merged.rest_intervals_ms);
       });
     },

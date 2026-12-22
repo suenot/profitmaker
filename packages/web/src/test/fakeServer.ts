@@ -1,9 +1,9 @@
-import type { Dashboard, Group, StateChangedEvent, StreamClientMessage, StreamServerMessage, Widget } from '@profitmaker/types/contract';
+import type { Dashboard, ErrorCode, Group, StateChangedEvent, StreamClientMessage, StreamServerMessage, Widget } from '@profitmaker/types/contract';
 
 /**
  * An in-memory Profitmaker server behind a fake WebSocket, for tests of the
  * stream client and the command bus. It speaks the /api/v2/stream protocol:
- * hello, auth (token "good" is user u1), commands on dashboards, widgets,
+ * hello, auth (token "good" is user u1), market topics, commands on dashboards, widgets,
  * groups and settings, state:changed with rev and origin, ui:command.
  */
 
@@ -34,6 +34,10 @@ export class FakeServer {
   }
   /** New sockets fail to open (the server is down). */
   down = false;
+  /** Answers to subscribe wait for release(). */
+  holdSubscribed = false;
+  /** Providers that refuse what is asked of them by name: id -> error code. */
+  refusals: Record<string, ErrorCode> = {};
   subscribes: string[] = [];
   unsubscribes: string[] = [];
   resyncs: string[] = [];
@@ -242,9 +246,17 @@ export class FakeSocket {
     } else if (m.op === 'subscribe') {
       const c = m.channel;
       const topic = [c.provider ?? 'auto', c.exchange, c.market ?? 'spot', c.symbol, c.type, c.type === 'candles' ? (c.timeframe ?? '') : ''].join(':');
-      this.topics.add(topic);
       this.server.subscribes.push(topic);
-      this.deliver({ op: 'subscribed', id: m.id, topic, provider: 'demo', transport: 'push', interval_ms: null });
+      // As the hub does: one subscription to a topic a socket, and a refusal names the request.
+      const code = this.topics.has(topic) ? 'CONFLICT' : c.provider ? this.server.refusals[c.provider] : undefined;
+      if (code) {
+        this.deliver({ op: 'error', id: m.id, topic, error: { code, message: code, retryable: false }, fatal: true });
+        return;
+      }
+      this.topics.add(topic);
+      const answer = () => this.deliver({ op: 'subscribed', id: m.id, topic, provider: c.provider ?? 'demo', transport: 'push', interval_ms: null });
+      if (this.server.holdSubscribed) this.server.held.push(answer);
+      else answer();
     } else if (m.op === 'unsubscribe') {
       this.topics.delete(m.topic);
       this.server.unsubscribes.push(m.topic);
