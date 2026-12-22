@@ -9,6 +9,7 @@ import {
   createChart,
   type IChartApi,
   type ISeriesApi,
+  type Logical,
   type LogicalRange,
   type MouseEventParams,
   type SeriesType,
@@ -33,6 +34,9 @@ interface Api {
   volume: ISeriesApi<'Histogram'>;
   palette: ChartPalette;
 }
+
+/** The library's attribution logo with its margin, px. */
+const LOGO_WIDTH = 44;
 
 const QUIET = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false } as const;
 
@@ -79,10 +83,16 @@ export default function LightweightChart(props: ChartEngineProps) {
     const volume = chart.addSeries(HistogramSeries, { priceScaleId: '', priceFormat: { type: 'volume' }, ...QUIET });
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
     const onRange = (r: LogicalRange | null) => {
+      props.onViewChange();
       if (r && rows.length > 0 && r.from <= (r.to - r.from) * EARLIER_BUFFER) props.onNeedEarlier();
     };
-    const onMove = (param: MouseEventParams<Time>) => setHover(param.logical === undefined ? null : Math.round(param.logical));
+    const onMove = (param: MouseEventParams<Time>) => {
+      setHover(param.logical === undefined ? null : Math.round(param.logical));
+      // Dragging the line between two panes has no event of its own.
+      props.onViewChange();
+    };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+    chart.timeScale().subscribeSizeChange(props.onViewChange);
     chart.subscribeCrosshairMove(onMove);
     setApi({ chart, candles, volume, palette: p });
     props.exposeView(() => {
@@ -92,9 +102,23 @@ export default function LightweightChart(props: ChartEngineProps) {
       const last = r && rows[Math.min(rows.length - 1, Math.floor(r.to))];
       return first && last && first[0]! <= last[0]! ? [first[0]!, last[0]!] : null;
     });
+    props.exposeProjection(() => {
+      if (rows.length === 0) return null;
+      const scale = chart.timeScale();
+      return {
+        x: (i) => scale.logicalToCoordinate(i as Logical) ?? NaN,
+        step: scale.options().barSpacing,
+        // The library's logo sits in the corner of the lowest pane; marks must not cover it.
+        left: chart.panes().length > 1 ? 0 : LOGO_WIDTH,
+        right: scale.width(),
+        bottom: chart.paneSize(0).height,
+      };
+    });
     return () => {
       props.exposeView(null);
+      props.exposeProjection(null);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
+      chart.timeScale().unsubscribeSizeChange(props.onViewChange);
       chart.unsubscribeCrosshairMove(onMove);
       chart.remove();
     };
@@ -184,6 +208,7 @@ export default function LightweightChart(props: ChartEngineProps) {
         fillIndicators(a);
       }
       if (change.kind !== 'none') setRowsVersion((v) => v + 1);
+      props.onViewChange();
     },
   );
 

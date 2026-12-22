@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "NewsSources.schema.json",
+  "type": "object",
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "NewsSource.schema.json"
+      }
+    }
+  },
+  "required": [
+    "sources"
+  ],
+  "description": "Where the headlines come from."
+}

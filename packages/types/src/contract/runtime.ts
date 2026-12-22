@@ -23,6 +23,7 @@ export const runtimeInfoSchema = z
       keychain: z.boolean().describe('Exchange keys live in the OS keychain.'),
       sso: z.boolean().describe('Sign-in through auth.marketmaker.cc.'),
       stream_v2: z.boolean().describe('WebSocket /api/v2/stream is served.'),
+      news: z.boolean().optional().describe('Headlines are available: the news.* commands answer.'),
     }),
   })
   .meta({ id: 'RuntimeInfo', description: 'Answer of GET /api/runtime.' });

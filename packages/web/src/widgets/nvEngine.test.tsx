@@ -2,22 +2,32 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import type { Candle } from '@profitmaker/types/contract';
-import type { ReadView } from './chart/engine';
+import type { Projection, ReadView } from './chart/engine';
 import type { IndicatorId, NvPane } from './chart/indicators';
 
 // NightVision draws on canvas, which jsdom has not: a stand-in records what the engine gives it.
-const nv = vi.hoisted(() => ({ instances: [] as Array<{ dataSets: unknown[]; updates: string[]; range: [number, number]; data: { panes?: unknown[] } }> }));
+const nv = vi.hoisted(() => ({ instances: [] as Array<{ dataSets: unknown[]; updates: string[]; drawn: number[]; range: [number, number]; layout: unknown; data: { panes?: unknown[] } }> }));
 vi.mock('night-vision', () => ({
   NightVision: class {
     dataSets: unknown[] = [];
     updates: string[] = [];
     range: [number, number] = [0, 0];
+    layout: unknown = null;
+    /** The width each update was drawn at: a size set on the component counts only after a microtask. */
+    drawn: number[] = [];
+    private applied = 0;
+    comp = {
+      $set: (size: { width: number; height: number }) => {
+        Object.assign(this, size);
+        queueMicrotask(() => (this.applied = this.width));
+      },
+    };
     width: number;
     height: number;
     events = { on() {}, off() {} };
     private current: { panes?: unknown[] } = {};
     constructor(_id: string, props: { width: number; height: number }) {
-      this.width = props.width;
+      this.width = this.applied = props.width;
       this.height = props.height;
       nv.instances.push(this);
     }
@@ -30,6 +40,7 @@ vi.mock('night-vision', () => ({
     }
     update(type = 'layout') {
       this.updates.push(type);
+      this.drawn.push(this.applied);
     }
     destroy() {}
   },
@@ -61,7 +72,20 @@ it('hands NightVision its data once there are two candles, then changes the rows
   const [candles, setCandles] = createSignal<readonly Candle[]>([]);
   const [indicators, setIndicators] = createSignal<readonly IndicatorId[]>([]);
   let view: ReadView | null = null;
-  const { unmount } = render(() => <NightVisionChart candles={candles} indicators={indicators} title="BTC/USDT (Binance:Spot)" tz="utc" onNeedEarlier={() => {}} exposeView={(read) => (view = read)} />);
+  let project: (() => Projection | null) | null = null;
+  const onViewChange = vi.fn();
+  const { unmount } = render(() => (
+    <NightVisionChart
+      candles={candles}
+      indicators={indicators}
+      title="BTC/USDT (Binance:Spot)"
+      tz="utc"
+      onNeedEarlier={() => {}}
+      exposeView={(read) => (view = read)}
+      exposeProjection={(read) => (project = read)}
+      onViewChange={onViewChange}
+    />
+  ));
   await settle();
   const chart = nv.instances[0]!;
   expect(nv.instances).toHaveLength(1);
@@ -89,6 +113,38 @@ it('hands NightVision its data once there are two candles, then changes the rows
   const openMs = (i: number) => candle(i).ts_us / 1000;
   chart.range = [openMs(5) - 1000, openMs(9)];
   expect((view as ReadView | null)?.()).toEqual([openMs(5), openMs(6)]);
+  // Where candles are, for the marks: told after each change, and unknown until the chart is laid out.
+  const read = () => (project as (() => Projection | null) | null)?.() ?? null;
+  expect(onViewChange).toHaveBeenCalledTimes(3);
+  expect(read()).toBeNull();
+  chart.layout = { main: { time2x: (ms: number) => (ms - openMs(4)) / 360_000, pxStep: 10, width: 500, height: 300, offset: 0, sbMax: [7, 60] } };
+  const p = read()!;
+  expect([p.x(0), p.x(2), p.step, p.left, p.right, p.bottom]).toEqual([7, 27, 10, 7, 507, 300]);
   unmount();
   expect(view).toBeNull();
+  expect(project).toBeNull();
+});
+
+it('draws a new size at once, not at the next update', async () => {
+  let resized = () => {};
+  vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
+  const onViewChange = vi.fn();
+  render(() => (
+    <NightVisionChart
+      candles={() => []}
+      indicators={() => []}
+      title="BTC/USDT (Binance:Spot)"
+      tz="utc"
+      onNeedEarlier={() => {}}
+      exposeView={() => {}}
+      exposeProjection={() => {}}
+      onViewChange={onViewChange}
+    />
+  ));
+  await settle();
+  const chart = nv.instances[0]!;
+  document.querySelector('[data-pm-chart-engine]')!.getBoundingClientRect = () => new DOMRect(0, 0, 1500, 900);
+  resized();
+  await vi.waitFor(() => expect(chart.drawn).toEqual([1500]));
+  expect(onViewChange).toHaveBeenCalledTimes(1);
 });

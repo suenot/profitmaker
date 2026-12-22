@@ -3,6 +3,7 @@ export * from './errors';
 export * from './history';
 export * from './market-data';
 export * from './markets';
+export * from './news';
 export * from './paper';
 export * from './prices';
 export * from './rng';

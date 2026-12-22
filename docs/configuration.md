@@ -19,11 +19,22 @@ same variables with comments.
 | `MODULES_DIR` | `packages/server/.modules` | Where installed modules and `modules.json` live. |
 | `MODULES_ADMIN_TOKEN` | empty | Operator token for installing, updating and removing modules. The browser sends it from the **Operator token** field in the Module Store. With no token and no SSO admin, module management answers 503. |
 | `PROFITMAKER_DEV_MODULES` | empty | Absolute path to a module folder to load live in dev mode. See [Write your first module](guide-first-module.md). |
-| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `providerId` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
+| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market, invented headlines and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `providerId` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
 | `PROFITMAKER_DEMO_NOW` | empty (real clock) | Freezes the demo clock at an ISO 8601 time with a zone (`2026-06-01T12:00:00Z`) or an integer count of microseconds, so every answer repeats. For tests and screenshots. |
 | `PROFITMAKER_DEMO_SEED` | `42` | Picks another invented market: an integer from 0 to 4294967295. A bad value in any `PROFITMAKER_DEMO_*` setting stops the start. |
 
 In Docker, pass these settings through the service's `environment:` list: a value that sits only in Compose's `.env` file does not reach the container. `docker-compose.prod.yml` passes all three. Before you route traffic to a demo server, check that `/health` reports `demo: true`.
+
+## News
+
+The News widget, the news marks on the chart and the `news.*` commands read from a news-warehouse service, or from any
+service with the same HTTP API (`GET /v1/news`, `GET /v1/sources`). Without an address they answer that this server has
+no news source; everything else works.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `NEWS_WAREHOUSE_URL` | empty (no news) | Address of the service, `http://` or `https://`. A value that is not one counts as empty and is reported once in the log. |
+| `NEWS_WAREHOUSE_TOKEN` | empty | Bearer token, when the service asks for one. It stays on the server. |
 
 ## Single sign-on (MarketMaker accounts)
 

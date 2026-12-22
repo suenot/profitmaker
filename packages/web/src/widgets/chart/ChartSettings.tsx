@@ -1,4 +1,4 @@
-import { For, createMemo } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import type { WidgetEnv } from '../env';
 import { useMarketHandle } from '../market';
 import { DataSourceInfo, SelectField, SettingsSection, ToggleField } from '../parts';
@@ -42,6 +42,16 @@ export default function ChartSettings(props: WidgetEnv) {
           )}
         </For>
       </SettingsSection>
+      <Show when={props.system.runtime()?.features.news !== false}>
+        <SettingsSection title="Marks">
+          <ToggleField
+            label="News"
+            hint="Headlines about the pair's coin, at the candle they were published in"
+            checked={cfg().news}
+            onChange={(on) => props.setConfig({ news: on })}
+          />
+        </SettingsSection>
+      </Show>
       <button
         type="button"
         class="h-9 w-full rounded-md border border-terminal-border text-sm text-terminal-text transition-colors hover:bg-terminal-accent/60"

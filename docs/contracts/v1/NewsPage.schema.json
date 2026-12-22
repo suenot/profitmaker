@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "NewsPage.schema.json",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "NewsItem.schema.json"
+      }
+    },
+    "next": {
+      "description": "Pass it as after to read the next page. Null: there is no more.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "items",
+    "next"
+  ],
+  "description": "One page of headlines."
+}

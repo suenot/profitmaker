@@ -16,7 +16,8 @@ against e2e/reference.
 
 The agent scenario (`bun run e2e -- agent`) opens a local install instead: the
 page token comes in E2E_PAGE_TOKEN, the page keeps the real clock and nothing
-is compared with the reference.
+is compared with the reference. Web scenarios cover what only the SolidJS client
+has: they run with it by default and check themselves, without a reference.
 
 Determinism: Date in the page is frozen at the demo clock (timers still run),
 Math.random is seeded per scenario, the browser reaches only 127.0.0.1, and a
@@ -68,6 +69,10 @@ COLLAPSED_H = 'var(--widget-header-h)'
 # The client under test: 'react' (packages/client) or 'web' (packages/web, the
 # SolidJS client). Set from --client by main().
 CLIENT = 'react'
+
+# Widget types only the SolidJS client has. The compared scenarios leave them
+# out, as the reference cannot have them; the web scenarios cover them.
+WEB_ONLY_WIDGETS = ['news']
 
 # Runs in the page's own JavaScript world, before any page script.
 MAIN_WORLD_JS = """(() => {
@@ -708,6 +713,11 @@ def open_menu(s: Scenario, x: float, y: float):
     return menu
 
 
+def shared_types(menu) -> list[str]:
+    """The widget types of the add menu that both clients have."""
+    return [t for t in menu.evaluate(MENU_ITEMS_JS) if t not in WEB_ONLY_WIDGETS]
+
+
 def close_menu(s: Scenario, menu) -> None:
     box = menu.bounding_box()
     x = 8 if box and box['x'] > 40 else VIEWPORT['width'] - 8
@@ -728,7 +738,7 @@ def context_menu(s: Scenario) -> None:
     x, y = s.empty_point(from_right=True, from_bottom=False)
     menu = open_menu(s, x, y)
     s.shot('menu', target=menu, park=False)
-    items = menu.evaluate(MENU_ITEMS_JS)
+    items = shared_types(menu)
     sub = open_diagnostics(s)
     a, b = menu.bounding_box(), sub.bounding_box()
     left, top = min(a['x'], b['x']), min(a['y'], b['y'])
@@ -752,7 +762,7 @@ def widgets(s: Scenario) -> None:
         s.close(wtype)
     x, y = 60, 120
     menu = open_menu(s, x, y)
-    items = menu.evaluate(MENU_ITEMS_JS)
+    items = shared_types(menu)
     diagnostics = open_diagnostics(s).evaluate(MENU_ITEMS_JS)
     close_menu(s, menu)
     s.step('menu', {'items': items, 'diagnostics': diagnostics})
@@ -773,6 +783,85 @@ def widgets(s: Scenario) -> None:
         s.step(wtype)
         s.check(wtype, 'widget count', 1, len(s.steps[wtype]['widgets']))
         s.close(wtype)
+
+
+# ----------------------------------------------------- the SolidJS client only
+# What the React client never had. Nothing is compared with the reference: a
+# scenario checks what it does and leaves screenshots.
+WEB_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
+
+
+def web_scenario(fn: Callable[[Scenario], None]) -> Callable[[Scenario], None]:
+    WEB_SCENARIOS[fn.__name__.replace('_', '-')] = fn
+    return fn
+
+
+def chart_setting(s: Scenario, change: Callable[[Any], None]) -> None:
+    """Opens the chart's settings, changes something there and closes them."""
+    drawer = s.page.locator('[data-pm-settings-drawer]')
+    s.press('chart', 'settings')
+    drawer.wait_for()
+    change(drawer)
+    s.page.keyboard.press('Escape')
+    drawer.wait_for(state='hidden')
+
+
+@web_scenario
+def news(s: Scenario) -> None:
+    """The News widget: the pair's coin and the general feeds; then headlines marked on the chart, in both engines."""
+    page = s.page
+    for wtype in DEFAULT_RECTS:
+        if wtype != 'chart':
+            s.close(wtype)
+    menu = open_menu(s, 800, 120)
+    menu.locator('[data-pm-menu-item="news"]').click()
+    widget = s.widget('news')
+    rows = widget.locator('[data-pm-headline]')
+    rows.first.wait_for()
+    s.check('coin', 'feeds', ['BTC', 'Crypto', 'Business', 'Regulators', 'Central banks'], widget.get_by_role('radio').all_inner_texts())
+    link = rows.first.get_by_role('link')
+    s.check('coin', 'link', [True, '_blank', 'noopener noreferrer'],
+            [link.get_attribute('href').startswith('https://example.com/demo-news/'), link.get_attribute('target'), link.get_attribute('rel')])
+    s.check('coin', 'every headline names the coin', rows.count(), rows.filter(has_text='BTC').count())
+    s.shot('coin', target=widget)
+
+    # Scrolling to the end reads older headlines.
+    before = rows.count()
+    rows.last.scroll_into_view_if_needed()
+    page.wait_for_function('(n) => document.querySelectorAll("[data-pm-headline]").length > n', arg=before)
+
+    # Another feed, which is still the chosen one after a reload.
+    widget.get_by_role('radio', name='Central banks').click()
+    rows.filter(has_text='Central bank').first.wait_for()
+    s.shot('macro', target=widget)
+    page.wait_for_timeout(1500)
+    page.reload(wait_until='load')
+    rows.first.wait_for()
+    s.check('reload', 'feed', 'true', widget.get_by_role('radio', name='Central banks').get_attribute('aria-checked'))
+    s.close('news')
+
+    marks = s.widget('chart').locator('[data-pm-mark] > button')
+    card = s.widget('chart').locator('[data-pm-mark-card]')
+    s.check('chart', 'marks before they are switched on', 0, marks.count())
+    s.press('chart', 'maximize')
+    # The chart is drawn at the new size at once, not at the next candle.
+    page.wait_for_function("""() => {
+      const el = document.querySelector('[data-pm-chart-engine=nightvision]');
+      return el.getBoundingClientRect().width - el.querySelector('canvas').getBoundingClientRect().width < 200;
+    }""")
+    chart_setting(s, lambda drawer: drawer.get_by_role('switch', name='News').click())
+    for engine in ('nightvision', 'lightweight'):
+        chart_setting(s, lambda drawer: drawer.get_by_label('Engine').select_option(engine))
+        marks.first.wait_for()
+        page.wait_for_timeout(1500)
+        s.shot(engine, need=1)
+        s.check(engine, 'marks', True, marks.count() > 3)
+        marks.nth(marks.count() // 2).hover()
+        card.wait_for()
+        s.shot(f'{engine}-card', park=False, need=1)
+        s.check(engine, 'cards open at a time', 1, card.count())
+        s.park()
+        card.wait_for(state='detached')
 
 
 PERF_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
@@ -1019,7 +1108,7 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
         if s.failed:
             raise CheckFailed('the page clock is not frozen at the demo clock')
 
-        {**SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}[name](s)
+        {**SCENARIOS, **WEB_SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}[name](s)
         record['ok'] = not s.failed
     except Exception as error:  # one scenario failing must not stop the others
         record['error'] = redact(f'{type(error).__name__}: {error}')
@@ -1054,7 +1143,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.list:
-        for name, fn in {**SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}.items():
+        for name, fn in {**SCENARIOS, **WEB_SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}.items():
             print(f'{name:14} {(fn.__doc__ or "").strip()}')
         return 0
     if not (args.base and args.proxy and args.out and args.demo_now):
@@ -1062,13 +1151,15 @@ def main() -> int:
     global CLIENT
     CLIENT = args.client
 
-    names = list(SCENARIOS)
+    names = [*SCENARIOS, *(WEB_SCENARIOS if CLIENT == 'web' else ())]
     if args.only:
         names = [n.strip() for n in args.only.split(',') if n.strip()]
-        known = [*SCENARIOS, *PERF_SCENARIOS, *AGENT_SCENARIOS]
+        known = [*SCENARIOS, *WEB_SCENARIOS, *PERF_SCENARIOS, *AGENT_SCENARIOS]
         unknown = [n for n in names if n not in known]
         if unknown:
             parser.error(f'unknown scenario(s): {", ".join(unknown)}; known: {", ".join(known)}')
+        if CLIENT != 'web' and any(n in WEB_SCENARIOS for n in names):
+            parser.error(f'only the SolidJS client has: {", ".join(n for n in names if n in WEB_SCENARIOS)} (--client web)')
         if any(n in AGENT_SCENARIOS for n in names) and not os.environ.get('E2E_PAGE_TOKEN'):
             parser.error('the agent scenario needs the page token of a local server in E2E_PAGE_TOKEN (bun run e2e -- agent)')
 
@@ -1082,6 +1173,7 @@ def main() -> int:
         for name in names:
             print(f'e2e: {name}', flush=True)
             record = run_one(browser, args.base, name, args.out, fixed_ms)
+            record['compared'] = name in SCENARIOS
             report['scenarios'][name] = record
             status = 'ok' if record['ok'] else ('ERROR ' + record.get('error', '') if record.get('error') else 'FAILED CHECKS')
             unstable = [k for k, v in record['shots'].items() if not v['stable']]

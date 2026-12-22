@@ -5,6 +5,7 @@ import { accountQueries, marketQueries, tradeQueries } from '../market/queries';
 import { runtimeInfo } from '../routes/runtime';
 import { broadcastUiCommand, dispatchUiCommand } from '../services/uiCommands';
 import { claim, createProposal, getProposal, onProposalSettled, settle, view, waitFor } from '../services/proposals';
+import { newsSources, searchNews } from '../services/news';
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
 import { repos } from '../db';
 import { accountRequestForOwner, ownerOf } from '../market/queries';
@@ -244,6 +245,9 @@ export const handlers: CommandHandlers = {
   'market.trades': (_ctx, i) => marketQueries.trades(i),
   'market.candles': (_ctx, i) => marketQueries.candles(i),
   'market.futuresStats': (_ctx, i) => marketQueries.futuresStats(i),
+
+  'news.search': async (_ctx, i) => ({ value: await searchNews(i) }),
+  'news.sources': async () => ({ value: await newsSources() }),
 
   'accounts.list': (ctx) => accountQueries.list(ctx.request),
   'accounts.sources': async (ctx) => ({ value: { sources: keySourcesFor(await ownerOf(ctx.request)) } }),

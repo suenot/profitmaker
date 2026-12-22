@@ -36,7 +36,7 @@
         "portfolio.png"
       ],
       "geometry": [],
-      "reason": "Chart settings (3.28.0): data source, timeframe, engine and indicators; the React drawer has exchange, market and pair fields and a Connect button instead of the data source (parity table, Chart row). Place Order settings (3.36.0, time in force 3.39.0): the order type the form opens on, the time in force of limit orders (GTC, IOC, FOK; React also offers DAY, which the contract does not carry), post only and reduce only defaults, and a confirmation step; the React drawer also has a Current Settings summary. Balance settings (3.37.0): a threshold under which assets are hidden from the table; the React drawer says 'Portfolio settings coming soon...'."
+      "reason": "Chart settings (3.28.0): data source, timeframe, engine and indicators, and a Marks section with the News switch (3.63.0); the React drawer has exchange, market and pair fields and a Connect button instead of the data source (parity table, Chart row). Place Order settings (3.36.0, time in force 3.39.0): the order type the form opens on, the time in force of limit orders (GTC, IOC, FOK; React also offers DAY, which the contract does not carry), post only and reduce only defaults, and a confirmation step; the React drawer also has a Current Settings summary. Balance settings (3.37.0): a threshold under which assets are hidden from the table; the React drawer says 'Portfolio settings coming soon...'."
     },
     {
       "scenario": "widgets",

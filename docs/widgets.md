@@ -30,7 +30,8 @@ Built-in types:
 
 | Type | Component | Category | Description |
 |------|-----------|----------|-------------|
-| `chart` | `Chart.tsx` | public | Live OHLCV candlestick chart (Night Vision) |
+| `chart` | `Chart.tsx` | public | Live OHLCV candlestick chart (Night Vision or TradingView Lightweight Charts), with news marks on request |
+| `news` | `widgets/news/News.tsx` (SolidJS client) | public | Headlines about the coin of the selected group, or about the market, each with a link to its source |
 | `orderbook` | `OrderBookWidget.tsx` | public | Live order book (bid/ask depth, spread) |
 | `trades` | `TradesWidget.tsx` | public | Live trade feed (filtering, aggregated mode) |
 | `footprint` | `FootprintWidget.tsx` | public | Cluster chart: bid/ask volume per price, imbalances, POC |
@@ -369,3 +370,25 @@ with its date.
   server asks `fetchFundingInterval` or measures the gap between the two latest settlements in the funding history,
   and keeps the result for 6 hours. Times in the answer are integer microseconds (`nextFundingUs`, `expiryUs`,
   `asOfUs`).
+
+## News widget and news marks
+
+`news` lists headlines, newest first, with the time, the site and the coins each one names. A click opens the article
+in a new tab. The widget is part of the SolidJS client.
+
+- **Feeds.** The first tab follows the coin of the group's pair (`BTC/USDT` and `BTC/USDT:USDT` are both `BTC`,
+  `1000PEPE/USDT` is `PEPE`). The others are kinds of source: Crypto, Business, Regulators and Central banks. The
+  choice is kept in the widget config (`feed`: `coin`, `media`, `wire`, `regulator` or `macro`). A group without
+  a pair opens on Crypto.
+- **Coins.** The news source tells which coins a headline names. It knows large coins by name; a small one can have
+  no headlines, and the widget then offers the Crypto feed.
+- **Times.** The list goes by publication time, in the terminal's time zone. The tooltip of a time says when the
+  headline was published and how much later it reached the feed, usually a few minutes.
+- **Calls.** The `news.search` command, once a minute; scrolling down reads older pages of 50, up to 1000 headlines.
+- **On the chart.** Settings, Marks, News puts a mark under the candle in which a headline about the pair's coin was
+  published. Marks closer than their width join into one with a count. Point at a mark, or move to it with Tab and the
+  arrow keys, to see its headlines; Escape closes the card. The marks work on both chart engines and are off by default
+  (`news: true` in the widget config).
+- **Server.** The server reads the headlines from a news-warehouse service named by `NEWS_WAREHOUSE_URL` (see
+  [configuration.md](configuration.md#news)) and keeps an answer for 30 seconds. The address and the token never reach
+  the page. Without the setting the widget says that news is not connected. Demo mode serves invented headlines.

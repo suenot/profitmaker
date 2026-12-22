@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "NewsItem.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ts_us": {
+      "description": "When it was published. The time it was first seen when the source gives no time, or one that is later than that.",
+      "$ref": "TsUs.schema.json"
+    },
+    "first_seen_us": {
+      "description": "When the news warehouse first saw it: nobody could act on it through this feed before. Pages are ordered by it.",
+      "$ref": "TsUs.schema.json"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the source, e.g. coindesk."
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "What sort of source it is: media (crypto press), wire (business press and exchange announcements), regulator, macro (central banks), gdelt (bulk archive)."
+    },
+    "lang": {
+      "description": "Language code of the title, e.g. en.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The headline as the source wrote it."
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^https?:\\/\\/",
+      "description": "The article at its source."
+    },
+    "coins": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Coins the headline names, e.g. BTC. Often empty."
+    }
+  },
+  "required": [
+    "id",
+    "ts_us",
+    "first_seen_us",
+    "source",
+    "kind",
+    "lang",
+    "title",
+    "url",
+    "coins"
+  ],
+  "description": "One headline."
+}
