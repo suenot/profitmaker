@@ -394,7 +394,11 @@ registerBuiltinProviders();
 if (isDemoMode()) {
   if (process.env.PROFITMAKER_REMOTE_PROVIDERS) console.warn('[providers] demo mode: PROFITMAKER_REMOTE_PROVIDERS is ignored');
 } else {
-  setRemoteProviders(loadRemoteProviders());
+  setRemoteProviders(
+    loadRemoteProviders({
+      stream: { candles: async (req) => (await marketRegistry.call({ ...req, dataType: 'candles' }, (p) => p.candles(req))).value },
+    }),
+  );
 }
 
 // Boot the module system once Socket.IO is available. A broken module records

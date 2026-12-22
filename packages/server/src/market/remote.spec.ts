@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StreamUpdate } from './provider';
-import { createRemoteProvider, loadRemoteProviders, remoteProviderConfigSchema } from './remote';
-import { book, caps, tick, ticker } from './testing';
+import { createRemoteProvider, loadRemoteProviders, remoteProviderConfigSchema, type LoadDeps } from './remote';
+import { book, candles, caps, tick, ticker } from './testing';
 
 const inst = { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' } as const;
 const config = remoteProviderConfigSchema.parse({ id: 'stream', url: 'https://stream.example/', capabilities: caps({ exchanges: ['binance'] }) });
@@ -106,6 +106,16 @@ describe('remote provider stream', () => {
 });
 
 describe('loadRemoteProviders', () => {
+  const broker = (over: object = {}) => ({
+    kind: 'stream',
+    id: 'stream',
+    url: 'tls://stream.example:4222',
+    instruments: [
+      { exchange: 'bybit', market: 'spot', symbols: ['BTC/USDT', 'ETH/USDT'] },
+      { exchange: 'gate', market: 'spot', symbols: ['ETH/USDT'] },
+    ],
+    ...over,
+  });
   const files: Record<string, string> = {
     '/cfg.json': JSON.stringify([{ id: 'stream', url: 'https://s.example', token_file: '/tok', capabilities: caps() }]),
     '/tok': '  abc \n',
@@ -114,14 +124,24 @@ describe('loadRemoteProviders', () => {
       { id: 'a', url: 'https://b.example', capabilities: caps() },
     ]),
     '/bad.json': JSON.stringify([{ id: 'Bad Id', url: 'ftp://x', capabilities: {} }]),
+    '/broker.json': JSON.stringify([broker(), { id: 'other', url: 'https://o.example', capabilities: caps() }]),
+    '/venue.json': JSON.stringify([broker({ instruments: [{ exchange: 'binance', market: 'spot', symbols: ['BTC/USDT'] }] })]),
+    '/swap.json': JSON.stringify([broker({ instruments: [{ exchange: 'bybit', market: 'futures', symbols: ['BTC/USDT:USDT'] }] })]),
+    '/leak.json': JSON.stringify([broker({ url: 'tls://key@stream.example:4222' })]),
+    '/no-token.json': JSON.stringify([broker({ token_file: '/nowhere' })]),
   };
   const readFile = (path: string) => {
     if (!(path in files)) throw new Error('ENOENT');
     return files[path]!;
   };
+  const load = (path: string | undefined, over: Partial<LoadDeps> = {}) =>
+    loadRemoteProviders(
+      { readFile, stream: { candles: async () => candles(inst, []) }, ...over },
+      path === undefined ? {} : { PROFITMAKER_REMOTE_PROVIDERS: path },
+    );
 
   it('none without the env var', () => {
-    expect(loadRemoteProviders({})).toEqual([]);
+    expect(load(undefined)).toEqual([]);
   });
 
   it('reads providers and their token files', async () => {
@@ -130,17 +150,29 @@ describe('loadRemoteProviders', () => {
       seen.push(new Headers(init?.headers).get('authorization') ?? '');
       return new Response(JSON.stringify(ticker(inst)));
     }) as unknown as typeof fetch;
-    const [p] = loadRemoteProviders({ PROFITMAKER_REMOTE_PROVIDERS: '/cfg.json' }, { readFile, fetch: fetchFn });
+    const [p] = load('/cfg.json', { fetch: fetchFn });
     expect(p!.priority).toBe(150);
     await p!.ticker(inst);
     expect(seen).toEqual(['Bearer abc']);
+  });
+
+  it('a Stream broker is a provider of live data only, next to the others', async () => {
+    const [stream, other] = load('/broker.json');
+    expect([stream!.id, stream!.priority, stream!.capabilities().exchanges]).toEqual(['stream', 50, ['bybit', 'gate']]);
+    expect(stream!.capabilities().data.trades).toEqual({ fetch: false, stream: 'push' });
+    expect(await stream!.symbols('gate', 'spot')).toEqual(['ETH/USDT']);
+    expect(other!.capabilities().data.trades?.fetch).toBe(true);
   });
 
   it.each([
     ['/missing.json', /cannot read/],
     ['/dup.json', /duplicate id a/],
     ['/bad.json', /PROFITMAKER_REMOTE_PROVIDERS: /],
+    ['/venue.json', /Stream carries bybit, gate/],
+    ['/swap.json', /0\.instruments\.0\.market/],
+    ['/leak.json', /tls:\/\/host:port/],
+    ['/no-token.json', /cannot read the token file of stream/],
   ])('%s stops the start', (path, message) => {
-    expect(() => loadRemoteProviders({ PROFITMAKER_REMOTE_PROVIDERS: path }, { readFile })).toThrow(message);
+    expect(() => load(path)).toThrow(message);
   });
 });
