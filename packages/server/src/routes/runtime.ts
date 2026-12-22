@@ -12,6 +12,7 @@ import { hasPageToken } from '../local';
 import { readAgentHost } from '../services/agentHost';
 import { keysNeedSignIn } from '../services/authAccounts';
 import { hasNews } from '../services/newsConfig';
+import { hasSignals } from '../services/signalsConfig';
 import { RELEASE_VERSION } from '../version';
 
 type Env = Record<string, string | undefined>;
@@ -33,7 +34,8 @@ export function readRuntimeMode(env: Env = process.env): RuntimeMode {
  * The answer of GET /api/runtime. Features name what this build serves:
  * the keychain (exchange keys in the OS keychain) on a local install whose OS
  * has one, the agent column while the local agent host runs, news when a news
- * warehouse is set, and whether orders the server keeps end with the owner's
+ * warehouse is set, signals when a control panel is set and there is a sign-in
+ * to ask it with, and whether orders the server keeps end with the owner's
  * sign-in. Local files arrive later.
  */
 export function runtimeInfo(env: Env = process.env): RuntimeInfo {
@@ -50,6 +52,7 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
       sso: mode !== 'local',
       stream_v2: true,
       news: hasNews(env),
+      signals: hasSignals(mode, env),
       conditional_needs_sign_in: mode !== 'local' && keysNeedSignIn(env),
     },
   };

@@ -4,5 +4,5 @@
  * removed, renamed or retyped. `GET /api/runtime` reports it, and a client
  * whose major differs from the server's asks for a reload.
  */
-export const CONTRACT_VERSION = '1.15.0';
+export const CONTRACT_VERSION = '1.16.0';
 export const CONTRACT_MAJOR = 1;
