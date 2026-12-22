@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
+import { requestLog } from '../server/requestLog';
 import { createConnection } from '../state/connection';
+import { createPrefs } from '../state/prefs';
 import DataDebugBody from './datasource/Debug';
 import DataSettingsBody from './datasource/Settings';
 import DataSetupBody from './datasource/Setup';
@@ -133,5 +135,55 @@ describe('data provider widgets', () => {
     expect(document.body.textContent).toContain('connection c-9');
     fireEvent.click(screen.getByText('Reconnect stream'));
     expect(sys.reconnect).toHaveBeenCalled();
+  });
+
+  it('debug: lists the last requests, newest first, in µs or ms', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'], now: Date.UTC(2026, 11, 22, 10, 5, 7, 123) });
+    try {
+      requestLog.clear();
+      const f = fakeData();
+      const { env } = envFor('dataProviderDebug', {}, { ...f.data, stats: () => [] } as never, { system: system().env as never });
+      const prefs = createPrefs(createDocHost({ backend: memoryBackend() }));
+      render(() => <DataDebugBody {...env} prefs={prefs} />);
+      const list = () => document.querySelector('[data-pm-debug-requests]')!;
+      const rows = () => [...document.querySelectorAll('[data-pm-debug-request]')].map((r) => [...r.children].map((c) => c.textContent));
+      const count = () => document.querySelector('[data-pm-debug-request-count]')!.textContent;
+      expect(list().textContent).toContain('No requests yet.');
+
+      const first = requestLog.start('GET', 'https://s.test/api/v2/providers');
+      vi.advanceTimersByTime(12);
+      first(200, null);
+      const second = requestLog.start('POST', 'https://s.test/api/v2/commands/groups.list');
+      vi.advanceTimersByTime(1000);
+      flush();
+      expect(rows()).toEqual([
+        ['10:05:07.135', 'POST', 'waiting', '—', '/api/v2/commands/groups.list'],
+        ['10:05:07.123', 'GET', '200', '12,000 µs', '/api/v2/providers'],
+      ]);
+      expect(count()).toBe('2');
+
+      second(503, null);
+      vi.advanceTimersByTime(1000);
+      flush();
+      expect(count()).toBe('2, 1 failed');
+      fireEvent.click(screen.getByRole('radio', { name: 'ms' }));
+      flush();
+      expect(prefs.state.time_unit).toBe('ms');
+      expect(rows().map((r) => r[3])).toEqual(['1000 ms', '12.0 ms']);
+
+      fireEvent.input(screen.getByLabelText('Filter requests'), { target: { value: 'post' } });
+      flush();
+      expect(rows()).toHaveLength(1);
+      expect(count()).toBe('1 of 2, 1 failed');
+      fireEvent.input(screen.getByLabelText('Filter requests'), { target: { value: 'nothing like it' } });
+      flush();
+      expect(list().textContent).toContain('No request matches the filter.');
+      fireEvent.click(screen.getByText('Clear requests'));
+      flush();
+      expect(list().textContent).toContain('No requests yet.');
+    } finally {
+      vi.useRealTimers();
+      requestLog.clear();
+    }
   });
 });

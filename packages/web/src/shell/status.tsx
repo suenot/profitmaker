@@ -1,6 +1,7 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Clock, Wifi, WifiOff } from 'lucide';
+import type { TimeUnit } from '../lib/time';
 import { TZ_OPTIONS, type TzValue } from '../lib/tz';
 import { Icon } from '../ui/Icon';
 
@@ -86,8 +87,11 @@ function colorFor(tz: TzValue) {
   return { bg: 'rgba(34,197,94,0.08)', border: 'rgba(34,197,94,0.2)', color: '#22c55e' };
 }
 
-/** Left click cycles UTC, local, UTC+3; hover (or right click) opens every zone. */
-export function TimezoneToggle(props: { value: TzValue; onChange: (tz: TzValue) => void; expandOnHover?: boolean }) {
+/**
+ * Left click cycles UTC, local, UTC+3; hover (or right click) opens every zone
+ * and the unit times are shown in.
+ */
+export function TimezoneToggle(props: { value: TzValue; onChange: (tz: TzValue) => void; unit: TimeUnit; onUnit: (unit: TimeUnit) => void; expandOnHover?: boolean }) {
   const [open, setOpen] = createSignal(false);
   const c = () => colorFor(props.value);
   const cycle = () => props.onChange(CYCLE[(CYCLE.indexOf(props.value) + 1) % CYCLE.length]!);
@@ -95,26 +99,43 @@ export function TimezoneToggle(props: { value: TzValue; onChange: (tz: TzValue) 
     <div class="relative" onMouseEnter={() => props.expandOnHover && setOpen(true)} onMouseLeave={() => props.expandOnHover && setOpen(false)}>
       <Show when={open()}>
         <div class="absolute bottom-full right-0 z-50 pb-2">
-          <div class="max-h-[280px] min-w-[120px] overflow-y-auto rounded-lg border py-1 shadow-xl backdrop-blur-md" style={{ background: 'rgba(24,24,23,0.95)', 'border-color': 'rgba(255,255,255,0.1)' }} role="listbox" aria-label="Time zone">
-            <For each={TZ_OPTIONS}>
-              {(opt) => (
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={props.value === opt.value ? 'true' : 'false'}
-                  class={`flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-xs transition-colors hover:bg-white/5 ${props.value === opt.value ? 'text-blue-400' : 'text-gray-400'}`}
-                  onClick={() => {
-                    props.onChange(opt.value);
-                    setOpen(false);
-                  }}
-                >
-                  <Show when={props.value === opt.value} fallback={<span class="ml-3" />}>
-                    <span class="text-blue-400">•</span>
-                  </Show>
-                  <span>{opt.value === 'local' ? 'Local' : opt.value === 'utc' ? 'UTC' : `UTC${opt.label}`}</span>
-                </button>
-              )}
-            </For>
+          <div class="min-w-[120px] rounded-lg border shadow-xl backdrop-blur-md" style={{ background: 'rgba(24,24,23,0.95)', 'border-color': 'rgba(255,255,255,0.1)' }}>
+            <div class="max-h-[280px] overflow-y-auto py-1" role="listbox" aria-label="Time zone">
+              <For each={TZ_OPTIONS}>
+                {(opt) => (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={props.value === opt.value ? 'true' : 'false'}
+                    class={`flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-xs transition-colors hover:bg-white/5 ${props.value === opt.value ? 'text-blue-400' : 'text-gray-400'}`}
+                    onClick={() => {
+                      props.onChange(opt.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <Show when={props.value === opt.value} fallback={<span class="ml-3" />}>
+                      <span class="text-blue-400">•</span>
+                    </Show>
+                    <span>{opt.value === 'local' ? 'Local' : opt.value === 'utc' ? 'UTC' : `UTC${opt.label}`}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <div class="flex items-center gap-1 border-t border-white/10 px-3 py-1.5 text-xs text-gray-400" role="group" aria-label="Unit of time" title="Trade times and durations: microseconds or milliseconds">
+              <span class="mr-auto whitespace-nowrap pr-2">Times in</span>
+              <For each={['us', 'ms'] as const}>
+                {(unit) => (
+                  <button
+                    type="button"
+                    aria-pressed={props.unit === unit ? 'true' : 'false'}
+                    class={`rounded px-1.5 py-0.5 font-mono transition-colors hover:bg-white/5 ${props.unit === unit ? 'bg-white/10 text-blue-400' : ''}`}
+                    onClick={() => props.onUnit(unit)}
+                  >
+                    {unit === 'us' ? 'µs' : 'ms'}
+                  </button>
+                )}
+              </For>
+            </div>
           </div>
         </div>
       </Show>
@@ -123,7 +144,7 @@ export function TimezoneToggle(props: { value: TzValue; onChange: (tz: TzValue) 
         data-testid="tz-toggle"
         class="flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium shadow-lg backdrop-blur-sm transition-all hover:scale-105"
         style={{ background: c().bg, 'border-color': c().border, color: c().color }}
-        title={props.expandOnHover ? 'Click to cycle (UTC → Local → UTC+3) · hover for all timezones' : 'Click to cycle (UTC → Local → UTC+3) · Right-click for all timezones'}
+        title={props.expandOnHover ? 'Click to cycle (UTC → Local → UTC+3) · hover for all timezones and µs or ms' : 'Click to cycle (UTC → Local → UTC+3) · Right-click for all timezones and µs or ms'}
         onClick={cycle}
         onContextMenu={(e) => {
           e.preventDefault();

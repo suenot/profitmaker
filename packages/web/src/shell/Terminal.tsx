@@ -197,7 +197,13 @@ export function Terminal(props: {
             </Show>
           }
         />
-        <TimezoneToggle value={props.prefs.state.tz} onChange={(tz: TzValue) => props.prefs.set('tz', tz)} expandOnHover />
+        <TimezoneToggle
+          value={props.prefs.state.tz}
+          onChange={(tz: TzValue) => props.prefs.set('tz', tz)}
+          unit={props.prefs.state.time_unit}
+          onUnit={(unit) => props.prefs.set('time_unit', unit)}
+          expandOnHover
+        />
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import type { ErrorCode } from '@profitmaker/types/contract';
 import { randomId } from '../lib/ids';
+import { requestLog, type RequestError } from './requestLog';
 
 /**
  * HTTP to the Profitmaker server. Errors come as contract error bodies
@@ -108,6 +109,9 @@ async function send<T>(target: ServerTarget, method: HttpMethod, path: string, b
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout.signal]) : timeout.signal;
+  const finished = requestLog.start(method, url);
+  let status: number | null = null;
+  let failure: RequestError | null = null;
   // The deadline covers the body too: headers can arrive and the body stall.
   try {
     const res = await fetch(url, {
@@ -116,14 +120,26 @@ async function send<T>(target: ServerTarget, method: HttpMethod, path: string, b
       signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    status = res.status;
     return await read(res);
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    if (opts.signal?.aborted) throw err;
-    if (timeout.signal.aborted) throw new ApiError('TIMEOUT', 'the server did not answer in time', 0, true);
-    if (err instanceof SyntaxError) throw new ApiError('INTERNAL', 'the server answered something that is not JSON', 0, false);
+    if (opts.signal?.aborted) {
+      failure = 'cancelled';
+      throw err;
+    }
+    if (timeout.signal.aborted) {
+      failure = 'timed out';
+      throw new ApiError('TIMEOUT', 'the server did not answer in time', 0, true);
+    }
+    if (err instanceof SyntaxError) {
+      failure = 'not JSON';
+      throw new ApiError('INTERNAL', 'the server answered something that is not JSON', 0, false);
+    }
+    failure = 'no answer';
     throw new ApiError('NETWORK', err instanceof Error ? err.message : 'the server cannot be reached', 0, true);
   } finally {
     clearTimeout(timer);
+    finished(status, failure);
   }
 }

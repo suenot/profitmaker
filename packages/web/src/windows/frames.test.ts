@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Group, Widget } from '@profitmaker/types/contract';
-import { collapsePatch, displayTitle, fromWm, groupSelectorTitle, hasFullInstrument, isTransparentGroup, renameValue, toWm, windowsOf } from './frames';
+import { collapsePatch, defaultTitle, displayTitle, fromWm, groupSelectorTitle, hasFullInstrument, isTransparentGroup, renameValue, toWm, windowsOf } from './frames';
 
 const T = 1 as never;
 const widget = (over: Partial<Widget> = {}): Widget => ({
@@ -58,8 +58,15 @@ describe('collapsePatch', () => {
 
 describe('title rules', () => {
   it('shows the user title, else the default one', () => {
-    expect(displayTitle({ user_title: null, default_title: 'Chart' })).toBe('Chart');
-    expect(displayTitle({ user_title: 'BTC 1h', default_title: 'Chart' })).toBe('BTC 1h');
+    expect(displayTitle({ type: 'chart', user_title: null, default_title: 'Chart' })).toBe('Chart');
+    expect(displayTitle({ type: 'chart', user_title: 'BTC 1h', default_title: 'Chart' })).toBe('BTC 1h');
+  });
+
+  it('names a widget stored with its type as the title (added through the API) from the catalog', () => {
+    expect(displayTitle({ type: 'userTradingData', user_title: null, default_title: 'userTradingData' })).toBe('User Trading Data');
+    expect(displayTitle({ type: 'userTradingData', user_title: 'Mine', default_title: 'userTradingData' })).toBe('Mine');
+    expect(defaultTitle({ type: 'userTradingData', default_title: 'Fills' })).toBe('Fills');
+    expect(defaultTitle({ type: 'acme.unknown', default_title: 'acme.unknown' })).toBe('acme.unknown');
   });
 
   it('saves the trimmed text; an empty one goes back to the default title', () => {

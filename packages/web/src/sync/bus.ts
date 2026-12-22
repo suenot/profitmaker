@@ -21,7 +21,7 @@ import type { Stream } from '../server/stream';
 import { LEGACY_BACKFILL_FLAG, SYNC_IMPORTED_FLAG, missingKeys, type LegacyPatch } from '../state/legacy';
 import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../state/sanitize';
 import type { Stores } from '../state/stores';
-import { collapsePatch } from '../windows/frames';
+import { collapsePatch, displayTitle } from '../windows/frames';
 import type { ConditionalOrder, Order } from '@profitmaker/types/contract';
 import { readChartConfig } from '../widgets/chart/config';
 
@@ -408,7 +408,7 @@ export function createBus(deps: BusDeps) {
     const g = front ? groups.of(front) : undefined;
     return {
       dashboard: d ? { id: d.id, title: d.title } : null,
-      widget: front ? { id: front.id, type: front.type, title: front.user_title ?? front.default_title } : null,
+      widget: front ? { id: front.id, type: front.type, title: displayTitle(front) } : null,
       group: g ? { id: g.id, name: g.name, color: g.color, account: g.account, exchange: g.exchange, market: g.market, symbol: g.trading_pair } : null,
       // The timeframe the chart shows (its defaults and fallbacks), not the raw config.
       chart: front?.type === 'chart' ? { timeframe: readChartConfig(front.config).timeframe, range: chartRange(front.id) } : null,

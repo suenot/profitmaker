@@ -8,6 +8,8 @@ import { initState } from '../state';
 import { createStores } from '../state/stores';
 import type { Bus } from '../sync/bus';
 import { offeredWidgets } from '../widgets/catalog';
+import { createPrefs } from '../state/prefs';
+import { TimezoneToggle } from './status';
 import { WidgetMenu } from './WidgetMenu';
 
 afterEach(cleanup);
@@ -90,5 +92,23 @@ describe('add-widget menu', () => {
   it('offers signals only on a server that has them', () => {
     const offered = (features?: object) => offeredWidgets({ off: [], dev: false, features: features as never }).some((w) => w.type === 'signals');
     expect([offered(), offered({ signals: false }), offered({ signals: true })]).toEqual([false, false, true]);
+  });
+});
+
+describe('the time menu of the status bar', () => {
+  it('switches every shown time between µs and ms and keeps the choice', () => {
+    const prefs = createPrefs(createDocHost({ backend: memoryBackend() }));
+    render(() => (
+      <TimezoneToggle value={prefs.state.tz} onChange={(tz) => prefs.set('tz', tz)} unit={prefs.state.time_unit} onUnit={(unit) => prefs.set('time_unit', unit)} />
+    ));
+    fireEvent.contextMenu(screen.getByTestId('tz-toggle'));
+    flush();
+    const pressed = () => ['µs', 'ms'].map((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['true', 'false']);
+    fireEvent.click(screen.getByRole('button', { name: 'ms' }));
+    flush();
+    expect(prefs.state.time_unit).toBe('ms');
+    // The menu stays open: the time zone is a separate choice.
+    expect(pressed()).toEqual(['false', 'true']);
   });
 });
