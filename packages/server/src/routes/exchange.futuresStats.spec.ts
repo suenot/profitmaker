@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../middleware/requireUser', () => ({
   isLocalPageRequest: () => false,
+  getLocalSessionFromRequest: async () => null,
   getSsoContextFromRequest: async () => null,
   getBearerToken: () => null,
   getUserFromRequest: async () => null,

@@ -57,7 +57,7 @@ Both client and server depend on types. Cross-package imports use the workspace 
 | Backend | Elysia (Bun) | 1.3 |
 | Realtime | Socket.IO | 4.8 |
 | Auth | local sessions (bcrypt) or ecosystem SSO (RS256 JWT, `jose` + remote JWKS) | -- |
-| Exchange keys | SSO: server-side in the `auth.marketmaker.cc` vault (AES-256-GCM), never in the browser. Self-host: inline per request, in memory only (not persisted) | -- |
+| Exchange keys | On the server's side, in a [key source](key-sources.md): the `auth.marketmaker.cc` vault with SSO; the server's database (AES-256-GCM) or its settings on a self-hosted server; the OS keychain on a local install. Never in the browser | -- |
 | Testing | Vitest (client), bun:test (server) | -- |
 | Virtualization | TanStack Virtual | 3.x |
 
@@ -234,8 +234,8 @@ Browser (no secrets)                profitmaker server            auth.marketmak
 - **Access enforcement.** Trading endpoints force `want='trade'`; a read-only
   grant is rejected server-side (403), with a defense-in-depth re-check after the
   auth response. Reads use `want='read'`.
-- **Legacy inline path.** Endpoints still accept inline `config.apiKey/secret`
-  (self-host / incremental migration). When `accountId` is present, any inline
+- **Legacy inline path.** The v1 endpoints still accept inline `config.apiKey/secret`
+  (the React client on a self-hosted server, scripts). When `accountId` is present, any inline
   secrets are ignored and the server-fetched keys win.
 
 ## Data Flow

@@ -67,6 +67,15 @@ export function conditionalLabel(o: ConditionalOrder, price: (p: number) => stri
  */
 export const SIGN_IN_NOTE = 'It needs your sign-in. If that has ended, or our server has restarted since you last opened the terminal, the order fails when the price is reached.';
 
+/** Whether the server needs the owner's MarketMaker sign-in to place what it keeps for this account: it holds the keys of its own accounts (contract 1.20.0). */
+export function needsOwnerSignIn(
+  features: { conditional_needs_sign_in?: boolean | undefined } | undefined,
+  accounts: () => readonly { id: string; source?: string | undefined }[],
+  accountId: string | undefined,
+): boolean {
+  return features?.conditional_needs_sign_in === true && (accounts().find((a) => a.id === accountId)?.source ?? 'auth') === 'auth';
+}
+
 /** " until your sign-in ends on Dec 23, 2026 at 10:05", or nothing where the server needs no sign-in for this order. */
 export function untilSignInEnds(o: Pick<ConditionalOrder, 'sign_in_until_ts_us'>, tz: string): string {
   const until = o.sign_in_until_ts_us;

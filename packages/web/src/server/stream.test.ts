@@ -102,6 +102,25 @@ describe('stream client', () => {
     warn.mockRestore();
   });
 
+  it('looks at the token at once when asked, and never before the start', async () => {
+    let token: string | undefined;
+    const { stream } = setup(() => token, { tokenCheckMs: 1_000_000 });
+    token = 'good';
+    stream.checkToken();
+    await tick(5);
+    expect(stream.state()).toBe('idle');
+    token = undefined;
+    stream.start();
+    await tick(5);
+    flush();
+    expect(stream.userId()).toBeNull();
+    token = 'good';
+    stream.checkToken();
+    await tick(5);
+    flush();
+    expect(stream.ready()).toBe(true);
+  });
+
   it('hands a renewed token of the same user over the open socket: nothing in flight is lost', async () => {
     let token = 'good';
     const { server, stream } = setup(() => token, { sameUser: (a, b) => a.slice(0, 4) === b.slice(0, 4) });

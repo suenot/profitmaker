@@ -6,7 +6,7 @@
     "id": {
       "type": "string",
       "minLength": 1,
-      "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+      "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
     },
     "exchange": {
       "type": "string",
@@ -45,7 +45,7 @@
       "description": "Another user shared the account with the caller."
     },
     "source": {
-      "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
+      "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only) or db (the database of the server) (1.20.0).",
       "type": "string"
     },
     "key_suffix": {

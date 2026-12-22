@@ -1,3 +1,5 @@
+import { sealingKey } from './sealed';
+
 /**
  * The key this server seals user secrets with before it writes them to its
  * database (userSecrets.ts):
@@ -10,10 +12,4 @@
  */
 type Env = Record<string, string | undefined>;
 
-export function userSecretsKey(env: Env = process.env): Buffer | null {
-  const raw = env.USER_SECRETS_KEY?.trim();
-  if (!raw) return null;
-  if (/^[0-9a-f]{64}$/i.test(raw)) return Buffer.from(raw, 'hex');
-  if (/^[A-Za-z0-9+/_-]{43}=?$/.test(raw)) return Buffer.from(raw, 'base64');
-  throw new Error('USER_SECRETS_KEY must be 32 random bytes in hex or base64, for example from: openssl rand -hex 32');
-}
+export const userSecretsKey = (env: Env = process.env): Buffer | null => sealingKey('USER_SECRETS_KEY', env.USER_SECRETS_KEY);

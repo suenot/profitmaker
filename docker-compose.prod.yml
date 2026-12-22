@@ -7,6 +7,7 @@
 #             NEWS_WAREHOUSE_URL, NEWS_WAREHOUSE_TOKEN (absent: no news), CONTROL_PANEL_URL (absent: no signals),
 #             PROFITMAKER_REMOTE_PROVIDERS (absent: market data from ccxt only),
 #             USER_SECRETS_KEY (absent: users' data service keys last until a restart),
+#             KEYS_MASTER_KEY, EXCHANGE_ACCOUNTS_FILE and the rest of docs/key-sources.md (absent: central accounts only),
 #             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
 # Routing: https://profitmaker-api.marketmaker.cc → :3001 (REST + static client),
 #          same host /socket.io → :3002 (Socket.IO). Client provider config:
@@ -76,6 +77,13 @@ services:
       # Seals the keys users give the server for data services (AssetFeed) before they go to the
       # database: openssl rand -hex 32. Empty: they stay in memory until a restart. A bad value stops the start.
       - USER_SECRETS_KEY=${USER_SECRETS_KEY:-}
+      # Where exchange keys are kept besides the central accounts (docs/key-sources.md). The accounts file can lie
+      # in ./providers, mounted below: /run/providers/accounts.json. All empty: nothing changes.
+      - KEY_SOURCES=${KEY_SOURCES:-}
+      - KEYS_MASTER_KEY=${KEYS_MASTER_KEY:-}
+      - KEYS_MASTER_KEY_PREVIOUS=${KEYS_MASTER_KEY_PREVIOUS:-}
+      - EXCHANGE_ACCOUNTS_FILE=${EXCHANGE_ACCOUNTS_FILE:-}
+      - EXCHANGE_ACCOUNTS_OWNER=${EXCHANGE_ACCOUNTS_OWNER:-}
       # More market data providers (docs/api-v2.md, "Remote providers"): a path inside the container,
       # for example /run/providers/providers.json. A bad file stops the start.
       - PROFITMAKER_REMOTE_PROVIDERS=${PROFITMAKER_REMOTE_PROVIDERS:-}

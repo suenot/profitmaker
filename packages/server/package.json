@@ -1,12 +1,13 @@
 {
   "name": "@profitmaker/server",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "type": "module",
   "scripts": {
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
     "test": "vitest run && bun test ./src/db/sqlite.bun.test.ts",
     "test:watch": "vitest",
+    "keys:rotate": "bun run src/keys/rotateCli.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",

@@ -15,6 +15,8 @@ export type ProviderRow = InferSelectModel<typeof pg.dataProviders>;
 export type UserSettingRow = InferSelectModel<typeof pg.userSettings>;
 export type WidgetSettingRow = InferSelectModel<typeof pg.widgetSettings>;
 export type ConditionalRow = InferSelectModel<typeof pg.conditionalOrders>;
+export type CredentialRow = InferSelectModel<typeof pg.exchangeCredentials>;
+export type CredentialPatch = Partial<Pick<CredentialRow, 'label' | 'readOnly' | 'sealed' | 'keyId' | 'updatedAtUs'>>;
 export type NewConditional = Omit<InferInsertModel<typeof pg.conditionalOrders>, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'firedAt' | 'orderId' | 'message'>;
 export type ConditionalPatch = Partial<Pick<ConditionalRow, 'status' | 'peakPrice' | 'orderId' | 'message' | 'firedAt'>>;
 
@@ -156,5 +158,19 @@ export interface Repositories {
     get(userId: string, name: string): Promise<string | null>;
     put(userId: string, name: string, sealed: string): Promise<void>;
     delete(userId: string, name: string): Promise<void>;
+  };
+
+  /** Exchange accounts kept on this server, their keys as sealed text (keys/dbSource.ts). */
+  credentials: {
+    /** Oldest first. */
+    list(userId: string): Promise<CredentialRow[]>;
+    get(userId: string, id: string): Promise<CredentialRow | null>;
+    insert(row: CredentialRow): Promise<CredentialRow>;
+    /** Writes only while the row still holds `was`; null when it was changed or removed meanwhile. */
+    update(userId: string, id: string, was: string, patch: CredentialPatch): Promise<CredentialRow | null>;
+    /** False when there was no such row. */
+    delete(userId: string, id: string): Promise<boolean>;
+    /** Every row not sealed with this key, of all users (rotation). */
+    sealedWithOther(keyId: string): Promise<CredentialRow[]>;
   };
 }

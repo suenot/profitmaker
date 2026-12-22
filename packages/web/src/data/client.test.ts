@@ -4,7 +4,7 @@ import type { Footprint, FootprintBar, Trade } from '@profitmaker/types/contract
 import { createStream } from '../server/stream';
 import { DEFAULT_FETCH, type FetchSettings } from '../state/connection';
 import { FakeServer } from '../test/fakeServer';
-import { createDataClient } from './client';
+import { createDataClient, HISTORY_RETRY_MS } from './client';
 import { BookSide, FootprintBars, mergeCandles, TradeRing } from './structures';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -258,6 +258,49 @@ describe('data client', () => {
     expect(c.candles()).toEqual([{ ts_us: TS, open: 1, high: 5, low: 1, close: 4, volume: 9 }]);
     t.release();
     c.release();
+  });
+
+  it('asks for history again where it failed: on the next connection, and soon after a passing failure', async () => {
+    const calls = restStub();
+    const answers = globalThis.fetch;
+    let refusal: { code: string; status: number; retryable: boolean } | null = { code: 'UNAUTHORIZED', status: 401, retryable: false };
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (!refusal) return answers(url);
+      calls.push('refused');
+      return Response.json({ error: { code: refusal.code, message: 'no', retryable: refusal.retryable } }, { status: refusal.status });
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    await tick(10);
+    runFrame();
+    expect(calls).toEqual(['refused']);
+    expect(c.candles()).toEqual([]);
+    // The user signs in: the stream connects again, with the new token.
+    refusal = null;
+    server.dropAll();
+    await tick(60);
+    runFrame();
+    expect(c.candles()).toHaveLength(1);
+    expect(calls.filter((x) => x.startsWith('/api/v2/market/candles'))).toHaveLength(1);
+    c.release();
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      refusal = { code: 'UPSTREAM_UNAVAILABLE', status: 502, retryable: true };
+      const t = data.market({ ...inst, type: 'trades' });
+      await vi.advanceTimersByTimeAsync(100);
+      refusal = null;
+      await vi.advanceTimersByTimeAsync(HISTORY_RETRY_MS);
+      runFrame();
+      expect(t.trades()).toHaveLength(2);
+      t.release();
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+    }
   });
 
   it('reads older candles before the oldest one on request, once at a time, until the source has none', async () => {

@@ -16,9 +16,10 @@ on your own machine, or let an agent work with it on your server. See
 
 ## Where are my exchange keys?
 
-Hosted: in the MarketMaker vault. The terminal server fetches them only to sign
-a request, and the browser never gets them. Self-hosted without sign-in: in
-memory for one request, never on disk. See [Security](security.md).
+Hosted: in the MarketMaker vault. Self-hosted: in the database of your server,
+encrypted, or in its settings, as you choose. Installed on your computer: in its
+keychain. The server takes them only to sign a request, and the browser never gets
+them back. See [Key sources](key-sources.md) and [Security](security.md).
 
 ## Which exchanges work?
 
@@ -30,7 +31,7 @@ prints the list your server can serve.
 ## The terminal shows a yellow "needs an access token" banner
 
 The server is up but did not accept this browser. Click **Enter token** and
-paste the server's `API_TOKEN`, or sign in with MarketMaker. See
+paste the server's `API_TOKEN`, or sign in. See
 [Self-host](getting-started.md#5-start-the-client).
 
 ## Live data does not update behind my proxy

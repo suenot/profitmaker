@@ -27,6 +27,8 @@ export function BackendGate(props: {
   hasSso: () => boolean;
   /** The saved sign-in is over: the top bar asks to sign in again, so no banner asks for a token. */
   signInOver?: () => boolean;
+  /** The server signs people in with an email too. */
+  emailSignIn?: () => boolean;
   onRuntime: (info: RuntimeInfo) => void;
   /** The connection screen saved another server or token. */
   onServerChange: () => void;
@@ -134,7 +136,7 @@ export function BackendGate(props: {
             <button type="button" class="font-medium underline" onClick={() => setTokenForm(true)}>
               Enter token
             </button>{' '}
-            or sign in with MarketMaker (top right).
+            or {props.emailSignIn?.() ? 'sign in' : 'sign in with MarketMaker'} (top right).
           </div>
         </Show>
         {props.children}

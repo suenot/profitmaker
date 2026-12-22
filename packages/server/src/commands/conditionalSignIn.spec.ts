@@ -13,6 +13,7 @@ const untilUs = (JSON.parse(atob(token.split('.')[1]!)) as { exp: number }).exp 
 
 vi.mock('../middleware/requireUser', () => ({
   isLocalPageRequest: () => false,
+  getLocalSessionFromRequest: async () => null,
   getUserFromRequest: async () => ({ id: 'u1', email: 'u@x', name: null }),
   getSsoContextFromRequest: async (r: Request) => ({ ssoUserId: 'sso-u1', bearer: r.headers.get('authorization')!.slice(7) }),
 }));

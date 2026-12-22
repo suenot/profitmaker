@@ -44,7 +44,8 @@ import { RELEASE_VERSION } from './version';
 import { cleanupCache } from './services/ccxtCache';
 import { holdSignIn, sweepCredentialCache } from './services/authAccounts';
 import { heldSignIns } from './services/heldSignIns';
-import { ownerFromKey } from './keys/types';
+import { startKeySources } from './keys/registry';
+import { ownerFromKey, ownerKey, type KeyOwner } from './keys/types';
 import { sweepLoginThrottle } from './services/loginThrottle';
 import { warmEgressIp } from './services/egressIp';
 import { validateSession, sweepExpiredSessions } from './services/auth';
@@ -84,6 +85,11 @@ const LOCAL = RUNTIME_MODE === 'local';
 initPageToken(process.env, LOCAL);
 // What this server seals user secrets with (services/userSecrets.ts). A malformed key stops the start.
 userSecretsKey(process.env);
+// Where exchange accounts and their keys are kept (keys/registry.ts). Anything wrong in its settings stops the start.
+await startKeySources(process.env, {
+  repos,
+  installOwner: async () => (LOCAL ? { userId: (await getBootstrapUser()).id, ssoUserId: null } : null),
+});
 // The local agent host announces itself in PROFITMAKER_HOME/agent/host.json (services/agentHost.ts).
 initAgentHost(LOCAL ? profitmakerHome(process.env) : null);
 // Its tool calls go to this server's own command route with the caller's token.
@@ -236,13 +242,19 @@ function serveIndex(): Response {
  * Who a token belongs to, in the HTTP gate's order: a bare API_TOKEN (or a
  * local install's page token) is the bootstrap user; else a valid local session; else a valid SSO JWT. Shared by
  * the Socket.IO `authenticate` event and the v2 stream's `auth` message.
+ * `owner`: whose exchange accounts it may stream, as ownerOf says for a request; an API token has none.
  */
-async function resolveSocketIdentity(token: string): Promise<StreamIdentity | null> {
-  if (matchesApiToken(token) || isPageToken(token)) return { userId: (await getBootstrapUser()).id, billingUserId: null };
+async function resolveSocketIdentity(token: string): Promise<(StreamIdentity & { owner: KeyOwner | null }) | null> {
+  if (matchesApiToken(token) || isPageToken(token)) {
+    const userId = (await getBootstrapUser()).id;
+    return { userId, billingUserId: null, owner: isPageToken(token) ? { kind: 'local', userId } : null };
+  }
   const session = await validateSession(token);
-  if (session) return { userId: session.id, billingUserId: null };
+  if (session) return { userId: session.id, billingUserId: null, owner: { kind: 'local', userId: session.id } };
   const ssoUser = await getSsoUserFromToken(token);
-  return ssoUser ? { userId: ssoUser.id, billingUserId: ssoUser.authUserId ?? null } : null;
+  if (!ssoUser) return null;
+  const billingUserId = ssoUser.authUserId ?? null;
+  return { userId: ssoUser.id, billingUserId, owner: billingUserId ? { kind: 'sso', ssoUserId: billingUserId } : null };
 }
 
 // Stream v2 (/api/v2/stream): one upstream source per topic, fanned out with
@@ -441,11 +453,13 @@ io.on('connection', (socket) => {
     // user's room so it receives state:changed / ui:command events.
     let userId: string | null = null;
     let billingUserId: string | null = null;
+    let keyOwner: KeyOwner | null = null;
     try {
       if (typeof data?.token === 'string') {
         const identity = await resolveSocketIdentity(data.token);
         userId = identity?.userId ?? null;
         billingUserId = identity?.billingUserId ?? null;
+        keyOwner = identity?.owner ?? null;
       }
     } catch (err) {
       console.error('[socket] authenticate failed:', err);
@@ -465,6 +479,7 @@ io.on('connection', (socket) => {
     }
     socket.data.userId = userId;
     socket.data.billingUserId = billingUserId;
+    socket.data.keyOwner = keyOwner;
     socket.join(userRoom(userId));
     socket.emit('authenticated', { success: true, userId });
   });
@@ -568,11 +583,11 @@ io.on('connection', (socket) => {
       socket.emit('private:error', { error: 'Private streams are not available in demo mode', fatal: true });
       return;
     }
-    // Central-account credentials can only be resolved for an SSO identity.
-    // The browser sends account/routing ids only; inline credentials are never
-    // accepted on this event.
-    if (!socket.data.billingUserId) {
-      socket.emit('private:error', { error: 'SSO authentication required for private streams', fatal: true });
+    // Keys are resolved here for the owner of the account. The browser sends
+    // account/routing ids only; inline credentials are never accepted on this event.
+    const keyOwner = socket.data.keyOwner as KeyOwner | null | undefined;
+    if (!keyOwner) {
+      socket.emit('private:error', { error: 'Private streams need your own sign-in: an access token uses no exchange accounts', fatal: true });
       return;
     }
 
@@ -595,7 +610,7 @@ io.on('connection', (socket) => {
     }
 
     const privateKey = createHash('sha256')
-      .update(`${socket.data.billingUserId}:${accountId}:${exchangeId}:${market ?? 'spot'}:${symbol}`)
+      .update(`${ownerKey(keyOwner)}:${accountId}:${exchangeId}:${market ?? 'spot'}:${symbol}`)
       .digest('hex');
     const subscriptionId = `${socket.id}:private:${privateKey}`;
     if (hasPrivateSubscription(subscriptionId) || pendingPrivateSubscriptions.has(subscriptionId)) {
@@ -608,7 +623,7 @@ io.on('connection', (socket) => {
       const subscription = await startPrivateSubscription({
         id: subscriptionId,
         socketId: socket.id,
-        ssoUserId: socket.data.billingUserId,
+        owner: keyOwner,
         accountId,
         exchangeId,
         symbol,

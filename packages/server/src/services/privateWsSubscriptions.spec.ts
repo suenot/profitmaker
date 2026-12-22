@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./authAccounts', () => ({
   fetchCredentials: mocks.fetchCredentials,
   invalidateCredentialCache: mocks.invalidateCredentialCache,
+  proxyMeExchanges: vi.fn(),
+  AuthAccountsError: class AuthAccountsError extends Error {},
 }));
 vi.mock('./ccxtCache', () => ({
   getCCXTInstance: mocks.getCCXTInstance,
@@ -56,7 +58,7 @@ describe('private websocket subscriptions', () => {
     const subscription = await startPrivateSubscription({
       id: 'socket-1:private:account-1',
       socketId: 'socket-1',
-      ssoUserId: 'sso-user-1',
+      owner: { kind: 'sso', ssoUserId: 'sso-user-1' },
       accountId: 'account-1',
       exchangeId: 'binance',
       symbol: 'BTC/USDT:USDT',
@@ -104,7 +106,7 @@ describe('private websocket subscriptions', () => {
     const release = heldSignIns.hold('sso-user-9');
     const start = (id: string) =>
       startPrivateSubscription({
-        id, socketId: 'socket-9', ssoUserId: 'sso-user-9', accountId: 'account-9', exchangeId: 'kraken', symbol: 'BTC/USD', market: 'spot',
+        id, socketId: 'socket-9', owner: { kind: 'sso', ssoUserId: 'sso-user-9' }, accountId: 'account-9', exchangeId: 'kraken', symbol: 'BTC/USD', market: 'spot',
         emitData: vi.fn(), emitError: vi.fn(), emitHeartbeat: vi.fn(),
       });
     heldSignIns.offer('sso-user-9', opened);
@@ -129,7 +131,7 @@ describe('private websocket subscriptions', () => {
     const subscription = await startPrivateSubscription({
       id: 'socket-2:private:account-2',
       socketId: 'socket-2',
-      ssoUserId: 'sso-user-2',
+      owner: { kind: 'sso', ssoUserId: 'sso-user-2' },
       accountId: 'account-2',
       exchangeId: 'kraken',
       symbol: 'BTC/USD',
@@ -155,7 +157,7 @@ describe('private websocket subscriptions', () => {
     const subscription = await startPrivateSubscription({
       id: 'socket-3:private:account-3',
       socketId: 'socket-3',
-      ssoUserId: 'sso-user-3',
+      owner: { kind: 'sso', ssoUserId: 'sso-user-3' },
       accountId: 'account-3',
       exchangeId: 'kraken',
       symbol: 'BTC/USD',
@@ -198,7 +200,7 @@ describe('private websocket subscriptions', () => {
       const subscription = await startPrivateSubscription({
         id: 'socket-4:private:account-4',
         socketId: 'socket-4',
-        ssoUserId: 'sso-user-4',
+        owner: { kind: 'sso', ssoUserId: 'sso-user-4' },
         accountId: 'account-4',
         exchangeId: 'binance',
         symbol: 'BTC/USDT:USDT',
@@ -245,7 +247,7 @@ describe('private websocket subscriptions', () => {
     const subscription = await startPrivateSubscription({
       id: 'socket-5:private:account-5',
       socketId: 'socket-5',
-      ssoUserId: 'sso-user-5',
+      owner: { kind: 'sso', ssoUserId: 'sso-user-5' },
       accountId: 'account-5',
       exchangeId: 'binance',
       symbol: 'BTC/USDT:USDT',

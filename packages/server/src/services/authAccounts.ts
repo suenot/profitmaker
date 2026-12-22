@@ -207,6 +207,18 @@ export async function fetchCredentials(args: {
   }
 }
 
+/**
+ * What the accounts service said, when it may go on to the user: a short
+ * sentence with nothing in it that looks like a key (a long run of key
+ * characters) and none of `never`. '' otherwise.
+ */
+export function safeWords(said: unknown, never: readonly (string | undefined)[] = []): string {
+  if (typeof said !== 'string' || !said.trim() || said.length > 200) return '';
+  if (never.some((s) => s && said.includes(s))) return '';
+  const looksLikeKey = (run: string) => run.length >= 32 || /\d/.test(run);
+  return (said.match(/[A-Za-z0-9+/=_-]{16,}/g) ?? []).some(looksLikeKey) ? '' : said;
+}
+
 const SIGN_IN_AGAIN = 'The accounts service did not accept the sign-in. Sign in again.';
 const MISCONFIGURED = 'central account credentials are misconfigured on this server';
 /** Refusals (403) that are about this server, not about the user's access. */
@@ -250,9 +262,8 @@ async function requestCredentials(
   }
 
   if (!res.ok) {
-    // Its words go on to the user, so not when they repeat what we sent as proof.
-    const words = typeof payload.error === 'string' ? payload.error : '';
-    const said = [service.secret, userToken].some((s) => s && words.includes(s)) ? '' : words;
+    // Its words go on to the user, so not when they repeat what we sent as proof, or hold a key.
+    const said = safeWords(payload.error, [service.secret, userToken]);
     // 401 from the internal endpoint means OUR secret is wrong/missing, 410 that the keys moved
     // to another service — a server misconfiguration, not a client problem, so surface it as 503.
     if (res.status === 401 || res.status === 410 || res.status === 503) {

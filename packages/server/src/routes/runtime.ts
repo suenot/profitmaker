@@ -11,6 +11,7 @@ import { localKeychainStore } from '../keys/registry';
 import { hasPageToken } from '../local';
 import { readAgentHost } from '../services/agentHost';
 import { keysNeedSignIn } from '../services/authAccounts';
+import { registrationOpen } from '../services/registration';
 import { hasNews } from '../services/newsConfig';
 import { hasSignals } from '../services/signalsConfig';
 import { RELEASE_VERSION } from '../version';
@@ -35,7 +36,7 @@ export function readRuntimeMode(env: Env = process.env): RuntimeMode {
  * the keychain (exchange keys in the OS keychain) on a local install whose OS
  * has one, the agent column while the local agent host runs, news when a news
  * warehouse is set, signals when a control panel is set and there is a sign-in
- * to ask it with, and whether orders the server keeps end with the owner's
+ * to ask it with, an email sign-in on an own server, and whether orders the server keeps end with the owner's
  * sign-in. Local files arrive later.
  */
 export function runtimeInfo(env: Env = process.env): RuntimeInfo {
@@ -50,6 +51,8 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
       local_files: false,
       keychain: mode === 'local' && localKeychainStore() !== null && hasPageToken(),
       sso: mode !== 'local',
+      email_sign_in: mode === 'selfhost',
+      email_sign_up: mode === 'selfhost' && registrationOpen(env),
       stream_v2: true,
       news: hasNews(env),
       signals: hasSignals(mode, env),

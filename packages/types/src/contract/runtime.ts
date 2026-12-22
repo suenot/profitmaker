@@ -22,6 +22,8 @@ export const runtimeInfoSchema = z
       local_files: z.boolean(),
       keychain: z.boolean().describe('Exchange keys live in the OS keychain.'),
       sso: z.boolean().describe('Sign-in through auth.marketmaker.cc.'),
+      email_sign_in: z.boolean().optional().describe('Sign-in with an email and a password kept by this server: POST /api/auth/login (1.20.0).'),
+      email_sign_up: z.boolean().optional().describe('Anyone may create such an account: POST /api/auth/register (1.20.0).'),
       stream_v2: z.boolean().describe('WebSocket /api/v2/stream is served.'),
       news: z.boolean().optional().describe('Headlines are available: the news.* commands answer.'),
       signals: z.boolean().optional().describe('Trading signals are available to a signed-in user who may see them: signals.list answers.'),

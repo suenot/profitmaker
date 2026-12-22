@@ -9,6 +9,7 @@ import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
 
 vi.mock('../middleware/requireUser', () => ({
   isLocalPageRequest: () => false,
+  getLocalSessionFromRequest: async () => null,
   getUserFromRequest: async (r: Request) => (/^Bearer (token|sso)$/.test(r.headers.get('authorization') ?? '') ? { id: 'u1', email: 'u@x', name: null } : null),
   getSsoContextFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer sso' ? { ssoUserId: 'sso-u1', bearer: 'sso' } : null),
 }));
@@ -38,7 +39,7 @@ const as = (who: 'token' | 'sso') => new Request('http://x/api/v2/commands/x', {
 const order = { account_id: 'paper-1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.01, price: 1000 } as const;
 
 describe('trading commands', () => {
-  it('refuses an API token: only a terminal page signed in through SSO trades', async () => {
+  it("refuses an API token: only a person's own sign-in trades", async () => {
     await expect(runCommand('orders.place', order, as('token'))).rejects.toMatchObject({ body: { code: 'FORBIDDEN', message: 'orders.place needs trade access' } });
     expect(wants).toEqual([]);
   });

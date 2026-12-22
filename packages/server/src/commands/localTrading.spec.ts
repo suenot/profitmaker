@@ -8,6 +8,7 @@ import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
  */
 
 vi.mock('../services/bootstrapUser', () => ({ getBootstrapUser: async () => ({ id: 'owner-1', email: 'owner@local', name: null }) }));
+vi.mock('../services/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/auth')>()), validateSession: async () => null }));
 vi.mock('../services/apiToken', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/apiToken')>()),
   matchesApiToken: (t: string) => t === 'api-token',

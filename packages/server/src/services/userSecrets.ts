@@ -1,9 +1,9 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { AssetFeedKey } from '@profitmaker/types/contract';
 import { repos } from '../db';
 import { localKeychainStore } from '../keys/registry';
 import { ContractError } from '../market/errors';
 import { isDemoMode } from '../providers/demoMode';
+import { open, seal } from './sealed';
 import { userSecretsKey } from './userSecretsConfig';
 
 /**
@@ -25,37 +25,6 @@ interface Shelf {
   get(userId: string, name: string): Promise<string | null>;
   set(userId: string, name: string, value: string): Promise<void>;
   delete(userId: string, name: string): Promise<void>;
-}
-
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
-const VERSION = 'v1';
-
-/** The row a value belongs to is sealed in with it, so it cannot be opened as another user's. */
-const boundTo = (userId: string, name: string) => Buffer.from(`${userId}:${name}`, 'utf8');
-
-export function seal(key: Buffer, userId: string, name: string, value: string): string {
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(boundTo(userId, name));
-  const body = Buffer.concat([cipher.update(value, 'utf8'), cipher.final(), cipher.getAuthTag()]);
-  return `${VERSION}.${iv.toString('base64url')}.${body.toString('base64url')}`;
-}
-
-/** The value, or null when this key does not open it. */
-export function open(key: Buffer, userId: string, name: string, sealed: string): string | null {
-  const [version, iv, body, rest] = sealed.split('.');
-  if (version !== VERSION || !iv || !body || rest !== undefined) return null;
-  const bytes = Buffer.from(body, 'base64url');
-  if (bytes.length <= TAG_BYTES) return null;
-  try {
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'), { authTagLength: TAG_BYTES });
-    decipher.setAAD(boundTo(userId, name));
-    decipher.setAuthTag(bytes.subarray(-TAG_BYTES));
-    return Buffer.concat([decipher.update(bytes.subarray(0, -TAG_BYTES)), decipher.final()]).toString('utf8');
-  } catch {
-    return null;
-  }
 }
 
 const kept = new Map<string, string>();

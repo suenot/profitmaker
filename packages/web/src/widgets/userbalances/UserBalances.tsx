@@ -76,7 +76,7 @@ export default function UserBalancesBody(props: WidgetEnv) {
     setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== 'currency' && key !== 'account' && key !== 'wallet' }));
 
   return (
-    <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in with your MarketMaker account to view balances" />}>
+    <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in to view balances" />}>
       <Show
         when={p.accounts().length > 0}
         fallback={<NoAccounts system={props.system} text="Add an exchange account to view balances" />}

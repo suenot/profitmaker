@@ -118,6 +118,8 @@ export interface AccountKey {
 export const TRADING_POLL_MS = 2000;
 /** Own fills change less often and cost an exchange more to read: they are polled this often, and read at once after an own order. */
 export const MY_TRADES_POLL_MS = 10_000;
+/** The pause before history that failed for a passing reason is asked for again. */
+export const HISTORY_RETRY_MS = 5000;
 /** Most fills read at once (the server's limit). */
 export const MY_TRADES_LIMIT = 1000;
 
@@ -343,6 +345,7 @@ export function createDataClient(opts: DataClientOptions) {
         e.set.status('live');
         e.set.error(null);
         stopPoll(e);
+        loadHistory(e); // where it failed before: the page was not signed in, or the server was away
         return;
       }
       case 'book_snapshot': {
@@ -538,13 +541,23 @@ export function createDataClient(opts: DataClientOptions) {
     return p;
   }
 
-  /** History the stream does not send: recent trades and candles, once per entry. */
+  /**
+   * History the stream does not send: recent trades and candles, once per
+   * entry. A read that failed is made again when the entry is subscribed the
+   * next time (after a sign-in, a reconnect), and soon after a passing failure.
+   */
   function loadHistory(e: MarketEntry) {
     if (e.historyLoaded || (e.channel.type !== 'candles' && e.channel.type !== 'trades')) return;
     e.historyLoaded = true;
     fetchOnce(e, true).catch((err: unknown) => {
       e.historyLoaded = false;
       console.warn(`[data] history of ${e.key} failed`, err);
+      if (err instanceof ApiError && err.retryable) {
+        setTimeout(() => {
+          // While the entry is polled, the poll reads what is missing.
+          if (entries.get(e.key) === e && e.get.status() !== 'polling') loadHistory(e);
+        }, HISTORY_RETRY_MS);
+      }
     });
   }
 

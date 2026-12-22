@@ -628,7 +628,7 @@ export const COMMANDS = {
   'accounts.list': spec({
     name: 'accounts.list',
     title: 'Exchange accounts',
-    description: "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
+    description: "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install, and those the server keeps for the caller): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
     input: empty,
     output: exchangeAccountsSchema,
     access: 'read',
@@ -637,7 +637,7 @@ export const COMMANDS = {
   'accounts.sources': spec({
     name: 'accounts.sources',
     title: 'Where exchange keys can live',
-    description: 'The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.',
+    description: 'The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install; env: accounts the operator set on the server, read only; db: the database of the server), whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.',
     input: empty,
     output: z.object({ sources: z.array(z.object({ id: z.string(), label: z.string(), writable: z.boolean(), shareable: z.boolean().optional().describe('Its accounts can be shared with other users (1.12.0).') })) }).meta({ id: 'KeySources' }),
     access: 'read',
@@ -646,7 +646,7 @@ export const COMMANDS = {
   'accounts.create': spec({
     name: 'accounts.create',
     title: 'Add an exchange account',
-    description: 'Keep the API keys of an exchange account in a writable key source (auth: the MarketMaker account of an SSO sign-in; keychain: a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.',
+    description: 'Keep the API keys of an exchange account in a writable key source (auth: the MarketMaker account of an SSO sign-in; keychain: a local install; db: the database of the server, encrypted). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.',
     input: z.object({
       source: z.string().min(1).describe('A writable source from accounts.sources.'),
       exchange: exchangeIdSchema,
@@ -725,7 +725,7 @@ export const COMMANDS = {
   'account.balances': spec({
     name: 'account.balances',
     title: 'Balances',
-    description: 'Get the balances of a central exchange account. Needs an SSO sign-in.',
+    description: 'Get the balances of an exchange account. Needs your own sign-in, not an access token.',
     input: account.extend({
       wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future, swap...); by default the wallet of the market.'),
     }),
@@ -736,7 +736,7 @@ export const COMMANDS = {
   'account.orders': spec({
     name: 'account.orders',
     title: 'Orders',
-    description: 'Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in.',
+    description: 'Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token.',
     input: account.extend({ symbol: symbolSchema.optional(), status: z.enum(['open', 'all']).default('open'), since_us: sinceUs, limit }),
     output: ordersSchema,
     access: 'read',
@@ -745,7 +745,7 @@ export const COMMANDS = {
   'account.positions': spec({
     name: 'account.positions',
     title: 'Positions',
-    description: 'Get the open derivatives positions of a central exchange account. Needs an SSO sign-in.',
+    description: 'Get the open derivatives positions of an exchange account. Needs your own sign-in, not an access token.',
     input: account.extend({ symbols: z.array(symbolSchema).optional() }),
     output: positionsSchema,
     access: 'read',
@@ -754,7 +754,7 @@ export const COMMANDS = {
   'account.myTrades': spec({
     name: 'account.myTrades',
     title: 'Own trades',
-    description: 'Get the fills of a central exchange account, oldest first. Needs an SSO sign-in.',
+    description: 'Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token.',
     input: account.extend({ symbol: symbolSchema.optional(), since_us: sinceUs, limit }),
     output: myTradesSchema,
     access: 'read',
@@ -765,7 +765,7 @@ export const COMMANDS = {
     name: 'account.ledger',
     title: 'Ledger',
     description:
-      'Get the balance movements of a central exchange account (deposits, withdrawals, transfers, trades, fees), oldest first. Needs an SSO sign-in.',
+      'Get the balance movements of an exchange account (deposits, withdrawals, transfers, trades, fees), oldest first. Needs your own sign-in, not an access token.',
     input: account.extend({
       wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future...); by default the wallet of the market.'),
       currency: z.string().min(1).max(32).optional().describe('One currency only.'),
@@ -780,7 +780,7 @@ export const COMMANDS = {
   'account.leverageMarkets': spec({
     name: 'account.leverageMarkets',
     title: 'Leverage limits',
-    description: 'Get the leverage bounds the exchange publishes for every derivatives pair of a central exchange account. Needs an SSO sign-in.',
+    description: 'Get the leverage bounds the exchange publishes for every derivatives pair of an exchange account. Needs your own sign-in, not an access token.',
     input: account.extend({
       market: marketSchema.default('futures'),
       market_type: z.enum(['swap', 'future']).optional().describe('swap: perpetuals; future: dated futures; both by default.'),
@@ -794,7 +794,7 @@ export const COMMANDS = {
     name: 'account.leverages',
     title: 'Leverage settings',
     description:
-      'Get the leverage a central exchange account has set for some pairs. With no pairs named, what the provider reports for the account: the settings a batch call returns (every listed contract on the demo account), else those of the open positions. Needs an SSO sign-in.',
+      'Get the leverage an exchange account has set for some pairs. With no pairs named, what the provider reports for the account: the settings a batch call returns (every listed contract on the demo account), else those of the open positions. Needs your own sign-in, not an access token.',
     input: account.extend({
       market: marketSchema.default('futures'),
       symbols: z.array(symbolSchema).max(50).optional().describe('Up to 50 pairs.'),
@@ -808,7 +808,7 @@ export const COMMANDS = {
   'account.transferWallets': spec({
     name: 'account.transferWallets',
     title: 'Transfer wallets',
-    description: 'List the wallets of a central exchange account that funds can move between (spot, funding, futures...). Needs an SSO sign-in.',
+    description: 'List the wallets of an exchange account that funds can move between (spot, funding, futures...). Needs your own sign-in, not an access token.',
     input: account,
     output: transferWalletsSchema,
     access: 'read',
@@ -818,7 +818,7 @@ export const COMMANDS = {
   'account.transferBalances': spec({
     name: 'account.transferBalances',
     title: 'Transfer balances',
-    description: 'Get the free amounts of one wallet of a central exchange account, by the wallet id of account.transferWallets. Needs an SSO sign-in.',
+    description: 'Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. Needs your own sign-in, not an access token.',
     input: account.extend({ wallet: z.string().min(1).max(32) }),
     output: transferBalancesSchema,
     access: 'read',
@@ -826,14 +826,14 @@ export const COMMANDS = {
   }),
 
   // --- trading ----------------------------------------------------------------
-  // Trade access belongs to a signed-in terminal page (an SSO session): API
+  // Trade access belongs to a person's own sign-in in a terminal page: API
   // tokens (CLI, MCP, an agent) cannot trade. The server never retries an
   // order on another provider, so an order goes out at most once.
   'orders.place': spec({
     name: 'orders.place',
     title: 'Place an order',
     description:
-      'Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.',
+      'Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.',
     input: orderInput,
     output: orderSchema,
     access: 'trade',
@@ -843,7 +843,7 @@ export const COMMANDS = {
   'orders.cancel': spec({
     name: 'orders.cancel',
     title: 'Cancel an order',
-    description: 'Cancel one open order of a central exchange account. Needs an SSO sign-in in the terminal and trade access.',
+    description: 'Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access.',
     input: account.extend({ symbol: symbolSchema, order_id: id('Order') }),
     output: z
       .object({
@@ -858,7 +858,7 @@ export const COMMANDS = {
   'orders.cancelAll': spec({
     name: 'orders.cancelAll',
     title: 'Cancel all orders of a symbol',
-    description: 'Cancel every open order of one symbol on a central exchange account. Needs an SSO sign-in in the terminal and trade access.',
+    description: 'Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access.',
     input: account.extend({ symbol: symbolSchema }),
     output: z
       .object({
@@ -962,7 +962,7 @@ export const COMMANDS = {
     name: 'account.setLeverage',
     title: 'Set leverage',
     description:
-      'Set the leverage of up to 20 pairs of a central exchange account that has trade access, one after another; "max" takes each pair\'s published cap. Needs an SSO sign-in in the terminal.',
+      'Set the leverage of up to 20 pairs of an exchange account that has trade access, one after another; "max" takes each pair\'s published cap. Needs your own sign-in in the terminal.',
     input: account.extend({
       market: marketSchema.default('futures'),
       symbols: z.array(symbolSchema).min(1).max(20),
@@ -977,7 +977,7 @@ export const COMMANDS = {
     name: 'account.transfer',
     title: 'Transfer',
     description:
-      'Move funds between two wallets of a central exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs an SSO sign-in in the terminal.',
+      'Move funds between two wallets of an exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs your own sign-in in the terminal.',
     input: account.extend({
       currency: z.string().min(1).max(32),
       amount: z.number().positive(),

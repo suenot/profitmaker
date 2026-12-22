@@ -25,6 +25,13 @@ describe('GET /api/runtime', () => {
     expect(runtimeInfo({ PROFITMAKER_MODE: 'local', PROFITMAKER_DEMO: '1' }).features.signals).toBe(true);
   });
 
+  it('offers a sign-in with email on an own server only, and sign-up where it is allowed', () => {
+    const open = { ALLOW_REGISTRATION: 'true' };
+    expect(runtimeInfo({}).features).toMatchObject({ email_sign_in: true, email_sign_up: false });
+    expect(runtimeInfo(open).features).toMatchObject({ email_sign_in: true, email_sign_up: true });
+    for (const mode of ['cloud', 'local']) expect(runtimeInfo({ PROFITMAKER_MODE: mode, ...open }).features).toMatchObject({ email_sign_in: false, email_sign_up: false });
+  });
+
   it('says when orders the server keeps end with the sign-in: keys on a sign-in only, and not on the own machine', () => {
     const keys = { EXCHANGE_KEYS_URL: 'https://keys.test' };
     expect(runtimeInfo({ PROFITMAKER_MODE: 'cloud' }).features.conditional_needs_sign_in).toBe(false);

@@ -4,12 +4,12 @@
 
 Profitmaker is backend-required: all trading and private data go through the
 **terminal server**, which talks to exchanges via CCXT. There are two ways to
-authenticate and two places exchange API keys can live, depending on how you run
-the terminal:
+authenticate, and exchange API keys live in a key source of the server
+([key-sources.md](key-sources.md)), never in the browser:
 
-- **Self-host** — register/login locally (bcrypt, 30-day sessions in
-  PostgreSQL). You supply exchange credentials per request; the server forwards
-  them to the exchange and never persists them.
+- **Self-host** — sign in with an email and a password that exist only on your
+  server (bcrypt, 30-day sessions). Exchange keys are kept in its database,
+  encrypted, or in its settings.
 - **Ecosystem SSO** — single sign-on via `auth.marketmaker.cc`. Exchange API
   keys are stored **server-side** in the auth vault; the browser never holds
   secrets. This is how the hosted terminal at `terminal.marketmaker.cc` runs.
@@ -21,7 +21,7 @@ itself.
 ## Authentication
 
 The server accepts three kinds of bearer token (a local install adds the page
-token and agent tokens, see [Key Sources and Local Mode](#key-sources-and-local-mode-3580)), checked in order on every
+token and agent tokens, see [Local Mode](#local-mode-3580)), checked in order on every
 `/api/*` and `/ws` request (`packages/server/src/index.ts` `onBeforeHandle`):
 
 1. **`API_TOKEN`** — a server-to-server secret (env `API_TOKEN`). Maps to the
@@ -46,9 +46,16 @@ one). The Socket.IO handshake (`authenticate`) uses the same resolution order.
   lock does not reveal whether an account exists. Behind a private-network proxy
   (Traefik) the client IP comes from `X-Real-IP`; a public peer address is used
   as is.
-- Sessions are random UUID tokens stored in PostgreSQL with a **30-day**
+- Sessions are random UUID tokens, stored as SHA-256 hashes, with a **30-day**
   expiry; expired sessions are swept hourly.
 - `POST /api/auth/register | login | logout`, `GET /api/auth/me`.
+- Sign-up is closed unless `ALLOW_REGISTRATION` is set. An account made here has
+  full access to the server's API, and trades with the exchange accounts it owns.
+- The SolidJS client has a form for this sign-in on a self-hosted server (3.71.0).
+  It keeps the session token in `localStorage` together with the address of the
+  server that gave it, and sends it to no other. A script that runs on the page
+  could read the token and act as the user until it ends or the user signs out;
+  it could not read exchange keys.
 
 ### Ecosystem SSO
 
@@ -182,23 +189,63 @@ migration source: `migrateLegacyLocalAccounts()` reads any old `user-store`
 localStorage accounts that still carry plaintext keys, pushes them up to the
 auth vault, then `purgeLegacyLocalAccounts()` deletes the local copy.
 
-## Self-Host Key Handling
+## Key Sources
 
-Without SSO, there is no central vault. The terminal sends exchange credentials
-to the server **inline per request**, inside the `config` object of an
-`/api/exchange/*` call (`apiKey`, `secret`, `password`). The server:
+API v2 takes exchange keys from a key source
+([what each one is and how to set it up](key-sources.md); code in
+`packages/server/src/keys`, #190). An account id names its source, as in
+`db:<id>`; a bare id is a central account (`auth`).
+
+**What holds for all of them.** Everything that needs keys goes through one
+function, `resolveKeys`. It checks that the caller has this source, asks the source
+for `read` or `trade`, and writes the audit line. A source refuses `trade` on a
+read-only account. Keys are cached in memory for at most 60 s. No command, error,
+log line or metric carries them: a test makes every source fail with keys in the
+failure and looks for them in all that comes out (`keys/registry.spec.ts`). Modules
+and agent sessions get results, never keys. The API token has no exchange accounts
+and does not trade.
+
+**Threat model by source.**
+
+| Source | At rest | Who can read the keys | What it does not protect from |
+|---|---|---|---|
+| `auth` | Encrypted in the vault of the auth service or the key service | The service, and this server for the time of a use, on the user's own sign-in | A stolen sign-in: it trades through the server until it ends, though it reads no keys |
+| `db` | AES-256-GCM in the server's database, under `KEYS_MASTER_KEY` | Whoever has both the database and the server's environment | An operator of the server, or someone who takes over its process |
+| `env` | Plain text in the environment or in a file with mode 600 | The user the server runs as, root, and whoever can see the container's settings | Any copy of that file or of the settings, backups included |
+| `keychain` | The OS keychain | Programs of the owner of the computer, as the keychain allows | A program that runs as the owner, see [Local Mode](#local-mode-3580) |
+
+- **`db`.** Each write has a random nonce. The user, the account id, the exchange
+  and the read-only flag are bound to the encrypted text, so someone who can write to
+  the database but lacks the master key cannot move an account to another user or
+  turn a read-only one into a trading one. They can delete accounts or put back an
+  older copy of a row. A row names the master key it was encrypted with by a short
+  hash, which is how [rotation](key-sources.md#db) finds the ones to move. After a leak
+  of the master key, change it **and** the API keys at the exchanges: old backups
+  still open with the old one.
+- **`env`.** Accounts are read once at the start and stay in the memory of the
+  server while it runs. A file that others can read stops the start. An account reads
+  only until its settings say `read_only: false`. Its owner is looked up by email
+  once, at the start, and must exist by then: otherwise whoever registered that email
+  first would get the account.
+- **On the way.** The page sends keys only over https, to a loopback server or to its
+  own origin.
+
+Whatever the source, the server has the plain keys in memory while it signs
+requests. Give it keys without withdrawal rights, bound to its IP address.
+
+## Keys Sent with a Request
+
+The v1 routes (`/api/exchange/*`), used by the React client and by scripts, also take
+keys inline, in the `config` object of a call (`apiKey`, `secret`, `password`). The
+server:
 
 - Holds keys in memory only for the lifetime of the cached CCXT instance.
 - Does **not** persist them to disk.
 - Requires inline `apiKey` + `secret` for any private operation when no
   `accountId` is present (`requireCreds`).
 
-> **Note on at-rest storage.** A self-host server (not local mode) has no
-> at-rest key store of its own: credentials are supplied inline at call time and
-> held only in memory. The unused `exchange_accounts` table was dropped in #112.
-> Keys of data services are another matter: see [User Secrets](#user-secrets-3670).
-> More key sources (encrypted instance DB, env/file, Cloudflare, KeyBook,
-> custom) are planned in #190.
+The SolidJS client never sends keys this way. The v1 routes go away with the React
+client (#311).
 
 ## User Secrets (3.67.0)
 
@@ -225,25 +272,16 @@ in `localStorage`, where any script on the page could read it.
 The React client still keeps the AssetFeed key in `localStorage`. It is removed with
 the client (#311).
 
-## Key Sources and Local Mode (3.58.0)
+## Local Mode (3.58.0)
 
-The API v2 paths resolve keys through a key-source registry
-(`packages/server/src/keys`, phase 1 of #190). An account id names its source:
-`keychain:<id>`, or a bare id for `auth` (central accounts, unchanged).
-
-- **auth:** central accounts of an SSO identity, as described above.
-- **keychain (local mode):** the OS keychain of the owner's machine (macOS
-  Keychain, libsecret, Windows Credential Manager) through `Bun.secrets`,
-  service `cc.marketmaker.profitmaker`. Each account's keys are one item
-  (`account:<id>`); the list of accounts, metadata only, is another
-  (`accounts:<userId>`). Keys are added and replaced from the terminal page
-  (`accounts.create`, `accounts.update`), read from the inputs once and never
-  sent back. The
-  server keeps resolved keys in memory for 60 s and writes one audit line per
-  keychain read (`keys.resolve`: account id, source, access, no key material).
-  Read-only accounts never trade. With `PROFITMAKER_DEMO` on, a local server
-  keeps the keys you enter in its own memory instead and never opens the
-  keychain.
+**Where the keys are.** In the OS keychain of the owner's machine (macOS
+Keychain, libsecret, Windows Credential Manager) through `Bun.secrets`,
+service `cc.marketmaker.profitmaker`. Each account's keys are one item
+(`account:<id>`); the list of accounts, metadata only, is another
+(`accounts:<userId>`). Keys are added and replaced from the terminal page
+(`accounts.create`, `accounts.update`), read from the inputs once and never
+sent back. With `PROFITMAKER_DEMO` on, a local server keeps the keys you enter in
+its own memory instead and never opens the keychain.
 
 **Who trades in local mode.** Only the page token
 (`PROFITMAKER_PAGE_TOKEN` in `state/env`, mode 600, written by
@@ -336,7 +374,7 @@ keys with the minimum permissions for each use:
 | **Trading** | place / cancel orders | Order management |
 | **Withdrawals** | withdrawals | Reserved — not used by the terminal |
 
-In SSO mode, a read-only account (or a read-only **grant**) is enforced
+A read-only account (or a read-only **grant**) is enforced
 server-side: trade operations are rejected with 403, so a read-only key can't be
 misused.
 
@@ -350,8 +388,8 @@ misused.
 
 ### Mitigations
 
-- **No secrets in the browser (SSO mode)** — keys live in the auth vault and are
-  fetched server-to-server; the browser only ever sends `{ accountId, want }`.
+- **No exchange keys in the browser** — they live in a key source of the server;
+  the page only names the account.
 - **Every endpoint authenticated** — `/api/*` and `/ws` require a bearer token
   (API_TOKEN, local session, or SSO JWT via public JWKS).
 - **RS256 + JWKS** — SSO tokens are verified with the auth service's public key;
@@ -359,7 +397,9 @@ misused.
 - **Server-side access enforcement** — read-only grants can't trade (403),
   enforced by both auth and the terminal server.
 - **Short credential cache** — fetched keys live in server memory for ≤60s and
-  are never logged or persisted.
+  are never logged.
+- **A trail of key use** — every trade and, at most once a minute, every reader of an
+  account is in the server's log ([audit](key-sources.md#audit)).
 
 ### Remaining risks
 
@@ -372,13 +412,15 @@ misused.
   these are server-to-server secrets; keep them out of the browser, logs, and the
   repo. `EXCHANGE_KEYS_SECRET` alone gives no keys: the key service also asks for
   the user's session token.
-- **XSS / malicious browser extensions** — could read the SSO JWT from
-  localStorage and act as the user (but cannot read exchange secrets, which are
-  never in the browser in SSO mode).
+- **`KEYS_MASTER_KEY` leakage** — with a copy of the database it opens every
+  exchange account kept there. Store the two apart.
+- **XSS / malicious browser extensions** — could read the sign-in (SSO JWT or
+  session token) from localStorage and act as the user, but not read exchange keys
+  that are already saved.
 
 ### Recommendations
 
 1. Bind API keys to your IP on the exchange and prefer read-only where possible.
 2. Run the server behind TLS; set a strong `API_TOKEN`.
-3. Keep `AUTH_INTERNAL_SECRET`, `EXCHANGE_KEYS_SECRET` and `API_TOKEN` server-side only — never `VITE_`.
+3. Keep `KEYS_MASTER_KEY`, `AUTH_INTERNAL_SECRET`, `EXCHANGE_KEYS_SECRET` and `API_TOKEN` server-side only — never `VITE_`.
 4. Rotate exchange API keys regularly.

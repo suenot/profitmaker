@@ -152,3 +152,19 @@ export const userSecrets = sqliteTable(
   },
   (table) => [unique('user_secrets_user_id_name_unique').on(table.userId, table.name)],
 );
+
+export const exchangeCredentials = sqliteTable(
+  'exchange_credentials',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    exchange: text('exchange').notNull(),
+    label: text('label'),
+    readOnly: integer('read_only', { mode: 'boolean' }).notNull(),
+    sealed: text('sealed').notNull(),
+    keyId: text('key_id').notNull(),
+    createdAtUs: integer('created_at_us', { mode: 'number' }).notNull(),
+    updatedAtUs: integer('updated_at_us', { mode: 'number' }).notNull(),
+  },
+  (t) => [index('exchange_credentials_user_id_idx').on(t.userId)],
+);

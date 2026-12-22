@@ -10,7 +10,7 @@ import { listSignals } from '../services/signals';
 import { assetFeedKey, assetFeedMentions, removeAssetFeedKey, setAssetFeedKey } from '../services/assetfeed';
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
 import { repos } from '../db';
-import { accountRequestForOwner, ownerOf } from '../market/queries';
+import { accountRequestForOwner, NEEDS_OWN_SIGN_IN, ownerOf } from '../market/queries';
 import { accountGrants, createAccount, keySourcesFor, removeAccount, revokeAccount, shareAccount, updateAccount } from '../keys/registry';
 import { KeyError, ownerKey, type KeyOwner } from '../keys/types';
 import { emitStateChanged } from '../services/stateEvents';
@@ -311,7 +311,7 @@ export const handlers: CommandHandlers = {
   'orders.place': (ctx, i) => tradeQueries.place(ctx.request, i),
   'conditional.create': async (ctx, i) => {
     const owner = await ownerOf(ctx.request);
-    if (!owner) throw ContractError.of('UNAUTHORIZED', 'conditional orders need an SSO sign-in, or the page of a local install');
+    if (!owner) throw ContractError.of('UNAUTHORIZED', NEEDS_OWN_SIGN_IN);
     if ((await repos.conditional.countActive(ctx.userId)) >= MAX_ACTIVE_CONDITIONAL) {
       throw ContractError.of('CONFLICT', `at most ${MAX_ACTIVE_CONDITIONAL} active conditional orders; cancel some first`);
     }

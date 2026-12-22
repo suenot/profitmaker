@@ -77,6 +77,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Appearance menu and settings panel | `appearance.test.ts`, browser smoke | Solid (3.23.0) |
 | Sign-in chip: identities, switch, add login, log out | `sessions.test.ts`, `userChip.test.tsx` | Solid (3.23.0) |
 | Sign-in renewed while the page is open, "Sign in again" when it is over (new, not in the React client) | `renew.test.ts`, `signInNotice.test.ts` | Solid (3.68.0) |
+| Sign-in with an email and a password on a self-hosted server (new, not in the React client) | `email.test.ts`, `userChip.test.tsx` | Solid (3.71.0) |
 | Server gate: connecting screen, connection form, backend-down and token banners | browser smoke | Solid (3.23.0) |
 | "Manage accounts" (exchange accounts drawer) and the balance footer | the balance footer: `shell/BalanceFooter.tsx` on the app's portfolio, its own snapshot history (fix 68), next to the version label; accounts: `shell/ExchangeAccounts.tsx` behind the key button in the header (add, edit, replace keys, read-only keys, share, remove), `exchangeAccounts.test.tsx` | Changed (3.37.0) for the footer (E2E region `balance-footer`); Changed (3.61.0) for the accounts: a panel of its own instead of a part of the user drawer, reached from the account widgets too |
 | Widget frames with window controls | E2E `default`, `drag-snap`, `resize`, `collapse`, `rename`, `context-menu` on the SolidJS client | Solid (3.25.0) |

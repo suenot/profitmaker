@@ -110,7 +110,7 @@ describe('order proposals', () => {
     await Promise.resolve();
     await Promise.resolve();
     flush();
-    expect(document.body.textContent).toContain('This page cannot trade: placing an order needs a MarketMaker sign-in in the terminal.');
+    expect(document.body.textContent).toContain('This page cannot trade: placing an order needs a sign-in in the terminal.');
     expect(list()).toHaveLength(1);
   });
 

@@ -8,8 +8,12 @@ import type { AccountGrant, ExchangeAccount } from '@profitmaker/types/contract'
 
 export type KeyAccess = 'read' | 'trade';
 
-/** Whose accounts: an SSO identity (cloud), with the token of the sign-in when there is one, or the owner of a local install (the local page). */
-export type KeyOwner = { kind: 'sso'; ssoUserId: string; bearer?: string } | { kind: 'local'; userId: string };
+/**
+ * Whose accounts: an SSO identity, with the token of the sign-in when there is
+ * one, or a user of this server: the owner of a local install (its page, or
+ * its agent session) or whoever signed in with email and password here.
+ */
+export type KeyOwner = { kind: 'sso'; ssoUserId: string; bearer?: string } | { kind: 'local'; userId: string; agent?: true };
 
 export interface ExchangeKeys {
   apiKey: string;
@@ -51,6 +55,8 @@ export interface KeySource {
   create?(owner: KeyOwner, input: NewKeyAccount): Promise<ExchangeAccount>;
   update?(owner: KeyOwner, localId: string, edit: KeyAccountEdit): Promise<ExchangeAccount>;
   remove?(owner: KeyOwner, localId: string): Promise<void>;
+  /** Drop what it keeps in memory of this account, so that the next request reads its keys again. */
+  forget?(localId: string): void;
   /** Sharing with other users, where the source has other users. */
   sharing?: {
     grants(owner: KeyOwner, localId: string): Promise<AccountGrant[]>;
@@ -72,6 +78,6 @@ export class KeyError extends Error {
   }
 }
 
-/** How an owner is kept in a stored row (conditional orders): the SSO id as is, a local owner as `local:<userId>`. */
+/** How an owner is kept in a stored row (conditional orders): the SSO id as is, a user of this server as `local:<userId>`. */
 export const ownerKey = (o: KeyOwner): string => (o.kind === 'sso' ? o.ssoUserId : `local:${o.userId}`);
 export const ownerFromKey = (key: string): KeyOwner => (key.startsWith('local:') ? { kind: 'local', userId: key.slice(6) } : { kind: 'sso', ssoUserId: key });

@@ -11,6 +11,8 @@ const tick = async () => {
   flush();
 };
 const KEYCHAIN = { id: 'keychain', label: 'This computer', writable: true };
+const DB = { id: 'db', label: "This server's database", writable: true };
+const ENV = { id: 'env', label: "This server's settings", writable: false };
 const HOSTED = { id: 'auth', label: 'MarketMaker account', writable: true, shareable: true };
 
 const cloud = (over: Partial<ExchangeAccount> = {}): ExchangeAccount => ({
@@ -30,6 +32,8 @@ interface Options {
   accounts?: ExchangeAccount[];
   sources?: unknown[];
   session?: AccountSession['state'];
+  /** Signed in with an email on this server. */
+  here?: boolean;
   identity?: string | null;
   owner?: string | null;
   grants?: AccountGrant[];
@@ -41,7 +45,7 @@ function setup(o: Options = {}) {
   const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>(o.accounts ?? []);
   const [identity, setIdentity] = createSignal<string | null>(o.identity === undefined ? 'page' : o.identity);
   const [owner, setOwner] = createSignal<string | null>(o.owner === undefined ? identity() : o.owner);
-  const [session, setSession] = createSignal<AccountSession | undefined>(o.session && { state: o.session, signIn: vi.fn() });
+  const [session, setSession] = createSignal<AccountSession | undefined>(o.session && { state: o.session, here: o.here === true, signIn: vi.fn() });
   const [open, setOpen] = createSignal(true);
   const answers: NonNullable<Options['answers']> = {
     'accounts.sources': () => ({ sources: o.sources ?? [KEYCHAIN] }),
@@ -107,6 +111,60 @@ function later<T>() {
   const promise = new Promise<T>((r) => (give = r));
   return { promise, give };
 }
+
+describe('Exchange accounts of a self-hosted server', () => {
+  it('asks where to keep the keys only when there is a choice', async () => {
+    const { sent } = setup({ session: 'in', identity: 'sso:1', sources: [HOSTED, DB, ENV] });
+    await tick();
+    const places = [...document.querySelectorAll<HTMLInputElement>('[data-pm-account-place] input')];
+    expect(places.map((p) => [p.value, p.checked])).toEqual([['auth', true], ['db', false]]);
+    press(places[1]!);
+    input('API key').value = 'k-1';
+    input('Secret').value = 's-1';
+    await submit('[data-pm-add-account]');
+    expect(sent()[0]).toMatchObject(['accounts.create', { source: 'db', api_key: 'k-1' }]);
+    cleanup();
+
+    const only = setup({ session: 'in', here: true, identity: 'email:u1', sources: [DB] });
+    await tick();
+    expect(document.querySelector('[data-pm-account-place]')).toBeNull();
+    input('API key').value = 'k-2';
+    input('Secret').value = 's-2';
+    await submit('[data-pm-add-account]');
+    expect(only.sent()[0]).toMatchObject(['accounts.create', { source: 'db' }]);
+  });
+
+  it('says where the keys of each account are', async () => {
+    const accounts = [cloud({ id: 'a' }), cloud({ id: 'db:1', source: 'db' }), cloud({ id: 'env:x', source: 'env', read_only: true })];
+    setup({ session: 'in', identity: 'sso:1', sources: [HOSTED, DB, ENV], accounts });
+    await tick();
+    expect(row('a')!.textContent).toContain('MarketMaker account');
+    expect(row('db:1')!.textContent).toContain('server database');
+    expect(row('env:x')!.textContent).toContain('server settings');
+    // What the settings hold is changed there, not here.
+    expect(row('db:1')!.querySelectorAll('button').length).toBeGreaterThan(0);
+    expect(row('env:x')!.querySelectorAll('button')).toHaveLength(0);
+    cleanup();
+
+    setup({ session: 'in', identity: 'sso:1', sources: [HOSTED], accounts: [cloud({ id: 'a' })] });
+    await tick();
+    expect(row('a')!.textContent).not.toContain('MarketMaker account');
+  });
+
+  it('shows how to add an account in the settings where that is the only place', async () => {
+    setup({ session: 'in', here: true, identity: 'email:u1', sources: [ENV] });
+    await tick();
+    expect(document.querySelector('[data-pm-add-account]')).toBeNull();
+    expect(screen.queryByText(/has no place to keep exchange keys/)).toBeNull();
+    expect(document.querySelector('[data-pm-accounts-from-settings] a')!.getAttribute('href')).toContain('docs/key-sources.md');
+  });
+
+  it('asks for the sign-in of this server, not a MarketMaker one', async () => {
+    setup({ session: 'out', here: true, identity: null, sources: [] });
+    await tick();
+    expect(screen.getByText('Sign in to see your exchange accounts and add new ones.')).toBeTruthy();
+  });
+});
 
 describe('Exchange accounts of a local install', () => {
   it('saves keys to the keychain from the inputs and clears them', async () => {

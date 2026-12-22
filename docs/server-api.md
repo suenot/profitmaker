@@ -58,7 +58,7 @@ none → `401` (missing) or `403` (present but invalid).
 1. **Session token** (for users) -- obtained via `/api/auth/login` or `/api/auth/register`
 2. **API token** (for server-to-server) -- set via `API_TOKEN` env var
 3. **SSO JWT** (ecosystem users) -- see [Ecosystem SSO](#ecosystem-sso-authmarketmakercc) below
-4. **Page and agent tokens** (local install only) -- see [security.md](security.md#key-sources-and-local-mode-3580)
+4. **Page and agent tokens** (local install only) -- see [security.md](security.md#local-mode-3580)
 
 ```bash
 # Register a new user (creates default dashboard with 6 widgets)

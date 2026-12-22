@@ -1,6 +1,6 @@
 import { For, Show, createSignal, untrack } from 'solid-js';
 import { KeyRound } from 'lucide';
-import type { ExchangeAccount } from '@profitmaker/types/contract';
+import type { CommandOutput, ExchangeAccount } from '@profitmaker/types/contract';
 import { formatDay } from '../../lib/time';
 import type { Bus } from '../../sync/bus';
 import { Icon } from '../../ui/Icon';
@@ -10,10 +10,20 @@ import { Field, FormError, KeyFields, SubmitButton, Toggle, createKeyInputs, fie
 /** Exchanges offered first; any ccxt id can be typed. */
 const EXCHANGES = ['binance', 'bybit', 'okx', 'bitget', 'kucoin', 'gate', 'mexc', 'htx', 'kraken', 'coinbase', 'bingx', 'bitmart'];
 
-/** Adds an account to a key source of the server. */
+type Source = CommandOutput<'accounts.sources'>['sources'][number];
+
+/** What each place means for the person choosing one. */
+const ABOUT: Record<string, string> = {
+  auth: 'Works in every terminal you sign in to with MarketMaker.',
+  db: 'Encrypted, and works only on this server.',
+  keychain: 'Stays on this computer.',
+};
+
+/** Adds an account to a key source of the server; the user picks one where there are several. */
 export function AddAccount(props: {
   bus: Bus;
-  source: string;
+  /** The writable sources, at least one. */
+  sources: readonly Source[];
   /** Absent when there is nothing to go back to. */
   onCancel?: (() => void) | undefined;
   onSaved: (account: ExchangeAccount) => void;
@@ -24,7 +34,10 @@ export function AddAccount(props: {
   const [readOnly, setReadOnly] = createSignal(false);
   const change = createChange(() => props.onSignedOut());
   const inputs = createKeyInputs();
-  const keychain = () => props.source === 'keychain';
+  const [picked, setPicked] = createSignal<string | null>(null);
+  /** The place of the new account: the picked one while the server still has it, else its first. */
+  const place = () => (props.sources.some((s) => s.id === picked()) ? picked()! : (props.sources[0]?.id ?? ''));
+  const keychain = () => place() === 'keychain';
 
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -34,7 +47,7 @@ export function AddAccount(props: {
     const saved = props.onSaved;
     void change.run(async () => {
       const account = await props.bus.query('accounts.create', {
-        source: props.source,
+        source: place(),
         exchange: exchange().trim().toLowerCase(),
         ...(label().trim() ? { label: label().trim() } : {}),
         ...keys,
@@ -64,6 +77,22 @@ export function AddAccount(props: {
           <input class={field} value={label()} maxlength={64} placeholder="Main" onInput={(e) => setLabel(e.currentTarget.value)} aria-label="Account name" />
         </Field>
       </div>
+      <Show when={props.sources.length > 1}>
+        <fieldset class="space-y-1.5" data-pm-account-place="">
+          <legend class="mb-1 text-xs text-terminal-muted">Keep the keys in</legend>
+          <For each={props.sources}>
+            {(s) => (
+              <label class="flex cursor-pointer items-start gap-2 rounded-ui border border-terminal-border px-2 py-1.5 hover:bg-terminal-accent/30 has-[:checked]:bg-terminal-accent/30 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand/50">
+                <input type="radio" name="pm-account-place" class="mt-0.5 accent-brand" value={s.id} checked={place() === s.id} onChange={() => setPicked(s.id)} />
+                <span class="min-w-0">
+                  <span class="block text-terminal-text">{s.label}</span>
+                  <Show when={ABOUT[s.id]}>{(text) => <span class="block text-xs text-terminal-muted">{text()}</span>}</Show>
+                </span>
+              </label>
+            )}
+          </For>
+        </fieldset>
+      </Show>
       <KeyFields inputs={inputs} exchange={exchange()} />
       <Toggle label="Read only" text="Read only" title="The terminal never trades through a read-only account" checked={readOnly()} onChange={setReadOnly} />
       <FormError text={change.error()} />
