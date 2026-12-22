@@ -10,8 +10,6 @@ import type { ExchangeAccount, Group, Market } from '@profitmaker/types/contract
 /** Account of an instrument from public data: shown, never stored or used to trade. */
 export const PUBLIC_ACCOUNT = '-';
 export const MARKETS: readonly Market[] = ['spot', 'margin', 'futures'];
-/** Symbols per market the picker keeps, as in the React client. */
-export const SYMBOLS_PER_MARKET = 500;
 /** Rows the picker draws at most. */
 export const MAX_ROWS = 200;
 

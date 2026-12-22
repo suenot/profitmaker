@@ -98,6 +98,18 @@ describe('instrument picker', () => {
     expect(closed).toBe(1);
   });
 
+  it('finds a pair at the end of a long market list', async () => {
+    const bus = fakeBus();
+    const symbols = [...Array.from({ length: 900 }, (_, i) => `C${i}/USDT:USDT`), 'SPY/USDT:USDT'];
+    (bus as { query: unknown }).query = async (name: string, q: { market?: string }) => (name === 'market.exchanges' ? { exchanges: ['binance'] } : { symbols: q.market === 'futures' ? symbols : [] });
+    render(() => <InstrumentPicker widget={widget} group={red} anchor={anchor} accounts={() => []} bus={bus} onClose={() => undefined} />);
+    await tick(10);
+    flush();
+    fireEvent.input(document.querySelector('[data-pm-instrument-search]')!, { target: { value: 'spy' } });
+    flush();
+    expect([...document.querySelectorAll<HTMLElement>('[data-pm-instrument-row]')].map((r) => r.dataset.pmInstrumentRow)).toEqual(['-|binance|futures|SPY/USDT:USDT']);
+  });
+
   it('shows the current choice first, clears it, and picks with the keyboard', async () => {
     const configured = { ...red, account: 'acc-1', exchange: 'binance', market: 'futures', trading_pair: 'BTC/USDT:USDT' };
     render(() => <InstrumentPicker widget={widget} group={configured} anchor={anchor} accounts={() => [paper]} bus={fakeBus()} onClose={() => undefined} />);
