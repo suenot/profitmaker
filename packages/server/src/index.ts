@@ -64,6 +64,7 @@ import {
   type WebSocketSubscription,
 } from './services/wsSubscriptions';
 import { usageMeter } from './services/usageMeter';
+import { userSecretsKey } from './services/userSecretsConfig';
 import {
   activatePrivateSubscription,
   hasPrivateSubscription,
@@ -81,6 +82,8 @@ const RUNTIME_MODE = readRuntimeMode();
 const LOCAL = RUNTIME_MODE === 'local';
 // The local page's own token (state/env): it alone trades; `profitmaker open` hands it to the owner's page.
 initPageToken(process.env, LOCAL);
+// What this server seals user secrets with (services/userSecrets.ts). A malformed key stops the start.
+userSecretsKey(process.env);
 // The local agent host announces itself in PROFITMAKER_HOME/agent/host.json (services/agentHost.ts).
 initAgentHost(LOCAL ? profitmakerHome(process.env) : null);
 // Its tool calls go to this server's own command route with the caller's token.

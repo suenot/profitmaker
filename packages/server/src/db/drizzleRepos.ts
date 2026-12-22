@@ -303,5 +303,21 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
         return { row: row!, created: true };
       },
     },
+
+    secrets: {
+      async get(userId, name) {
+        const where = and(eq(t.userSecrets.userId, userId), eq(t.userSecrets.name, name));
+        return first(await db.select({ sealed: t.userSecrets.sealed }).from(t.userSecrets).where(where))?.sealed ?? null;
+      },
+      async put(userId, name, sealed) {
+        await db
+          .insert(t.userSecrets)
+          .values({ userId, name, sealed })
+          .onConflictDoUpdate({ target: [t.userSecrets.userId, t.userSecrets.name], set: { sealed, updatedAt: new Date() } });
+      },
+      async delete(userId, name) {
+        await db.delete(t.userSecrets).where(and(eq(t.userSecrets.userId, userId), eq(t.userSecrets.name, name)));
+      },
+    },
   };
 }

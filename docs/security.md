@@ -196,8 +196,34 @@ to the server **inline per request**, inside the `config` object of an
 > **Note on at-rest storage.** A self-host server (not local mode) has no
 > at-rest key store of its own: credentials are supplied inline at call time and
 > held only in memory. The unused `exchange_accounts` table was dropped in #112.
+> Keys of data services are another matter: see [User Secrets](#user-secrets-3670).
 > More key sources (encrypted instance DB, env/file, Cloudflare, KeyBook,
 > custom) are planned in #190.
+
+## User Secrets (3.67.0)
+
+A user secret is a key of a data service that the server uses for its user, such
+as the AssetFeed API key (`packages/server/src/services/userSecrets.ts`, #276).
+Exchange keys are not among them. Until 3.67.0 the browser kept the AssetFeed key
+in `localStorage`, where any script on the page could read it.
+
+- **Where.** The OS keychain in local mode (item `secret:<userId>:<name>`), else the
+  `user_secrets` table, else the memory of the process until it stops.
+- **In the database** a secret is sealed with AES-256-GCM under `USER_SECRETS_KEY`,
+  with a random nonce per write. The user id and the name are bound to it, so a row
+  copied to another user does not open. A copy of the database without that key
+  gives no secrets away. Whoever has both the database and the server's
+  environment can read them.
+- **Never answered.** `assetfeed.key` says whether a key is set and where it is
+  kept. No command, error or log line repeats it.
+- **Page only.** `assetfeed.setKey` and `assetfeed.removeKey` are not MCP tools or CLI
+  commands, an agent token gets `FORBIDDEN`, and a module widget cannot call them.
+  The API token of the server can, as it stands for the owner.
+- **On the way.** The page sends a key only over https, to a loopback server or to its
+  own origin. The same holds for `accounts.create` and `accounts.update`.
+
+The React client still keeps the AssetFeed key in `localStorage`. It is removed with
+the client (#311).
 
 ## Key Sources and Local Mode (3.58.0)
 
@@ -251,7 +277,7 @@ host than 127.0.0.1.
   exist for these tokens.
 - An agent token opens commands (`/api/v2/commands`) and `/mcp`, nothing else:
   no v1 route, no stream, no dock. It proposes orders; it cannot place, confirm
-  or cancel one, nor add or remove an account.
+  or cancel one, nor add or remove an account, nor set or remove a user secret.
 - Tokens are kept in memory as hashes, at most 32 at a time. One ends when it is
   revoked, when it expires (12 hours by default, a week at most), and with the
   host run or the server run that made it.

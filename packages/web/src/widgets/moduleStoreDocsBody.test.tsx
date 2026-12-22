@@ -144,6 +144,9 @@ describe('API & Agents', () => {
     // Placing and canceling stay in the terminal; an agent proposes an order and may withdraw it (orders.propose).
     expect(orders.commands.filter((c) => c.tool !== null).map((c) => c.name)).toEqual(['orders.propose', 'orders.rejectProposal']);
     expect(commandReference('ticker').flatMap((d) => d.commands.map((c) => c.tool))).toContain('market_ticker');
+    // A key is typed by its owner, never by an agent.
+    const assetfeed = all.find((d) => d.domain === 'assetfeed')!;
+    expect(assetfeed.commands.filter((c) => c.tool !== null).map((c) => c.name)).toEqual(['assetfeed.mentions', 'assetfeed.key']);
     stubFetch(false);
     mount(DocsBody as never, 'system.docs');
     await settle();

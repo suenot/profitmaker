@@ -16,7 +16,7 @@ import { nowUs } from '../lib/time';
 import { freeViewport } from '../lib/viewport';
 import type { Backend } from '../persist/backend';
 import { runCommand } from '../server/commands';
-import { ApiError, requestAny, type ServerTarget } from '../server/http';
+import { ApiError, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
 import { LEGACY_BACKFILL_FLAG, SYNC_IMPORTED_FLAG, missingKeys, type LegacyPatch } from '../state/legacy';
 import { sanitizeDashboard, sanitizeGroup, sanitizeWidget, isRow } from '../state/sanitize';
@@ -60,6 +60,8 @@ export interface BusDeps {
 const LOCAL = 'local-';
 const isLocal = (id: string) => id.startsWith(LOCAL);
 const MAX_FRAMES_PER_WRITE = 200;
+/** Commands whose input has a key or a secret: over plain HTTP they are not sent, with or without a token. */
+const CARRIES_SECRET: ReadonlySet<CommandName> = new Set<CommandName>(['accounts.create', 'accounts.update', 'assetfeed.setKey']);
 
 export type Bus = ReturnType<typeof createBus>;
 
@@ -100,7 +102,7 @@ export function createBus(deps: BusDeps) {
   /** Over the signed-in stream, else over HTTP. */
   function exec<N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandOutput<N>> {
     if (stream.ready()) return stream.command(name, input);
-    return runCommand(target, name, input);
+    return runCommand(target, name, input, CARRIES_SECRET.has(name) ? { carriesSecret: true } : {});
   }
 
   /** Writes are sent only for a signed-in page; otherwise the change stays local, as before. */
@@ -786,13 +788,6 @@ export function createBus(deps: BusDeps) {
     },
     /** A read command of the catalog (market lists, account data), over the stream when it is open, else HTTP. */
     query: <N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandOutput<N>> => exec(name, input),
-    /**
-     * A request to an outside API through the server's CORS proxy
-     * (`POST /api/proxy/request`): the upstream status and body come back as
-     * they are; the server's own refusal comes back without `status` in the body.
-     */
-    proxy: (req: { url: string; method: 'GET' | 'POST'; headers?: Record<string, string>; timeout?: number }) =>
-      requestAny(target, 'POST', '/api/proxy/request', req, { timeoutMs: (req.timeout ?? 20_000) + 5_000, carriesSecret: true }),
     /** The answer to ui.getState, for tests. */
     uiState,
     /** The answer to ui.getFocus: the agent column shows it. Everything in it is reactive but the chart's range, which is read at the call. */

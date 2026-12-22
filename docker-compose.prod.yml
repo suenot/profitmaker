@@ -6,6 +6,7 @@
 #   optional: ALLOWED_ORIGINS, USAGE_METERING_ENABLED, PROFITMAKER_MODE, LISTINGAPIS_API_KEY, MODULES_ADMIN_TOKEN,
 #             NEWS_WAREHOUSE_URL, NEWS_WAREHOUSE_TOKEN (absent: no news), CONTROL_PANEL_URL (absent: no signals),
 #             PROFITMAKER_REMOTE_PROVIDERS (absent: market data from ccxt only),
+#             USER_SECRETS_KEY (absent: users' data service keys last until a restart),
 #             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
 # Routing: https://profitmaker-api.marketmaker.cc → :3001 (REST + static client),
 #          same host /socket.io → :3002 (Socket.IO). Client provider config:
@@ -72,6 +73,9 @@ services:
       # Trading signals for the Signals widget and the marks on the chart, asked with the sign-in
       # token of the user who looks. https only. No address: signals.list answers NOT_SUPPORTED.
       - CONTROL_PANEL_URL=${CONTROL_PANEL_URL:-}
+      # Seals the keys users give the server for data services (AssetFeed) before they go to the
+      # database: openssl rand -hex 32. Empty: they stay in memory until a restart. A bad value stops the start.
+      - USER_SECRETS_KEY=${USER_SECRETS_KEY:-}
       # More market data providers (docs/api-v2.md, "Remote providers"): a path inside the container,
       # for example /run/providers/providers.json. A bad file stops the start.
       - PROFITMAKER_REMOTE_PROVIDERS=${PROFITMAKER_REMOTE_PROVIDERS:-}

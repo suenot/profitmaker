@@ -911,6 +911,34 @@ def signals(s: Scenario) -> None:
 
 
 @web_scenario
+def assetfeed(s: Scenario) -> None:
+    """The AssetFeed key goes to the server: the widget works after a reload, and the browser keeps nothing."""
+    key = 'e2e-assetfeed-key'
+    page = s.page
+    for wtype in DEFAULT_RECTS:
+        s.close(wtype)
+    open_menu(s, 800, 120).locator('[data-pm-menu-item="assetfeedMentions"]').click()
+    widget = s.widget('assetfeedMentions')
+    field = widget.get_by_label('AssetFeed API key')
+    field.wait_for()
+    field.fill(key)
+    field.press('Enter')
+    mood = widget.locator('[data-pm-mood]')
+    mood.wait_for()
+    s.check('set', 'mentions of the coin of the group', 1, widget.get_by_text('BTC mentions').count())
+    s.shot('mentions', target=widget, need=1)
+    # The server saves the widget with a delay.
+    page.wait_for_timeout(1500)
+    page.reload(wait_until='load')
+    mood.wait_for()
+    s.check('reload', 'asks for the key again', 0, field.count())
+    stored = page.evaluate('() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])')
+    s.check('reload', 'the key is in the browser', False, key in stored or key in page.content())
+    widget.get_by_role('button', name='Remove key').click()
+    field.wait_for()
+
+
+@web_scenario
 def stop_sign_in(s: Scenario) -> None:
     """A stop kept by the server where keys come only on the user's sign-in: said before it is set, the time after."""
     page = s.page

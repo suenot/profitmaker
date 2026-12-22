@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.67.0] - 2026-12-22
+
+Contract 1.17.0, server 0.27.0, SolidJS client 1.14.0, MCP 2.13.0, CLI 2.12.0 (#276).
+
+### Added
+- Commands `assetfeed.mentions` and `assetfeed.key` (MCP `assetfeed_mentions`, `assetfeed_key`): your agent can read the mentions of a coin and whether a key is set. It never gets the key, and it cannot set or remove one.
+- Server setting `USER_SECRETS_KEY` lets a hosted server keep such keys over a restart, encrypted in its database ([how](docs/configuration.md#user-secrets)). A local install uses the keychain of the computer and needs no setting. Without either, the server keeps the key in memory until it restarts, and the widget says so.
+- AssetFeed Mentions works in demo mode, with invented numbers, after any key is entered.
+
+### Changed
+- **The AssetFeed API key is no longer kept in the browser.** Any script on the page could read it there, and it stayed after a sign-out. The terminal server keeps it for your account and calls AssetFeed itself, so the widget also works in your other browsers. A key saved by an earlier version moves to the server once and is then deleted from the browser. The widget now has Replace key and Remove key. The React client does not know the new place and asks for the key again.
+- Widgets of the same coin and period share one answer for about an hour, so they spend fewer AssetFeed credits. Refresh now still asks AssetFeed, at most once a minute.
+- A key that AssetFeed refuses with 403 is reported as a refused key. It used to read as "unavailable".
+
+### Fixed
+- **Keys never go to a server over plain HTTP.** Adding or changing an exchange account, or saving the AssetFeed key, is refused when the server's address is `http://` on another host. Before, commands were refused only when the terminal also had an access token to protect.
+
 ## [3.66.0] - 2026-12-22
 
 Contract 1.16.0, server 0.26.0, SolidJS client 1.13.0, MCP 2.12.0, CLI 2.11.0 (#314).

@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { COMMAND_NAMES, COMMANDS, CONTRACT_MAJOR, CONTRACT_VERSION, describeCommands, toolNameOf, withToolNames, type CommandSpec } from '../src/contract';
+import { COMMAND_NAMES, COMMANDS, CONTRACT_MAJOR, CONTRACT_VERSION, describeCommands, isToolCommand, toolNameOf, withToolNames, type CommandSpec } from '../src/contract';
 
 const outDir = resolve(import.meta.dir, `../../../docs/contracts/v${CONTRACT_MAJOR}`);
 const check = process.argv.includes('--check');
@@ -27,12 +27,13 @@ export function renderToolTable(): string {
       .join(', ');
     const [domain, verb] = name.split('.') as [string, string];
     const cli = `${domain} ${verb.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
-    const flags = [c.access, c.target === 'ui' ? 'page' : null, c.destructive ? 'destructive' : null, c.operator ? 'operator' : null]
+    const flags = [c.access, c.target === 'ui' ? 'page' : null, c.destructive ? 'destructive' : null, c.operator ? 'operator' : null, c.pageOnly ? 'page only' : null]
       .filter(Boolean)
       .join(', ');
     // Trade commands are not MCP tools (an agent will propose orders, the user places them); they need a terminal page's SSO sign-in.
-    const tool = c.access === 'trade' ? `— (terminal only, not an MCP tool)` : `\`${toolNameOf(name)}\``;
-    return `| ${tool} | \`${cli}\` | ${flags} | ${fields || '—'} | ${withToolNames(c.description).replace(/\|/g, '\\|')} |`;
+    // Those of the page alone take a secret: they are no CLI subcommands either.
+    const tool = isToolCommand(name) ? `\`${toolNameOf(name)}\`` : `— (terminal only, not an MCP tool)`;
+    return `| ${tool} | ${c.pageOnly ? '—' : `\`${cli}\``} | ${flags} | ${fields || '—'} | ${withToolNames(c.description).replace(/\|/g, '\\|')} |`;
   });
   return [
     TABLE_START,
@@ -41,7 +42,7 @@ export function renderToolTable(): string {
     '|---|---|---|---|---|',
     ...rows,
     '',
-    `_${COMMAND_NAMES.filter((n) => COMMANDS[n].access !== 'trade').length} MCP tools. ${COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade').length} trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused._`,
+    `_${COMMAND_NAMES.filter(isToolCommand).length} MCP tools. ${COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade').length} trade commands need the SSO sign-in of a terminal page: they are not MCP tools, and the CLI with an API token is refused. ${COMMAND_NAMES.filter((n) => (COMMANDS[n] as CommandSpec).pageOnly).length} commands take or remove a secret: only the terminal page offers them._`,
     '',
     TABLE_END,
   ].join('\n');

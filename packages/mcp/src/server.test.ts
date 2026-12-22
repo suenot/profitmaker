@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { InMemoryTransport, LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/server';
-import { COMMAND_NAMES, COMMANDS } from '@profitmaker/types/contract';
+import { COMMAND_NAMES, COMMANDS, isToolCommand } from '@profitmaker/types/contract';
 import { ApiClient, MODULES_ADMIN_HEADER } from './client';
 import { callTool, createMcpServer, toolDefinitions } from './server';
 
@@ -31,7 +31,10 @@ describe('tools from the command catalog', () => {
     // An agent proposes orders; the owner confirms them in the page.
     expect(defs.some((d) => d.tool === 'orders_propose')).toBe(true);
     expect(defs.some((d) => d.tool === 'orders_confirm_proposal')).toBe(false);
-    expect(defs).toHaveLength(COMMAND_NAMES.length - tradable.length);
+    expect(defs).toHaveLength(COMMAND_NAMES.filter(isToolCommand).length);
+    // A command that takes or removes a secret belongs to the terminal page: an agent only asks for what the key opens.
+    expect(defs.filter((d) => d.command.startsWith('assetfeed.')).map((d) => d.command)).toEqual(['assetfeed.mentions', 'assetfeed.key']);
+    expect(def('assetfeed_mentions').annotations).toMatchObject({ readOnlyHint: true, openWorldHint: true });
     // Of the order commands only proposing and rejecting a proposal are tools: placing stays with the owner.
     expect(defs.filter((d) => d.command.startsWith('orders.')).map((d) => d.command)).toEqual(['orders.propose', 'orders.rejectProposal']);
     expect(def('dashboards_delete').annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
@@ -105,7 +108,7 @@ describe('MCP protocol', () => {
     await client.send({ jsonrpc: '2.0', method: 'notifications/initialized' } as any);
     const list = await ask(2, 'tools/list', {});
     const tools = list.result.tools as Array<{ name: string; inputSchema: any; outputSchema?: any; annotations?: any }>;
-    expect(tools).toHaveLength(COMMAND_NAMES.filter((n) => COMMANDS[n].access !== 'trade').length);
+    expect(tools).toHaveLength(COMMAND_NAMES.filter(isToolCommand).length);
     const move = tools.find((t) => t.name === 'widgets_move')!;
     expect(move.inputSchema.required).toEqual(['widget_id', 'x', 'y']);
     expect(move.outputSchema?.type).toBe('object');

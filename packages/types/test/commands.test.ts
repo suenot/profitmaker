@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
-import { COMMAND_NAMES, COMMANDS, describeCommands, isCommandName, toolNameOf, type CommandOutput } from '../src/contract';
+import { COMMAND_NAMES, COMMANDS, describeCommands, isCommandName, isToolCommand, toolNameOf, type CommandOutput, type CommandSpec } from '../src/contract';
 
 describe('command catalog', () => {
   test('every key is the name of its command, unique as an MCP tool name too', () => {
@@ -35,8 +35,30 @@ describe('command catalog', () => {
 
   test('destructive and operator flags, access levels', () => {
     const flagged = COMMAND_NAMES.filter((n) => COMMANDS[n].destructive === true);
-    expect([...flagged].sort()).toEqual(['account.transfer', 'accounts.remove', 'conditional.create', 'dashboards.delete', 'modules.install', 'orders.cancelAll', 'orders.confirmProposal', 'orders.place']);
+    expect([...flagged].sort()).toEqual(['account.transfer', 'accounts.remove', 'assetfeed.removeKey', 'conditional.create', 'dashboards.delete', 'modules.install', 'orders.cancelAll', 'orders.confirmProposal', 'orders.place']);
     expect(COMMAND_NAMES.filter((n) => COMMANDS[n].access === 'trade')).toEqual(['accounts.create', 'accounts.update', 'accounts.remove', 'accounts.grants', 'accounts.share', 'accounts.revoke', 'orders.place', 'orders.cancel', 'orders.cancelAll', 'orders.confirmProposal', 'conditional.create', 'conditional.cancel', 'account.setLeverage', 'account.transfer']);
+  });
+
+  test('commands that take a secret are for the terminal page alone', () => {
+    const pageOnly = COMMAND_NAMES.filter((n) => (COMMANDS[n] as CommandSpec).pageOnly === true);
+    expect(pageOnly).toEqual(['assetfeed.setKey', 'assetfeed.removeKey']);
+    expect(pageOnly.some(isToolCommand)).toBe(false);
+    expect(isToolCommand('assetfeed.mentions')).toBe(true);
+    expect(isToolCommand('orders.place')).toBe(false);
+    expect(describeCommands().filter((c) => c.page_only).map((c) => c.name)).toEqual(pageOnly);
+  });
+
+  test('an AssetFeed key is trimmed, and refused when it cannot be one', () => {
+    const { input } = COMMANDS['assetfeed.setKey'];
+    expect(input.parse({ api_key: ' af-key-123 ' })).toEqual({ api_key: 'af-key-123', if_none: false });
+    for (const api_key of ['', 'short', 'with a space in it', 'line\nbreak-key', 'ключ-ключ-ключ', 'k'.repeat(513)]) {
+      const r = input.safeParse({ api_key });
+      expect(r.success).toBe(false);
+      if (api_key) expect(JSON.stringify(r.error?.issues)).not.toContain(api_key);
+    }
+    expect(COMMANDS['assetfeed.mentions'].input.parse({ coin: 'BTC' })).toEqual({ coin: 'BTC', days: 30, fresh: false });
+    expect(COMMANDS['assetfeed.mentions'].input.safeParse({ coin: 'BTC/USDT' }).success).toBe(false);
+    expect(COMMANDS['assetfeed.mentions'].input.safeParse({ coin: 'BTC', days: 31 }).success).toBe(false);
   });
 
   test('an order: a limit one needs a price, a market one does not', () => {

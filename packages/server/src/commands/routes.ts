@@ -19,7 +19,8 @@ import { handlers, type CommandContext } from './handlers';
  * central accounts live there, and API tokens (CLI, MCP, an agent) get no
  * trade grant: an agent proposes orders (orders.propose) and the owner confirms them.
  * On a local install the page's own token trades (its keys are in the OS keychain),
- * and an agent session's token gets what the owner's policy gave it: read, or read and write.
+ * and an agent session's token gets what the owner's policy gave it: read, or read and write,
+ * but never a page-only command (runCommand): those take or remove the user's secrets.
  */
 export async function grantedAccess(request: Request): Promise<ReadonlySet<CommandAccess>> {
   const agent = agentGrantOfRequest(request);
@@ -37,6 +38,7 @@ export async function runCommand(name: string, rawInput: unknown, request: Reque
   const user = await getUserFromRequest(request);
   if (!user) throw ContractError.of('UNAUTHORIZED', 'sign in first');
   if (!(await grantedAccess(request)).has(spec.access)) throw ContractError.of('FORBIDDEN', `${name} needs ${spec.access} access`);
+  if (spec.pageOnly && agentGrantOfRequest(request)) throw ContractError.of('FORBIDDEN', `${name} takes or removes a secret: do it in the terminal page`);
   const input = parseInput(spec.input, rawInput ?? {});
   const ctx: CommandContext = {
     request,

@@ -7,6 +7,7 @@ import { broadcastUiCommand, dispatchUiCommand } from '../services/uiCommands';
 import { claim, createProposal, getProposal, onProposalSettled, settle, view, waitFor } from '../services/proposals';
 import { newsSources, searchNews } from '../services/news';
 import { listSignals } from '../services/signals';
+import { assetFeedKey, assetFeedMentions, removeAssetFeedKey, setAssetFeedKey } from '../services/assetfeed';
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
 import { repos } from '../db';
 import { accountRequestForOwner, ownerOf } from '../market/queries';
@@ -251,6 +252,10 @@ export const handlers: CommandHandlers = {
   'news.search': async (_ctx, i) => ({ value: await searchNews(i) }),
   'news.sources': async () => ({ value: await newsSources() }),
   'signals.list': async (ctx, i) => ({ value: await listSignals(ctx.request, i) }),
+  'assetfeed.mentions': async (ctx, i) => ({ value: await assetFeedMentions(ctx.userId, i) }),
+  'assetfeed.key': async (ctx) => ({ value: await assetFeedKey(ctx.userId) }),
+  'assetfeed.setKey': async (ctx, i) => ({ value: await setAssetFeedKey(ctx.userId, i) }),
+  'assetfeed.removeKey': async (ctx) => ({ value: await removeAssetFeedKey(ctx.userId) }),
 
   'accounts.list': (ctx) => accountQueries.list(ctx.request),
   'accounts.sources': async (ctx) => ({ value: { sources: keySourcesFor(await ownerOf(ctx.request)) } }),

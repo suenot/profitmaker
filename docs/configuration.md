@@ -48,6 +48,20 @@ need [single sign-on](#single-sign-on-marketmaker-accounts), and a local install
 |---|---|---|
 | `CONTROL_PANEL_URL` | empty (no signals) | Address of the service. It receives your users' sign-in tokens, so it must be one you trust and `https://` (`http://` only on the same machine). Any other value counts as empty and is reported once in the log. |
 
+## User secrets
+
+A user can give the server a key of a data service, so that the server asks the service for them. Today that is the
+[AssetFeed](https://assetfeed.com/api) key of the AssetFeed Mentions widget. The server never sends it back
+([security](security.md#user-secrets-3670)). It keeps it in the first of these it has:
+
+1. The keychain of the computer, in local mode. In demo mode a local server uses its memory instead.
+2. Its database, encrypted with `USER_SECRETS_KEY`.
+3. Its memory, until it restarts. Then users enter the key again, and the widget tells them so.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `USER_SECRETS_KEY` | empty (kept in memory) | 32 random bytes in hex or base64, for example from `openssl rand -hex 32`. Any other value stops the start. Keep a copy apart from the database backups: with another value the saved keys no longer open, and users enter them again. |
+
 ## Single sign-on (MarketMaker accounts)
 
 Only needed if your server accepts MarketMaker logins. A plain self-host can

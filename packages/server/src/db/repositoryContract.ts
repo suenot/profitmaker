@@ -169,6 +169,20 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect((await repos.settings.getWidget(w.id, u!.id))!.settings).toEqual({ tf: '5m' });
     });
 
+    it('secrets: one sealed text per user and name', async () => {
+      const a = await repos.users.createIfAbsent({ email: email('sec-a'), passwordHash: 'h', name: null });
+      const b = await repos.users.createIfAbsent({ email: email('sec-b'), passwordHash: 'h', name: null });
+      expect(await repos.secrets.get(a!.id, 'svc')).toBeNull();
+      await repos.secrets.put(a!.id, 'svc', 'sealed-1');
+      await repos.secrets.put(a!.id, 'svc', 'sealed-2');
+      await repos.secrets.put(b!.id, 'svc', 'sealed-b');
+      expect(await repos.secrets.get(a!.id, 'svc')).toBe('sealed-2');
+      expect(await repos.secrets.get(a!.id, 'other')).toBeNull();
+      await repos.secrets.delete(a!.id, 'svc');
+      expect(await repos.secrets.get(a!.id, 'svc')).toBeNull();
+      expect(await repos.secrets.get(b!.id, 'svc')).toBe('sealed-b');
+    });
+
     it('providers', async () => {
       const u = await repos.users.createIfAbsent({ email: email('prv'), passwordHash: 'h', name: null });
       const p = await repos.providers.create({ id: `p-${stamp}`, userId: u!.id, name: 'P', type: 'ccxt-server', exchanges: ['*'], priority: 1, config: {} });

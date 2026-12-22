@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AssetFeedKey.schema.json",
+  "type": "object",
+  "properties": {
+    "is_set": {
+      "type": "boolean"
+    },
+    "kept_in": {
+      "type": "string",
+      "enum": [
+        "keychain",
+        "database",
+        "memory"
+      ],
+      "description": "Where this server keeps the key: the keychain of the computer, its database (encrypted), or its memory until it restarts"
+    }
+  },
+  "required": [
+    "is_set",
+    "kept_in"
+  ],
+  "description": "Whether the user has an AssetFeed API key on this server; the key itself is never answered"
+}

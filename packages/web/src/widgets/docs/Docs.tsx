@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { COMMAND_NAMES, COMMANDS, CONTRACT_VERSION, toolNameOf, withToolNames, type CommandName } from '@profitmaker/types/contract';
+import { COMMAND_NAMES, COMMANDS, CONTRACT_VERSION, isToolCommand, toolNameOf, withToolNames, type CommandName } from '@profitmaker/types/contract';
 import { request } from '../../server/http';
 import { Check, Copy } from 'lucide';
 import { Segmented } from '../../ui/controls';
@@ -23,17 +23,19 @@ export interface CatalogCommand {
   description: string;
   access: string;
   target: string;
+  /** Takes or removes a secret of the user: no tool offers it. A server older than contract 1.17 does not say. */
+  page_only?: boolean;
 }
 /** The catalog this client was built with: shown when the server's cannot be read. */
-export const BUNDLED_CATALOG: CatalogCommand[] = COMMAND_NAMES.map((name) => ({ name, description: COMMANDS[name].description, access: COMMANDS[name].access, target: COMMANDS[name].target }));
+export const BUNDLED_CATALOG: CatalogCommand[] = COMMAND_NAMES.map((name) => ({ name, description: COMMANDS[name].description, access: COMMANDS[name].access, target: COMMANDS[name].target, page_only: !isToolCommand(name) && COMMANDS[name].access !== 'trade' }));
 
-/** The catalog by domain: MCP tool name or "terminal only" for trade commands, and the description. */
+/** The catalog by domain: MCP tool name or "terminal only" for trade and secret commands, and the description. */
 export function commandReference(filter = '', catalog: readonly CatalogCommand[] = BUNDLED_CATALOG) {
   const q = filter.trim().toLowerCase();
   const byDomain = new Map<string, { name: string; tool: string | null; description: string }[]>();
   for (const c of catalog) {
     const name = c.name;
-    const tool = c.access === 'trade' ? null : toolNameOf(name as CommandName);
+    const tool = c.access === 'trade' || c.page_only ? null : toolNameOf(name as CommandName);
     const description = withToolNames(c.description);
     if (q && !`${name} ${tool ?? ''} ${description}`.toLowerCase().includes(q)) continue;
     const domain = c.target === 'ui' ? 'live page' : name.split('.')[0]!;

@@ -338,11 +338,14 @@ from one to three mentions shows no badge. If today has no count yet, the widget
 with its date.
 
 - **Key.** The widget asks for an AssetFeed API key on first use. AssetFeed is a paid API: a free account gets
-  100 credits a month, and the widget says so next to the key field. The key is kept in the browser's
-  `localStorage` (`profitmaker.assetfeed.apiKey`).
-- **Calls.** The widget calls `GET https://api.assetfeed.com/api/v2/get_chart_data` (`kind=mentions` and `kind=index`)
-  through the terminal server's `/api/proxy/request`, with the key in the `Authorization: Bearer` header. Each refresh
-  is two requests. The widget refreshes once an hour and when the user presses its refresh button. AssetFeed updates
+  100 credits a month, and the widget says so next to the key field. The terminal server keeps the key for the signed-in
+  user, in the keychain, its database or its memory ([user secrets](configuration.md#user-secrets)), and never sends it
+  back. The widget only knows whether a key is set, and offers Replace key and Remove key. A key that an earlier version
+  left in the browser's `localStorage` moves to the server once and is deleted there.
+- **Calls.** The widget runs the `assetfeed.mentions` command. The server calls
+  `GET https://api.assetfeed.com/api/v2/get_chart_data` (`kind=mentions` and `kind=index`) with the user's key. Each
+  refresh is two requests. The server keeps an answer for 55 minutes and shares it between widgets of the same user, coin
+  and period; the refresh button asks again, at most once a minute. The widget refreshes once an hour and when the user presses its refresh button. AssetFeed updates
   its counts every 15 minutes, but polling at that rate would use up a free key's credits.
 - **Sentiment.** If the index request fails (usage limit, network), the widget shows "Sentiment unavailable" rather
   than "Not enough posts", which is kept for days with too few posts.

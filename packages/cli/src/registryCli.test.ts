@@ -82,6 +82,19 @@ describe('CLI from the command catalog (#216)', () => {
     expect(seen[0].body).toEqual({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' });
   });
 
+  it('reads a number that must be one of a few', async () => {
+    await run('assetfeed', 'mentions', '--coin', 'BTC', '--days', '7');
+    expect(seen[0]).toEqual({ method: 'POST', url: 'http://x/api/v2/commands/assetfeed.mentions', body: { coin: 'BTC', days: 7, fresh: false } });
+    await run('assetfeed', 'mentions', '--coin', 'BTC', '--days', '8');
+    expect(seen).toHaveLength(1);
+    expect(stderr).toContain('days');
+  });
+
+  it('leaves out the commands that take or remove a secret: those are for the terminal page', () => {
+    const assetfeed = program().commands.find((c) => c.name() === 'assetfeed')!;
+    expect(assetfeed.commands.map((c) => c.name())).toEqual(['mentions', 'key']);
+  });
+
   it('sends null to clear a field', async () => {
     await run('widgets', 'update', '--widget-id', 'w1', '--group-id', 'null');
     expect(seen[0].body).toEqual({ widget_id: 'w1', group_id: null });

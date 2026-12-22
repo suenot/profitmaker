@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.16.0",
+  "contract_version": "1.17.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountGrant.schema.json",
@@ -12,6 +12,9 @@
     "AgentToken.schema.json",
     "AgentTokenRequest.schema.json",
     "ApiError.schema.json",
+    "AssetFeedKey.schema.json",
+    "AssetFeedMentions.schema.json",
+    "AssetFeedPoint.schema.json",
     "Balance.schema.json",
     "Balances.schema.json",
     "BookLevel.schema.json",
