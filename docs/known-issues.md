@@ -8,8 +8,11 @@ current. If you hit something that is not here, open an issue on
 
 - **"Order not confirmed": check before you place it again.** The exchange or
   the server did not answer in time, or the connection broke. The order may
-  still have been placed. The terminal reads your account again at once: look at
-  the open orders and positions first. A transfer without an answer works the
+  still have been placed. The server looks for it on the exchange for a few
+  seconds and shows it as placed when it finds it. This message means it was not
+  found, or that this exchange or this kind of order (one that waits for a
+  trigger) cannot be looked up. The terminal reads your account again at once:
+  look at the open orders and positions first. A transfer without an answer works the
   same way: check both wallets.
 - **Amount rounding on some exchanges.** A few exchanges describe precision as a
   number of significant digits, not as a step size (Bitfinex is one). The order

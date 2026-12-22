@@ -201,8 +201,15 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
     async fetchOrders(symbol, since, limit) {
       const ex = await instanceP;
-      if (!ex.has?.fetchOrders) return [];
-      return ex.fetchOrders(symbol, since, limit);
+      if (ex.has?.fetchOrders) return ex.fetchOrders(symbol, since, limit);
+      // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
+      const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
+      const lists = await Promise.all(
+        ['fetchOpenOrders', ...past].filter((method) => ex.has?.[method]).map((method) => ex[method](symbol, since, limit)),
+      );
+      const byId = new Map(lists.flat().map((order: any) => [order.id, order]));
+      const orders = [...byId.values()].sort((a: any, b: any) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
+      return limit ? orders.slice(-limit) : orders;
     },
     async fetchOpenOrders(symbol) {
       const ex = await instanceP;

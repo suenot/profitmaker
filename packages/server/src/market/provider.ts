@@ -113,6 +113,12 @@ export interface AccountApi {
   transfer?(req: AccountRequest & { currency: string; amount: number; from: string; to: string }): Promise<TransferResult>;
   /** Places an order; absent for providers that only read accounts. */
   placeOrder?(req: AccountRequest & { order: OrderRequest }): Promise<Order>;
+  /**
+   * An order just sent, found by its client order id among the open orders and
+   * those since `since_us`; null when it is not there. NOT_SUPPORTED where the
+   * exchange does not keep the id.
+   */
+  findOrder?(req: AccountRequest & { symbol: string; client_order_id: string; since_us: TsUs }): Promise<Order | null>;
   /** Cancels an order; the order as the exchange reports it after, or null when it did not say. */
   cancelOrder?(req: AccountRequest & { symbol: string; order_id: string }): Promise<Order | null>;
 }
