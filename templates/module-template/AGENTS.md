@@ -167,7 +167,7 @@ Lifecycle after install:
 
 - **Routes are root-relative.** Define `.get('/hello')`, not
   `.get('/api/modules/<id>/hello')`. The host strips the mount prefix.
-- **Bundle what you use.** SDK 2 shares no framework with the terminal: plain
+- **Bundle what you use.** The SDK shares no framework with the terminal: plain
   DOM (this template), Solid 2 (`@profitmaker/module-sdk/solid` and
   `@solidjs/vite-plugin`) or anything else goes into your bundle.
 - **Live data from your backend is a route.** Poll it like this template's

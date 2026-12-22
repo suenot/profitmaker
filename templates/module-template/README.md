@@ -6,7 +6,7 @@ module. It ships both halves of a module:
 - **Backend** (`src/backend/index.ts`): an Elysia plugin mounted under
   `/api/modules/example`. A 10 s heartbeat job persists a counter through
   `ctx.storage`, and a `/ticker` route uses CCXT.
-- **Frontend** (`src/frontend/index.ts`): a module SDK 2 widget
+- **Frontend** (`src/frontend/index.ts`): a widget
   (`example.hello`) in plain DOM. It shows its group's ticker through
   `ctx.market` and the heartbeat read from `/state`, and it has a settings
   panel for its label.

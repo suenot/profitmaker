@@ -78,7 +78,7 @@ async function push(body: ReturnType<typeof sseBody>, frame: string) {
   await settle();
 }
 
-describe('Live Listings (SDK 2)', () => {
+describe('Live Listings', () => {
   afterEach(() => {
     document.body.innerHTML = '';
   });

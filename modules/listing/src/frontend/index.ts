@@ -6,7 +6,7 @@ import { Stats } from './Stats';
 import { Trends } from './Trends';
 import './style.css';
 
-/** The ListingAPIs widgets for the SolidJS terminal (module SDK 2). */
+/** The ListingAPIs widgets for the SolidJS terminal. */
 export default defineModule({
   id: 'listing',
   widgets: [
