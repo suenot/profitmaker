@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Position } from '@profitmaker/types/contract';
+import { ApiError } from '../server/http';
+import { orUnknownOutcome } from '../server/unknownOutcome';
 import { cancelAndFlatten, openPosition } from './flatten';
 import type { TradeTarget } from './orders';
 
@@ -8,7 +10,7 @@ const pos = (side: 'long' | 'short', contracts: number) => ({ symbol: futures.sy
 const order = { id: 'o1', symbol: futures.symbol, status: 'open' };
 
 /** A bus whose account reads walk through the given snapshots, the last one repeating. */
-function fakeTrader(snaps: { orders: unknown[]; positions: Position[] }[], opts: { refuseClose?: boolean; refuseCancel?: boolean } = {}) {
+function fakeTrader(snaps: { orders: unknown[]; positions: Position[] }[], opts: { refuseClose?: boolean; loseClose?: boolean; refuseCancel?: boolean } = {}) {
   const calls: { name: string; input: Record<string, unknown> }[] = [];
   let i = 0;
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -22,6 +24,7 @@ function fakeTrader(snaps: { orders: unknown[]; positions: Position[] }[], opts:
     }
     if (name === 'orders.place') {
       if (opts.refuseClose) throw new Error('insufficient margin');
+      if (opts.loseClose) throw orUnknownOutcome('orders.place', new ApiError('TIMEOUT', 'no answer', 0, true));
       return { id: 'c1' };
     }
     throw new Error(name);
@@ -59,7 +62,9 @@ describe('cancel all and flatten', () => {
     expect(await cancelAndFlatten(fakeTrader([{ orders: [], positions: [] }]).t, futures, fast)).toEqual({ ok: true, canceled: 1, flattened: 0 });
     const r = await cancelAndFlatten(fakeTrader([{ orders: [], positions: [pos('short', 1)] }], { refuseClose: true }).t, futures, fast);
     expect(r).toMatchObject({ ok: false, flattened: 0 });
-    expect(r.message).toMatch(/insufficient margin/);
+    expect(r.message).toMatch(/refused: insufficient margin/);
+    const lost = await cancelAndFlatten(fakeTrader([{ orders: [], positions: [pos('short', 1)] }], { loseClose: true }).t, futures, fast);
+    expect(lost.message).toMatch(/not confirmed: .*check the open orders and positions/);
   });
 
   it('on spot only cancels', async () => {

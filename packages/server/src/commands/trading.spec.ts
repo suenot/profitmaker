@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import ccxt from 'ccxt';
 import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
 
 /**
@@ -31,8 +32,25 @@ const { runCommand } = await import('./routes');
 const { providerRegistry } = await import('../providers/registry');
 const { createDemoProviderFactory } = await import('../providers/demoProvider');
 
+/** Set by a test: what the exchange throws on every trading call, as ccxt names it. */
+let exchangeFails: Error | null = null;
+
 beforeAll(() => {
-  providerRegistry.register(createDemoProviderFactory({ clock: frozenClock(Date.parse('2026-06-01T12:00:00Z') * US_PER_MS) }));
+  const demo = createDemoProviderFactory({ clock: frozenClock(Date.parse('2026-06-01T12:00:00Z') * US_PER_MS) });
+  providerRegistry.register({
+    ...demo,
+    create: async (config) => {
+      const inst = await demo.create(config);
+      const trading = new Proxy(inst.trading!, {
+        get(target, key, self) {
+          const value = Reflect.get(target, key, self);
+          if (typeof value !== 'function') return value;
+          return (...args: unknown[]) => (exchangeFails ? Promise.reject(exchangeFails) : value.apply(target, args));
+        },
+      });
+      return { ...inst, trading };
+    },
+  });
 });
 
 const as = (who: 'token' | 'sso') => new Request('http://x/api/v2/commands/x', { headers: { authorization: `Bearer ${who}` } });
@@ -108,6 +126,30 @@ describe('trading commands', () => {
     const after = (await runCommand('account.transferBalances', { ...base, wallet: 'funding' }, as('sso'))).value as { balances: { currency: string; free: number }[] };
     expect(after.balances.find((b) => b.currency === 'USDT')!.free).toBeCloseTo(was + 10);
     await expect(runCommand('account.transfer', { ...base, currency: 'USDT', amount: 10, from: 'spot', to: 'margin' }, as('sso'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+  });
+
+  it('never invites a second order or transfer when the exchange gave no clear answer (#348)', async () => {
+    const symbol = { account_id: 'paper-6', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' } as const;
+    const place = () => runCommand('orders.place', { ...order, account_id: 'paper-6' }, as('sso'));
+    const transfer = () => runCommand('account.transfer', { account_id: 'paper-6', exchange: 'binance', currency: 'USDT', amount: 10, from: 'spot', to: 'funding' }, as('sso'));
+    try {
+      exchangeFails = new ccxt.RequestTimeout('binance POST https://api.example/order timed out');
+      await expect(place()).rejects.toMatchObject({
+        body: { code: 'TIMEOUT', retryable: false, outcome: 'unknown', message: 'The exchange did not answer in time. The order may still have been placed: check the open orders and positions before you place it again.' },
+      });
+      await expect(transfer()).rejects.toMatchObject({ body: { code: 'TIMEOUT', retryable: false, outcome: 'unknown', message: expect.stringContaining('check both wallets') } });
+      // Safe to repeat: a read, a cancel.
+      const again = { body: { code: 'TIMEOUT', retryable: true } };
+      await expect(runCommand('account.orders', symbol, as('sso'))).rejects.toMatchObject(again);
+      await expect(runCommand('orders.cancel', { ...symbol, order_id: '1' }, as('sso'))).rejects.toMatchObject(again);
+      // The exchange answered: it is a no.
+      exchangeFails = new ccxt.InsufficientFunds('poor');
+      const refused = await place().catch((e: unknown) => e);
+      expect(refused).toMatchObject({ body: { code: 'INSUFFICIENT_FUNDS', retryable: false } });
+      expect(refused).not.toHaveProperty('body.outcome');
+    } finally {
+      exchangeFails = null;
+    }
   });
 
   it('refuses an account that can only read, and a limit order without a price', async () => {

@@ -188,7 +188,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       }
       const raw = await trading.createOrder(o.symbol, o.type, o.side, o.amount, o.type === 'limit' ? o.price : undefined, params);
       const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());
-      if (!order) throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the exchange took the order but did not describe it; check the open orders');
+      if (!order) throw ContractError.of('UPSTREAM_UNAVAILABLE', 'The exchange took the order but did not describe it. Check the open orders.', { retryable: false, outcome: 'unknown' });
       return order;
     },
     async cancelOrder(req) {

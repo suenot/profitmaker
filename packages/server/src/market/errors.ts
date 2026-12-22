@@ -4,6 +4,7 @@ import {
   type ErrorBody,
   type ErrorCode,
 } from '@profitmaker/types/contract';
+import { unknownOutcomeText, type SentOnceCommand } from '@profitmaker/types/unknown-outcome';
 import { getCachedEgressIp } from '../services/egressIp';
 
 /** An error that already speaks the contract: a code and a message for people. */
@@ -72,7 +73,7 @@ function codeFor(error: Error): ErrorCode {
   if (is('OrderNotFound')) return 'NOT_FOUND';
   if (is('InvalidOrder')) return 'INVALID_ORDER';
   if (is('BadRequest') || is('ArgumentsRequired')) return 'BAD_REQUEST';
-  if (is('NetworkError') || is('ExchangeNotAvailable') || is('OnMaintenance') || is('ExchangeError')) {
+  if (is('NetworkError') || is('ExchangeNotAvailable') || is('OnMaintenance') || is('ExchangeError') || is('OperationFailed')) {
     return 'UPSTREAM_UNAVAILABLE';
   }
   return 'INTERNAL';
@@ -150,6 +151,29 @@ export function toContractError(error: unknown, provider?: string): ContractErro
     if (ip) message = `The exchange rejected the API key IP address. Add the server egress IP ${ip} to the key's IP whitelist.`;
   }
   return ContractError.of(code, message, provider ? { provider } : {});
+}
+
+/** What happened when a request got no clear answer, by code. Every other code is a refusal. */
+const NO_CLEAR_ANSWER: Partial<Record<ErrorCode, string>> = {
+  TIMEOUT: 'The exchange did not answer in time.',
+  UPSTREAM_UNAVAILABLE: 'The exchange gave no clear answer.',
+  INTERNAL: 'The server failed while it sent the request.',
+};
+/** ccxt classes of an exchange that did answer, with a no. */
+const REFUSALS = ['ExchangeError', 'OnMaintenance', 'InvalidNonce'];
+
+/**
+ * The error of a request that must not be sent twice (an order, a transfer).
+ * Unless the exchange refused it, the outcome is unknown: the error is not
+ * retryable and says what to check first (#348).
+ */
+export function sentOnceError(error: unknown, command: SentOnceCommand): ContractError {
+  const failure = toContractError(error);
+  const what = NO_CLEAR_ANSWER[failure.body.code];
+  if (!what || failure.body.outcome) return failure;
+  const refused = error instanceof Error && errorNames(error).some((name) => REFUSALS.includes(name));
+  if (refused) return new ContractError({ ...failure.body, retryable: false });
+  return new ContractError({ ...failure.body, message: unknownOutcomeText(command, what), retryable: false, outcome: 'unknown' });
 }
 
 /** Errors that say something about the provider's health (not about the request). */

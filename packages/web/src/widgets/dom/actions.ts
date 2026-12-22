@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js';
 import type { Position } from '@profitmaker/types/contract';
+import { outcomeUnknown } from '../../server/unknownOutcome';
 import { cancelConditionals } from '../../trading/conditionals';
 import { cancelAndFlatten } from '../../trading/flatten';
 import { TRADE_BLOCK_NOTICE, cancelAllOrders, cancelOrder, placeOrder, type TradeBlock, type TradeTarget } from '../../trading/orders';
@@ -45,8 +46,9 @@ export function createTradeActions(o: {
     try {
       setStatus(await run(t));
     } catch (err) {
-      setStatus(`${what} failed`);
-      o.env.notify({ type: 'error', title: `${what} failed`, message: err instanceof Error ? err.message : String(err) });
+      const title = `${what} ${outcomeUnknown(err) ? 'not confirmed' : 'failed'}`;
+      setStatus(title);
+      o.env.notify({ type: 'error', title, message: err instanceof Error ? err.message : String(err) });
     } finally {
       locks[lock] = false;
       setBusy(locks.normal || locks.emergency);

@@ -64,6 +64,10 @@ export const errorBodySchema = z
     retryable: z.boolean(),
     retry_after_ms: z.number().int().nonnegative().optional(),
     provider: z.string().optional().describe('Provider that failed, when one did.'),
+    outcome: z
+      .literal('unknown')
+      .optional()
+      .describe('Set when an order or a transfer got no clear answer: it may have been carried out. Check before you send it again. Since contract 1.23.0.'),
     details: z.record(z.string(), z.unknown()).optional(),
   })
   .meta({ id: 'ErrorBody' });

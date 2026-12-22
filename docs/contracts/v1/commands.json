@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.22.0",
+  "contract_version": "1.23.0",
   "commands": [
     {
       "name": "dashboards.list",

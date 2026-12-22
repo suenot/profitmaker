@@ -3,6 +3,7 @@ import { flush } from 'solid-js';
 import { FakeServer } from '../test/fakeServer';
 import { createStream, streamUrlOf } from './stream';
 
+const ORDER = { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01 } as const;
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 let stops: Array<() => void> = [];
 afterEach(() => {
@@ -208,5 +209,19 @@ describe('stream client', () => {
     const p = stream.command('dashboards.list', {});
     server.dropAll();
     await expect(p).rejects.toMatchObject({ code: 'NETWORK' });
+  });
+
+  it('says an order may have been placed when its answer never came, and only then (#348)', async () => {
+    const { server, stream } = setup(() => 'good', { commandTimeoutMs: 20 });
+    // Not sent yet: nothing can have been placed.
+    await expect(stream.command('orders.place', ORDER)).rejects.toMatchObject({ code: 'NETWORK', outcomeUnknown: false });
+    stream.start();
+    await tick(5);
+    server.mute = true;
+    await expect(stream.command('orders.place', ORDER)).rejects.toMatchObject({ code: 'TIMEOUT', retryable: false, outcomeUnknown: true, message: expect.stringContaining('check the open orders and positions') });
+    await expect(stream.command('orders.cancel', { account_id: 'a1', exchange: 'binance', symbol: 'BTC/USDT', order_id: 'o1' })).rejects.toMatchObject({ code: 'TIMEOUT', retryable: true, outcomeUnknown: false });
+    const p = stream.command('orders.place', ORDER);
+    server.dropAll();
+    await expect(p).rejects.toMatchObject({ code: 'NETWORK', retryable: false, outcomeUnknown: true });
   });
 });

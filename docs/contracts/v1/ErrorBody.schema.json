@@ -22,6 +22,11 @@
       "description": "Provider that failed, when one did.",
       "type": "string"
     },
+    "outcome": {
+      "description": "Set when an order or a transfer got no clear answer: it may have been carried out. Check before you send it again. Since contract 1.23.0.",
+      "type": "string",
+      "const": "unknown"
+    },
     "details": {
       "type": "object",
       "propertyNames": {

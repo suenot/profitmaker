@@ -5,6 +5,8 @@ import type { ConditionalOrder, Order, Trade } from '@profitmaker/types/contract
 import DomLadder from './dom/DomLadder';
 import DomSettings from './dom/DomSettings';
 import { envFor, fakeData, tick } from './testing';
+import { ApiError } from '../server/http';
+import { orUnknownOutcome } from '../server/unknownOutcome';
 
 afterEach(cleanup);
 
@@ -59,6 +61,17 @@ describe('DOM Ladder body', () => {
     expect(f.refreshed).toContain('a1');
     flush();
     expect(document.querySelector('[data-pm-dom-status]')!.textContent).toContain('buy limit 0.001 @ 98: open');
+  });
+
+  it('says an order without an answer is not confirmed (#348)', async () => {
+    const { query, notices } = setup();
+    query.mockRejectedValueOnce(orUnknownOutcome('orders.place', new ApiError('NETWORK', 'the stream closed', 0, true)));
+    await tick();
+    fireEvent.click(cell(98, 'bid'));
+    await tick();
+    flush();
+    expect(document.querySelector('[data-pm-dom-status]')!.textContent).toContain('not confirmed');
+    expect(JSON.stringify(notices)).toContain('check the open orders and positions');
   });
 
   it('only shows the market without an account, and says why on a trade click', async () => {

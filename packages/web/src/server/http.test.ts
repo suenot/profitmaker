@@ -49,6 +49,23 @@ describe('server requests', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('says an order may have been placed when no clear answer came (#348)', async () => {
+    const place = () => runCommand(target, 'orders.place', { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01 });
+    const unknown = { retryable: false, outcomeUnknown: true, message: expect.stringContaining('The order may still have been placed') };
+    stubFetch(() => Promise.reject(new TypeError('failed to fetch')));
+    await expect(place()).rejects.toMatchObject({ code: 'NETWORK', ...unknown });
+    await expect(runCommand(target, 'dashboards.list', {})).rejects.toMatchObject({ code: 'NETWORK', retryable: true, outcomeUnknown: false });
+    // A gateway in front of the server gave up on it.
+    stubFetch(() => new Response('<html>504</html>', { status: 504 }));
+    await expect(place()).rejects.toMatchObject({ code: 'INTERNAL', ...unknown });
+    // The server lost the exchange and says so itself.
+    stubFetch(() => Response.json({ error: { code: 'TIMEOUT', message: 'from the server', retryable: false, outcome: 'unknown' } }, { status: 504 }));
+    await expect(place()).rejects.toMatchObject({ code: 'TIMEOUT', message: 'from the server', retryable: false, outcomeUnknown: true });
+    // A refusal is clear.
+    stubFetch(() => Response.json({ error: { code: 'INSUFFICIENT_FUNDS', message: 'no funds', retryable: false } }, { status: 400 }));
+    await expect(place()).rejects.toMatchObject({ code: 'INSUFFICIENT_FUNDS', outcomeUnknown: false });
+  });
+
   it('turns contract errors into codes', async () => {
     stubFetch(() => Response.json({ error: { code: 'NO_UI_CLIENT', message: 'No terminal page', retryable: true } }, { status: 503 }));
     await expect(runCommand(target, 'ui.getState', {})).rejects.toMatchObject({ code: 'NO_UI_CLIENT', status: 503, retryable: true });
