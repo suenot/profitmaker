@@ -2,7 +2,7 @@ import { idbBackend, memoryBackend, openBackend, type Backend } from '../persist
 import { broadcastChannel } from '../persist/channel';
 import { createDocHost, type DocHost } from '../persist/host';
 import { seedDefaults } from './defaults';
-import { migrateLegacyStorage, type LegacyReport } from './legacy';
+import { deleteLegacyKeys, migrateLegacyStorage, type LegacyReport } from './legacy';
 import { createStores, type Stores } from './stores';
 
 export type { Stores } from './stores';
@@ -14,7 +14,7 @@ export interface AppState {
 }
 
 /**
- * Opens the browser storage, moves the React client's data once, and loads
+ * Opens the browser storage, moves the old client's localStorage data once, and loads
  * every store. A browser with no dashboards or no groups gets the defaults of
  * a new user (`seed: false` skips that, for tests). The page renders after
  * this, from the saved state.
@@ -29,8 +29,10 @@ export async function initState(opts: { backend?: Backend; storage?: Storage | n
   if (storage) {
     try {
       legacy = await migrateLegacyStorage(host, stores, storage);
+      // Only after a move that was saved: a failed one throws and is tried again on the next start.
+      await deleteLegacyKeys(backend, storage);
     } catch (err) {
-      console.warn('[persist] could not move the saved React client state; starting without it', err);
+      console.warn('[persist] could not move the state of the old client; starting without it', err);
     }
   }
   if (opts.seed !== false) seedDefaults(stores);

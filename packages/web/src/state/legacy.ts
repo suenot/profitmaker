@@ -5,6 +5,7 @@ import { legacyOrderFormConfig } from '../widgets/orderform/config';
 import { legacyTradingDataConfig } from '../widgets/tradingdata/config';
 import { legacyUserBalancesConfig } from '../widgets/userbalances/config';
 import { isTzValue } from '../lib/tz';
+import type { Backend } from '../persist/backend';
 import type { DocHost } from '../persist/host';
 import type { Stores } from './stores';
 import { DEFAULT_FETCH, normalizeServerUrl, sanitizeFetch } from './connection';
@@ -16,15 +17,19 @@ import { isRow, sanitizeDashboard, sanitizeGroup } from './sanitize';
 import { pickActive } from './workspace';
 
 /**
- * One-time move of the React client's localStorage state into IndexedDB. It
- * runs once per browser profile (a flag in the backend's meta store) and
- * leaves the old keys in place for one release, so a rollback to the React
- * client finds them. Credentials never go to IndexedDB: a server token saved
- * with the old data provider moves to the `profitmaker.apiToken` key the
- * React client also reads.
+ * One-time move of the localStorage state of the first client (React, removed
+ * in 4.0.0) into IndexedDB, for a browser that last opened the terminal
+ * before 3.20.0. It runs once per browser profile (a flag in the backend's
+ * meta store); then `deleteLegacyKeys` deletes the old keys. Credentials
+ * never go to IndexedDB: a server token saved with the old data provider
+ * moves to the `profitmaker.apiToken` key.
  */
 
 export const LEGACY_FLAG = 'legacy.localStorage.v1';
+/** Meta flag: the old localStorage keys are deleted. */
+export const LEGACY_CLEANED_FLAG = 'legacy.cleaned.v1';
+/** Meta key of the per-widget settings kept for the backfill: widget id to patches. */
+export const LEGACY_WIDGETS_KEY = 'legacy.widgetSettings.v1';
 export const SYNC_IMPORTED_FLAG = 'sync.imported';
 export const API_TOKEN_KEY = 'profitmaker.apiToken';
 
@@ -130,14 +135,13 @@ export interface LegacyPatch {
 
 /**
  * The settings the React client kept per widget (chart indicators, order
- * forms, trading data, balances), read from its stores, which stay one
- * release after the move: widget id to patches. For a signed-in profile whose
- * dashboards live on the server, the local move never reaches the server
- * widgets; the bus backfills them from this once per user (#274).
+ * forms, trading data, balances), read from its stores: widget id to patches.
+ * For a signed-in profile whose dashboards live on the server, the local move
+ * never reaches the server widgets; the bus backfills them once per user from
+ * the copy `deleteLegacyKeys` keeps (#274).
  */
-export function legacyWidgetBackfill(storage: Storage | null): Map<string, LegacyPatch[]> {
+export function legacyWidgetBackfill(storage: Storage): Map<string, LegacyPatch[]> {
   const out = new Map<string, LegacyPatch[]>();
-  if (!storage) return out;
   const add = (type: string, patches: ReadonlyMap<string, Row>) => {
     for (const [id, patch] of patches) out.set(id, [...(out.get(id) ?? []), { type, patch }]);
   };
@@ -228,6 +232,23 @@ export function legacyGroup(v: unknown, version: number): Group | undefined {
     created_ts_us: us(v.createdAt),
     updated_ts_us: us(v.updatedAt),
   });
+}
+
+/**
+ * Deletes the old localStorage keys once their data is in IndexedDB, after
+ * keeping the per-widget settings the backfill still needs. Without IndexedDB
+ * (a private window) the keys are the only copy, so they stay.
+ */
+export async function deleteLegacyKeys(backend: Backend, storage: Storage): Promise<void> {
+  if (await backend.getMeta(LEGACY_CLEANED_FLAG)) return;
+  // A copy already there is from a start that stopped halfway: the keys left now may be fewer.
+  if (!(await backend.getMeta(LEGACY_WIDGETS_KEY))) {
+    const patches = legacyWidgetBackfill(storage);
+    if (patches.size > 0) await backend.setMeta(LEGACY_WIDGETS_KEY, Object.fromEntries(patches));
+  }
+  if (backend.kind !== 'indexeddb') return;
+  for (const key of Object.values(LEGACY_KEYS)) storage.removeItem(key);
+  await backend.setMeta(LEGACY_CLEANED_FLAG, { at_ts_us: Date.now() * 1000 });
 }
 
 export async function migrateLegacyStorage(host: DocHost, stores: Stores, storage: Storage): Promise<LegacyReport | null> {
