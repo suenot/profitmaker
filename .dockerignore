@@ -6,6 +6,8 @@
 **/.env.*
 !.env.example
 !**/.env.example
+# Provider keys next to docker-compose.prod.yml, mounted at run time.
+providers
 
 # Never ship history or host-built artifacts; the image builds its own.
 .git

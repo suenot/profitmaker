@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Candle } from '@profitmaker/types/contract';
-import { timeframeUs } from '../../data/structures';
+import { timeframeUs, type Candle } from '@profitmaker/types/contract';
 import { CHART_DEFAULTS, readChartConfig, toggleIndicator } from './config';
 import { flush } from 'solid-js';
 import { themeVersion, withAlpha } from './palette';

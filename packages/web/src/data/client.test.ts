@@ -239,6 +239,119 @@ describe('data client', () => {
     c.release();
   });
 
+  it('asks the chosen provider for live data only, and leaves the pick to the server where it has none', async () => {
+    const calls = restStub();
+    const { server, stream, data } = setup({ provider: 'stream' });
+    stream.start();
+    await tick(10);
+    const book = data.market({ ...inst, type: 'orderbook' });
+    const trades = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    flush();
+    expect(server.subscribes).toEqual(['stream:binance:spot:BTC/USDT:orderbook:', 'stream:binance:spot:BTC/USDT:trades:']);
+    expect(book.provider()).toBe('stream');
+    // History has no such pin: the server reads it from the provider it picks.
+    expect(calls.filter((x) => x.includes('provider='))).toEqual([]);
+    book.release();
+    trades.release();
+    for (const code of ['BAD_SYMBOL', 'NO_PROVIDER', 'NOT_SUPPORTED', 'NOT_FOUND'] as const) {
+      server.refusals = { stream: code };
+      server.subscribes = [];
+      const h = data.market({ ...inst, type: 'ticker' });
+      await tick(10);
+      flush();
+      expect(server.subscribes).toEqual(['stream:binance:spot:BTC/USDT:ticker:', 'auto:binance:spot:BTC/USDT:ticker:']);
+      expect(h.status()).toBe('live');
+      expect(h.provider()).toBe('demo');
+      expect(h.error()).toBeNull();
+      h.release();
+    }
+  });
+
+  it('shows the refusal of a provider the widget itself named', async () => {
+    restStub();
+    const { server, stream, data } = setup();
+    server.refusals = { other: 'NO_PROVIDER' };
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'ticker', provider: 'other' });
+    await tick(10);
+    flush();
+    expect(server.subscribes).toEqual(['other:binance:spot:BTC/USDT:ticker:']);
+    expect(h.error()?.code).toBe('NO_PROVIDER');
+    h.release();
+  });
+
+  it('moves open entries when the provider or the method changes, and only those that change', async () => {
+    const calls = restStub();
+    const { server, stream, data, settings } = setup();
+    stream.start();
+    await tick(10);
+    const auto = data.market({ ...inst, type: 'ticker' });
+    const own = data.market({ ...inst, type: 'orderbook', provider: 'demo' });
+    await tick(10);
+    server.subscribes = [];
+    settings.provider = 'stream';
+    data.refresh();
+    await tick(10);
+    flush();
+    expect(server.unsubscribes).toEqual(['auto:binance:spot:BTC/USDT:ticker:']);
+    expect(server.subscribes).toEqual(['stream:binance:spot:BTC/USDT:ticker:']);
+    expect(auto.provider()).toBe('stream');
+    expect(own.status()).toBe('live');
+    // Nothing changed: nothing moves.
+    data.refresh();
+    await tick(5);
+    expect(server.subscribes).toHaveLength(1);
+    // REST and back.
+    settings.method = 'rest';
+    data.refresh();
+    await tick(10);
+    flush();
+    expect(server.unsubscribes).toHaveLength(3);
+    expect(auto.status()).toBe('polling');
+    expect(auto.isFallback()).toBe(false);
+    expect(calls.some((x) => x.startsWith('/api/v2/market/ticker'))).toBe(true);
+    settings.method = 'websocket';
+    data.refresh();
+    await tick(10);
+    flush();
+    expect(auto.status()).toBe('live');
+    expect(own.status()).toBe('live');
+    auto.release();
+    own.release();
+  });
+
+  it('leaves a topic the server has not answered for yet, so the next one to it is not refused', async () => {
+    restStub();
+    const { server, stream, data, settings } = setup();
+    server.holdSubscribed = true;
+    stream.start();
+    await tick(10);
+    const k = { ...inst, type: 'ticker' as const };
+    data.market(k).release();
+    const h = data.market(k);
+    settings.provider = 'stream';
+    data.refresh();
+    settings.provider = null;
+    data.refresh();
+    await tick(10);
+    const topic = 'auto:binance:spot:BTC/USDT:ticker:';
+    expect(server.subscribes).toEqual([topic, topic, 'stream:binance:spot:BTC/USDT:ticker:', topic]);
+    expect(server.unsubscribes).toEqual([topic, topic, 'stream:binance:spot:BTC/USDT:ticker:']);
+    // The late answers of the ones it left change nothing; the last one counts.
+    server.release();
+    await tick(10);
+    flush();
+    expect(h.status()).toBe('live');
+    expect(h.error()).toBeNull();
+    expect(h.provider()).toBe('demo');
+    expect(server.unsubscribes).toHaveLength(3);
+    h.release();
+    await tick(5);
+    expect(server.unsubscribes.at(-1)).toBe(topic);
+  });
+
   it('polls REST as a fallback once the quick retries are spent, and goes back to the stream', async () => {
     const calls = restStub();
     const { server, stream, data } = setup({ rest_intervals_ms: { ...DEFAULT_FETCH.rest_intervals_ms, ticker: 1000 } });

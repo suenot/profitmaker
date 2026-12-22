@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.65.0] - 2026-12-22
+
+Server 0.25.0, SolidJS client 1.12.0, types 0.21.1 (#313).
+
+### Added
+- **Live trades, order books and candles can come from Stream,** the market data feed at stream.marketmaker.cc, next to ccxt. The server owner adds it to the file named by `PROFITMAKER_REMOTE_PROVIDERS` with an API key ([how](docs/api-v2.md#stream)). It covers Bybit and Gate spot; everything else stays with ccxt.
+- **You choose where live data comes from.** On a server with more than one streaming provider, Data Provider Settings has Live data provider: Automatic, or one by name. The change applies at once to every open widget, and the list of subscriptions names the provider behind each feed.
+- `docker-compose.prod.yml` passes `PROFITMAKER_REMOTE_PROVIDERS` and mounts the folder `providers` for the file and its keys.
+
+### Changed
+- **After a failover the server goes back to the better provider** once it works again; it looks every minute. Before, a feed stayed on the stand-in until it was reopened.
+
+### Fixed
+- **Switching between Stream (live) and REST (polling) works at once.** Open widgets kept their old way until the page was reloaded.
+- A widget that is closed and opened again while its first request is still on the way no longer ends in an error.
+- A refused subscription names the request it answers, so a page with several open requests knows which one failed.
+
 ## [3.64.1] - 2026-12-22
 
 SolidJS client 1.11.1 (#328).

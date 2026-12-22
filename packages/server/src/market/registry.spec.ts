@@ -34,6 +34,28 @@ describe('MarketRegistry.candidates', () => {
     expect(() => r.candidates({ ...req, provider: 'a' })).toThrow(/does not serve/);
     expect(r.candidates({ ...req, exchange: 'bybit', provider: 'a' }).map((p) => p.id)).toEqual(['a']);
   });
+
+  it('a provider that only streams is asked for streams, never for answers or lists', () => {
+    const live = fakeProvider({ id: 'live', priority: 1, capabilities: caps({ data: { ticker: { fetch: false, stream: 'push' } } }) });
+    const r = new MarketRegistry(() => [live, fakeProvider({ id: 'full', priority: 2 })]);
+    expect(r.candidates({ ...req, mode: 'stream' }).map((p) => p.id)).toEqual(['live', 'full']);
+    expect(r.candidates(req).map((p) => p.id)).toEqual(['full']);
+    expect(r.candidates({ exchange: 'binance', market: 'spot' }).map((p) => p.id)).toEqual(['full']);
+    expect(r.candidates({ ...req, mode: 'stream', provider: 'live' }).map((p) => p.id)).toEqual(['live']);
+    expect(() => r.candidates({ ...req, provider: 'live' })).toThrow(/does not serve/);
+  });
+});
+
+describe('MarketRegistry.better', () => {
+  it('lists the providers ahead of the current one, down or not', () => {
+    const health = new HealthTracker();
+    const r = new MarketRegistry(() => ['a', 'b', 'c'].map((id, i) => fakeProvider({ id, priority: i })), health);
+    for (let i = 0; i < 3; i++) health.failure('a', 'binance', 'TIMEOUT');
+    expect(r.better(req, 'c').map((p) => p.id)).toEqual(['a', 'b']);
+    expect(r.better(req, 'a')).toEqual([]);
+    expect(r.better(req, 'gone')).toEqual([]);
+    expect(r.better({ ...req, provider: 'c' }, 'c')).toEqual([]);
+  });
 });
 
 describe('MarketRegistry.callOnce', () => {

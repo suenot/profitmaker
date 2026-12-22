@@ -30,7 +30,7 @@ export type StreamChannel = z.infer<typeof streamChannelSchema>;
 /**
  * Topic of a channel: `{provider}:{exchange}:{market}:{symbol}:{type}:{timeframe}`,
  * with `auto` for an unpinned provider and an empty timeframe when there is
- * none. Opaque to clients: they echo it back, never parse it.
+ * none. Clients echo it back or build it here, never parse it.
  */
 export function topicOf(channel: Pick<StreamChannel, 'exchange' | 'market' | 'symbol' | 'type' | 'timeframe' | 'provider'>): string {
   return [

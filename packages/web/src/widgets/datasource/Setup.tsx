@@ -76,7 +76,7 @@ export default function DataSetupBody(props: WidgetEnv) {
             <Icon icon={RefreshCw} size={14} class="text-terminal-muted" />
           </button>
         </div>
-        <p class="text-terminal-muted">The server picks the provider of each request by priority and skips one that is down until it may retry.</p>
+        <p class="text-terminal-muted">The server picks the provider of each request by priority and skips one that is down until it may retry. Data Provider Settings can name the one for live data.</p>
         <Show when={!providersError()} fallback={<p class="text-red-500">Could not read the providers: {providersError()}</p>}>
           <For each={providers()?.providers ?? []}>
             {(pr) => (

@@ -205,8 +205,9 @@ describe('StreamHub, pull and failover', () => {
     const a = client('a');
     hub.subscribe(a, 'k', ch({ type: 'ticker', symbol: 'NOPE/USDT' }));
     await tick();
-    expect(a.got).toEqual([expect.objectContaining({ op: 'error', fatal: true, error: expect.objectContaining({ code: 'BAD_SYMBOL' }) })]);
-    expect(hub.stats().topics).toBe(0);
+    // Before any data the client knows its request, not the topic: the answer carries the id.
+    expect(a.got).toEqual([expect.objectContaining({ op: 'error', id: 'k', fatal: true, error: expect.objectContaining({ code: 'BAD_SYMBOL' }) })]);
+    expect(hub.stats()).toEqual({ topics: 0, clients: 0 });
   });
 });
 
@@ -251,5 +252,70 @@ describe('StreamHub, refusals and metering', () => {
     hub.subscribe(a, 'k', ch());
     expect(a.got).toEqual([expect.objectContaining({ op: 'error', id: 'k', error: expect.objectContaining({ code: 'FORBIDDEN' }) })]);
     expect(hub.stats().topics).toBe(0);
+  });
+});
+
+describe('StreamHub, back to the better provider', () => {
+  /** Both providers push by hand; the topic has moved to the second one. */
+  async function onStandIn(error: Error = ContractError.of('UPSTREAM_UNAVAILABLE', 'socket closed')) {
+    const [one, two] = [manualStream(), manualStream()];
+    const s = setup([fakeProvider({ id: 'one', priority: 1, stream: one.stream }), fakeProvider({ id: 'two', priority: 2, stream: two.stream })]);
+    const a = s.client('a');
+    s.hub.subscribe(a, 'b', ch());
+    await tick();
+    one.push(error);
+    await tick();
+    two.push({ type: 'orderbook', data: book(inst, [[200, 1]]) });
+    await tick();
+    expect(a.got[0]).toMatchObject({ op: 'subscribed', provider: 'two' });
+    a.got.length = 0;
+    return { ...s, a, one, two };
+  }
+
+  it('takes it once it delivers again, and stops the stand-in', async () => {
+    const { a, one, two, sleep, hub } = await onStandIn();
+    expect(sleep.waits()).toEqual([60_000]);
+    await sleep.release();
+    expect([one.opened, one.closed, two.closed]).toEqual([2, 1, 0]);
+    // Open but silent: the stand-in goes on.
+    two.push({ type: 'orderbook', data: book(inst, [[201, 1]]) });
+    await tick();
+    expect(ops(a)).toEqual(['book_delta']);
+    one.push({ type: 'orderbook', data: book(inst, [[100, 1]]) });
+    await tick();
+    one.push({ type: 'orderbook', data: book(inst, [[100, 2]]) });
+    await tick();
+    expect(ops(a)).toEqual(['book_delta', 'status', 'book_snapshot', 'book_delta']);
+    expect(a.got[1]).toMatchObject({ state: 'live', provider: 'one' });
+    expect(a.got[2]).toMatchObject({ data: { bids: [[100, 1]] } });
+    expect([one.opened, one.closed, two.closed]).toEqual([2, 1, 1]);
+    expect(sleep.waits()).toEqual([]);
+    hub.drop(a);
+    await tick();
+    expect(one.closed).toBe(2);
+  });
+
+  it('one that fails again is asked again later', async () => {
+    const { a, one, sleep, registry } = await onStandIn();
+    await sleep.release();
+    one.push(ContractError.of('TIMEOUT', 'slow'));
+    await tick();
+    expect(registry.health.of('one', 'binance').consecutive_failures).toBe(2);
+    expect(a.got).toEqual([]);
+    expect(sleep.waits()).toEqual([60_000]);
+  });
+
+  it('one that does not carry the symbol is left alone', async () => {
+    const { sleep } = await onStandIn(ContractError.of('BAD_SYMBOL', 'not here'));
+    expect(sleep.waits()).toEqual([]);
+  });
+
+  it('everything stops with the last reader, the attempt included', async () => {
+    const { a, one, two, sleep, hub } = await onStandIn();
+    await sleep.release();
+    hub.drop(a);
+    await tick();
+    expect([one.opened, one.closed]).toEqual([2, 2]);
+    expect([two.opened, two.closed]).toEqual([1, 1]);
   });
 });

@@ -178,8 +178,21 @@ describe('connection', () => {
     flush();
     expect(connection.state.fetch).toEqual({
       method: 'rest',
+      provider: null,
       rest_intervals_ms: { trades: 2500, candles: 5000, orderbook: 500, balance: 30_000, ticker: 600_000 },
     });
+  });
+
+  it('keeps the provider of live data until another one or the automatic pick is chosen', () => {
+    const { connection } = setup();
+    connection.setFetch({ provider: 'stream' });
+    connection.setFetch({ method: 'rest' });
+    flush();
+    expect(connection.state.fetch).toMatchObject({ method: 'rest', provider: 'stream' });
+    connection.setFetch({ provider: null });
+    flush();
+    expect(connection.state.fetch.provider).toBeNull();
+    expect([' stream ', '', 7, undefined].map((provider) => sanitizeFetch({ provider }).provider)).toEqual(['stream', null, null, null]);
   });
 
   it('accepts http(s) server URLs only and keeps poll intervals sane', () => {
@@ -188,6 +201,7 @@ describe('connection', () => {
     expect(normalizeServerUrl('')).toBeNull();
     expect(sanitizeFetch({ method: 'rest', rest_intervals_ms: { trades: 5, candles: 2000 } })).toEqual({
       method: 'rest',
+      provider: null,
       rest_intervals_ms: { trades: 1000, candles: 2000, orderbook: 500, balance: 30_000, ticker: 600_000 },
     });
   });

@@ -17,6 +17,7 @@ import {
 import { applyDelta } from './book';
 import { ContractError } from './errors';
 import type { MarketProvider, StreamRequest, StreamUpdate } from './provider';
+import { createStreamProvider, streamProviderConfigSchema, type StreamProviderDeps } from './stream/provider';
 
 /**
  * A remote provider: any service that answers contract v1 on
@@ -219,12 +220,27 @@ async function* remoteStream(
 
 type Env = Record<string, string | undefined>;
 
+/** An entry without a kind answers contract v1. */
+const configsSchema = z.array(
+  z.preprocess(
+    (entry) => (typeof entry === 'object' && entry !== null && !('kind' in entry) ? { ...entry, kind: 'contract' } : entry),
+    z.discriminatedUnion('kind', [remoteProviderConfigSchema.extend({ kind: z.literal('contract') }), streamProviderConfigSchema]),
+  ),
+);
+
+export interface LoadDeps extends RemoteDeps {
+  /** What the providers of kind `stream` need from the server. */
+  stream: StreamProviderDeps;
+  readFile?: (path: string) => string;
+}
+
 /**
- * Remote providers from the file named by PROFITMAKER_REMOTE_PROVIDERS (a JSON
- * array of {@link RemoteProviderConfig}). A bad file stops the start, so a typo
+ * Remote providers from the file named by PROFITMAKER_REMOTE_PROVIDERS: a JSON
+ * array of services that answer contract v1 ({@link RemoteProviderConfig}) and
+ * of Stream brokers (`"kind": "stream"`). A bad file stops the start, so a typo
  * never silently drops a provider. Tokens are read from their files once.
  */
-export function loadRemoteProviders(env: Env = process.env, deps: RemoteDeps & { readFile?: (path: string) => string } = {}): MarketProvider[] {
+export function loadRemoteProviders(deps: LoadDeps, env: Env = process.env): MarketProvider[] {
   const path = env.PROFITMAKER_REMOTE_PROVIDERS?.trim();
   if (!path) return [];
   const read = deps.readFile ?? ((p: string) => readFileSync(p, 'utf8'));
@@ -234,7 +250,7 @@ export function loadRemoteProviders(env: Env = process.env, deps: RemoteDeps & {
   } catch (error) {
     throw new Error(`PROFITMAKER_REMOTE_PROVIDERS: cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const parsed = z.array(remoteProviderConfigSchema).safeParse(json);
+  const parsed = configsSchema.safeParse(json);
   if (!parsed.success) {
     throw new Error(`PROFITMAKER_REMOTE_PROVIDERS: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
   }
@@ -250,6 +266,6 @@ export function loadRemoteProviders(env: Env = process.env, deps: RemoteDeps & {
         throw new Error(`PROFITMAKER_REMOTE_PROVIDERS: cannot read the token file of ${config.id}`);
       }
     }
-    return createRemoteProvider(config, token, deps);
+    return config.kind === 'stream' ? createStreamProvider(config, token, deps.stream) : createRemoteProvider(config, token, deps);
   });
 }

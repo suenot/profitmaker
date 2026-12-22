@@ -11,7 +11,7 @@ import {
 import { BookState } from './book';
 import { allowsFailover, ContractError, countsAgainstHealth, toContractError } from './errors';
 import type { MarketProvider, StreamRequest, StreamUpdate } from './provider';
-import type { MarketRegistry } from './registry';
+import type { MarketRegistry, ResolveRequest } from './registry';
 
 /** Poll intervals for pull providers: the client's old REST cadence. */
 export const PULL_INTERVAL_MS: Readonly<Record<StreamType, number>> = Object.freeze({
@@ -22,6 +22,8 @@ export const PULL_INTERVAL_MS: Readonly<Record<StreamType, number>> = Object.fre
 });
 export const RETRY_BASE_MS = 1_000;
 export const RETRY_MAX_MS = 60_000;
+/** How often a topic on a stand-in provider looks whether a better one is back. */
+export const RETURN_MS = 60_000;
 export const MAX_TOPICS_PER_CLIENT = 50;
 /** Trade ids remembered per topic to drop repeats (pull windows overlap). */
 const SEEN_TRADES = 5_000;
@@ -85,7 +87,31 @@ interface Topic {
   ticker: Ticker | null;
   candles: Map<number, Candle>;
   seenTrades: Set<string>;
+  /** Providers that do not carry this instrument: no use returning to them. */
+  refused: Set<string>;
 }
+
+/** One provider's updates for a topic, opened and stopped on its own. */
+interface Source {
+  provider: MarketProvider;
+  /** Taken from `updates` already, to see that the source works. */
+  first?: Delivery;
+  updates: AsyncGenerator<Delivery>;
+  stop(): void;
+}
+
+interface Delivery {
+  transport: Transport;
+  update: StreamUpdate;
+}
+
+const resolveRequest = (channel: StreamChannel): ResolveRequest => ({
+  exchange: channel.exchange,
+  market: channel.market,
+  dataType: channel.type,
+  provider: channel.provider,
+  mode: 'stream',
+});
 
 export function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -108,7 +134,8 @@ const sameCandle = (a: Candle, b: Candle) =>
  * topic, however many clients read it; the source stops when the last one
  * leaves. Push providers stream, pull providers are polled. A failing source
  * fails over to the next provider the registry offers, then retries with a
- * growing pause. Order books go out as a snapshot and numbered deltas.
+ * growing pause; a topic on a stand-in returns to the better provider once
+ * that one works again. Order books go out as a snapshot and numbered deltas.
  */
 export class StreamHub {
   private topics = new Map<string, Topic>();
@@ -147,7 +174,7 @@ export class StreamHub {
       ...(channel.type === 'candles' && channel.timeframe ? { timeframe: channel.timeframe } : {}),
     };
     try {
-      const found = this.options.registry.candidates({ exchange: req.exchange, market: req.market, dataType: req.type, provider: channel.provider });
+      const found = this.options.registry.candidates(resolveRequest(channel));
       if (found.length === 0) throw ContractError.of('NO_PROVIDER', `no provider streams ${req.type} for ${req.exchange} ${req.market}`);
     } catch (error) {
       return refuse(toContractError(error).body);
@@ -179,6 +206,7 @@ export class StreamHub {
         ticker: null,
         candles: new Map(),
         seenTrades: new Set(),
+        refused: new Set(),
       };
       this.topics.set(key, topic);
     }
@@ -321,7 +349,13 @@ export class StreamHub {
 
   private fatal(topic: Topic, error: ContractError): void {
     if (topic.abort.signal.aborted) return;
-    this.publish(topic, { op: 'error', topic: topic.key, error: error.body, fatal: true });
+    const message = { op: 'error', topic: topic.key, error: error.body, fatal: true } as const;
+    // Who still waits for the answer to a subscribe knows its request, not the topic yet.
+    for (const [id, request] of Array.from(topic.waiting)) {
+      topic.subscribers.get(id)?.client.send({ ...message, id: request });
+      this.remove(topic, id);
+    }
+    if (topic.subscribers.size > 0) this.publish(topic, message);
     // A copy: remove() deletes from the map being walked.
     for (const id of Array.from(topic.subscribers.keys())) this.remove(topic, id);
   }
@@ -330,30 +364,38 @@ export class StreamHub {
     const signal = topic.abort.signal;
     const { registry } = this.options;
     const req = topic.req;
+    let back: Source | null = null;
     while (!signal.aborted) {
       let candidates: MarketProvider[];
       try {
-        candidates = registry.candidates({ exchange: req.exchange, market: req.market, dataType: req.type, provider: topic.channel.provider });
+        candidates = registry.candidates(resolveRequest(topic.channel));
       } catch (error) {
+        back?.stop();
         return this.fatal(topic, toContractError(error));
       }
       if (candidates.length === 0) {
         return this.fatal(topic, ContractError.of('NO_PROVIDER', `no provider streams ${req.type} for ${req.exchange} ${req.market}`));
       }
+      // The one that is back runs already; the others stay behind it.
+      const returned: MarketProvider | undefined = back?.provider;
+      if (returned) candidates = [returned, ...candidates.filter((p) => p.id !== returned.id)];
       let last: ContractError | null = null;
       for (const provider of candidates) {
         if (signal.aborted) return;
+        const source: Source = back ?? this.open(provider, req, signal);
+        back = null;
         try {
-          await this.serve(topic, provider, signal);
-          if (signal.aborted) return;
+          back = await this.serve(topic, source, signal);
+          if (signal.aborted) return back?.stop();
+          if (back) break;
           throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the stream ended');
         } catch (error) {
           if (signal.aborted) return;
-          last = toContractError(error, provider.id);
-          if (countsAgainstHealth(last.body.code)) registry.health.failure(provider.id, req.exchange, last.body.code);
+          last = this.failed(topic, provider, error);
           if (!allowsFailover(last.body.code)) return this.fatal(topic, last);
         }
       }
+      if (back) continue;
       // Every candidate failed. A symbol nobody lists or a type nobody streams will not heal.
       if (last && !countsAgainstHealth(last.body.code)) return this.fatal(topic, last);
       const delay = Math.min(RETRY_BASE_MS * 2 ** topic.attempt, RETRY_MAX_MS);
@@ -372,16 +414,95 @@ export class StreamHub {
     }
   }
 
-  /** Feed the topic from one provider until it fails or the topic stops. */
-  private async serve(topic: Topic, provider: MarketProvider, signal: AbortSignal): Promise<void> {
-    const support = provider.capabilities().data[topic.req.type];
+  /** Take a provider's failure into account: its health, or that it does not carry the instrument. */
+  private failed(topic: Topic, provider: MarketProvider, error: unknown): ContractError {
+    const failure = toContractError(error, provider.id);
+    if (countsAgainstHealth(failure.body.code)) this.options.registry.health.failure(provider.id, topic.req.exchange, failure.body.code);
+    else topic.refused.add(provider.id);
+    return failure;
+  }
+
+  private open(provider: MarketProvider, req: StreamRequest, signal: AbortSignal): Source {
+    const own = new AbortController();
+    const updates = this.updates(provider, req, AbortSignal.any([signal, own.signal]));
+    return {
+      provider,
+      updates,
+      stop: () => {
+        own.abort();
+        // A source nobody reads any more still has to clean up after itself.
+        updates.return(undefined).catch(() => undefined);
+      },
+    };
+  }
+
+  /**
+   * Feed the topic from one source until it fails or the topic stops. A
+   * stand-in also ends when a better provider works again: the source of that
+   * one is returned, already running.
+   */
+  private async serve(topic: Topic, source: Source, signal: AbortSignal): Promise<Source | null> {
+    const done = new AbortController();
+    const returned: { source: Source | null } = { source: null };
+    if (this.better(topic, source.provider).length > 0) {
+      void this.waitForBetter(topic, source.provider, AbortSignal.any([signal, done.signal])).then((better) => {
+        if (!better) return;
+        if (done.signal.aborted) return better.stop();
+        returned.source = better;
+        source.stop();
+      });
+    }
+    try {
+      if (source.first) this.deliver(topic, source.provider, source.first.transport, source.first.update);
+      for await (const { transport, update } of source.updates) {
+        if (signal.aborted || returned.source) break;
+        this.deliver(topic, source.provider, transport, update);
+      }
+    } catch (error) {
+      if (!returned.source) throw error;
+    } finally {
+      done.abort();
+      source.stop();
+    }
+    return returned.source;
+  }
+
+  private better(topic: Topic, current: MarketProvider): MarketProvider[] {
+    return this.options.registry.better(resolveRequest(topic.channel), current.id).filter((p) => !topic.refused.has(p.id));
+  }
+
+  /** Try the better providers now and then, beside the one serving; the first that delivers wins. */
+  private async waitForBetter(topic: Topic, current: MarketProvider, signal: AbortSignal): Promise<Source | null> {
+    for (;;) {
+      await this.sleep(RETURN_MS, signal);
+      for (const provider of this.better(topic, current)) {
+        if (signal.aborted) return null;
+        if (this.options.registry.health.isDown(provider.id, topic.req.exchange)) continue;
+        const source = this.open(provider, topic.req, topic.abort.signal);
+        signal.addEventListener('abort', source.stop, { once: true });
+        try {
+          const first = await source.updates.next();
+          if (!first.done && !signal.aborted) return { ...source, first: first.value };
+        } catch (error) {
+          if (!signal.aborted) this.failed(topic, provider, error);
+        } finally {
+          signal.removeEventListener('abort', source.stop);
+        }
+        source.stop();
+      }
+      if (signal.aborted) return null;
+    }
+  }
+
+  private async *updates(provider: MarketProvider, req: StreamRequest, signal: AbortSignal): AsyncGenerator<Delivery> {
+    const support = provider.capabilities().data[req.type];
     if (support?.stream === 'push' && provider.stream) {
       let delivered = false;
       try {
-        for await (const update of provider.stream(topic.req, signal)) {
+        for await (const update of provider.stream(req, signal)) {
           if (signal.aborted) return;
-          this.deliver(topic, provider, 'push', update);
           delivered = true;
+          yield { transport: 'push', update };
         }
         return;
       } catch (error) {
@@ -391,11 +512,10 @@ export class StreamHub {
         if (delivered || failure.body.code !== 'NOT_SUPPORTED' || !support.fetch) throw failure;
       }
     }
-    await this.poll(topic, provider, signal);
+    yield* this.poll(provider, req, signal);
   }
 
-  private async poll(topic: Topic, provider: MarketProvider, signal: AbortSignal): Promise<void> {
-    const req = topic.req;
+  private async *poll(provider: MarketProvider, req: StreamRequest, signal: AbortSignal): AsyncGenerator<Delivery> {
     const interval = this.intervals[req.type];
     while (!signal.aborted) {
       let update: StreamUpdate;
@@ -414,7 +534,7 @@ export class StreamHub {
           break;
       }
       if (signal.aborted) return;
-      this.deliver(topic, provider, 'pull', update);
+      yield { transport: 'pull', update };
       await this.sleep(interval, signal);
     }
   }

@@ -113,6 +113,12 @@ export function App(props: AppProps) {
       if (key) void moduleHost.reload();
     },
   );
+  // Data Provider Settings: open market data moves to the chosen method and provider at once.
+  createEffect(
+    () => `${stores.connection.state.fetch.method}|${stores.connection.state.fetch.provider ?? ''}`,
+    () => props.data.refresh(),
+    { defer: true },
+  );
 
   return (
     <>

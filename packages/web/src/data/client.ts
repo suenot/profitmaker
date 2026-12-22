@@ -1,4 +1,5 @@
 import { createSignal, type Accessor } from 'solid-js';
+import { timeframeUs, topicOf } from '@profitmaker/types/contract';
 import type {
   Balances,
   BookLevel,
@@ -9,6 +10,7 @@ import type {
   MyTrades,
   Orders,
   Positions,
+  StreamChannel,
   StreamServerMessage,
   Ticker,
   Timeframe,
@@ -20,11 +22,12 @@ import { randomId } from '../lib/ids';
 import { ApiError, request, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
 import type { FetchSettings } from '../state/connection';
-import { BookSide, mergeCandles, timeframeUs, TradeRing } from './structures';
+import { BookSide, mergeCandles, TradeRing } from './structures';
 
 /**
  * The data client: market and account data for the widgets, from the server
- * only (the server picks and fails over between providers).
+ * only (the server picks and fails over between providers, unless the settings
+ * name the one live data should come from).
  *
  * - One entry per key, counted: the first widget subscribes, the last one to
  *   leave unsubscribes.
@@ -144,6 +147,9 @@ export interface DataClientOptions {
   historyLimits?: { candles: number; trades: number };
 }
 
+/** Refusals that mean "not from this provider": the server may still have another. */
+const NOT_FROM_IT: ReadonlySet<string> = new Set(['BAD_SYMBOL', 'NO_PROVIDER', 'NOT_SUPPORTED', 'NOT_FOUND']);
+
 /** Quick stream retries before polling starts (the stream's 1, 2 and 4 s). */
 export const QUICK_RETRIES = 3;
 
@@ -156,6 +162,10 @@ interface MarketEntry {
   channel: Required<Pick<MarketKey, 'exchange' | 'market' | 'symbol' | 'type'>> & Pick<MarketKey, 'timeframe' | 'provider'>;
   refs: number;
   requestId: string | null;
+  /** What was asked for on the stream, while a request or a topic is open. */
+  asked: StreamChannel | null;
+  /** The provider of the settings that does not carry this market. */
+  refusedBy: string | null;
   topic: string | null;
   seq: number | null;
   resyncing: boolean;
@@ -257,22 +267,36 @@ export function createDataClient(opts: DataClientOptions) {
   const streamWanted = () => opts.fetchSettings().method === 'websocket';
   const streamUp = () => stream.state() === 'open';
 
+  /** The entry's own pin, else the provider of the settings unless it does not carry this market. */
+  function providerFor(e: MarketEntry): string | undefined {
+    if (e.channel.provider) return e.channel.provider;
+    const chosen = opts.fetchSettings().provider;
+    return chosen !== null && chosen !== e.refusedBy ? chosen : undefined;
+  }
+
   function subscribeOnStream(e: MarketEntry) {
     if (!streamWanted() || !streamUp() || e.requestId) return;
     const id = randomId('s-');
+    const provider = providerFor(e);
+    const { exchange, market, symbol, type, timeframe } = e.channel;
+    const channel: StreamChannel = { exchange, market, symbol, type, ...(type === 'candles' ? { timeframe: timeframe ?? '1m' } : {}), ...(provider ? { provider } : {}) };
+    if (!stream.send({ op: 'subscribe', id, channel })) return;
     e.requestId = id;
+    e.asked = channel;
     byRequest.set(id, e);
-    const channel = { exchange: e.channel.exchange, market: e.channel.market, symbol: e.channel.symbol, type: e.channel.type, ...(e.channel.type === 'candles' ? { timeframe: e.channel.timeframe ?? '1m' } : {}), ...(e.channel.provider ? { provider: e.channel.provider } : {}) };
-    if (!stream.send({ op: 'subscribe', id, channel })) {
-      byRequest.delete(id);
-      e.requestId = null;
-    }
+  }
+
+  /** Leaves the entry's topic, also one the server has not answered for yet. */
+  function leaveStream(e: MarketEntry) {
+    if (e.asked) stream.send({ op: 'unsubscribe', topic: e.topic ?? topicOf(e.asked) });
+    forgetStream(e);
   }
 
   function forgetStream(e: MarketEntry) {
     if (e.requestId) byRequest.delete(e.requestId);
     if (e.topic) byTopic.delete(e.topic);
     e.requestId = null;
+    e.asked = null;
     e.topic = null;
     e.seq = null;
     e.resyncing = false;
@@ -282,10 +306,7 @@ export function createDataClient(opts: DataClientOptions) {
     switch (m.op) {
       case 'subscribed': {
         const e = byRequest.get(m.id);
-        if (!e) {
-          stream.send({ op: 'unsubscribe', topic: m.topic }); // released meanwhile
-          return;
-        }
+        if (!e) return; // left meanwhile: its unsubscribe is on the way
         byRequest.delete(m.id);
         e.requestId = null;
         e.topic = m.topic;
@@ -354,8 +375,16 @@ export function createDataClient(opts: DataClientOptions) {
         return;
       }
       case 'error': {
-        const e = (m.id && byRequest.get(m.id)) || (m.topic && byTopic.get(m.topic)) || undefined;
+        const e = m.id ? byRequest.get(m.id) : m.topic ? byTopic.get(m.topic) : undefined;
         if (!e) return;
+        const chosen = e.channel.provider ? undefined : e.asked?.provider;
+        if (m.fatal && chosen && NOT_FROM_IT.has(m.error.code)) {
+          // The provider of the settings does not carry this market: the server picks one that does.
+          e.refusedBy = chosen;
+          forgetStream(e);
+          subscribeOnStream(e);
+          return;
+        }
         e.set.error({ code: m.error.code, message: m.error.message });
         if (m.fatal) {
           forgetStream(e);
@@ -373,6 +402,7 @@ export function createDataClient(opts: DataClientOptions) {
     polling = false;
     for (const e of entries.values()) {
       forgetStream(e);
+      e.refusedBy = null; // another server, or the same one with other providers
       if (streamWanted()) subscribeOnStream(e);
     }
     if (!streamWanted()) startPollingAll(false);
@@ -580,6 +610,8 @@ export function createDataClient(opts: DataClientOptions) {
         channel: { exchange: k.exchange, market: k.market ?? 'spot', symbol: k.symbol, type: k.type, ...(k.timeframe ? { timeframe: k.timeframe } : {}), ...(k.provider ? { provider: k.provider } : {}) },
         refs: 0,
         requestId: null,
+        asked: null,
+        refusedBy: null,
         topic: null,
         seq: null,
         resyncing: false,
@@ -655,8 +687,7 @@ export function createDataClient(opts: DataClientOptions) {
         entries.delete(key);
         stopPoll(entry);
         dirty.delete(entry);
-        if (entry.topic) stream.send({ op: 'unsubscribe', topic: entry.topic });
-        forgetStream(entry);
+        leaveStream(entry);
       },
     };
   }
@@ -721,7 +752,7 @@ export function createDataClient(opts: DataClientOptions) {
       for (const a of accounts.values()) if (a.channel.account_id === accountId) void a.run();
     },
     /** Keys with their reference counts (diagnostics, the provider debug widget). */
-    stats: () => [...entries.values()].map((e) => ({ key: e.key, refs: e.refs, topic: e.topic, status: e.get.status() })),
+    stats: () => [...entries.values()].map((e) => ({ key: e.key, refs: e.refs, topic: e.topic, status: e.get.status(), provider: e.get.provider() })),
     start() {
       offs.push(
         stream.on('hello', onHello),
@@ -740,21 +771,26 @@ export function createDataClient(opts: DataClientOptions) {
       }, 500);
       offs.push(() => clearInterval(watch));
     },
-    /** The fetch method changed (settings). */
+    /** The fetch method or the provider changed (settings): open entries move, their data stays on screen. */
     refresh() {
-      if (streamWanted() && streamUp()) {
-        polling = false;
-        for (const e of entries.values()) {
-          stopPoll(e);
-          forgetStream(e);
-          subscribeOnStream(e);
-        }
-      } else if (!streamWanted()) {
-        for (const e of entries.values()) {
-          if (e.topic) stream.send({ op: 'unsubscribe', topic: e.topic });
-          forgetStream(e);
-        }
+      if (!streamWanted()) {
+        for (const e of entries.values()) leaveStream(e);
         startPollingAll(false);
+        return;
+      }
+      // Down: the entries subscribe when it is back; polling is a fallback until then.
+      if (!streamUp()) {
+        for (const e of entries.values()) e.set.isFallback(polling);
+        return;
+      }
+      polling = false;
+      for (const e of entries.values()) {
+        e.refusedBy = null;
+        if (e.asked && e.asked.provider === providerFor(e)) continue;
+        stopPoll(e);
+        leaveStream(e);
+        e.set.status('connecting');
+        subscribeOnStream(e);
       }
     },
     stop() {

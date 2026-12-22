@@ -5,6 +5,7 @@
 #     or EXCHANGE_KEYS_URL + EXCHANGE_KEYS_SECRET when the keys live in the separate key service
 #   optional: ALLOWED_ORIGINS, USAGE_METERING_ENABLED, PROFITMAKER_MODE, LISTINGAPIS_API_KEY, MODULES_ADMIN_TOKEN,
 #             NEWS_WAREHOUSE_URL, NEWS_WAREHOUSE_TOKEN (absent: no news),
+#             PROFITMAKER_REMOTE_PROVIDERS (absent: market data from ccxt only),
 #             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
 # Routing: https://profitmaker-api.marketmaker.cc → :3001 (REST + static client),
 #          same host /socket.io → :3002 (Socket.IO). Client provider config:
@@ -68,12 +69,17 @@ services:
       # news-warehouse API over the shared network. No address: the news.* commands answer NOT_SUPPORTED.
       - NEWS_WAREHOUSE_URL=${NEWS_WAREHOUSE_URL:-}
       - NEWS_WAREHOUSE_TOKEN=${NEWS_WAREHOUSE_TOKEN:-}
+      # More market data providers (docs/api-v2.md, "Remote providers"): a path inside the container,
+      # for example /run/providers/providers.json. A bad file stops the start.
+      - PROFITMAKER_REMOTE_PROVIDERS=${PROFITMAKER_REMOTE_PROVIDERS:-}
       # Operator credential for module lifecycle routes (Module Store
       # install/enable/disable/upgrade/uninstall). Unset ⇒ management disabled.
       - MODULES_ADMIN_TOKEN=${MODULES_ADMIN_TOKEN:-}
     volumes:
       # installed modules survive container rebuilds
       - modules-data:/app/packages/server/.modules
+      # The providers file and the keys it names. The server runs as uid 1000: give it the files, mode 600.
+      - ./providers:/run/providers:ro
     expose:
       - "3001"
       - "3002"

@@ -10,6 +10,8 @@ export interface ResolveRequest {
   dataType?: DataType;
   /** Pin one provider: no failover. */
   provider?: string;
+  /** What for: an answer to a request (the default) or a live stream, which a provider of answers can also feed by polling. */
+  mode?: 'fetch' | 'stream';
 }
 
 export interface Resolved<T> {
@@ -60,11 +62,21 @@ export class MarketRegistry {
     const caps = provider.capabilities();
     if (caps.exchanges !== '*' && !caps.exchanges.includes(req.exchange)) return false;
     if (!caps.markets.includes(req.market)) return false;
-    if (req.dataType !== undefined) {
-      const support = caps.data[req.dataType];
-      if (!support || !support.fetch) return false;
-    }
-    return true;
+    // Symbol lists and market info come from providers that answer requests: a stream knows only its own few.
+    if (req.dataType === undefined) return Object.values(caps.data).some((support) => support?.fetch);
+    const support = caps.data[req.dataType];
+    if (!support) return false;
+    return support.fetch || (req.mode === 'stream' && support.stream !== null);
+  }
+
+  /**
+   * Providers worth returning to while `current` stands in: they serve the
+   * request with a better priority. Nothing beats a pinned provider.
+   */
+  better(req: ResolveRequest, current: string): MarketProvider[] {
+    if (req.provider !== undefined) return [];
+    const serving = this.providers().filter((p) => this.serves(p, req));
+    return serving.slice(0, Math.max(0, serving.findIndex((p) => p.id === current)));
   }
 
   /**
