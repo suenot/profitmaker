@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SignalState.schema.json",
+  "type": "string",
+  "enum": [
+    "inactive",
+    "approaching",
+    "at_level",
+    "confirmed",
+    "invalidated"
+  ],
+  "description": "inactive: nothing to act on. approaching: the setup is forming. at_level: the price is where the rule waits for a confirmation. confirmed: the rule gave its signal. invalidated: the setup broke."
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SignalList.schema.json",
+  "type": "object",
+  "properties": {
+    "signals": {
+      "type": "array",
+      "items": {
+        "$ref": "Signal.schema.json"
+      }
+    },
+    "from": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Events are read from this day on."
+    },
+    "validated_on": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the rules were checked on. synthetic: invented bars only, so nothing is known about their results on the real market."
+    }
+  },
+  "required": [
+    "signals",
+    "from",
+    "validated_on"
+  ],
+  "description": "Rules and where they stand."
+}

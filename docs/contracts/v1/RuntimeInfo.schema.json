@@ -57,6 +57,10 @@
           "description": "Headlines are available: the news.* commands answer.",
           "type": "boolean"
         },
+        "signals": {
+          "description": "Trading signals are available to a signed-in user who may see them: signals.list answers.",
+          "type": "boolean"
+        },
         "conditional_needs_sign_in": {
           "description": "Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order).",
           "type": "boolean"

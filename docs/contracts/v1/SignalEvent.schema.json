@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SignalEvent.schema.json",
+  "type": "object",
+  "properties": {
+    "session": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "A trading day of the exchange, YYYY-MM-DD."
+    },
+    "ts_us": {
+      "description": "When that day closed: the rule reads the close, so nobody could act on it before.",
+      "$ref": "TsUs.schema.json"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "invalidated"
+      ]
+    },
+    "detail": {
+      "description": "What the rule says about it: a side, a stop, a level. Free text, may have several lines.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "session",
+    "ts_us",
+    "state",
+    "detail"
+  ],
+  "description": "A day a rule was confirmed or invalidated on."
+}
