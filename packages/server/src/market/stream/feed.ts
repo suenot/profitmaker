@@ -28,7 +28,7 @@ export interface FeedTiming {
   idleMs: number;
 }
 
-export const FEED_TIMING: FeedTiming = { syncMs: 7_000, requestMs: 3_000, pauseMs: 1_000, graceMs: 20_000, idleMs: 20_000 };
+export const FEED_TIMING: FeedTiming = { syncMs: 7_000, requestMs: 3_000, pauseMs: 1_000, graceMs: 10_000, idleMs: 20_000 };
 const MAX_MISSED_PROBES = 3;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

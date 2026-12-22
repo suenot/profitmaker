@@ -13,7 +13,8 @@ pluggable **provider registry** (the built-in `ccxt`, the built-in `demo` in
 Since 3.17.0 the server also answers [API v2](./api-v2.md): the same providers
 behind a registry that picks by capabilities, health and priority, fails over
 between them and normalizes every answer to [contract v1](./contracts/README.md)
-on the server. Remote services that speak contract v1 plug in as providers.
+on the server. Remote services that speak contract v1 plug in as providers, and
+so does [Stream](./api-v2.md#stream), a feed of live trades and order books.
 
 ## Two provider contracts
 
@@ -191,9 +192,25 @@ What the demo does not do:
   receives the keys a request carries. `ctx.ccxt.getInstance` is refused too.
   Module code can still make its own network requests.
 
+## Choosing the live data provider
+
+On a server with more than one streaming provider, Data Provider Settings of the
+SolidJS terminal shows **Live data provider**:
+
+- **Automatic** (default): the server picks by capabilities, health and
+  priority, switches when a provider fails and returns when the better one is back.
+- **A named provider**: live data comes from it wherever it has the exchange, the
+  market and the data type; the rest stays automatic. If it stops, its widgets
+  wait for it and do not switch.
+
+The change applies at once to every open widget. The choice is kept in the
+browser and covers live data only: history and REST polling stay automatic.
+**Active subscriptions** in the same widget names the provider behind each feed.
+
 ## Provider Selection
 
-When a widget subscribes to data, the store picks the best provider:
+In the React client, when a widget subscribes to data, the store picks the best
+provider:
 
 1. Find all providers that support the requested exchange
 2. Sort by priority (lower number = higher priority)

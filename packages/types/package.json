@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/types",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "scripts": {
     "test": "bun test",
     "typecheck": "bun check",

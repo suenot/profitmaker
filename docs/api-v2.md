@@ -90,7 +90,7 @@ client                                   server
 - **Types.** `ticker`, `orderbook`, `trades` (new trades only, each once), `candles` (new or changed candles; needs `timeframe`).
 - **Order books.** The first message is a snapshot with a `seq`; each delta carries the next `seq`, and a level with amount 0 is removed. A client that sees a gap sends `resync`. After a provider switch the server sends a new snapshot. A client joining a live topic gets the current snapshot at once (the latest ticker or candles for those types).
 - **Push and pull.** A provider that streams (ccxt pro, the demo venue, remote providers) pushes. One that cannot, or an exchange without the watch method, is polled at the old client cadence: trades 1 s, candles 5 s, order book 0.5 s, ticker 10 min. `subscribed` names the transport.
-- **Failures.** A failing source fails over to the next provider that serves the topic, then retries with a pause that doubles from 1 s to 60 s (`status` messages). A symbol nobody lists or a type nobody streams ends the topic with a fatal `error`.
+- **Failures.** A failing source fails over to the next provider that serves the topic, then retries with a pause that doubles from 1 s to 60 s (`status` messages). While a stand-in serves a topic, the server tries the better provider again every minute and moves the topic back once it delivers. A symbol nobody lists or a type nobody streams ends the topic with a fatal `error`; when it answers a `subscribe`, it carries the `id` of that request.
 - **State events.** `state:changed` carries the item in contract shape: a `Dashboard`, `Widget` or `Group` (as it was before a delete), `{ key, value }` for a setting, `{ widget_id, settings }` for widget settings and `{ id }` for a provider. `rev` grows per user; drop an event whose `rev` is not above the last one seen. The counter lives in the server's memory and starts again at 1 after a restart, so after every (re)connect a client forgets the last `rev` and reloads the state (`dashboards.list`, `groups.list`, `settings.list`). `origin` is the writer's `connection_id` (stream commands) or `X-Client-Id` (HTTP), so a page can skip its own echo. Socket.IO (v1) keeps sending v1 rows.
 - **Origin.** A browser origin outside `ALLOWED_ORIGINS` gets 403 before the upgrade.
 
@@ -110,13 +110,13 @@ The v2 registry sees every provider the server has:
 
 - `builtin`: `ccxt` (live) or `demo` (demo mode);
 - `module`: providers from installed modules;
-- `remote`: services that answer contract v1 themselves.
+- `remote`: services that answer contract v1 themselves, and [Stream](#stream), which the server translates to it.
 
 It picks by capabilities (exchange, market, data type), then health, then priority (lower wins). Health is kept per provider and exchange: three failures in a row (upstream errors, timeouts, rate limits) put the provider at the end of the queue for 30 s, doubling per further failure up to 5 min. Bad symbols and unsupported requests move on to the next provider without counting against health; rejected credentials stop at once.
 
 ### Remote providers
 
-`PROFITMAKER_REMOTE_PROVIDERS` names a JSON file with an array of remote providers. The server reads it at start; a bad file stops the start. Demo mode ignores it.
+`PROFITMAKER_REMOTE_PROVIDERS` names a JSON file with an array of remote providers. The server reads it at start; a bad file stops the start. Demo mode ignores it. In Docker, `docker-compose.prod.yml` mounts the folder `providers` next to it at `/run/providers`: put the file and its key files there, owned by uid 1000 with mode 600.
 
 ```json
 [
@@ -141,3 +141,32 @@ It picks by capabilities (exchange, market, data type), then health, then priori
 ```
 
 The server asks `<url>/api/v2/market/*` with `Authorization: Bearer <token from token_file>` and streams from `<url>/api/v2/stream`. Every answer is checked against the contract; one outside it counts as an upstream failure. Another Profitmaker server works as a remote provider as it is.
+
+### Stream
+
+[Stream](https://stream.marketmaker.cc) delivers live trades and order books over NATS. An entry with `"kind": "stream"` in the same file connects the server to it:
+
+```json
+[
+  {
+    "kind": "stream",
+    "id": "stream",
+    "display_name": "MarketMaker Stream",
+    "url": "tls://sg.stream.marketmaker.cc:4222",
+    "token_file": "/run/providers/stream-token",
+    "priority": 50,
+    "instruments": [
+      { "exchange": "bybit", "market": "spot", "symbols": ["BTC/USDT", "ETH/USDT", "SOL/USDT"] },
+      { "exchange": "gate", "market": "spot", "symbols": ["BTC/USDT", "ETH/USDT", "SOL/USDT"] }
+    ]
+  }
+]
+```
+
+- **Key.** `token_file` holds an API key of auth.marketmaker.cc with access to the service `stream`. The server reads it at start and never logs it. Use a `tls://` address for a broker on the internet: the key goes over that connection.
+- **Instruments.** Stream does not list its markets, so the file names them: Bybit and Gate, spot pairs. A market the key does not open ends with `NOT_SUPPORTED`, and the topic goes to the next provider.
+- **What it serves.** Live `trades`, `orderbook` (50 levels) and `candles`. It answers no single requests: history, tickers and order books over HTTP stay with the other providers.
+- **Candles.** Stream has no candles, so the server builds the open one from trades. The exchange's own candles, read from another provider at the start, after a gap and 3 s after each close, correct it.
+- **One connection.** All topics share it. It opens with the first topic and closes 30 s after the last one, and each feed is subscribed only while somebody watches it, because Stream bills by subscription time.
+- **Reconnects.** The server reconnects by itself, reads the current book again and asks for the trades it missed. When the broker stays away for 10 s, the topic counts as failed: it goes to the next provider, or waits when the client pinned this one.
+- **Time.** `ts_us` is the exchange's time. `ts_precision` says `ms` where the exchange gives whole milliseconds.

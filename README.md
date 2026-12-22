@@ -96,6 +96,7 @@ All widgets render **live data** — the demo/placeholder ("not ready") widgets 
 ### Data Provider System
 - **CCXT Server** -- all market data + trading run through the Elysia backend (CORS-free, WebSocket via CCXT Pro); the browser has no CCXT
 - **Pluggable server registry** -- the built-in `ccxt` provider plus module-supplied providers (incl. native napi bindings); priority-based resolution, `providerId` override
+- **Remote providers** -- another server that answers contract v1, or live trades, order books and candles from [Stream](docs/api-v2.md#stream); the server fails over between providers, and Data Provider Settings can pin one
 - **Automatic fallback** -- WebSocket to REST when an exchange lacks Pro support
 - **Subscription deduplication** -- one connection per data stream, shared across widgets
 - **Authenticated calls** -- balances, trades, orders, positions and the ledger resolve per account via `{ accountId }` (central accounts) or inline credentials; the server attaches the keys before calling CCXT

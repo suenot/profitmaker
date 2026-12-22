@@ -45,7 +45,7 @@ API v2 (contract v1 over HTTP and the `/api/v2/stream` WebSocket) is described i
 | `MODULES_ADMIN_TOKEN` | _(unset)_ | Operator shared secret for the module lifecycle routes (sent as the `X-Modules-Admin-Token` header). Optional when SSO admins exist — a caller with an `admin`/`superuser` role for `MODULES_ADMIN_SERVICE` is authorized without it. With neither path available, module management fails closed (`503`). See [docs/modules.md](modules.md). |
 | `PROFITMAKER_DEMO` | _(unset)_ | `1` (or `true`, `yes`, `on`) runs the server on invented data and paper accounts. Unset, empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. With `PROFITMAKER_DEMO_NOW` and `PROFITMAKER_DEMO_SEED` in [configuration.md](configuration.md#server). |
 | `PROFITMAKER_MODE` | `selfhost` | `local`, `cloud` or `selfhost`, reported by `GET /api/runtime`. Any other value stops the start. |
-| `PROFITMAKER_REMOTE_PROVIDERS` | _(unset)_ | Path of a JSON file with remote contract-v1 providers. See [api-v2.md](api-v2.md#remote-providers). |
+| `PROFITMAKER_REMOTE_PROVIDERS` | _(unset)_ | Path of a JSON file with remote providers: services that answer contract v1, and Stream. See [api-v2.md](api-v2.md#remote-providers). |
 | `MODULES_ADMIN_SERVICE` | `profitmaker` | SSO service whose `admin`/`superuser` role authorizes the module lifecycle routes. Roles are granted in the auth-service admin UI. |
 
 ## Authentication
