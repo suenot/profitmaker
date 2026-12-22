@@ -69,7 +69,7 @@ export default function PortfolioBody(props: WidgetEnv) {
         when={p.accounts().length > 0}
         fallback={<NoAccounts system={props.system} text="Add an exchange account to view your portfolio" />}
       >
-        <div class="@container flex h-full min-h-0 flex-col text-terminal-text" data-pm-portfolio="" data-pm-differs="portfolio">
+        <div class="@container flex h-full min-h-0 flex-col text-terminal-text" data-pm-portfolio="">
           <div class="mb-3 flex items-center justify-between">
             <div>
               <h3 class="text-base font-medium">Portfolio</h3>

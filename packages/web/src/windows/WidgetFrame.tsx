@@ -27,11 +27,6 @@ export interface WidgetFrameProps {
   onGroupMenu?: (widget: Widget, anchor: DOMRect) => void;
   /** Opens the instrument picker next to its button. */
   onInstrumentMenu?: (widget: Widget, anchor: DOMRect) => void;
-  /**
-   * The body's content is not ported yet (Phase 4): the body is marked
-   * `data-pm-pending`, which the E2E comparison paints over on both sides.
-   */
-  pending?: boolean;
   /** Extra buttons of the widget in the header, left of the settings button. */
   headerActions?: JSX.Element;
   children?: JSX.Element;
@@ -52,7 +47,7 @@ const px = (v: number | string): string => (typeof v === 'number' ? `${v}px` : v
 const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
- * The window of a widget (the React client's WidgetSimple, on wm-core):
+ * The window of a widget (its rules are in wm-core):
  * header drag, eight resize handles, snapping inside the work area,
  * collapse, maximize, rename on double click and the header buttons.
  *
@@ -353,7 +348,6 @@ export function WidgetFrame(props: WidgetFrameProps) {
         <div
           class={['widget-body overflow-auto bg-terminal-bg', { 'is-padded': props.widget.type !== 'chart' && props.widget.type !== 'trades' }]}
           data-pm-part="body"
-          data-pm-pending={props.pending ? 'port' : undefined}
         >
           <Errored fallback={(err, reset) => <WidgetError title={`${defaultTitle(props.widget)} stopped working`} error={err()} onRetry={reset} />}>
             {props.children}

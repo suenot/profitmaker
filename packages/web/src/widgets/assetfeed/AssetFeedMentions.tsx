@@ -104,15 +104,6 @@ function MentionsChart(props: { mentions: readonly AssetFeedPoint[]; index: read
   );
 }
 
-/** lucide 1.x redrew this icon; marked for the E2E comparison (region lucide-icon). */
-function TitleIcon() {
-  return (
-    <span class="inline-flex" data-pm-differs="lucide-icon">
-      <Icon icon={MessageSquareText} class="h-4 w-4" />
-    </span>
-  );
-}
-
 function Problem(props: { text: string }) {
   return (
     <div role="alert" class="rounded border border-red-500/40 p-2 text-red-500">
@@ -159,7 +150,7 @@ function KeyForm(props: { store: AssetFeedKeyStore; onCancel?: () => void }) {
   return (
     <div class="flex h-full flex-col gap-3 p-3 text-sm" data-pm-assetfeed="">
       <div class="flex items-center gap-2 font-medium">
-        <TitleIcon /> {replacing() ? 'Replace the AssetFeed key' : 'AssetFeed mentions'}
+        <Icon icon={MessageSquareText} class="h-4 w-4" /> {replacing() ? 'Replace the AssetFeed key' : 'AssetFeed mentions'}
       </div>
       <Show
         when={replacing()}
@@ -214,8 +205,7 @@ function KeyForm(props: { store: AssetFeedKeyStore; onCancel?: () => void }) {
           .
         </p>
       </Show>
-      {/* The React client says the key stays in the browser: region assetfeed-key of the E2E comparison. */}
-      <p class="text-xs text-terminal-muted" data-pm-differs="assetfeed-key">
+      <p class="text-xs text-terminal-muted" data-pm-assetfeed-key="">
         {keepingNote(props.store.state().keptIn)}
       </p>
     </div>
@@ -341,7 +331,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
     <div class="flex h-full flex-col gap-2 p-3 text-sm" data-pm-assetfeed="">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 font-medium">
-          <TitleIcon /> {coin() ?? 'No coin'} mentions
+          <Icon icon={MessageSquareText} class="h-4 w-4" /> {coin() ?? 'No coin'} mentions
         </div>
         <div class="flex items-center gap-1">
           <div class="flex gap-1" role="group" aria-label="Days">
@@ -436,7 +426,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
       fallback={
         <div class="flex h-full flex-col gap-3 p-3 text-sm" data-pm-assetfeed="">
           <div class="flex items-center gap-2 font-medium">
-            <TitleIcon /> AssetFeed mentions
+            <Icon icon={MessageSquareText} class="h-4 w-4" /> AssetFeed mentions
           </div>
           <Problem text={stuck()} />
           <Show when={store.state().status === 'error'}>

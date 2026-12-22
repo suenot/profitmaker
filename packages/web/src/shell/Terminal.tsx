@@ -10,7 +10,6 @@ import type { Notifications } from '../state/notifications';
 import type { Prefs } from '../state/prefs';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
-import { widgetInfo } from '../widgets/catalog';
 import { createWidgetEnv, type WidgetEnvDeps } from '../widgets/env';
 import { createPicks } from '../state/picks';
 import type { WidgetLook } from '../widgets/look';
@@ -18,7 +17,7 @@ import { widgetModule } from '../widgets/registry';
 import { CollapsedZone } from '../windows/CollapsedZone';
 import { GroupMenu } from '../windows/GroupMenu';
 import { InstrumentPicker } from '../windows/InstrumentPicker';
-import { PendingBody, UnknownWidget } from '../windows/placeholders';
+import { UnknownWidget } from '../windows/placeholders';
 import { WidgetFrame } from '../windows/WidgetFrame';
 import type { Health } from './health';
 import { ConnectionIndicator, SecondsAgo, StatusClock, TimezoneToggle } from './status';
@@ -31,8 +30,7 @@ const SettingsDrawer = lazy(() => import('../widgets/SettingsDrawer'), { export:
  * The work area: the widgets of the active dashboard in their window frames,
  * the strip of collapsed widgets, the add menu on right click (on the work
  * area and on a widget alike), and the status bar (clock, connection, time
- * zone). A ported widget draws its body (loaded on first use) and has its
- * settings in the drawer; the rest are placeholders until Phase 4 ports them.
+ * zone). A widget's body loads on first use; its settings are in the drawer.
  */
 export function Terminal(props: {
   workspace: Workspace;
@@ -118,16 +116,11 @@ export function Terminal(props: {
                 }}
                 onGroupMenu={(widget, anchor) => setPopover({ kind: 'group', widgetId: widget.id, anchor })}
                 onInstrumentMenu={(widget, anchor) => setPopover({ kind: 'instrument', widgetId: widget.id, anchor })}
-                pending={!mod() && widgetInfo(w.type) !== undefined}
                 headerActions={Actions ? <Actions {...env} /> : undefined}
               >
                 <Show
                   when={mod()}
-                  fallback={
-                    <Show when={widgetInfo(w.type)} fallback={<UnknownWidget type={w.type} onRemove={() => void props.bus.widgets.remove(w.id)} />}>
-                      {(info) => <PendingBody info={info()} />}
-                    </Show>
-                  }
+                  fallback={<UnknownWidget type={w.type} onRemove={() => void props.bus.widgets.remove(w.id)} />}
                 >
                   {(m) => {
                     const Body = m().Body;

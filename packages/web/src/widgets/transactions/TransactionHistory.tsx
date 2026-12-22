@@ -58,7 +58,7 @@ export default function TransactionHistoryBody(props: WidgetEnv) {
         when={p.accounts().length > 0}
         fallback={<NoAccounts system={props.system} text="Add an exchange account to view transactions" />}
       >
-        <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-ledger="" data-pm-differs="transaction-history">
+        <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-ledger="">
           <div class="mb-4 flex items-center justify-between gap-2">
             <label class="relative flex-grow">
               <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">

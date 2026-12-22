@@ -443,7 +443,6 @@ export default function Scalper(props: WidgetEnv) {
       onKeyDown={onKeyDown}
       onMouseDown={keepFocus}
       data-pm-scalper=""
-      data-pm-differs="scalper"
     >
       <Show when={bookH()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
       <Show when={props.instrument()} fallback={<NoInstrument />}>

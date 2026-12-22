@@ -1,9 +1,7 @@
 /**
  * Technical indicators for the Chart widget (#48) and the glue that turns them
  * into NightVision overlays. Pure functions: no framework, no chart import.
- * Ported from the React client (packages/client/src/lib/indicators.ts, which
- * goes away at the cutover); the Lightweight Charts engine reads the same
- * series through indicatorData.
+ * The Lightweight Charts engine reads the same series through indicatorData.
  *
  * Input rows are NightVision OHLCV rows: [time ms, open, high, low, close, volume].
  * Every series starts after its warmup, so no point is drawn from partial data.

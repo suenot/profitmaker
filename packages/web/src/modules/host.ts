@@ -39,7 +39,7 @@ const domStyles = {
   },
 };
 
-/** Why a bundle cannot run here, or null when it is a module of this id (SDK 2 and later). */
+/** Why a bundle cannot run here, or null when it is a module of this id (SDK 3, or SDK 2 with the v2 entry). */
 export function bundleProblem(id: string, exported: unknown): string | null {
   const m = exported as Partial<FrontendModule> & { register?: unknown } | undefined;
   if (!m || typeof m !== 'object') return 'the bundle has no default export';

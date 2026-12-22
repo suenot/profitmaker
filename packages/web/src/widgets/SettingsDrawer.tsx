@@ -23,7 +23,7 @@ export function SettingsDrawer(props: { open: boolean; widget: Widget | undefine
           <div class="flex h-12 shrink-0 items-center border-b border-terminal-border bg-terminal-accent/60 px-4 pr-12">
             <Dialog.Title class="truncate text-sm font-medium text-terminal-text">{`${props.widget ? displayTitle(props.widget) : 'Widget'} Settings`}</Dialog.Title>
           </div>
-          <div class="min-h-0 flex-1 overflow-auto p-4" data-pm-pending={props.widget && !widgetModule(props.widget.type)?.Settings ? 'port' : undefined}>
+          <div class="min-h-0 flex-1 overflow-auto p-4">
             <Show when={props.widget} keyed>
               {(w) => <SettingsBody widget={w} deps={props.deps} />}
             </Show>

@@ -41,7 +41,7 @@ function Tile(props: { label: string; value: JSX.Element; sub?: JSX.Element; cla
  */
 function Signed(props: { value: number | undefined; children: JSX.Element }) {
   return (
-    <span class={signClass(props.value)} data-pm-differs={signClass(props.value) ? 'price-colors' : undefined}>
+    <span class={signClass(props.value)}>
       {props.children}
     </span>
   );

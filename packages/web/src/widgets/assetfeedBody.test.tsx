@@ -216,7 +216,7 @@ describe('AssetFeed Mentions body', () => {
   ] as const)('says where the key goes: %s', async (keptIn, words) => {
     mount(serve({ key: null, keptIn }));
     await settle();
-    expect(document.querySelector('[data-pm-differs="assetfeed-key"]')!.textContent).toContain(words);
+    expect(document.querySelector('[data-pm-assetfeed-key]')!.textContent).toContain(words);
   });
 
   it('names a server that is too old, and offers another try after a failure', async () => {

@@ -185,7 +185,6 @@ export default function DomLadder(props: WidgetEnv) {
       onKeyDown={(e) => onKey(e)}
       onMouseDown={keepFocus}
       data-pm-dom=""
-      data-pm-differs="dom-ladder"
     >
       <Show when={bookH()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
       <Show when={props.instrument()} fallback={<NoInstrument />}>

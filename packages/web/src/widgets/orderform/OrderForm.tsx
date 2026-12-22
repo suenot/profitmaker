@@ -517,7 +517,7 @@ export default function OrderForm(props: WidgetEnv) {
       }
     >
       {(i) => (
-        <div class="flex h-full min-h-0 flex-col gap-3 text-sm" data-pm-order-form="ready" data-pm-differs="order-form">
+        <div class="flex h-full min-h-0 flex-col gap-3 text-sm" data-pm-order-form="ready">
           <div class="-mx-1 min-h-0 flex-1 space-y-3 overflow-y-auto px-1" data-pm-order-fields="">
           <div class="flex items-center justify-between gap-3 rounded-md bg-terminal-accent/30 px-3 py-2">
             <div class="min-w-0">

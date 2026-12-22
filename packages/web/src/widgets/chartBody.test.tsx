@@ -59,6 +59,22 @@ describe('Chart body', () => {
     expect(screen.getByTestId('engine').dataset.count).toBe('1');
   });
 
+  it('stays covered while the open candle of the stream waits for the history', async () => {
+    const f = fakeData();
+    const { env } = envFor('chart', {}, f.data);
+    render(() => <Chart {...env} />);
+    f.setCandles([candle(1)], true);
+    await settle();
+    expect(screen.getByText('Loading chart data...')).toBeTruthy();
+    f.setCandles([candle(0), candle(1)]);
+    await settle();
+    expect(screen.queryByText('Loading chart data...')).toBeNull();
+    // A market with one candle so far is not loading.
+    f.setCandles([candle(1)]);
+    await settle();
+    expect(screen.queryByText('Loading chart data...')).toBeNull();
+  });
+
   it('saves the timeframe picked in the corner and moves to its candles', async () => {
     const f = fakeData();
     const { env, writes } = envFor('chart', {}, f.data);

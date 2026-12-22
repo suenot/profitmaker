@@ -33,7 +33,7 @@ describe('Footprint body', () => {
     f.setFootprint({ bars, price_step: 0.01, since_us: (TS + 5_000_000) as never, ts_precision: 'ms' });
     flush();
     await tick();
-    expect(document.querySelector('[data-pm-differs="footprint-canvas"] canvas')).toBeTruthy();
+    expect(document.querySelector('[data-pm-footprint-canvas] canvas')).toBeTruthy();
     expect(document.body.textContent).toContain('2 of 12 bars · step 0.10 · trades since 22:14');
     fireEvent.click(screen.getByText('×5'));
     fireEvent.click(screen.getByText('profile'));

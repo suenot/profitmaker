@@ -42,14 +42,14 @@ function restStub() {
   return calls;
 }
 
-function setup(fetch: Partial<FetchSettings> = {}) {
+function setup(fetch: Partial<FetchSettings> = {}, token: () => string | undefined = () => 'good') {
   const server = new FakeServer();
   const stream = createStream({ url: () => 'wss://x/api/v2/stream', token: () => 'good', WebSocketImpl: server.WebSocket, tokenCheckMs: 1_000_000, retryMs: [5, 5, 5], slowRetryMs: 50 });
   const frames: Array<() => void> = [];
   const settings: FetchSettings = { ...structuredClone(DEFAULT_FETCH), ...fetch };
   const data = createDataClient({
     stream,
-    target: { baseUrl: () => 'https://server.test', token: () => 'good' },
+    target: { baseUrl: () => 'https://server.test', token },
     fetchSettings: () => settings,
     frame: (fn) => void frames.push(fn),
   });
@@ -260,6 +260,35 @@ describe('data client', () => {
     c.release();
   });
 
+  it('asks for history again when the refusal comes after the subscription: the page was still signing in', async () => {
+    const calls = restStub();
+    const answers = globalThis.fetch;
+    let refuse: (() => void) | undefined;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (refuse) return answers(url);
+      return new Promise<Response>((done) => {
+        refuse = () => done(Response.json({ error: { code: 'UNAUTHORIZED', message: 'no', retryable: false } }, { status: 401 }));
+      });
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let token: string | undefined;
+    const { stream, data, runFrame } = setup({}, () => token);
+    // The widget is on screen before the sign-in is done, and the stream starts after it.
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    token = 'good';
+    stream.start();
+    await tick(20);
+    expect(c.status()).toBe('live');
+    refuse!();
+    await tick(10);
+    runFrame();
+    expect(calls.filter((x) => x.startsWith('/api/v2/market/candles'))).toHaveLength(1);
+    expect(c.candles()).toHaveLength(1);
+    expect(c.historyPending()).toBe(false);
+    c.release();
+    warn.mockRestore();
+  });
+
   it('asks for history again where it failed: on the next connection, and soon after a passing failure', async () => {
     const calls = restStub();
     const answers = globalThis.fetch;
@@ -274,10 +303,13 @@ describe('data client', () => {
     stream.start();
     await tick(10);
     const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    expect(c.historyPending()).toBe(true);
     await tick(10);
     runFrame();
     expect(calls).toEqual(['refused']);
     expect(c.candles()).toEqual([]);
+    // Refused for good until something changes: nothing to wait for.
+    expect(c.historyPending()).toBe(false);
     // The user signs in: the stream connects again, with the new token.
     refusal = null;
     server.dropAll();
@@ -292,10 +324,12 @@ describe('data client', () => {
       refusal = { code: 'UPSTREAM_UNAVAILABLE', status: 502, retryable: true };
       const t = data.market({ ...inst, type: 'trades' });
       await vi.advanceTimersByTimeAsync(100);
+      expect(t.historyPending()).toBe(true); // it is asked again
       refusal = null;
       await vi.advanceTimersByTimeAsync(HISTORY_RETRY_MS);
       runFrame();
       expect(t.trades()).toHaveLength(2);
+      expect(t.historyPending()).toBe(false);
       t.release();
     } finally {
       vi.useRealTimers();

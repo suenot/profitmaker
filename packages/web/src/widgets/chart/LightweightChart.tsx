@@ -221,7 +221,7 @@ export default function LightweightChart(props: ChartEngineProps) {
   const fmt = (v: number) => v.toFixed(precision);
 
   return (
-    <div class="absolute inset-0 h-full w-full" data-pm-chart-engine="lightweight" data-pm-differs="chart-canvas">
+    <div class="absolute inset-0 h-full w-full" data-pm-chart-engine="lightweight">
       <div ref={(e) => (host = e)} class="absolute inset-0" />
       <div class="pointer-events-none absolute top-2 left-2 z-[5] space-y-0.5 rounded-md bg-terminal-bg/75 px-1.5 py-1 font-mono text-xs text-terminal-muted" data-pm-part="legend">
         <div class="text-sm text-terminal-text">{props.title}</div>

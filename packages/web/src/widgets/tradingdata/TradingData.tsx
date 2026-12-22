@@ -130,7 +130,7 @@ export default function TradingDataBody(props: WidgetEnv) {
         when={p.accounts().length > 0}
         fallback={<NoAccounts system={props.system} icon={ChartColumn} text="Add an exchange account to view trading data" />}
       >
-        <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-trading-data="" data-pm-differs="user-trading-data">
+        <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-trading-data="">
           <div class="mb-2 flex items-center gap-2">
             <div class="flex-1">
               <Segmented label="Trading data" value={tab()} options={TABS} onChange={(id) => props.setConfig({ activeTab: id })} />

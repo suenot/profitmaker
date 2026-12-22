@@ -137,7 +137,7 @@ export function App(props: AppProps) {
   // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
   refreshRecovered(props.bus, props.data);
   const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => signedIn() || !needsSignIn(runtime()) });
-  // Server modules (SDK 2): loaded once the user is known, again when the user hides or shows one.
+  // Server modules: loaded once the user is known, again when the user hides or shows one.
   const modulesOff = () => stores.userSettings.modulesOff(owner());
   const moduleHost = createModuleHost({ target, hidden: modulesOff });
   createEffect(
@@ -221,9 +221,9 @@ export function App(props: AppProps) {
           <CookieNotice prefs={stores.prefs} />
         </Show>
         {/* The bottom-left corner: the balance footer and the version of the client and the server. */}
-        <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2" data-pm-differs="balance-footer">
+        <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2">
           <BalanceFooter portfolio={portfolio} />
-          <div class="pointer-events-none text-[10px] text-terminal-muted/60" data-testid="app-version">
+          <div class="pointer-events-none text-[10px] text-terminal-muted/60" data-testid="app-version" data-pm-volatile="env">
             Profitmaker {APP_VERSION}
             <Show when={runtime()}>{(r) => <> · server {r().version}{r().demo ? ' · demo' : ''}</>}</Show>
           </div>

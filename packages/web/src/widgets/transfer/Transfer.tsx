@@ -139,7 +139,7 @@ export default function TransferBody(props: WidgetEnv) {
         when={p.accounts().length > 0}
         fallback={<NoAccounts system={props.system} text="Add an exchange account to move funds between its wallets" />}
       >
-        <div class="flex h-full min-h-0 flex-col gap-3 text-sm text-terminal-text" data-pm-transfer="" data-pm-differs="transfer">
+        <div class="flex h-full min-h-0 flex-col gap-3 text-sm text-terminal-text" data-pm-transfer="">
           <AccountSelect accounts={p.accounts()} value={accountId()} onChange={(id) => props.setConfig({ accountId: id })} />
           <Show when={account() && !canTrade(account()!)}>
             <p class="text-xs text-amber-500">This account can only read: moving funds needs trade access.</p>
