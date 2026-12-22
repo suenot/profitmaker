@@ -6,6 +6,9 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- **The server log no longer repeats the same warning about the price list every minute.** It says once when the list is rejected, not received or loaded again, why, and which prices stay in use (#325).
+
 ## [3.68.0] - 2026-12-22
 
 Contract 1.18.0, server 0.28.0, SolidJS client 1.15.0 (#330).
