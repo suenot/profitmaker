@@ -3,6 +3,7 @@ import { broadcastChannel } from '../persist/channel';
 import { createDocHost, type DocHost } from '../persist/host';
 import { seedDefaults } from './defaults';
 import { deleteLegacyKeys, migrateLegacyStorage, type LegacyReport } from './legacy';
+import { tidyOldKeys } from './oldKeys';
 import { createStores, type Stores } from './stores';
 
 export type { Stores } from './stores';
@@ -11,6 +12,8 @@ export interface AppState {
   host: DocHost;
   stores: Stores;
   legacy: LegacyReport | null;
+  /** localStorage while it holds exchange keys of an old version (state/oldKeys.ts), else null. */
+  oldKeys: Storage | null;
 }
 
 /**
@@ -36,7 +39,7 @@ export async function initState(opts: { backend?: Backend; storage?: Storage | n
     }
   }
   if (opts.seed !== false) seedDefaults(stores);
-  return { host, stores, legacy };
+  return { host, stores, legacy, oldKeys: storage && tidyOldKeys(storage) ? storage : null };
 }
 
 function safeLocalStorage(): Storage | null {

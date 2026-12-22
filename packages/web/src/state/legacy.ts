@@ -27,7 +27,8 @@ import { pickActive } from './workspace';
 
 export const LEGACY_FLAG = 'legacy.localStorage.v1';
 /** Meta flag: the old localStorage keys are deleted. */
-export const LEGACY_CLEANED_FLAG = 'legacy.cleaned.v1';
+/** v2: the leftovers go too, also where v1 was set. */
+export const LEGACY_CLEANED_FLAG = 'legacy.cleaned.v2';
 /** Meta key of the per-widget settings kept for the backfill: widget id to patches. */
 export const LEGACY_WIDGETS_KEY = 'legacy.widgetSettings.v1';
 export const SYNC_IMPORTED_FLAG = 'sync.imported';
@@ -51,6 +52,9 @@ export const LEGACY_KEYS = {
   cookieConsent: 'cookie-consent',
   syncImported: 'profitmaker.sync.imported',
 } as const;
+
+/** Entries of the first client that nothing reads: a copy of the dashboards from before a repair, and the theme before `appearance.v2`. */
+const LEGACY_LEFTOVERS = ['dashboard-store.backup', 'appearance', 'theme', 'themeId'] as const;
 
 export interface LegacyReport {
   /** localStorage keys whose data was moved. */
@@ -247,7 +251,7 @@ export async function deleteLegacyKeys(backend: Backend, storage: Storage): Prom
     if (patches.size > 0) await backend.setMeta(LEGACY_WIDGETS_KEY, Object.fromEntries(patches));
   }
   if (backend.kind !== 'indexeddb') return;
-  for (const key of Object.values(LEGACY_KEYS)) storage.removeItem(key);
+  for (const key of [...Object.values(LEGACY_KEYS), ...LEGACY_LEFTOVERS]) storage.removeItem(key);
   await backend.setMeta(LEGACY_CLEANED_FLAG, { at_ts_us: Date.now() * 1000 });
 }
 

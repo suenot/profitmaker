@@ -208,6 +208,32 @@ describe('deleting the old keys (#279)', () => {
     host.dispose();
   });
 
+  it('deletes what nothing reads, also in a profile an earlier release has cleaned (#349)', async () => {
+    const backend = lasting();
+    const storage = reactStorageEmpty();
+    await backend.setMeta(LEGACY_FLAG, { at_ts_us: 1, moved: [], dropped: 0 });
+    await backend.setMeta('legacy.cleaned.v1', { at_ts_us: 1 });
+    const leftovers = ['dashboard-store.backup', 'appearance', 'theme', 'themeId'];
+    for (const key of [...leftovers, 'unrelated']) storage.setItem(key, 'x');
+    (await initState({ backend, storage, seed: false })).host.dispose();
+    expect(leftovers.filter((k) => storage.getItem(k) !== null)).toEqual([]);
+    expect(storage.getItem('unrelated')).toBe('x');
+  });
+
+  it('answers the storage only while exchange keys of an old version are in it (#349)', async () => {
+    const storage = reactStorageEmpty();
+    storage.setItem('user-store', JSON.stringify({ state: { users: [{ accounts: [{ exchange: 'bybit', key: 'k', privateKey: 's' }] }] } }));
+    const first = await initState({ backend: lasting(), storage, seed: false });
+    expect(first.oldKeys).toBe(storage);
+    first.host.dispose();
+    storage.setItem('user-store', JSON.stringify({ state: { users: [{ accounts: [] }] } }));
+    storage.setItem('encryption-hash', 'h');
+    const second = await initState({ backend: lasting(), storage, seed: false });
+    expect(second.oldKeys).toBeNull();
+    expect(storage.getItem('user-store') ?? storage.getItem('encryption-hash')).toBeNull();
+    second.host.dispose();
+  });
+
   it('keeps them when the move could not be saved', async () => {
     const backend: Backend = { ...lasting(), putDocs: () => Promise.reject(new Error('disk full')) };
     const storage = reactStorage();
@@ -230,7 +256,8 @@ describe('deleting the old keys (#279)', () => {
       },
     });
     (await initState({ backend, storage: watched, seed: false })).host.dispose();
-    expect(touched).toEqual([]);
+    // Only the look for exchange keys of an old version is repeated (oldKeys.ts).
+    expect(touched.filter((t) => !/ (user-store|encryption-(salt|hash))$/.test(t))).toEqual([]);
   });
 });
 

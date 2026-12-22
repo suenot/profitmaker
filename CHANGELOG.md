@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-22
+
+Web client 1.22.0 (#349). The server is unchanged.
+
+### Security
+- **Exchange keys an old version left in your browser no longer stay there unnoticed.** The first versions kept them unprotected in the browser's storage. If yours still has them, the terminal shows which accounts they belong to and offers to import them into the server's key storage or to delete them. Keys leave the browser only after the server has confirmed the import; an account that failed stays, with the reason ([docs/security.md](docs/security.md#keys-left-by-an-old-version)).
+- Accounts locked with the master password of the old version cannot be imported. The notice names them, so you can add them by hand and delete the old copy.
+
+### Removed
+- Leftovers of the first client in the browser: the old theme and a backup copy of the dashboards.
+
 ## [4.1.1] - 2026-12-22
 
 Web client 1.21.1 (#354). The server is unchanged.

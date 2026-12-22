@@ -135,7 +135,7 @@ The SolidJS client keeps its state in IndexedDB documents (`packages/web/README.
 | Key | Owner in the React client | Content | SolidJS client |
 |---|---|---|---|
 | `dashboard-store` | dashboardStore | dashboards with their widgets, the active dashboard | IndexedDB `workspace`, contract shape (3.20.0); broken dashboards or widgets are dropped one by one and counted |
-| `dashboard-store.backup` | dashboardSalvage | the raw saved workspace from before a salvage | not moved: `dashboard-store` itself stays one release as the raw copy |
+| `dashboard-store.backup` | dashboardSalvage | the raw saved workspace from before a salvage | not moved; deleted at the first start (4.2.0) |
 | `group-store` | groupStore | groups: color, account, exchange, market, pair (version 3) | IndexedDB `groups` (3.20.0); accounts of a store saved before version 3 are dropped (a placeholder) |
 | `deals-store` | dealsStore | deals | IndexedDB `deals` (3.20.0), same shape until the deals widget moves its times to µs (Phase 4) |
 | `data-provider-store` | dataProviderStore | providers, the active provider, fetch settings; a provider can hold a server URL and token | IndexedDB `connection`: server URL and fetch settings (3.20.0). The token moves to `profitmaker.apiToken` in localStorage when that key is empty |
@@ -145,9 +145,9 @@ The SolidJS client keeps its state in IndexedDB documents (`packages/web/README.
 | `user-trading-data-widget-store` | userTradingDataWidgetStore | settings per widget | the User Trading Data widget's config (3.40.0), moved with the dashboards; For a signed-in profile whose server already holds dashboards, the bus backfills it after the first load, once per user, keys the server config lacks only (3.47.0, #274) |
 | `user-balances-widget-store` | userBalancesWidgetStore | settings per widget | the User Balances widget's config (3.40.0), moved with the dashboards; For a signed-in profile whose server already holds dashboards, the bus backfills it after the first load, once per user, keys the server config lacks only (3.47.0, #274) |
 | `order-form-widget-store` | orderFormWidgetStore | settings per widget | the Place Order widget's config (3.36.0), moved with the dashboards; the time in force is dropped. For a signed-in profile whose server already holds dashboards, the bus backfills it after the first load, once per user, keys the server config lacks only (3.47.0, #274) |
-| `user-store` | accountStore | legacy accounts, read once for migration, then removed | not read |
-| `encryption-salt`, `encryption-hash` | accountStore | legacy, removed with `user-store` | not read |
-| `appearance` | themes | legacy, removed on load | not read |
+| `user-store` | accountStore | legacy accounts, read once for migration, then removed | offered for import into a key source of the server or for deletion, then deleted (4.2.0); without keys in it, deleted at the start |
+| `encryption-salt`, `encryption-hash` | accountStore | legacy, removed with `user-store` | deleted with `user-store` (4.2.0) |
+| `appearance` | themes | legacy, removed on load | deleted at the first start (4.2.0) |
 | `profitmaker.sync.imported` | syncBridge | flag: the local workspace was imported into an empty server once | IndexedDB meta `sync.imported` (3.20.0) |
 | `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | stays in localStorage, same shape; the SolidJS client reads and writes it (3.21.0) |
 | `profitmaker.sso.renewal` | none (new) | the last answer to a renewal, shared by the tabs; no token in it | localStorage (3.68.0) |
@@ -158,7 +158,7 @@ The SolidJS client keeps its state in IndexedDB documents (`packages/web/README.
 | `profitmaker.assetfeed.apiKey` | AssetFeed Mentions | a credential | moves to the server once, then deleted (3.67.0) |
 | `profitmaker.assetfeed.days` | AssetFeed Mentions | period | moves with the widget (Phase 4) |
 | `appearance.v2` | themes | appearance | IndexedDB `prefs.appearance` (3.20.0); the shell reads it (3.23.0) |
-| `themeId`, `theme` | themes | legacy appearance, folded into `appearance.v2` by the React client | not read |
+| `themeId`, `theme` | themes | legacy appearance, folded into `appearance.v2` by the React client | deleted at the first start (4.2.0) |
 | `tz` | TradingTerminal | time zone | IndexedDB `prefs.tz` (3.20.0) |
 | `profitmaker.timeUnit` | timeUnit | µs or ms | IndexedDB `prefs.time_unit` (3.20.0) |
 | `rightClickInfoDismissed` | useRightClickInfo | flag | IndexedDB `prefs.right_click_info_dismissed` (3.20.0) |
