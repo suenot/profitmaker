@@ -12,17 +12,21 @@ import type { Connection } from '../state/connection';
  * server that cannot be reached gets the connection screen, checked again
  * every 10 s; once open, a 30 s check shows a banner when the server is gone.
  * A server that refuses this browser's token (and no SSO sign-in) shows a
- * banner with a token form.
+ * banner with a token form. The banners stand under the top bar: its sign-in
+ * button and the tabs stay in reach.
  */
 
 type GateStatus = 'checking' | 'connected' | 'unreachable';
 const RETRY_MS = 10_000;
 const POLL_MS = 30_000;
+const BANNER = 'fixed inset-x-0 top-12 z-[1000] px-4 py-1.5 text-center text-sm text-white';
 
 export function BackendGate(props: {
   connection: Connection;
   token: () => string | undefined;
   hasSso: () => boolean;
+  /** The saved sign-in is over: the top bar asks to sign in again, so no banner asks for a token. */
+  signInOver?: () => boolean;
   onRuntime: (info: RuntimeInfo) => void;
   /** The connection screen saved another server or token. */
   onServerChange: () => void;
@@ -120,12 +124,12 @@ export function BackendGate(props: {
       </Match>
       <Match when={status() === 'connected'}>
         <Show when={down()}>
-          <div role="alert" class="fixed inset-x-0 top-0 z-[1000] bg-red-600/90 px-4 py-1.5 text-center text-sm text-white">
+          <div role="alert" class={[BANNER, 'bg-red-600/90']}>
             Backend disconnected — retrying every 30s. Live data may be stale.
           </div>
         </Show>
-        <Show when={unauthorized() && !props.hasSso() && !down()}>
-          <div role="alert" class="fixed inset-x-0 top-0 z-[1000] bg-amber-600/95 px-4 py-1.5 text-center text-sm text-white" data-testid="token-banner">
+        <Show when={unauthorized() && !props.hasSso() && !props.signInOver?.() && !down()}>
+          <div role="alert" class={[BANNER, 'bg-amber-600/95']} data-testid="token-banner">
             The server needs an access token.{' '}
             <button type="button" class="font-medium underline" onClick={() => setTokenForm(true)}>
               Enter token

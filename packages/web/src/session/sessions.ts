@@ -52,6 +52,11 @@ function decodeJwt(token: string): Record<string, unknown> | null {
   }
 }
 
+const subjectOf = (token: string): string | undefined => {
+  const sub = decodeJwt(token)?.sub;
+  return typeof sub === 'string' && sub ? sub : undefined;
+};
+
 export function jwtExpiresAt(token: string): number | undefined {
   const exp = decodeJwt(token)?.exp;
   return typeof exp === 'number' ? exp * 1000 : undefined;
@@ -69,6 +74,23 @@ export function isSessionStale(session: SsoSession, now = Date.now()): boolean {
   }
   if (typeof session.expiresAt !== 'number' || Number.isNaN(session.expiresAt)) return true;
   return session.expiresAt <= now;
+}
+
+/** A token is renewed once this part of its life has passed. */
+const RENEW_AT = 0.8;
+
+/** When a session ends, epoch ms; 0 for a damaged one, which counts as ended. */
+export function sessionEnd(session: SsoSession): number {
+  const end = session.expiresAt === undefined ? session.addedAt + DEFAULT_SESSION_TTL_MS : session.expiresAt;
+  return typeof end === 'number' && Number.isFinite(end) ? end : 0;
+}
+
+/** When it is time to renew a session's token, epoch ms. */
+export function renewalDueAt(session: SsoSession): number {
+  const end = sessionEnd(session);
+  const iat = decodeJwt(session.token)?.iat;
+  const start = typeof iat === 'number' ? iat * 1000 : session.addedAt;
+  return start < end ? start + (end - start) * RENEW_AT : end;
 }
 
 function isSession(v: unknown): v is SsoSession {
@@ -140,6 +162,16 @@ export function createSessions(storage: Storage | null, opts: { now?: () => numb
     setVersion((v) => v + 1);
   }
 
+  const make = (token: string, user: SsoUser): SsoSession => {
+    const id = user.userId || subjectOf(token) || `s_${now()}`;
+    const exp = jwtExpiresAt(token);
+    return { id, token, user: { ...user, userId: id }, addedAt: now(), ...(exp === undefined ? {} : { expiresAt: exp }) };
+  };
+
+  /** Which sessions have ended, as of the last look. */
+  const ended = () => current.sessions.filter((s) => isSessionStale(s, now())).map((s) => s.id).join(' ');
+  let seenEnded = ended();
+
   const active = (): SsoSession | null => {
     version();
     const { sessions, activeSessionId } = current;
@@ -169,15 +201,41 @@ export function createSessions(storage: Storage | null, opts: { now?: () => numb
      * unless there is none.
      */
     upsert(token: string, user: SsoUser, { activate = true }: { activate?: boolean } = {}): SsoSession {
-      const sub = decodeJwt(token)?.sub;
-      const id = user.userId || (typeof sub === 'string' ? sub : '') || `s_${now()}`;
-      const exp = jwtExpiresAt(token);
-      const session: SsoSession = { id, token, user: { ...user, userId: id }, addedAt: now(), ...(exp === undefined ? {} : { expiresAt: exp }) };
+      const session = make(token, user);
+      const { id } = session;
       const i = current.sessions.findIndex((s) => s.id === id);
       const sessions = i === -1 ? [...current.sessions, session] : current.sessions.map((s, j) => (j === i ? session : s));
       const keep = !activate && current.activeSessionId !== null && sessions.some((s) => s.id === current.activeSessionId);
       commit({ sessions, activeSessionId: keep ? current.activeSessionId : id });
       return session;
+    },
+    /**
+     * A renewed token for an identity held here. One that is not in the list
+     * was signed out meanwhile: it is not brought back. The selection stays.
+     */
+    renew(token: string, user: SsoUser): boolean {
+      const session = make(token, user);
+      if (!current.sessions.some((s) => s.id === session.id)) return false;
+      commit({ ...current, sessions: current.sessions.map((s) => (s.id === session.id ? session : s)) });
+      return true;
+    },
+    /** The session a token belongs to; one that was renewed since is found by its user. */
+    holderOf(token: string): SsoSession | undefined {
+      version();
+      const sub = subjectOf(token);
+      return current.sessions.find((s) => s.token === token) ?? (sub === undefined ? undefined : current.sessions.find((s) => s.id === sub));
+    },
+    /** Whether a session has ended (reactive through tick). */
+    stale(session: SsoSession): boolean {
+      version();
+      return isSessionStale(session, now());
+    },
+    /** Time passes without a signal: called now and then, it tells the readers when a session has ended. */
+    tick(): void {
+      const next = ended();
+      if (next === seenEnded) return;
+      seenEnded = next;
+      setVersion((v) => v + 1);
     },
     setActive(id: string): void {
       if (!current.sessions.some((s) => s.id === id) || current.activeSessionId === id) return;
@@ -202,6 +260,7 @@ export function createSessions(storage: Storage | null, opts: { now?: () => numb
     },
     /** Follow another tab's sign-ins (the storage event of SESSIONS_KEY). */
     reload(): void {
+      if (!storage) return;
       current = readState(storage) ?? { sessions: [], activeSessionId: null };
       setVersion((v) => v + 1);
     },

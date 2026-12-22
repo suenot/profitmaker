@@ -12,7 +12,7 @@ export interface StreamSocketData {
   id: string;
   userId: string | null;
   billingUserId: string | null;
-  /** The token the socket signed in with; kept in memory for its commands, never sent. */
+  /** The newest token the socket signed in with; kept in memory for its commands, never sent. */
   token?: string;
   client?: HubClient;
 }
@@ -95,25 +95,28 @@ export function createStreamSocket(options: StreamSocketOptions) {
       const msg = parsed.data;
       switch (msg.op) {
         case 'auth': {
-          if (ws.data.userId) {
-            send(ws, { op: 'error', error: errorBody('CONFLICT', 'already signed in'), fatal: false });
-            return;
-          }
           let identity: StreamIdentity | null = null;
           try {
             identity = await options.authenticate(msg.token);
           } catch (error) {
             console.error('[stream] authenticate failed:', error);
           }
+          // Read after the wait: two sign-ins sent at once must not make one socket hear two users.
+          const signedIn = ws.data.userId;
           if (!identity) {
-            send(ws, { op: 'error', error: errorBody('UNAUTHORIZED', 'invalid token'), fatal: true });
-            ws.close(4401, 'invalid token');
+            // A page renewing its token keeps the sign-in it has.
+            send(ws, { op: 'error', error: errorBody('UNAUTHORIZED', 'invalid token'), fatal: signedIn === null });
+            if (signedIn === null) ws.close(4401, 'invalid token');
+            return;
+          }
+          if (signedIn !== null && signedIn !== identity.userId) {
+            send(ws, { op: 'error', error: errorBody('CONFLICT', 'signed in as another user: open a new connection'), fatal: false });
             return;
           }
           ws.data.userId = identity.userId;
           ws.data.billingUserId = identity.billingUserId;
           ws.data.token = msg.token;
-          ws.subscribe(userTopic(identity.userId));
+          if (signedIn === null) ws.subscribe(userTopic(identity.userId));
           send(ws, { op: 'authenticated', user_id: identity.userId });
           return;
         }

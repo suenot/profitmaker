@@ -3,7 +3,7 @@ import type { Dashboard, ErrorCode, Group, StateChangedEvent, StreamClientMessag
 /**
  * An in-memory Profitmaker server behind a fake WebSocket, for tests of the
  * stream client and the command bus. It speaks the /api/v2/stream protocol:
- * hello, auth (token "good" is user u1), market topics, commands on dashboards, widgets,
+ * hello, auth (see tokens), market topics, commands on dashboards, widgets,
  * groups and settings, state:changed with rev and origin, ui:command.
  */
 
@@ -24,6 +24,12 @@ export class FakeServer {
   log: Array<[string, string]> = [];
   uiResults: Array<{ command_id: string; ok: boolean; error?: string; data?: unknown }> = [];
   refuse = false;
+  /** Who a token belongs to; any other token is refused. */
+  tokens: Record<string, string> = { good: 'u1' };
+  /** Every token a socket signed in with, in order. */
+  auths: string[] = [];
+  /** A server from before contract 1.18.0: a signed-in socket takes no second token. */
+  oneSignIn = false;
   /** Commands get no answer (a socket that hangs). */
   mute = false;
   /** Commands whose answers wait for release() (the server has run them: an answer still on its way). */
@@ -214,9 +220,15 @@ export class FakeSocket {
   send(raw: string) {
     const m = JSON.parse(raw) as StreamClientMessage;
     if (m.op === 'auth') {
-      if (m.token === 'good') {
-        this.userId = 'u1';
-        this.deliver({ op: 'authenticated', user_id: 'u1' });
+      const user = this.server.tokens[m.token];
+      if (this.userId && (this.server.oneSignIn || (user && user !== this.userId))) {
+        this.deliver({ op: 'error', error: { code: 'CONFLICT', message: 'already signed in', retryable: false }, fatal: false });
+      } else if (user) {
+        this.userId = user;
+        this.server.auths.push(m.token);
+        this.deliver({ op: 'authenticated', user_id: user });
+      } else if (this.userId) {
+        this.deliver({ op: 'error', error: { code: 'UNAUTHORIZED', message: 'invalid token', retryable: false }, fatal: false });
       } else {
         this.deliver({ op: 'error', error: { code: 'UNAUTHORIZED', message: 'invalid token', retryable: false }, fatal: true });
         queueMicrotask(() => this.serverClose(4401));

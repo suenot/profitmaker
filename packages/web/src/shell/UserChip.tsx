@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import { Check, LogIn, LogOut, Plus, TriangleAlert } from 'lucide';
-import { isSessionStale, type Sessions, type SsoUser } from '../session/sessions';
+import type { Sessions, SsoUser } from '../session/sessions';
 import type { Sso } from '../session/sso';
 import { Icon } from '../ui/Icon';
 
@@ -22,12 +22,13 @@ function Avatar(props: { user: SsoUser; size?: number }) {
 /**
  * The one sign-in control of the navbar: "Login with MarketMaker" when no
  * identity is signed in, else the active identity's avatar with a menu of
- * every identity (switch, sign in again when expired), add login and log out.
+ * every identity (switch, sign in again when it has ended), add login and log
+ * out. "Sign in again" stands next to it once the active sign-in is over.
  * Hidden while the auth service was not reached and nothing is saved, and on
  * a server without SSO (local mode: the page uses the server's own token).
  * Exchange accounts have their own button next to it (ExchangeAccounts).
  */
-export function UserChip(props: { sso: Sso; sessions: Sessions; enabled?: () => boolean }) {
+export function UserChip(props: { sso: Sso; sessions: Sessions; enabled?: () => boolean; ended?: () => boolean }) {
   const [open, setOpen] = createSignal(false);
   let root: HTMLDivElement | undefined;
   onSettled(() => {
@@ -60,7 +61,19 @@ export function UserChip(props: { sso: Sso; sessions: Sessions; enabled?: () => 
           // An expired active session keeps the chip, so the other identities stay one click away.
           const user = () => session().user;
           return (
-          <div class="relative flex items-center" ref={(el) => (root = el)}>
+          <div class="relative flex items-center gap-1.5" ref={(el) => (root = el)}>
+            <Show when={props.ended?.()}>
+              <button
+                type="button"
+                data-testid="sign-in-again"
+                class="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-ui bg-amber-500/15 px-3 text-xs text-terminal-text transition-colors hover:bg-amber-500/25"
+                title="Your sign-in has ended. Orders and accounts need it."
+                onClick={() => props.sso.addLogin()}
+              >
+                <Icon icon={TriangleAlert} size={14} class="text-amber-500" />
+                <span>Sign in again</span>
+              </button>
+            </Show>
             <button
               type="button"
               data-testid="user-chip"
@@ -79,13 +92,13 @@ export function UserChip(props: { sso: Sso; sessions: Sessions; enabled?: () => 
                 <div class="max-h-72 overflow-auto">
                   <For each={all()}>
                     {(s) => {
-                      const stale = () => isSessionStale(s);
+                      const stale = () => props.sessions.stale(s);
                       const active = () => s.id === activeId();
                       return (
                         <button
                           type="button"
                           class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-terminal-accent/30"
-                          title={stale() ? 'Session expired: sign in again' : active() ? 'Active identity' : 'Switch to this identity'}
+                          title={stale() ? 'Sign-in has ended: sign in again' : active() ? 'Active identity' : 'Switch to this identity'}
                           onClick={() => {
                             setOpen(false);
                             if (stale()) props.sso.addLogin();
@@ -98,7 +111,7 @@ export function UserChip(props: { sso: Sso; sessions: Sessions; enabled?: () => 
                             <span class="block truncate text-[10px] text-terminal-muted">
                               <Show when={stale()} fallback={s.user.email}>
                                 <span class="inline-flex items-center gap-1 text-terminal-negative">
-                                  <Icon icon={TriangleAlert} size={10} /> Session expired, click to sign in
+                                  <Icon icon={TriangleAlert} size={10} /> Ended: click to sign in again
                                 </span>
                               </Show>
                             </span>

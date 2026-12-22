@@ -16,8 +16,10 @@ import { ApiError, canSendToken } from './http';
  * - Solid commits signal writes on a microtask, so the client decides on
  *   plain copies; the signals only make the same values reactive.
  * - A rejected token (close 4401) is not tried again: the client waits until
- *   the token changes. Any token change (another identity, a refresh, a sign
- *   out) opens a new socket, since a socket signs in once.
+ *   the token changes.
+ * - A renewed token of the same user goes over the open socket (contract
+ *   1.18.0), so the data keeps flowing and no command in flight is lost. Any
+ *   other change (another identity, a sign-out) opens a new socket.
  */
 
 export type StreamState = 'idle' | 'connecting' | 'open' | 'closed';
@@ -35,7 +37,12 @@ export interface StreamOptions {
   commandTimeoutMs?: number;
   /** How often the token is looked at for a change (a local read, no request). */
   tokenCheckMs?: number;
+  /** Whether two tokens are one user's: a renewed token then keeps the socket. */
+  sameUser?: (a: string, b: string) => boolean;
 }
+
+/** A renewed token the server did not take is sent again after this long. */
+const OFFER_AGAIN_MS = 60_000;
 
 export const AUTH_REJECTED = 4401;
 
@@ -94,6 +101,9 @@ export function createStream(opts: StreamOptions) {
   let usedToken: string | undefined;
   /** A token the server refused: not tried again. */
   let rejectedToken: string | undefined;
+  /** A renewed token sent over the open socket; the old one counts until the server says "authenticated". */
+  let offered: { token: string; at: number } | null = null;
+  const renewedListeners = new Set<() => void>();
   let attempts = 0;
 
   const emit = (m: StreamServerMessage) => {
@@ -145,6 +155,7 @@ export function createStream(opts: StreamOptions) {
   function open() {
     if (!running) return;
     clearTimers();
+    offered = null;
     usedToken = currentToken();
     if (usedToken && usedToken === rejectedToken) {
       setState('closed');
@@ -177,7 +188,18 @@ export function createStream(opts: StreamOptions) {
         if (usedToken) socket.send(JSON.stringify({ op: 'auth', token: usedToken } satisfies StreamClientMessage));
         pingTimer = setInterval(() => send({ op: 'ping' }), pingMs);
       } else if (m.op === 'authenticated') {
+        if (offered && cur.userId !== null) {
+          // Still the same sign-in: nothing to load again.
+          usedToken = offered.token;
+          offered = null;
+          for (const fn of renewedListeners) fn();
+          return;
+        }
         setUserId(m.user_id);
+      } else if (m.op === 'error' && offered && m.id === undefined && m.topic === undefined && m.error.code === 'CONFLICT') {
+        // A server from before contract 1.18.0, or one that sees another user behind the token.
+        reconnect();
+        return;
       } else if (m.op === 'command:result') {
         const p = pending.get(m.id);
         if (p) {
@@ -228,6 +250,12 @@ export function createStream(opts: StreamOptions) {
     setConnectionId(null);
   }
 
+  /** Hands a renewed token to the server over the open socket. */
+  function offer(token: string) {
+    if (offered?.token === token && Date.now() - offered.at < OFFER_AGAIN_MS) return;
+    if (send({ op: 'auth', token })) offered = { token, at: Date.now() };
+  }
+
   function reconnect() {
     if (!running) return;
     close();
@@ -263,7 +291,8 @@ export function createStream(opts: StreamOptions) {
         const now = currentToken();
         if (now === usedToken) return;
         if (now !== rejectedToken) rejectedToken = undefined;
-        reconnect();
+        if (now && usedToken && cur.userId !== null && opts.sameUser?.(usedToken, now)) offer(now);
+        else reconnect();
       }, tokenCheckMs);
     },
     stop() {
@@ -276,6 +305,11 @@ export function createStream(opts: StreamOptions) {
     /** A new socket now (another identity, another server). */
     reconnect,
     retarget,
+    /** Calls back each time the open socket took a renewed token of its user; returns the unsubscribe. */
+    onRenewed(fn: () => void): () => void {
+      renewedListeners.add(fn);
+      return () => renewedListeners.delete(fn);
+    },
     /** The token the current socket signed in with (not reactive). */
     authToken: (): string | undefined => usedToken,
     send,

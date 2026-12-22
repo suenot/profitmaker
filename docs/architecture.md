@@ -183,6 +183,26 @@ identity's central accounts into the legacy `users[].accounts` shape so existing
 widgets/selectors keep working; a credential id is what a group stores as its
 `account`.
 
+**Renewing the sign-in (SolidJS client).** A token lives 24 hours, or 30 days when
+the sign-in is remembered, and a terminal often stays open longer. From 80% of a
+token's life the page asks `GET /api/v1/auth/session` for a fresh one
+(`packages/web/src/session/renew.ts`):
+
+- It looks at the clock every 10 seconds, and when the tab is shown again, the
+  computer wakes or the network is back.
+- One tab asks for all of them: a Web Lock around the cookie, and the last answer in
+  `localStorage` (`profitmaker.sso.renewal`). The other tabs take the new token from
+  the saved sessions. A sign-out takes the same lock, so a renewal still on its way
+  cannot set the cookie again.
+- It asks with the cookie only, so just the identity the cookie belongs to is renewed.
+  The selected identity stays selected, and one that was signed out elsewhere is not
+  brought back.
+- The stream takes the new token on its open connection (contract 1.18.0, see
+  [api-v2.md](api-v2.md)): market data keeps flowing and no command in flight is lost.
+- A failed try is quiet and repeated after 1, 2, 4, 8 and then every 15 minutes. Once
+  the token is over and asking did not help, the top bar shows "Sign in again" and one
+  notice says what stopped working.
+
 ### Credential & request flow (SSO trading/read)
 
 ```

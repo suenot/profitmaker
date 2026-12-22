@@ -6,6 +6,21 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.68.0] - 2026-12-22
+
+Contract 1.18.0, server 0.28.0, SolidJS client 1.15.0 (#330).
+
+### Added
+- **A terminal that stays open keeps you signed in.** Before, a tab open longer than its sign-in (24 hours, or 30 days when remembered) lost trading and account data until a reload. Now the page renews the sign-in in time, once for all its tabs, also after the computer wakes. Orders kept by the server that need your sign-in stay able to fire for as long as a terminal is open.
+- When the sign-in is really over, for example because you signed out on another page, the top bar shows **Sign in again**. A notice says what stopped working and how many orders kept by the server will not fire until you do.
+- Stream: a signed-in connection takes a newer token of the same user (contract 1.18.0, [how](docs/api-v2.md)), so a renewal neither interrupts market data nor loses a command in flight.
+
+### Fixed
+- The "server needs an access token" and "Backend disconnected" banners covered the top bar, with the sign-in button the first one points to. They now stand under it. After your sign-in ends, only "Sign in again" shows.
+- A sign-out during a renewal in another tab wins: the renewal cannot sign the browser in again.
+- Two sign-ins of different users sent at once on one stream connection no longer make it receive the events of both.
+- Removing a notification from the history also closes its toast.
+
 ## [3.67.0] - 2026-12-22
 
 Contract 1.17.0, server 0.27.0, SolidJS client 1.14.0, MCP 2.13.0, CLI 2.12.0 (#276).

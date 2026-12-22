@@ -54,6 +54,7 @@ export function createNotifications(host: DocHost) {
     load: loadNotifications,
   });
   const listeners = new Set<(n: Notification) => void>();
+  const removeListeners = new Set<(id: string) => void>();
   return {
     doc,
     state: doc.state,
@@ -92,6 +93,7 @@ export function createNotifications(host: DocHost) {
         const i = d.items.findIndex((x) => x.id === id);
         if (i !== -1) d.items.splice(i, 1);
       });
+      for (const fn of removeListeners) fn(id);
     },
     clear() {
       doc.update((d) => {
@@ -101,6 +103,11 @@ export function createNotifications(host: DocHost) {
     onAdd(fn: (n: Notification) => void): () => void {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    /** One notification was removed: its toast goes too. */
+    onRemove(fn: (id: string) => void): () => void {
+      removeListeners.add(fn);
+      return () => removeListeners.delete(fn);
     },
   };
 }

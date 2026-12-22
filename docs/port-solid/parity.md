@@ -75,7 +75,8 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Status bar: clock in the chosen zone, connection pill with ping, zone toggle | browser smoke | Solid (3.23.0) |
 | Notifications: toasts and the history panel | browser smoke | Solid (3.23.0) |
 | Appearance menu and settings panel | `appearance.test.ts`, browser smoke | Solid (3.23.0) |
-| Sign-in chip: identities, switch, add login, log out | `sessions.test.ts` | Solid (3.23.0) |
+| Sign-in chip: identities, switch, add login, log out | `sessions.test.ts`, `userChip.test.tsx` | Solid (3.23.0) |
+| Sign-in renewed while the page is open, "Sign in again" when it is over (new, not in the React client) | `renew.test.ts`, `signInNotice.test.ts` | Solid (3.68.0) |
 | Server gate: connecting screen, connection form, backend-down and token banners | browser smoke | Solid (3.23.0) |
 | "Manage accounts" (exchange accounts drawer) and the balance footer | the balance footer: `shell/BalanceFooter.tsx` on the app's portfolio, its own snapshot history (fix 68), next to the version label; accounts: `shell/ExchangeAccounts.tsx` behind the key button in the header (add, edit, replace keys, read-only keys, share, remove), `exchangeAccounts.test.tsx` | Changed (3.37.0) for the footer (E2E region `balance-footer`); Changed (3.61.0) for the accounts: a panel of its own instead of a part of the user drawer, reached from the account widgets too |
 | Widget frames with window controls | E2E `default`, `drag-snap`, `resize`, `collapse`, `rename`, `context-menu` on the SolidJS client | Solid (3.25.0) |
@@ -148,6 +149,7 @@ The SolidJS client keeps its state in IndexedDB documents (`packages/web/README.
 | `appearance` | themes | legacy, removed on load | not read |
 | `profitmaker.sync.imported` | syncBridge | flag: the local workspace was imported into an empty server once | IndexedDB meta `sync.imported` (3.20.0) |
 | `profitmaker.sso.sessions` | sessionManager | SSO sessions; holds tokens | stays in localStorage, same shape; the SolidJS client reads and writes it (3.21.0) |
+| `profitmaker.sso.renewal` | none (new) | the last answer to a renewal, shared by the tabs; no token in it | localStorage (3.68.0) |
 | `profitmaker.sso.token` | sessionManager | legacy single token, migrated on load | read once when no sessions are saved (3.21.0), as in the React client |
 | `profitmaker.sso.loginIntent` | ssoClient | sessionStorage flag: a login was started in this tab | stays in sessionStorage; the SolidJS client uses it the same way (3.21.0) |
 | `profitmaker.apiToken` | api, syncBridge, ccxtServerProvider | server API token; a credential | stays in localStorage; the SolidJS client reads it (3.20.0) |

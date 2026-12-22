@@ -102,6 +102,61 @@ describe('stream client', () => {
     warn.mockRestore();
   });
 
+  it('hands a renewed token of the same user over the open socket: nothing in flight is lost', async () => {
+    let token = 'good';
+    const { server, stream } = setup(() => token, { sameUser: (a, b) => a.slice(0, 4) === b.slice(0, 4) });
+    server.tokens = { good: 'u1', 'good-2': 'u1' };
+    let signedIn = 0;
+    let renewed = 0;
+    stream.on('authenticated', () => signedIn++);
+    stream.onRenewed(() => renewed++);
+    stream.start();
+    await tick(5);
+    const before = stream.connectionId();
+    server.hold.add('dashboards.list');
+    const inFlight = stream.command('dashboards.list', {});
+    token = 'good-2';
+    await tick(30);
+    server.release();
+    await expect(inFlight).resolves.toMatchObject({ dashboards: [] });
+    flush();
+    expect(server.auths).toEqual(['good', 'good-2']);
+    expect(stream.connectionId()).toBe(before);
+    expect(stream.authToken()).toBe('good-2');
+    expect([signedIn, renewed]).toEqual([1, 1]); // no second load of the workspace
+  });
+
+  it('keeps its sign-in when the server does not take the renewed token', async () => {
+    let token = 'good';
+    const { server, stream } = setup(() => token, { sameUser: () => true });
+    stream.start();
+    await tick(5);
+    const before = stream.connectionId();
+    token = 'good-unknown';
+    await tick(50);
+    flush();
+    expect(stream.connectionId()).toBe(before);
+    expect(stream.ready()).toBe(true);
+    expect(stream.authToken()).toBe('good');
+    expect(server.auths).toEqual(['good']);
+  });
+
+  it('opens a new socket where the server takes one sign-in per socket (before contract 1.18.0)', async () => {
+    let token = 'good';
+    const { server, stream } = setup(() => token, { sameUser: () => true });
+    server.tokens = { good: 'u1', 'good-2': 'u1' };
+    server.oneSignIn = true;
+    stream.start();
+    await tick(5);
+    const before = stream.connectionId();
+    token = 'good-2';
+    await tick(40);
+    flush();
+    expect(stream.connectionId()).not.toBe(before);
+    expect(stream.ready()).toBe(true);
+    expect(stream.authToken()).toBe('good-2');
+  });
+
   it('tries a refused token again after retarget (the server changed)', async () => {
     const { server, stream } = setup(() => 'bad');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
