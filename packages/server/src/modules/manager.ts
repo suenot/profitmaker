@@ -43,10 +43,23 @@ interface LoadedModule {
    * started again on every enable(), duplicating its jobs and providers.
    */
   running: boolean;
+  /** The backend code is in this process: Bun keeps it until a restart, whatever is on disk. */
+  imported?: boolean;
   backend?: BackendModule;
   handles?: BackendModuleHandles;
   clearJobs?: () => void;
   clearProviders?: () => void;
+}
+
+/** A range that admits this version was written for terminal API 1 (React widgets, ctx.io), which 4.0.0 removed. */
+const LAST_API_1 = '1.9999.0';
+
+/** Why this terminal cannot run the module; null when it can. An open range such as `>=1.0.0` admits 2.0.0 by its letter, but the module was built for API 1. */
+export function terminalApiMismatch(manifest: Pick<ModuleManifest, 'id' | 'minTerminalApi'>): string | null {
+  const { id, minTerminalApi: range } = manifest;
+  if (!Bun.semver.satisfies(TERMINAL_API_VERSION, range)) return `module ${id} requires terminal API ${range}, this terminal has ${TERMINAL_API_VERSION}`;
+  if (!Bun.semver.satisfies(LAST_API_1, range)) return null;
+  return `module ${id} was built for terminal API 1 (it asks for ${range}), this terminal has ${TERMINAL_API_VERSION}; it needs a version that asks for >=2.0.0`;
 }
 
 const MODULES_PKG = { name: 'profitmaker-installed-modules', private: true };
@@ -56,6 +69,15 @@ const MODULES_PKG = { name: 'profitmaker-installed-modules', private: true };
  * unreachable or slow registry hangs the HTTP request forever.
  */
 const PKG_MANAGER_TIMEOUT_MS = 120_000;
+
+/** The path with symlinks resolved: a stack names the real file. */
+function realPath(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
 
 function readJson<T>(file: string): T | null {
   try {
@@ -96,7 +118,7 @@ function assertValidVersion(version: string): void {
   }
 }
 
-class ModuleManager {
+export class ModuleManager {
   private modulesDir = '';
   private loaded = new Map<string, LoadedModule>();
   /** id -> dispatch handler (an Elysia-like plugin's handle()). */
@@ -216,7 +238,8 @@ class ModuleManager {
     const persisted = this.readModulesJson();
     for (const [id, raw] of Object.entries(persisted)) {
       const dir = join(this.modulesDir, 'node_modules', raw.npmName);
-      const state: ModuleState = { ...raw, dir, dev: false };
+      // This is the restart an upgrade was waiting for.
+      const state: ModuleState = { ...raw, dir, dev: false, pendingRestart: undefined, error: undefined };
       this.loaded.set(id, { state, running: false });
     }
 
@@ -233,14 +256,10 @@ class ModuleManager {
       }
     }
 
-    // 3. Start everything that is enabled and not errored.
+    // 3. Start everything that is enabled. A module that failed last time gets
+    // another try: the reason (a network, an older terminal) may be gone.
     for (const [id, m] of this.loaded) {
-      if (m.state.enabled && !m.state.error) {
-        await this.start(id).catch((err) => {
-          m.state.error = err instanceof Error ? err.message : String(err);
-          console.error(`[modules] start failed for ${id}:`, err);
-        });
-      }
+      if (m.state.enabled && !m.state.error) await this.launch(id, m);
     }
 
     this.persistSafe();
@@ -248,6 +267,27 @@ class ModuleManager {
     console.log(
       `[modules] initialized: ${this.loaded.size} module(s), ${this.dispatchMap.size} active`,
     );
+  }
+
+  /** Take the version and the manifest from the package on disk: they belong to the code that will run. */
+  private readPackage(id: string, m: LoadedModule): void {
+    const pkg = readJson<Record<string, unknown>>(join(m.state.dir, 'package.json'));
+    if (!pkg) throw new Error(`module ${id} is not on disk; uninstall it and install it again`);
+    if (typeof pkg.version === 'string') m.state.version = pkg.version;
+    const manifest = ModuleManifestSchema.safeParse(pkg.profitmaker);
+    if (!manifest.success || manifest.data.id !== id) throw new Error(`module ${id} ${m.state.version} has no valid manifest for this terminal`);
+    m.state.manifest = manifest.data;
+  }
+
+  /** Start a module from disk. A failure goes on record and is not thrown. */
+  private async launch(id: string, m: LoadedModule): Promise<void> {
+    try {
+      if (!m.state.dev) this.readPackage(id, m);
+      await this.start(id);
+    } catch (err) {
+      m.state.error = err instanceof Error ? err.message : String(err);
+      console.error(`[modules] ${id} did not start: ${m.state.error}`);
+    }
   }
 
   private persistSafe(): void {
@@ -314,6 +354,8 @@ class ModuleManager {
     // set of jobs/providers and orphan the first clearJobs closure.
     if (m.running) return;
     const { manifest, dir, version } = m.state;
+    const mismatch = terminalApiMismatch(manifest);
+    if (mismatch) throw new Error(mismatch);
 
     // Backend is optional — a frontend-only module has nothing to start.
     if (!manifest.backend) {
@@ -334,6 +376,7 @@ class ModuleManager {
       manifest.permissions ?? [],
     );
     try {
+      m.imported = true;
       const mod = (await import(pathToFileURL(entryAbs).href)) as {
         default?: BackendModule;
       } & Partial<BackendModule>;
@@ -469,11 +512,8 @@ class ModuleManager {
       if (!pkg) throw new Error(`installed package.json not found for ${opts.name}`);
       const manifest = ModuleManifestSchema.parse(pkg.profitmaker);
 
-      if (!Bun.semver.satisfies(TERMINAL_API_VERSION, manifest.minTerminalApi)) {
-        throw new Error(
-          `module ${manifest.id} requires terminal API ${manifest.minTerminalApi}, this terminal has ${TERMINAL_API_VERSION}`,
-        );
-      }
+      const mismatch = terminalApiMismatch(manifest);
+      if (mismatch) throw new Error(mismatch);
 
       const id = manifest.id;
       // A manifest id is owned by the package that first claimed it. Without
@@ -511,8 +551,9 @@ class ModuleManager {
 
   /**
    * Upgrade an installed module to its latest published version. Bun has no
-   * reliable ESM cache eviction, so the new code only takes effect after a
-   * restart — we mark pendingRestart and leave the running instance alone.
+   * reliable ESM cache eviction, so code that already ran is replaced only by a
+   * restart — we mark pendingRestart and leave the running instance alone. A
+   * module that never ran here (refused at boot) starts at once.
    */
   async upgrade(id: string): Promise<InstalledModule> {
     return this.serialize(async () => {
@@ -529,13 +570,18 @@ class ModuleManager {
       // off it — the upgrade would silently no-op while reporting success.
       await this.runPackageManager(['update', '--latest', '--', m.state.npmName]);
 
-      // Reflect the new on-disk version in state; runtime stays on old code.
-      const pkg = readJson<Record<string, unknown>>(
-        join(this.modulesDir, 'node_modules', m.state.npmName, 'package.json'),
-      );
-      if (pkg && typeof pkg.version === 'string') m.state.version = pkg.version;
-      // Only claim a restart is pending when the code on disk actually changed.
-      if (m.state.version !== before) m.state.pendingRestart = true;
+      // Reflect the code on disk in state; code that already ran stays until a restart.
+      let problem: string | undefined;
+      try {
+        this.readPackage(id, m);
+      } catch (err) {
+        problem = err instanceof Error ? err.message : String(err);
+      }
+      if (m.state.version !== before) {
+        m.state.error = problem; // the old error was about the old code
+        if (m.imported) m.state.pendingRestart = true;
+        else if (m.state.enabled && !problem) await this.launch(id, m);
+      }
       this.persistSafe();
       return this.toInstalled(m.state);
     });
@@ -568,6 +614,29 @@ class ModuleManager {
       // Already-imported code stays resident in this process until restart.
       return { id, pendingRestart: true };
     });
+  }
+
+  // ---- failures outside a call --------------------------------------------
+
+  /**
+   * An error nobody caught (a timer, a stream callback, a promise without a
+   * catch). When its stack leads into a module, that module is stopped with the
+   * error on record, and the terminal goes on; returns the module's id. Null
+   * when the error is not a module's.
+   */
+  blame(err: unknown): string | null {
+    const stack = err instanceof Error ? err.stack : undefined;
+    if (!stack) return null;
+    for (const [id, m] of this.loaded) {
+      if (![m.state.dir, realPath(m.state.dir)].some((dir) => stack.includes(`${dir}/`))) continue;
+      m.state.error = `stopped after an error it did not catch: ${(err as Error).message}`;
+      void this.serialize(async () => {
+        if (m.running) await this.stop(id);
+        this.persistSafe();
+      });
+      return id;
+    }
+    return null;
   }
 
   // ---- request dispatch ---------------------------------------------------

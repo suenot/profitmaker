@@ -361,6 +361,16 @@ if (isDemoMode()) {
   );
 }
 
+// Modules run in this process. An error a module does not catch stops that
+// module; any other one ends the server, and the supervisor starts it again.
+for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
+  process.on(event, (err: unknown) => {
+    const id = moduleManager.blame(err);
+    console.error(id ? `[modules] ${id} stopped after an error it did not catch:` : `[server] ${event}:`, err);
+    if (id === null) process.exit(1);
+  });
+}
+
 // Boot the module system. A broken module records its error and is skipped — it
 // must never abort server boot.
 moduleManager.init().catch((err) => {
