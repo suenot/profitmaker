@@ -1,10 +1,12 @@
 import { createSignal, type Accessor } from 'solid-js';
-import { timeframeUs, topicOf } from '@profitmaker/types/contract';
+import { FOOTPRINT_MAX_BARS, timeframeUs, topicOf } from '@profitmaker/types/contract';
 import type {
   Balances,
   BookLevel,
   Candle,
   Candles,
+  Footprint,
+  FootprintTimeframe,
   Market,
   OrderBook,
   MyTrades,
@@ -19,10 +21,11 @@ import type {
   TsPrecision,
 } from '@profitmaker/types/contract';
 import { randomId } from '../lib/ids';
+import { satisfies } from '../modules/semver';
 import { ApiError, request, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
 import type { FetchSettings } from '../state/connection';
-import { BookSide, mergeCandles, TradeRing } from './structures';
+import { BookSide, FootprintBars, mergeCandles, TradeRing, type FootprintView } from './structures';
 
 /**
  * The data client: market and account data for the widgets, from the server
@@ -34,7 +37,8 @@ import { BookSide, mergeCandles, TradeRing } from './structures';
  * - Messages change the raw data in place (book sides, a trade ring, merged
  *   candles); each entry's version moves at most once per animation frame,
  *   so a burst of messages costs one update of the screen.
- * - Order book deltas carry seq; a gap asks the server for a fresh snapshot.
+ * - Order book and footprint updates carry seq; a gap asks the server for a
+ *   fresh snapshot.
  * - The stream is the default. While it is down past its quick retries (1, 2
  *   and 4 s), or when the user chose REST, the client polls REST v2 at the
  *   old intervals; entries say is_fallback while that is a fallback. When the
@@ -43,14 +47,15 @@ import { BookSide, mergeCandles, TradeRing } from './structures';
  *   no private channels yet.
  */
 
-export type MarketKind = 'ticker' | 'orderbook' | 'trades' | 'candles';
+export type MarketKind = 'ticker' | 'orderbook' | 'trades' | 'candles' | 'footprint';
 
 export interface MarketKey {
   exchange: string;
   market?: Market;
   symbol: string;
   type: MarketKind;
-  timeframe?: Timeframe;
+  /** Of candles or a footprint, each with its own list. */
+  timeframe?: Timeframe | FootprintTimeframe;
   /** Pin a provider; omitted, the server picks and fails over. */
   provider?: string;
 }
@@ -86,6 +91,8 @@ export interface MarketHandle {
   tradePrecision: (t: Trade) => TsPrecision | undefined;
   /** Oldest first; the last one may still be open. */
   candles: Accessor<Candle[]>;
+  /** Volume per price level and bar, a copy made at most once per version; null before the first data. */
+  footprint: Accessor<FootprintView | null>;
   /**
    * Candles only: reads one more page of history before the oldest candle
    * (a chart scrolled to its left edge). Resolves the number of candles
@@ -150,11 +157,17 @@ export interface DataClientOptions {
 /** Refusals that mean "not from this provider": the server may still have another. */
 const NOT_FROM_IT: ReadonlySet<string> = new Set(['BAD_SYMBOL', 'NO_PROVIDER', 'NOT_SUPPORTED', 'NOT_FOUND']);
 
+/** The contract that brought the footprint, and what to say to a server from before it. */
+const FOOTPRINT_CONTRACT = '>=1.19.0';
+const FOOTPRINT_NEEDS = 'The footprint needs Profitmaker server 3.70.0 or later. Update the server to see it.';
+
+const hasTimeframe = (type: MarketKind) => type === 'candles' || type === 'footprint';
+
 /** Quick stream retries before polling starts (the stream's 1, 2 and 4 s). */
 export const QUICK_RETRIES = 3;
 
 export function marketKeyOf(k: MarketKey): string {
-  return [k.provider ?? 'auto', k.exchange, k.market ?? 'spot', k.symbol, k.type, k.type === 'candles' ? (k.timeframe ?? '1m') : ''].join(':');
+  return [k.provider ?? 'auto', k.exchange, k.market ?? 'spot', k.symbol, k.type, hasTimeframe(k.type) ? (k.timeframe ?? '1m') : ''].join(':');
 }
 
 interface MarketEntry {
@@ -179,6 +192,7 @@ interface MarketEntry {
   earlier: Promise<number> | null;
   /** The source had nothing older than the oldest candle. */
   noEarlier: boolean;
+  footprint: FootprintBars;
   ticker: Ticker | null;
   poll: ReturnType<typeof setTimeout> | null;
   historyLoaded: boolean;
@@ -199,7 +213,7 @@ interface MarketEntry {
     isFallback: Accessor<boolean>;
     error: Accessor<{ code: string; message: string } | null>;
   };
-  cache: { bookAt: number; book: BookView | null; tradesAt: number; trades: Trade[]; candlesAt: number; candles: Candle[] };
+  cache: { bookAt: number; book: BookView | null; tradesAt: number; trades: Trade[]; candlesAt: number; candles: Candle[]; footprintAt: number; footprint: FootprintView | null };
 }
 
 interface AccountEntry {
@@ -274,12 +288,24 @@ export function createDataClient(opts: DataClientOptions) {
     return chosen !== null && chosen !== e.refusedBy ? chosen : undefined;
   }
 
+  /** A server from before the footprint; false while its contract is not known yet. */
+  const lacksFootprint = () => {
+    const spoken = stream.contractVersion();
+    return spoken !== null && !satisfies(spoken, FOOTPRINT_CONTRACT);
+  };
+
   function subscribeOnStream(e: MarketEntry) {
     if (!streamWanted() || !streamUp() || e.requestId) return;
+    if (e.channel.type === 'footprint' && lacksFootprint()) {
+      // It would refuse the message without naming the request, and the widget would wait forever.
+      e.set.error({ code: 'NOT_SUPPORTED', message: FOOTPRINT_NEEDS });
+      e.set.status('error');
+      return;
+    }
     const id = randomId('s-');
     const provider = providerFor(e);
     const { exchange, market, symbol, type, timeframe } = e.channel;
-    const channel: StreamChannel = { exchange, market, symbol, type, ...(type === 'candles' ? { timeframe: timeframe ?? '1m' } : {}), ...(provider ? { provider } : {}) };
+    const channel: StreamChannel = { exchange, market, symbol, type, ...(hasTimeframe(type) ? { timeframe: timeframe ?? '1m' } : {}), ...(provider ? { provider } : {}) };
     if (!stream.send({ op: 'subscribe', id, channel })) return;
     e.requestId = id;
     e.asked = channel;
@@ -359,6 +385,21 @@ export function createDataClient(opts: DataClientOptions) {
         touch(e);
         return;
       }
+      case 'footprint': {
+        const e = byTopic.get(m.topic);
+        if (!e || (e.resyncing && !m.snapshot)) return;
+        if (m.snapshot) {
+          e.footprint.replace(m.data);
+          e.resyncing = false;
+        } else if (e.seq === null || m.seq !== e.seq + 1) {
+          e.resyncing = true;
+          stream.send({ op: 'resync', topic: m.topic });
+          return;
+        } else e.footprint.apply(m.data);
+        e.seq = m.seq;
+        touch(e);
+        return;
+      }
       case 'ticker': {
         const e = byTopic.get(m.topic);
         if (!e) return;
@@ -419,7 +460,8 @@ export function createDataClient(opts: DataClientOptions) {
 
   // ---- REST -----------------------------------------------------------------
 
-  const intervalOf = (type: MarketKind) => opts.fetchSettings().rest_intervals_ms[type === 'orderbook' ? 'orderbook' : type];
+  // A footprint is made of the trades and is read as often as they are.
+  const intervalOf = (type: MarketKind) => opts.fetchSettings().rest_intervals_ms[type === 'footprint' ? 'trades' : type];
 
   function query(e: MarketEntry, extra: Record<string, string | number | undefined> = {}) {
     return { exchange: e.channel.exchange, market: e.channel.market, symbol: e.channel.symbol, provider: e.channel.provider, ...extra };
@@ -452,6 +494,14 @@ export function createDataClient(opts: DataClientOptions) {
         mergeCandles(e.candles, c.candles, e.candlesCap);
         break;
       }
+      case 'footprint': {
+        if (lacksFootprint()) throw new ApiError('NOT_SUPPORTED', FOOTPRINT_NEEDS, 0, false);
+        const f = await request<Footprint>(target, 'GET', '/api/v2/market/footprint', undefined, {
+          query: query(e, { timeframe: e.channel.timeframe ?? '1m', limit: FOOTPRINT_MAX_BARS }),
+        });
+        e.footprint.replace(f);
+        break;
+      }
     }
     touch(e);
   }
@@ -462,7 +512,7 @@ export function createDataClient(opts: DataClientOptions) {
     if (e.channel.type !== 'candles' || e.noEarlier || e.candles.length === 0 || e.candles.length >= candlesHistoryMax) return Promise.resolve(0);
     if (e.earlier) return e.earlier;
     const oldest = e.candles[0]!.ts_us;
-    const timeframe = e.channel.timeframe ?? '1m';
+    const timeframe = (e.channel.timeframe ?? '1m') as Timeframe;
     const run = async (): Promise<number> => {
       const c = await request<Candles>(target, 'GET', '/api/v2/market/candles', undefined, {
         query: query(e, { timeframe, since_us: Math.max(0, oldest - history.candles * timeframeUs(timeframe)), limit: history.candles }),
@@ -623,13 +673,14 @@ export function createDataClient(opts: DataClientOptions) {
         candlesCap: candlesMax,
         earlier: null,
         noEarlier: false,
+        footprint: new FootprintBars(FOOTPRINT_MAX_BARS),
         ticker: null,
         poll: null,
         historyLoaded: false,
         dirty: false,
         set: { version: setVersion, status: setStatus, provider: setProvider, transport: setTransport, isFallback: setIsFallback, error: setError },
         get: { version, status, provider, transport, isFallback, error },
-        cache: { bookAt: -1, book: null, tradesAt: -1, trades: [], candlesAt: -1, candles: [] },
+        cache: { bookAt: -1, book: null, tradesAt: -1, trades: [], candlesAt: -1, candles: [], footprintAt: -1, footprint: null },
       };
       e = created;
       entries.set(key, e);
@@ -677,6 +728,14 @@ export function createDataClient(opts: DataClientOptions) {
           entry.cache.candles = entry.candles.slice();
         }
         return entry.cache.candles;
+      },
+      footprint: () => {
+        const v = entry.get.version();
+        if (entry.cache.footprintAt !== v) {
+          entry.cache.footprintAt = v;
+          entry.cache.footprint = entry.footprint.snapshot();
+        }
+        return entry.cache.footprint;
       },
       loadEarlier: () => loadEarlier(entry),
       release() {
@@ -761,6 +820,7 @@ export function createDataClient(opts: DataClientOptions) {
         stream.on('book_delta', onMessage),
         stream.on('trades', onMessage),
         stream.on('candles', onMessage),
+        stream.on('footprint', onMessage),
         stream.on('ticker', onMessage),
         stream.on('status', onMessage),
         stream.on('error', onMessage),

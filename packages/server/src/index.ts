@@ -13,7 +13,7 @@ import { initAgentHost } from './services/agentHost';
 import { agentRoutes } from './routes/agent';
 import { configuredApiToken } from './services/apiToken';
 import { repos } from './db';
-import { tradeQueries } from './market/queries';
+import { setFootprints, tradeQueries } from './market/queries';
 import { emitStateChanged } from './services/stateEvents';
 import { ConditionalEngine, setConditionalEngine, toConditionalOrder } from './services/conditional';
 import type { Market } from '@profitmaker/types/contract';
@@ -257,7 +257,8 @@ const streamHub = new StreamHub({
   usage: (client, channel) => {
     // Same pricing operations as the Socket.IO stream (candles are 'ohlcv' there).
     const dataType = channel.type === 'candles' ? STREAM_CANDLES_OPERATION : channel.type;
-    const operation = usageMeter.describe(streamOperationCode(dataType));
+    // A footprint is the trades of its instrument, added up: priced as trades.
+    const operation = usageMeter.describe(streamOperationCode(channel.type === 'footprint' ? 'trades' : dataType));
     if (operation.billing_model !== 'free' && /[1-9]/.test(operation.unit_price_mm) && !client.billingUserId) {
       throw ContractError.of('FORBIDDEN', 'Central billing identity required for this paid subscription');
     }
@@ -269,6 +270,7 @@ const streamHub = new StreamHub({
     });
   },
 });
+setFootprints(streamHub.footprints);
 // Conditional orders (take profit, stop loss, trailing stop, trigger) kept and fired by this server.
 const conditionalOrders = new ConditionalEngine({
   repos: repos.conditional,

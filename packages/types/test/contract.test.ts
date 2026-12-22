@@ -6,6 +6,9 @@ import {
   errorBody,
   HTTP_STATUS_BY_ERROR,
   ERROR_CODES,
+  FOOTPRINT_TIMEFRAMES,
+  footprintSchema,
+  footprintTimeframeUs,
   msFromUs,
   orderBookDeltaSchema,
   orderBookSchema,
@@ -97,10 +100,37 @@ describe('stream', () => {
     expect(streamChannelSchema.safeParse({ ...btc, type: 'candles', timeframe: '1m' }).success).toBe(true);
   });
 
-  test('topic names the provider, auto when unpinned, and the timeframe only for candles', () => {
+  test('a footprint needs a timeframe of its own list', () => {
+    expect(streamChannelSchema.safeParse({ ...btc, type: 'footprint' }).success).toBe(false);
+    expect(streamChannelSchema.safeParse({ ...btc, type: 'footprint', timeframe: '5s' }).success).toBe(true);
+    expect(streamChannelSchema.safeParse({ ...btc, type: 'footprint', timeframe: '1h' }).success).toBe(false);
+    // …and candles keep theirs.
+    expect(streamChannelSchema.safeParse({ ...btc, type: 'candles', timeframe: '5s' }).success).toBe(false);
+    expect(FOOTPRINT_TIMEFRAMES.map(footprintTimeframeUs)).toEqual([5_000_000, 15_000_000, 30_000_000, 60_000_000, 300_000_000]);
+  });
+
+  test('topic names the provider, auto when unpinned, and the timeframe only for candles and a footprint', () => {
     expect(topicOf({ ...btc, type: 'trades' })).toBe('auto:binance:spot:BTC/USDT:trades:');
     expect(topicOf({ ...btc, type: 'trades', timeframe: '1m', provider: 'ccxt' })).toBe('ccxt:binance:spot:BTC/USDT:trades:');
     expect(topicOf({ ...btc, type: 'candles', timeframe: '5m' })).toBe('auto:binance:spot:BTC/USDT:candles:5m');
+    expect(topicOf({ ...btc, type: 'footprint', timeframe: '15s' })).toBe('auto:binance:spot:BTC/USDT:footprint:15s');
+  });
+
+  test('a footprint: levels are [price, sold into the bid, bought from the ask]', () => {
+    const data = {
+      ...btc,
+      timeframe: '1m',
+      ts_precision: 'ms',
+      price_step: 1,
+      since_us: T,
+      bars: [{ ts_us: T, open: 100, high: 101, low: 100, close: 101, trades: 2, levels: [[100, 0.5, 0], [101, 0, 2]] }],
+    };
+    expect(footprintSchema.safeParse(data).success).toBe(true);
+    expect(footprintSchema.safeParse({ ...data, price_step: null, since_us: null, bars: [] }).success).toBe(true);
+    expect(footprintSchema.safeParse({ ...data, bars: [{ ...data.bars[0], levels: [[100, 0.5]] }] }).success).toBe(false);
+    const topic = 'auto:binance:spot:BTC/USDT:footprint:1m';
+    expect(serverMessageSchema.safeParse({ op: 'footprint', topic, seq: 1, snapshot: true, data }).success).toBe(true);
+    expect(serverMessageSchema.safeParse({ op: 'footprint', topic, snapshot: true, data }).success).toBe(false);
   });
 
   test('client messages', () => {

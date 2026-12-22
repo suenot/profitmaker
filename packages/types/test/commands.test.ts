@@ -24,6 +24,8 @@ describe('command catalog', () => {
   });
 
   test('defaults and refusals of inputs', () => {
+    expect(COMMANDS['market.footprint'].input.parse({ exchange: 'binance', symbol: 'BTC/USDT' })).toMatchObject({ market: 'spot', timeframe: '1m', limit: 12 });
+    expect(COMMANDS['market.footprint'].input.safeParse({ exchange: 'binance', symbol: 'BTC/USDT', limit: 61 }).success).toBe(false);
     expect(COMMANDS['market.ticker'].input.parse({ exchange: 'binance', symbol: 'BTC/USDT' })).toEqual({
       exchange: 'binance',
       market: 'spot',

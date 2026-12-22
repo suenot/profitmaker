@@ -24,6 +24,20 @@ export function timeframeUs(tf: Timeframe): number {
   return TIMEFRAME_MINUTES[tf] * MINUTE_US;
 }
 
+/** Bar lengths of a footprint: from the tape, so shorter than candles go. */
+export const FOOTPRINT_TIMEFRAMES = ['5s', '15s', '30s', '1m', '5m'] as const;
+export const footprintTimeframeSchema = z
+  .enum(FOOTPRINT_TIMEFRAMES)
+  .meta({ id: 'FootprintTimeframe', description: 'Length of a footprint bar: s seconds, m minutes.' });
+export type FootprintTimeframe = z.infer<typeof footprintTimeframeSchema>;
+
+const FOOTPRINT_SECONDS: Record<FootprintTimeframe, number> = { '5s': 5, '15s': 15, '30s': 30, '1m': 60, '5m': 300 };
+
+/** Length of one footprint bar in µs. */
+export function footprintTimeframeUs(tf: FootprintTimeframe): number {
+  return FOOTPRINT_SECONDS[tf] * 1_000_000;
+}
+
 /** Public market data a provider can serve and the stream can carry. */
 export const MARKET_DATA_TYPES = ['ticker', 'orderbook', 'trades', 'candles', 'futures_stats'] as const;
 export const marketDataTypeSchema = z.enum(MARKET_DATA_TYPES).meta({ id: 'MarketDataType' });

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "FootprintLevel.schema.json",
+  "type": "array",
+  "prefixItems": [
+    {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    {
+      "type": "number",
+      "minimum": 0,
+      "description": "Amount in the base currency, or contracts for a derivative."
+    },
+    {
+      "type": "number",
+      "minimum": 0,
+      "description": "Amount in the base currency, or contracts for a derivative."
+    }
+  ],
+  "items": false,
+  "minItems": 3,
+  "maxItems": 3,
+  "description": "[price, bid, ask]: a price level, the amount sold into the bid there and the amount bought from the ask."
+}

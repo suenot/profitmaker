@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Footprint.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "timeframe": {
+      "$ref": "FootprintTimeframe.schema.json"
+    },
+    "ts_precision": {
+      "$ref": "TsPrecision.schema.json"
+    },
+    "price_step": {
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Distance between the finest levels; null before the first trade."
+    },
+    "since_us": {
+      "anyOf": [
+        {
+          "$ref": "TsUs.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The server has collected the trades from this time on; null before the first one."
+    },
+    "bars": {
+      "type": "array",
+      "items": {
+        "$ref": "FootprintBar.schema.json"
+      },
+      "description": "Bars, oldest first. The last one may still be open; one without trades is missing."
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "symbol",
+    "timeframe",
+    "ts_precision",
+    "price_step",
+    "since_us",
+    "bars"
+  ],
+  "description": "Bid and ask volume per price level and bar, added up by the server from the public trades."
+}

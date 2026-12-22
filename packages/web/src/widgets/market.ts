@@ -1,5 +1,5 @@
 import { createMemo, onCleanup, type Accessor } from 'solid-js';
-import type { Timeframe } from '@profitmaker/types/contract';
+import type { FootprintTimeframe, Timeframe } from '@profitmaker/types/contract';
 import type { DataClient, MarketHandle, MarketKind } from '../data/client';
 import type { MarketInstrument } from './env';
 
@@ -12,12 +12,12 @@ export function useMarketHandle(
   data: DataClient,
   instrument: () => MarketInstrument | null,
   type: MarketKind,
-  timeframe?: () => Timeframe,
+  timeframe?: () => Timeframe | FootprintTimeframe,
 ): Accessor<MarketHandle | null> {
   return createMemo(() => {
     const i = instrument();
     if (!i) return null;
-    const tf = type === 'candles' ? timeframe?.() : undefined;
+    const tf = type === 'candles' || type === 'footprint' ? timeframe?.() : undefined;
     const handle = data.market({ exchange: i.exchange, market: i.market, symbol: i.symbol, type, ...(tf ? { timeframe: tf } : {}) });
     onCleanup(() => handle.release());
     return handle;

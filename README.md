@@ -43,7 +43,7 @@ UI verbs (switch tab, focus widget, read UI state) are executable over an API.
 Run `bun scripts/control-demo.ts` to see it end to end.
 
 AI agents drive the terminal over **MCP**, and humans/scripts over a
-**`profitmaker` CLI** — both on one shared command catalog (65 MCP tools; trade commands stay in the terminal, an agent proposes an order with `orders_propose` and the owner confirms it). The server keeps and fires take profit, stop loss, trailing stop and trigger orders itself ([conditional orders](docs/conditional-orders.md)). See
+**`profitmaker` CLI** — both on one shared command catalog (66 MCP tools; trade commands stay in the terminal, an agent proposes an order with `orders_propose` and the owner confirms it). The server keeps and fires take profit, stop loss, trailing stop and trigger orders itself ([conditional orders](docs/conditional-orders.md)). See
 [docs/mcp.md](docs/mcp.md) and [docs/cli.md](docs/cli.md).
 
 ---

@@ -1,8 +1,9 @@
-import type { BookLevel, Candle, Trade } from '@profitmaker/types/contract';
+import type { BookLevel, Candle, Footprint, FootprintBar, FootprintLevel, Trade } from '@profitmaker/types/contract';
 
 /**
  * Data structures the data client changes in place, so a burst of messages
- * costs no copies: sorted book sides, a ring of trades, merged candles.
+ * costs no copies: sorted book sides, a ring of trades, merged candles, the
+ * bars of a footprint.
  */
 
 /** One side of an order book, sorted best first, changed in place. */
@@ -152,4 +153,46 @@ export function mergeCandles(into: Candle[], incoming: readonly Candle[], max: n
     if (lo >= 0) into.splice(lo, 0, c);
   }
   if (into.length > max) into.splice(0, into.length - max);
+}
+
+/** What a footprint says besides its instrument: the bars, oldest first, and what they are made of. */
+export type FootprintView = Pick<Footprint, 'bars' | 'price_step' | 'since_us' | 'ts_precision'>;
+
+/**
+ * The newest `max` bars of a footprint. The server sends totals, so a level
+ * that changed takes the place of the old one.
+ */
+export class FootprintBars {
+  private readonly bars = new Map<number, { bar: Omit<FootprintBar, 'levels'>; levels: Map<number, FootprintLevel> }>();
+  private head: Omit<FootprintView, 'bars'> | null = null;
+  constructor(readonly max: number) {}
+
+  /** A snapshot: nothing received before counts. */
+  replace(f: Footprint): void {
+    this.bars.clear();
+    this.apply(f);
+  }
+
+  /** An update: the bars and levels that changed. */
+  apply(f: Footprint): void {
+    this.head = { price_step: f.price_step, since_us: f.since_us, ts_precision: f.ts_precision };
+    for (const { levels, ...bar } of f.bars) {
+      let kept = this.bars.get(bar.ts_us);
+      if (kept) kept.bar = bar;
+      else this.bars.set(bar.ts_us, (kept = { bar, levels: new Map() }));
+      for (const l of levels) kept.levels.set(l[0], l);
+    }
+    const over = this.bars.size - this.max;
+    if (over > 0) for (const ts of this.starts().slice(0, over)) this.bars.delete(ts);
+  }
+
+  /** A copy for the UI; null before the first data. Its levels are never changed in place, so they are shared. */
+  snapshot(): FootprintView | null {
+    if (!this.head) return null;
+    return { ...this.head, bars: this.starts().map((ts) => ({ ...this.bars.get(ts)!.bar, levels: [...this.bars.get(ts)!.levels.values()] })) };
+  }
+
+  private starts(): number[] {
+    return [...this.bars.keys()].sort((a, b) => a - b);
+  }
 }

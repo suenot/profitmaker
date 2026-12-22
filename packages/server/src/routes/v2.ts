@@ -1,6 +1,14 @@
 import { Elysia } from 'elysia';
 import { z } from 'zod';
-import { exchangeIdSchema, marketSchema, symbolSchema, timeframeSchema, type ApiError } from '@profitmaker/types/contract';
+import {
+  exchangeIdSchema,
+  FOOTPRINT_MAX_BARS,
+  footprintTimeframeSchema,
+  marketSchema,
+  symbolSchema,
+  timeframeSchema,
+  type ApiError,
+} from '@profitmaker/types/contract';
 import { ContractError, toContractError } from '../market';
 import { marketRegistry } from '../market';
 import { accountQueries, marketQueries } from '../market/queries';
@@ -24,6 +32,10 @@ const instrumentQuery = marketQuery.extend({ symbol: symbolSchema });
 const bookQuery = instrumentQuery.extend({ limit: limitParam });
 const tradesQuery = instrumentQuery.extend({ since_us: sinceParam, limit: limitParam });
 const candlesQuery = instrumentQuery.extend({ timeframe: timeframeSchema.default('1m'), since_us: sinceParam, limit: limitParam });
+const footprintQuery = instrumentQuery.extend({
+  timeframe: footprintTimeframeSchema.default('1m'),
+  limit: z.coerce.number().int().positive().max(FOOTPRINT_MAX_BARS).optional(),
+});
 
 const accountQuery = z.object({
   account_id: z.string().min(1).max(128),
@@ -82,6 +94,7 @@ export const v2Routes = new Elysia({ prefix: '/api/v2' })
   .get('/market/orderbook', ({ query, set }) => respond(set, () => marketQueries.orderbook(parseInput(bookQuery, query))))
   .get('/market/trades', ({ query, set }) => respond(set, () => marketQueries.trades(parseInput(tradesQuery, query))))
   .get('/market/candles', ({ query, set }) => respond(set, () => marketQueries.candles(parseInput(candlesQuery, query))))
+  .get('/market/footprint', ({ query, set }) => respond(set, () => marketQueries.footprint(parseInput(footprintQuery, query))))
   .get('/market/futures-stats', ({ query, set }) => respond(set, () => marketQueries.futuresStats(parseInput(instrumentQuery, query))))
   .get('/account/list', ({ request, set }) => respond(set, () => accountQueries.list(request)))
   .get('/account/balances', ({ query, request, set }) =>

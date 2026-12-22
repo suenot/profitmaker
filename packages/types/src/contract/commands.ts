@@ -19,10 +19,12 @@ import {
   transferWalletsSchema,
 } from './account';
 import { ASSETFEED_DAYS, assetFeedKeySchema, assetFeedMentionsSchema } from './assetfeed';
-import { exchangeIdSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
+import { exchangeIdSchema, footprintTimeframeSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
 import {
   candlesSchema,
   exchangesSchema,
+  FOOTPRINT_MAX_BARS,
+  footprintSchema,
   futuresStatsSchema,
   marketInfoSchema,
   orderBookSchema,
@@ -487,6 +489,19 @@ export const COMMANDS = {
     description: 'Get OHLCV candles of a symbol, oldest first; the last one may still be open.',
     input: instrument.extend({ timeframe: timeframeSchema.default('1m'), since_us: sinceUs, limit }),
     output: candlesSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'market.footprint': spec({
+    name: 'market.footprint',
+    title: 'Footprint',
+    description:
+      'Get bid and ask volume per price level of the last bars of a symbol, oldest first. The server adds them up from the public trades from the first request on, so the first answer covers the recent trades only and later ones reach further back.',
+    input: instrument.extend({
+      timeframe: footprintTimeframeSchema.default('1m'),
+      limit: z.number().int().positive().max(FOOTPRINT_MAX_BARS).default(12).describe('Bars.'),
+    }),
+    output: footprintSchema,
     access: 'read',
     target: 'server',
   }),

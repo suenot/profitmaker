@@ -105,6 +105,7 @@ export function createStream(opts: StreamOptions) {
   let offered: { token: string; at: number } | null = null;
   const renewedListeners = new Set<() => void>();
   let attempts = 0;
+  let contract: string | null = null;
 
   const emit = (m: StreamServerMessage) => {
     for (const fn of listeners.get(m.op) ?? []) {
@@ -184,6 +185,7 @@ export function createStream(opts: StreamOptions) {
         attempts = 0;
         setFailures(0);
         setConnectionId(m.connection_id);
+        contract = m.contract_version;
         setState('open');
         if (usedToken) socket.send(JSON.stringify({ op: 'auth', token: usedToken } satisfies StreamClientMessage));
         pingTimer = setInterval(() => send({ op: 'ping' }), pingMs);
@@ -266,6 +268,7 @@ export function createStream(opts: StreamOptions) {
   /** The server or its token changed (connection screen): forget the rejected token and connect again. */
   function retarget() {
     rejectedToken = undefined;
+    contract = null;
     reconnect();
   }
 
@@ -280,6 +283,8 @@ export function createStream(opts: StreamOptions) {
     userId,
     connectionId,
     failures,
+    /** The contract the server spoke when it last said hello; null before that (not reactive). */
+    contractVersion: (): string | null => contract,
     /** Signed in: commands and user events flow. */
     ready: () => state() === 'open' && userId() !== null,
     start() {

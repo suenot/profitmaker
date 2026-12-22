@@ -35,7 +35,7 @@ Built-in types:
 | `signals` | `widgets/signals/Signals.tsx` (SolidJS client) | public | Where daily trading rules on US stocks and indexes stand after the last US close. Offered only where the server has signals |
 | `orderbook` | `OrderBookWidget.tsx` | public | Live order book (bid/ask depth, spread) |
 | `trades` | `TradesWidget.tsx` | public | Live trade feed (filtering, aggregated mode) |
-| `footprint` | `FootprintWidget.tsx` | public | Cluster chart: bid/ask volume per price, imbalances, POC |
+| `footprint` | `FootprintWidget.tsx` | public | Cluster chart: bid/ask volume per price, imbalances, POC. In the SolidJS terminal the server keeps the bars, so a reload shows them at once |
 | `heatmap` | `HeatmapWidget.tsx` | public | Order-book depth over time, with trades on top |
 | `assetfeedMentions` | `AssetFeedMentionsWidget.tsx` | public | How often the selected coin is talked about and how bullish the talk is ([AssetFeed](https://assetfeed.com/api) API key) |
 | `futuresStats` | `FuturesStatsWidget.tsx` | public | Funding rate and countdown, open interest, mark/index price and basis of the pair's perpetual |

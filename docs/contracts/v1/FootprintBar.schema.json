@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "FootprintBar.schema.json",
+  "type": "object",
+  "properties": {
+    "ts_us": {
+      "description": "Start of the bar.",
+      "$ref": "TsUs.schema.json"
+    },
+    "open": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "high": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "low": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "close": {
+      "type": "number",
+      "description": "Price in the quote currency."
+    },
+    "trades": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Trades in the bar."
+    },
+    "levels": {
+      "type": "array",
+      "items": {
+        "$ref": "FootprintLevel.schema.json"
+      },
+      "description": "Levels that traded, in no order. An update of the stream carries only the changed ones."
+    }
+  },
+  "required": [
+    "ts_us",
+    "open",
+    "high",
+    "low",
+    "close",
+    "trades",
+    "levels"
+  ]
+}

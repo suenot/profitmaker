@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ChannelType.schema.json",
+  "type": "string",
+  "enum": [
+    "ticker",
+    "orderbook",
+    "trades",
+    "candles",
+    "footprint"
+  ],
+  "description": "Type of a stream channel. footprint (contract 1.19.0) is added up by the server from the trades."
+}
