@@ -1,5 +1,6 @@
 import type { Group, Widget, WidgetPosition } from '@profitmaker/types/contract';
 import { toggleCollapse, type Size, type WindowLike, type WindowPosition } from '@profitmaker/wm-core';
+import { widgetInfo } from '../widgets/catalog';
 
 /**
  * The window rules of wm-core on contract widgets. wm-core speaks the React
@@ -41,8 +42,15 @@ export function collapsePatch(widget: Widget, siblings: readonly Widget[], viewp
   };
 }
 
+/**
+ * The title a widget has before a rename. A widget added through the API
+ * without a title is stored with its type there: the catalog knows its name.
+ */
+export const defaultTitle = (w: Pick<Widget, 'type' | 'default_title'>): string =>
+  w.default_title && w.default_title !== w.type ? w.default_title : (widgetInfo(w.type)?.title ?? w.type);
+
 /** The title on screen: the user's, else the default one. */
-export const displayTitle = (w: Pick<Widget, 'user_title' | 'default_title'>): string => w.user_title || w.default_title;
+export const displayTitle = (w: Pick<Widget, 'type' | 'user_title' | 'default_title'>): string => w.user_title || defaultTitle(w);
 
 /** What a rename saves: the trimmed text, or null (back to the default title) when it is empty. */
 export const renameValue = (text: string): string | null => (text.trim() === '' ? null : text.trim());

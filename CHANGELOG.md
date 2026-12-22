@@ -6,7 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.69.0] - 2026-12-22
+
+Contract 1.18.0, server 0.28.1, SolidJS client 1.16.0 (#277, #325, #338).
+
+### Added
+- **Choose microseconds or milliseconds for trade times.** The time menu in the status bar has a switch under the time zones, and your choice is remembered. Before, only the React client could change it.
+- Data Provider Debug (dev builds) lists the requests the page sent to the server: time, method, path, status and duration, newest first, with a filter. It keeps the last 300 in memory, never their contents, and hides values in an address that look like secrets.
+
 ### Fixed
+- A widget added through the API or MCP without a title shows its name, for example "User Trading Data", not its type.
 - **The server log no longer repeats the same warning about the price list every minute.** It says once when the list is rejected, not received or loaded again, why, and which prices stay in use (#325).
 
 ## [3.68.0] - 2026-12-22

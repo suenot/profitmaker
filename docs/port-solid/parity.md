@@ -63,7 +63,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | `exchanges` | Exchanges Diagnostic | diagnostics | 600×500 | no | no | no | — | dev builds only; the server's providers (`providers.list`) and exchanges (`market.exchanges`); fixes 20 and 22 | Changed (3.29.0) |
 | `markets` | Markets Diagnostic | diagnostics | 500×450 | no | no | no | — | dev builds only; the markets of the providers serving the exchange; fixes 20 and 22 | Changed (3.29.0) |
 | `pairs` | Pairs Diagnostic | diagnostics | 650×550 | no | no | no | — | dev builds only; symbols through `market.symbols`; fixes 20 to 23 | Changed (3.29.0) |
-| `dataProviderDebug` | Data Provider Debug | diagnostics | 700×500 | no | no | no | — | dev builds only; subscriptions, the stream and a reconnect | Changed (3.44.0) |
+| `dataProviderDebug` | Data Provider Debug | diagnostics | 700×500 | no | no | no | — | offered in dev builds only; subscriptions, the stream and a reconnect, the REST requests of the page (method, path, status, duration; the last 300, kept in memory only) with a filter | Changed (3.69.0) |
 | `orderBook` | Order Book | system | 500×650 | yes | yes | yes | — | legacy camelCase alias of `orderbook`, registered after the built-ins, not in the add menu | Solid (3.27.0): the same module |
 
 ## Shell
@@ -103,7 +103,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Theme and mode | Appearance | `appearance.v2` (the React client folds its older `themeId` and `theme` keys into it; the SolidJS client moves `appearance.v2` once) | Changed (3.23.0): palettes come from the themes catalog (kind `terminal`: Graphite, Onyx, Gold, Dusk, Ladder); Gold and Dusk gained light palettes; saved React palette ids map to them. Graphite draws text in the system UI font, as the React default palette does (catalog 0.3.1) |
 | Film grain texture, reset to defaults | Appearance | `appearance.v2` | Solid (3.23.0) |
 | Time zone | status bar | `tz` | Solid (3.23.0) |
-| Time unit (µs or ms) | REST request log | `profitmaker.timeUnit` | React |
+| Time unit (µs or ms) | time menu in the status bar, Data Provider Debug | `prefs.time_unit` (the value of `profitmaker.timeUnit` moves once) | Changed (3.69.0): React has the switch in its request log only |
 | Built-in widgets switched off | Module Store | server setting `builtinWidgets.disabled` (not browser storage) | Same (3.45.0) |
 | Modules switched off | Module Store | server setting `modules.disabled` (not browser storage) | Same (3.45.0) |
 | Admin token for installing modules | Module Store | `pm.modules-admin-token` | Same (3.45.0) |

@@ -8,7 +8,7 @@ import type { Groups } from '../state/groups';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
 import { widgetInfo } from '../widgets/catalog';
-import { collapsePatch, displayTitle, groupSelectorTitle, hasFullInstrument, isTransparentGroup, renameValue, windowsOf } from './frames';
+import { collapsePatch, defaultTitle, displayTitle, groupSelectorTitle, hasFullInstrument, isTransparentGroup, renameValue, windowsOf } from './frames';
 import { trackPointer } from './pointer';
 
 /** A gesture in progress: a drag moves the frame by `transform` only, a resize changes its rect. */
@@ -355,7 +355,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
           data-pm-part="body"
           data-pm-pending={props.pending ? 'port' : undefined}
         >
-          <Errored fallback={(err, reset) => <WidgetError title={`${props.widget.default_title || props.widget.type} stopped working`} error={err()} onRetry={reset} />}>
+          <Errored fallback={(err, reset) => <WidgetError title={`${defaultTitle(props.widget)} stopped working`} error={err()} onRetry={reset} />}>
             {props.children}
           </Errored>
         </div>
