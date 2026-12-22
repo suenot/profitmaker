@@ -259,7 +259,7 @@ const conditionalOrders = new ConditionalEngine({
       amount: row.amount,
       ...(row.orderType === 'limit' && row.limitPrice !== null ? { price: row.limitPrice } : {}),
       ...(row.reduceOnly ? { reduce_only: true } : {}),
-      // Traceable on the exchange: pm + the row id without dashes (32 characters).
+      // Traceable on the exchange: pm + the row id without dashes (32 characters), or a digest of it where the exchange takes another form.
       client_order_id: `pm${row.id.replace(/-/g, '').slice(0, 30)}`,
     });
     return { id: r.value.id };

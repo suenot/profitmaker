@@ -1,4 +1,4 @@
-import { asTsUs, type ExchangeAccounts, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
+import { asTsUs, nowUs, type ExchangeAccounts, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
 import type { SentOnceCommand } from '@profitmaker/types/unknown-outcome';
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
@@ -9,8 +9,10 @@ import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
 import { heldSignIns } from '../services/heldSignIns';
 export { toExchangeAccount } from '../keys/authSource';
 import { ContractError, keysRefused, sentOnceError, toContractError } from './errors';
+import { carriesClientOrderId, newClientOrderId } from './clientOrderId';
 import type { Footprints } from './footprints';
 import { marketRegistry } from './index';
+import { placeAndFind } from './orderLookup';
 import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
 import type { ResolveRequest } from './registry';
 
@@ -288,7 +290,13 @@ function tradingOf(p: MarketProvider, what: 'placeOrder' | 'cancelOrder'): Requi
   return { [what]: fn.bind(p.account) } as Required<Pick<AccountApi, typeof what>>;
 }
 
-/** Places one order with the account's keys on one provider only (never retried elsewhere). */
+/** An order is looked for among those placed since a minute before it was sent: the exchange's clock may be behind. */
+const CLOCK_SKEW_US = 60_000_000;
+
+/**
+ * Places one order with the account's keys on one provider only (never retried
+ * elsewhere). When the exchange does not answer, the order is looked for there.
+ */
 function placeWith(req: AccountRequest, q: OrderInput) {
   const order: OrderRequest = {
     symbol: q.symbol,
@@ -304,7 +312,19 @@ function placeWith(req: AccountRequest, q: OrderInput) {
     ...(q.take_profit ? { take_profit: { trigger_price: q.take_profit.trigger_price } } : {}),
     ...(q.stop_loss ? { stop_loss: { trigger_price: q.stop_loss.trigger_price } } : {}),
   };
-  return sendOnce('orders.place', req, scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
+  return sendOnce('orders.place', req, scope(q, 'orders', 'spot'), (p) => {
+    const { placeOrder } = tradingOf(p, 'placeOrder');
+    // Every order gets an id where the exchange keeps one: without it an order with no answer cannot be found.
+    const id = q.client_order_id ?? newClientOrderId(req.exchange);
+    if (!id) return placeOrder({ ...req, order });
+    const since_us = asTsUs(nowUs() - CLOCK_SKEW_US);
+    // A trigger order waits in a list of its own on most exchanges, so it is not looked for.
+    const canFind = p.account?.findOrder && carriesClientOrderId(req.exchange) && order.trigger_price === undefined;
+    return placeAndFind(
+      () => placeOrder({ ...req, order: { ...order, client_order_id: id } }),
+      canFind ? () => p.account!.findOrder!({ ...req, symbol: q.symbol, client_order_id: id, since_us }) : null,
+    );
+  });
 }
 
 /**

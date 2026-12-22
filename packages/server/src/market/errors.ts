@@ -165,15 +165,16 @@ const REFUSALS = ['ExchangeError', 'OnMaintenance', 'InvalidNonce'];
 /**
  * The error of a request that must not be sent twice (an order, a transfer).
  * Unless the exchange refused it, the outcome is unknown: the error is not
- * retryable and says what to check first (#348).
+ * retryable and says what to check first (#348). `lookedFor` adds what a
+ * search for the order showed (#356).
  */
-export function sentOnceError(error: unknown, command: SentOnceCommand): ContractError {
+export function sentOnceError(error: unknown, command: SentOnceCommand, lookedFor?: string): ContractError {
   const failure = toContractError(error);
   const what = NO_CLEAR_ANSWER[failure.body.code];
   if (!what || failure.body.outcome) return failure;
   const refused = error instanceof Error && errorNames(error).some((name) => REFUSALS.includes(name));
   if (refused) return new ContractError({ ...failure.body, retryable: false });
-  return new ContractError({ ...failure.body, message: unknownOutcomeText(command, what), retryable: false, outcome: 'unknown' });
+  return new ContractError({ ...failure.body, message: unknownOutcomeText(command, lookedFor ? `${what} ${lookedFor}` : what), retryable: false, outcome: 'unknown' });
 }
 
 /** Errors that say something about the provider's health (not about the request). */

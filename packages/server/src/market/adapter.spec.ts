@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
-import { tradesSchema, tickerSchema, orderBookSchema, candlesSchema, marketInfoSchema, balancesSchema } from '@profitmaker/types/contract';
+import { asTsUs, tradesSchema, tickerSchema, orderBookSchema, candlesSchema, marketInfoSchema, balancesSchema } from '@profitmaker/types/contract';
 import { createDemoProviderFactory } from '../providers/demoProvider';
 import { withCentralAccount } from '../providers/centralAccount';
 import { fromServerFactory, nativeOrders } from './adapter';
@@ -102,6 +102,12 @@ describe('fromServerFactory on the demo provider', () => {
     await expect(bare.account!.placeOrder!({ ...req, order: { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01, trigger_price: 1_000_000, trigger_when: 'above' } })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
     await expect(bare.account!.placeOrder!({ ...req, order: { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01, stop_loss: { trigger_price: 1 } } })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
     expect((await bare.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'all' })).orders).toHaveLength(before);
+  });
+
+  it('does not look for an order where the exchange keeps no client order id (#356)', async () => {
+    const config = withCentralAccount({ exchangeId: 'deribit', apiKey: 'k', secret: 's' }, 'acc-find');
+    const look = { exchange: 'deribit', accountId: 'acc-find', config, symbol: 'BTC/USDT', client_order_id: 'a', since_us: asTsUs(T0) } as const;
+    await expect(provider.account!.findOrder!(look)).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
   });
 
   it('reads native abilities from ccxt has', () => {

@@ -7,6 +7,7 @@ import {
   type ProviderKind,
   type TsUs,
 } from '@profitmaker/types/contract';
+import { carriesClientOrderId, clientOrderIdParams, exchangeOrderId, sameClientOrderId } from './clientOrderId';
 import { ContractError } from './errors';
 import { LEVERAGE_WRITE_DELAY_MS, toLeverageMarket, toLeverageSetting } from './leverage';
 import { validateTransfer } from '../providers/transfers';
@@ -49,6 +50,8 @@ const WATCH_TYPE: Record<StreamRequest['type'], ServerWatchDataType> = {
 };
 
 const ALL_MARKETS: Market[] = ['spot', 'margin', 'futures'];
+/** How many recent orders of a pair are read to find one just sent. */
+const RECENT_ORDERS = 50;
 
 /** Resolve with the promise, or reject when the signal aborts first. */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -170,7 +173,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       if (o.reduce_only) params.reduceOnly = true;
       if (o.post_only) params.postOnly = true;
       if (o.time_in_force) params.timeInForce = o.time_in_force;
-      if (o.client_order_id) params.clientOrderId = o.client_order_id;
+      if (o.client_order_id) Object.assign(params, clientOrderIdParams(req.exchange, req.market ?? 'spot', o.client_order_id));
       if (o.trigger_price !== undefined || o.take_profit || o.stop_loss) {
         const can = nativeOrders((await inst.getCapabilities()).has);
         if (o.trigger_price !== undefined) {
@@ -190,6 +193,17 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());
       if (!order) throw ContractError.of('UPSTREAM_UNAVAILABLE', 'The exchange took the order but did not describe it. Check the open orders.', { retryable: false, outcome: 'unknown' });
       return order;
+    },
+    async findOrder(req) {
+      if (!carriesClientOrderId(req.exchange)) throw ContractError.of('NOT_SUPPORTED', `${req.exchange} does not keep a client order id`);
+      const { trading } = await tradingOf(req);
+      const scope = { exchange: req.exchange, market: req.market ?? ('spot' as const) };
+      const sent = exchangeOrderId(scope.exchange, scope.market, req.client_order_id);
+      const pick = (raw: unknown[]) =>
+        raw.map((o) => toOrder(o as Record<string, unknown>, scope, now())).find((o) => o !== null && sameClientOrderId(sent, o.client_order_id)) ?? null;
+      return (
+        pick(await trading.fetchOpenOrders(req.symbol)) ?? pick(await trading.fetchOrders(req.symbol, msFromUs(req.since_us), RECENT_ORDERS))
+      );
     },
     async cancelOrder(req) {
       const { trading } = await tradingOf(req);

@@ -6,6 +6,19 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-22
+
+Server 0.34.0 (#356). The web client and the contract are unchanged.
+
+### Added
+- **An order that got no answer is looked for on the exchange.** When the exchange is silent for 5 seconds or the connection breaks, the server searches the open and recent orders by the client order id. If the order is there, you get it as placed instead of "Order not confirmed". If it is not, the message says that the server looked, and the outcome stays unknown: the order may still be on its way ([docs/api-v2.md](docs/api-v2.md)).
+- Orders from the DOM ladder and the scalper, and API orders without a `client_order_id`, now get one from the server, so they can be found too.
+
+### Fixed
+- **Orders from the order form reach Gate.** Gate takes a client order id of up to 28 characters and the form makes 32, so the order was refused before it was sent. The server now turns an id into the form each exchange takes: also for Hyperliquid, Bitfinex, Backpack, WOO and HTX futures.
+- Orders on Crypto.com and Coinbase now carry your client order id. It was dropped without a word.
+- **Closed orders show up on Bybit, OKX, Bitget, KuCoin, Gate, Kraken and other exchanges without a single list of all orders.** "Show closed orders" gave an empty list there. The open, filled and canceled orders are now read apart and put together.
+
 ## [4.2.0] - 2026-12-22
 
 Web client 1.22.0 (#349). The server is unchanged.
