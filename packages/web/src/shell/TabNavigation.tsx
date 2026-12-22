@@ -25,6 +25,8 @@ export function TabNavigation(props: {
   sessions: Sessions;
   /** False on a server without SSO (local mode): no sign-in control. */
   ssoEnabled?: () => boolean;
+  /** The active sign-in is over and could not be renewed. */
+  signInEnded?: () => boolean;
   onOpenNotifications: () => void;
   onOpenAppearance: () => void;
   /** Whether the user can manage exchange accounts here: a local install with an OS keychain, or a MarketMaker identity (an expired one too: the panel asks to sign in again). */
@@ -223,7 +225,7 @@ export function TabNavigation(props: {
             </button>
           </Show>
           <AppearanceMenu appearance={props.appearance} onCustomize={() => props.onOpenAppearance()} icon={modeIcon()} />
-          <UserChip sso={props.sso} sessions={props.sessions} {...(props.ssoEnabled ? { enabled: props.ssoEnabled } : {})} />
+          <UserChip sso={props.sso} sessions={props.sessions} {...(props.ssoEnabled ? { enabled: props.ssoEnabled } : {})} {...(props.signInEnded ? { ended: props.signInEnded } : {})} />
         </div>
       </div>
     </div>

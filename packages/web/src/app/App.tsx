@@ -6,6 +6,8 @@ import { createPortfolio } from '../portfolio/service';
 import { needsReload, needsSignIn } from '../server/runtime';
 import type { Stream } from '../server/stream';
 import type { Sessions } from '../session/sessions';
+import type { Renewal } from '../session/renew';
+import { noticeSignInEnd } from '../session/signInNotice';
 import type { Sso } from '../session/sso';
 import { createAppearance, TERMINAL_THEMES } from '../shell/appearanceState';
 import { BackendGate } from '../shell/BackendGate';
@@ -35,6 +37,7 @@ export interface AppProps {
   stream: Stream;
   sso: Sso;
   sessions: Sessions;
+  renewal: Renewal;
   bus: Bus;
   data: DataClient;
   token: () => string | undefined;
@@ -60,7 +63,8 @@ export function App(props: AppProps) {
     setAccountsOpen(true);
   };
   // Where exchange accounts can be managed: this computer's keychain, or the MarketMaker account behind a sign-in.
-  const accountsManageable = () => runtime()?.features.keychain === true || (needsSignIn(runtime()) && props.sessions.active() !== null);
+  const identitySaved = () => needsSignIn(runtime()) && props.sessions.active() !== null;
+  const accountsManageable = () => runtime()?.features.keychain === true || identitySaved();
   const accountSession = createMemo((): AccountSession | undefined => {
     if (!needsSignIn(runtime())) return undefined;
     if (props.sessions.user()) return { state: 'in', signIn: () => props.sso.login() };
@@ -94,6 +98,11 @@ export function App(props: AppProps) {
       else if (o.status === 'failed') stores.notifications.add({ type: 'error', title: `${KIND_LABEL[o.kind]} failed`, message: `${what}: ${o.message ?? 'the exchange refused it'}`, persistent: true });
     }),
   );
+  noticeSignInEnd({
+    state: () => (!needsSignIn(runtime()) ? 'other' : props.sessions.user() ? 'in' : props.renewal.ended() ? 'ended' : 'other'),
+    orders: () => props.bus.conditionals(),
+    notifications: stores.notifications,
+  });
   // Off-lists of the Module Store: the stream names the user; before that the
   // saved copy counts when this browser has the identity that saved it.
   const owner = () => props.stream.userId() ?? stores.userSettings.ownerAtStart(props.identity());
@@ -122,7 +131,7 @@ export function App(props: AppProps) {
 
   return (
     <>
-      <BackendGate connection={stores.connection} token={props.token} hasSso={() => props.sessions.user() !== null} onRuntime={setRuntime} onServerChange={() => props.stream.retarget()}>
+      <BackendGate connection={stores.connection} token={props.token} hasSso={() => props.sessions.user() !== null} signInOver={identitySaved} onRuntime={setRuntime} onServerChange={() => props.stream.retarget()}>
         <Terminal
           workspace={stores.workspace}
           groups={stores.groups}
@@ -154,6 +163,7 @@ export function App(props: AppProps) {
               sso={props.sso}
               sessions={props.sessions}
               ssoEnabled={() => needsSignIn(runtime())}
+              signInEnded={() => props.renewal.ended()}
               accounts={accountsManageable}
               onOpenAccounts={openAccounts}
               agent={agentOn}

@@ -17,7 +17,8 @@
       "required": [
         "op",
         "token"
-      ]
+      ],
+      "description": "Sign in. On a signed-in socket, a newer token of the same user replaces the old one and the topics stay (contract 1.18.0); a token that is not valid leaves the earlier sign-in as it was."
     },
     {
       "type": "object",

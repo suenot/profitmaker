@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { afterCookie, browserLocks, type Locks } from './lock';
 import type { Sessions, SsoUser } from './sessions';
 
 /**
@@ -25,11 +26,18 @@ interface SessionResponse {
 
 export type SsoStatus = 'unknown' | 'authenticated' | 'unauthenticated';
 
+/** What asking for the cookie's session gave. "other": it is an identity this page does not hold. */
+export type Asked = 'renewed' | 'other' | 'signed-out' | 'failed';
+
+/** The page starts without the auth service rather than wait longer for it. */
+const ASK_TIMEOUT_MS = 10_000;
+
 export type Sso = ReturnType<typeof createSso>;
 
-export function createSso(sessions: Sessions, opts: { authUrl?: string; fetch?: typeof fetch; session?: Storage | null; location?: Pick<Location, 'href'> } = {}) {
+export function createSso(sessions: Sessions, opts: { authUrl?: string; fetch?: typeof fetch; session?: Storage | null; location?: Pick<Location, 'href'>; locks?: Locks | undefined } = {}) {
   const authUrl = (opts.authUrl ?? AUTH_URL).replace(/\/+$/, '');
   const doFetch = opts.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
+  const locks = 'locks' in opts ? opts.locks : browserLocks();
   const tabStorage = opts.session === undefined ? safeSessionStorage() : opts.session;
   /** The cookie was asked at least once this load: unknown and signed-out differ. */
   const [resolved, setResolved] = createSignal(false);
@@ -58,11 +66,23 @@ export function createSso(sessions: Sessions, opts: { authUrl?: string; fetch?: 
   const go = (url: string) => {
     (opts.location ?? window.location).href = url;
   };
-  const revokeCookie = async () => {
+  const revokeCookie = () =>
+    afterCookie(locks, async () => {
+      try {
+        await doFetch(`${authUrl}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' });
+      } catch {
+        // best effort; the local session goes anyway
+      }
+    });
+  /** The cookie's session with a fresh token. The answer also moves the cookie's own end further. */
+  const ask = async (): Promise<SessionResponse | 'signed-out' | 'failed'> => {
     try {
-      await doFetch(`${authUrl}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' });
+      const res = await doFetch(`${authUrl}/api/v1/auth/session`, { method: 'GET', credentials: 'include', signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
+      if (res.status === 401) return 'signed-out';
+      const data = res.ok ? ((await res.json()) as SessionResponse) : null;
+      return data?.token ? data : 'failed';
     } catch {
-      // best effort; the local session goes anyway
+      return 'failed'; // the auth service is out of reach
     }
   };
 
@@ -76,22 +96,25 @@ export function createSso(sessions: Sessions, opts: { authUrl?: string; fetch?: 
      * that identity without making it active; right after a sign-in redirect
      * it becomes active.
      */
-    async bootstrap(): Promise<void> {
+    async bootstrap(): Promise<Asked> {
       const activate = consumeIntent();
-      try {
-        const res = await doFetch(`${authUrl}/api/v1/auth/session`, { method: 'GET', credentials: 'include' });
-        if (res.ok) {
-          const data = (await res.json()) as SessionResponse;
-          if (data?.token) {
-            setResolved(true);
-            sessions.upsert(data.token, toUser(data), { activate });
-            return;
-          }
-        }
-        if (res.status === 401) setResolved(true);
-      } catch {
-        // auth service unreachable: keep the saved sessions, status stays unknown
-      }
+      const got = await ask();
+      if (got === 'failed') return got; // the saved sessions stay, and the status stays unknown
+      setResolved(true);
+      if (got === 'signed-out') return got;
+      sessions.upsert(got.token, toUser(got), { activate });
+      return 'renewed';
+    },
+    /**
+     * A fresh token for the cookie's identity, if this page holds it. Only
+     * through the cookie: a held token could renew itself too, but that would
+     * bring back a session signed out elsewhere.
+     */
+    async renew(): Promise<Asked> {
+      const got = await ask();
+      if (got === 'failed' || got === 'signed-out') return got;
+      sessions.reload(); // another tab may have signed it out while we asked
+      return sessions.renew(got.token, toUser(got)) ? 'renewed' : 'other';
     },
     /** First sign-in: an already valid cookie comes straight back. */
     login() {

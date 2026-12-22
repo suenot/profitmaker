@@ -808,6 +808,8 @@ export function createBus(deps: BusDeps) {
           void loadConditionals();
           void hydrate().catch(() => undefined);
         }),
+        // A renewed sign-in lasts longer, and so do the orders that need it.
+        stream.onRenewed(() => void loadConditionals()),
         stream.on('state:changed', (m) => onStateChanged(m.event)),
         stream.on('ui:command', (m) => {
           const r = handleUiCommand(m.type, m.payload);

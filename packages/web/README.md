@@ -102,7 +102,7 @@ Ported (3.27.0 to 3.31.0):
 - `ui:command` (an agent driving the page through MCP) is carried out and answered with `ui:result`.
 - The socket comes back after 1, 2 and 4 s, then every 60 s. A token the server refused is not tried again until it changes; a new token opens a new socket.
 
-Sign-ins (`src/session`) are the React client's: several identities, one active, in localStorage `profitmaker.sso.sessions`, refreshed at start from the shared ecosystem cookie (auth.marketmaker.cc). The token goes only over https, to a loopback server or to the page's own origin.
+Sign-ins (`src/session`) are the React client's: several identities, one active, in localStorage `profitmaker.sso.sessions`, refreshed at start from the shared ecosystem cookie (auth.marketmaker.cc) and renewed from 80% of a token's life while the page is open (`renew.ts`, 3.68.0): one tab asks for all of them, only the cookie's identity is renewed, and the stream takes the new token on its open connection. When the sign-in is over, the chip says "Sign in again" and a notice says what stopped (`signInNotice.ts`). The token goes only over https, to a loopback server or to the page's own origin.
 
 ## Portfolio
 

@@ -50,7 +50,11 @@ const requestIdSchema = z.string().min(1).max(128).describe('Chosen by the clien
 
 export const clientMessageSchema = z
   .discriminatedUnion('op', [
-    z.object({ op: z.literal('auth'), token: z.string().min(1) }),
+    z
+      .object({ op: z.literal('auth'), token: z.string().min(1) })
+      .describe(
+        'Sign in. On a signed-in socket, a newer token of the same user replaces the old one and the topics stay (contract 1.18.0); a token that is not valid leaves the earlier sign-in as it was.',
+      ),
     z.object({ op: z.literal('subscribe'), id: requestIdSchema, channel: streamChannelSchema }),
     z.object({ op: z.literal('unsubscribe'), topic: topicSchema }),
     z.object({ op: z.literal('resync'), topic: topicSchema }).describe('Ask for a fresh order book snapshot after a seq gap.'),

@@ -5,6 +5,7 @@ import './styles.css';
 import { App } from './app/App';
 import { createDataClient } from './data/client';
 import { createSessions, SESSIONS_KEY } from './session/sessions';
+import { createRenewal } from './session/renew';
 import { createSso } from './session/sso';
 import { apiToken, localPageToken } from './server/credentials';
 import { adoptLocalConfig } from './server/localConfig';
@@ -28,6 +29,7 @@ window.addEventListener('storage', (e) => {
   if (e.key === SESSIONS_KEY) sessions.reload();
 });
 const sso = createSso(sessions);
+const renewal = createRenewal({ sso, sessions, storage: safeStorage() });
 
 // A local install's page token first, but only toward its own server (this loopback origin): it is the owner at this terminal.
 // Pointed at another server, the page sends that server's credentials, never the page token.
@@ -46,13 +48,18 @@ const token = () => pageToken() ?? sessions.token() ?? apiToken();
 const identityOf = (tok: string | undefined): string | null => {
   if (!tok) return null;
   if (tok === pageToken()) return 'page';
-  const s = sessions.state().sessions.find((x) => x.token === tok);
-  if (s) return `sso:${s.id}`;
-  return tok === apiToken() ? 'token' : null;
+  if (tok === apiToken()) return 'token';
+  // Also a token that was just renewed: it is still its user's.
+  const s = sessions.holderOf(tok);
+  return s ? `sso:${s.id}` : null;
+};
+const sameUser = (a: string, b: string) => {
+  const id = identityOf(a);
+  return id !== null && id === identityOf(b);
 };
 const identity = () => identityOf(token());
 const target = { baseUrl: () => app.stores.connection.serverUrl(), token };
-const stream = createStream({ url: () => streamUrlOf(target.baseUrl()), token });
+const stream = createStream({ url: () => streamUrlOf(target.baseUrl()), token, sameUser });
 const bus = createBus({
   stream,
   stores: app.stores,
@@ -69,11 +76,14 @@ stream.on('authenticated', (m) => assetFeedKeyOf(bus).signedIn(m.user_id));
 const data = createDataClient({ stream, target, fetchSettings: () => app.stores.connection.state.fetch });
 data.start();
 
-// The cookie's session first, then the stream: it signs in with that token.
-void sso.bootstrap().finally(() => stream.start());
+// The cookie's session first, then the stream: it signs in with that token. From then on the token is renewed in time.
+void sso
+  .bootstrap()
+  .then((asked) => void renewal.start(asked))
+  .finally(() => stream.start());
 
 render(
-  () => <App app={app} stream={stream} sso={sso} sessions={sessions} bus={bus} data={data} token={token} identity={identity} />,
+  () => <App app={app} stream={stream} sso={sso} sessions={sessions} renewal={renewal} bus={bus} data={data} token={token} identity={identity} />,
   document.getElementById('app')!,
 );
 

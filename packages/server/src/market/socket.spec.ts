@@ -26,7 +26,8 @@ function fakeWs() {
   return ws;
 }
 
-function setup(identity: { userId: string; billingUserId: string | null } | null = { userId: 'u1', billingUserId: 'b1' }) {
+type Identity = { userId: string; billingUserId: string | null };
+function setup(identity: Identity | null = { userId: 'u1', billingUserId: 'b1' }, more: Record<string, Identity> = {}) {
   const calls: string[] = [];
   const results: unknown[] = [];
   const hub = {
@@ -39,7 +40,7 @@ function setup(identity: { userId: string; billingUserId: string | null } | null
     hub,
     serverVersion: '9.9.9',
     allowedOrigins: ['https://terminal.example'],
-    authenticate: async (token) => (token === 'good' ? identity : null),
+    authenticate: async (token) => (token === 'good' ? identity : (more[token] ?? null)),
     onUiResult: (r) => results.push(r),
     runCommand: async (token, connectionId, name, input) =>
       name === 'widgets.move'
@@ -71,10 +72,37 @@ describe('/api/v2/stream socket', () => {
     const ws = fakeWs();
     await msg(socket, ws, { op: 'auth', token: 'good' });
     await msg(socket, ws, { op: 'subscribe', id: 's1', channel: { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', type: 'trades' } });
-    await msg(socket, ws, { op: 'auth', token: 'good' });
     expect(ws.topics.has(userTopic('u1'))).toBe(true);
-    expect(ws.sent.map((m) => m.op)).toEqual(['authenticated', 'error']);
+    expect(ws.sent.map((m) => m.op)).toEqual(['authenticated']);
     expect(calls).toEqual(['sub:w1:s1:b1']);
+  });
+
+  it('takes a newer token of the same user on a signed-in socket', async () => {
+    const { socket } = setup({ userId: 'u1', billingUserId: 'b1' }, { newer: { userId: 'u1', billingUserId: 'b1' }, other: { userId: 'u2', billingUserId: 'b2' } });
+    const ws = fakeWs();
+    await msg(socket, ws, { op: 'auth', token: 'good' });
+    await msg(socket, ws, { op: 'auth', token: 'newer' });
+    expect(ws.sent.map((m) => m.op)).toEqual(['authenticated', 'authenticated']);
+    await msg(socket, ws, { op: 'command', id: 'c1', name: 'widgets.move', input: {} });
+    expect(ws.sent.at(-1)).toMatchObject({ ok: true, result: { token: 'newer' } });
+
+    // A token that is not valid, or another user's, leaves the sign-in as it was.
+    await msg(socket, ws, { op: 'auth', token: 'bad' });
+    expect(ws.sent.at(-1)).toMatchObject({ op: 'error', fatal: false, error: { code: 'UNAUTHORIZED' } });
+    await msg(socket, ws, { op: 'auth', token: 'other' });
+    expect(ws.sent.at(-1)).toMatchObject({ op: 'error', fatal: false, error: { code: 'CONFLICT' } });
+    await msg(socket, ws, { op: 'command', id: 'c2', name: 'widgets.move', input: {} });
+    expect(ws.sent.at(-1)).toMatchObject({ ok: true, result: { token: 'newer' } });
+    expect([...ws.topics]).toEqual([userTopic('u1')]);
+    expect(ws.closedWith).toBeNull();
+  });
+
+  it('two users signing in at once on one socket: the second is refused', async () => {
+    const { socket } = setup({ userId: 'u1', billingUserId: null }, { other: { userId: 'u2', billingUserId: null } });
+    const ws = fakeWs();
+    await Promise.all([msg(socket, ws, { op: 'auth', token: 'good' }), msg(socket, ws, { op: 'auth', token: 'other' })]);
+    expect(ws.sent.map((m) => m.op)).toEqual(['authenticated', 'error']);
+    expect([...ws.topics]).toEqual([userTopic('u1')]);
   });
 
   it('a bad token closes the socket', async () => {
