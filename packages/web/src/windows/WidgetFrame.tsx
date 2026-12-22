@@ -370,7 +370,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
   );
 }
 
-/** A widget that threw: the rest of the dashboard keeps working (React: the per-widget ErrorBoundary). */
+/** A widget that threw: the rest of the dashboard keeps working. */
 export function WidgetError(props: { title: string; error: unknown; onRetry: () => void }) {
   const message = () => (props.error instanceof Error ? props.error.message : String(props.error));
   return (

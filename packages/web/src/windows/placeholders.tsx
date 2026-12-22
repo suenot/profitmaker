@@ -11,7 +11,7 @@ export function PendingBody(props: { info: WidgetInfo }) {
   );
 }
 
-/** A saved widget whose type no build or module provides (React: UnknownWidgetPlaceholder). */
+/** A saved widget whose type no build or module provides. */
 export function UnknownWidget(props: { type: string; onRemove: () => void }) {
   return (
     <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-terminal-muted">

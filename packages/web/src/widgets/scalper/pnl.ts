@@ -2,7 +2,7 @@ import type { MyTrade, Position } from '@profitmaker/types/contract';
 import { tzOffsetHours } from '../../lib/time';
 
 /**
- * Today's P&L from the account's own fills (React: scalperPnl), by average
+ * Today's P&L from the account's own fills, by average
  * cost, sign-aware: a fill that flips the position realizes only the part
  * that closes it. Fees count in the settlement currency only; fees paid in
  * another currency (a fee token, the base coin) are named, not added up.

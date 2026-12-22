@@ -37,8 +37,7 @@ function Tile(props: { label: string; value: JSX.Element; sub?: JSX.Element; cla
 }
 
 /**
- * A signed value in the price colors of the terminal (React: fixed green and
- * red). Marked for the E2E comparison, which paints it over (parity fix 18).
+ * A signed value in the price colors of the terminal.
  */
 function Signed(props: { value: number | undefined; children: JSX.Element }) {
   return (
@@ -49,7 +48,7 @@ function Signed(props: { value: number | undefined; children: JSX.Element }) {
 }
 
 /**
- * Futures Stats (React: FuturesStatsWidget, #50): what a derivatives market
+ * Futures Stats (#50): what a derivatives market
  * looks like right now for the group's pair. Mark and index price with the
  * basis between them, the funding rate and when it settles, open interest and
  * 24h activity. A spot pair shows its perpetual. Public data through the

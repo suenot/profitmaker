@@ -16,7 +16,7 @@ const OPEN_MAX_AGE_MS = 60_000;
 const WALLET_LABEL = { spot: 'spot', derivatives: 'derivatives', funding: 'funding' } as const;
 
 /**
- * Balance (React: Portfolio): the total USD value of every exchange account of
+ * Balance: the total USD value of every exchange account of
  * the user, the allocation by asset as a donut, and a table whose rows open
  * into the accounts and wallets that hold each asset. The data and prices are
  * the app's portfolio (`src/portfolio`), shared with the balance footer.

@@ -31,7 +31,7 @@ interface Mount {
 }
 
 /**
- * The candlestick chart (React: Chart on NightVision). The engine is
+ * The candlestick chart. The engine is
  * NightVision or TradingView Lightweight Charts, chosen in the settings;
  * either loads on first use. Timeframe, engine and indicators live in the
  * widget config. Scrolling to the oldest candle loads older ones.

@@ -60,8 +60,7 @@ export function resetInstrumentCatalogs(): void {
 }
 
 /**
- * The instrument picker of a widget header (React: InstrumentHeaderControl's
- * popover): search over account, exchange, market and pair; the choice goes
+ * The instrument picker of a widget header: search over account, exchange, market and pair; the choice goes
  * to the group the widget follows, which is the shared transparent one for a
  * widget without a color. Arrow keys move the highlight, Enter picks it,
  * Escape closes. It and the group menu lie above a maximized widget (z-index

@@ -257,7 +257,7 @@ function KeyControls(props: { store: AssetFeedKeyStore; onReplace: () => void })
 }
 
 /**
- * AssetFeed mentions (React: AssetFeedMentionsWidget): how often the group's
+ * AssetFeed mentions: how often the group's
  * coin is talked about and how bullish the talk is. The terminal server keeps
  * the user's AssetFeed key and asks AssetFeed with it (#276). Refreshes once
  * an hour and on demand; the window lives in the widget config.

@@ -21,7 +21,7 @@ import { PrintWindow, buildLadder, type CondCell, type LadderRow } from './ladde
 type Side = 'buy' | 'sell';
 
 /**
- * DOM Ladder (React: DomLadderWidget): a fixed price grid with the book,
+ * DOM Ladder: a fixed price grid with the book,
  * your own orders and recent prints per row, and click-to-trade. A click on a
  * bid cell places a limit buy at that row, an ask cell a limit sell; a click
  * on your own size cancels those orders. Conditional orders the server keeps

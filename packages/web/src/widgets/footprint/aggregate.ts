@@ -1,8 +1,7 @@
 import type { FootprintBar } from '@profitmaker/types/contract';
 
 /**
- * Footprint bars of the server into candles for the canvas (React:
- * footprintAggregator, which built them from the trade tape in the page). The
+ * Footprint bars of the server into candles for the canvas. The
  * server adds trades up on a fine price grid; here the levels are put together
  * into rows of a readable step. Times are µs.
  */

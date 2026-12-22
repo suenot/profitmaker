@@ -34,7 +34,7 @@ const TAPE_ROWS = 200;
 type Pointer = 'move' | 'click' | 'leave';
 
 /**
- * Scalper (React: ScalperWidget): views of one instrument on one shared price
+ * Scalper: views of one instrument on one shared price
  * axis, so a price sits at the same height in every pane: clusters, tick
  * candles, bubbles, the book and the tape. The axis is the DOM Ladder's grid
  * (`dom/grid.ts`): rows on multiples of the tick, the wheel pans, Shift+wheel

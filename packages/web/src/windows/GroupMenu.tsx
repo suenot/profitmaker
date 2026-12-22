@@ -12,10 +12,9 @@ const configured = (g: Group) => Boolean(g.account || g.exchange || g.market || 
 const colorName = (g: Group) => GROUP_COLOR_NAMES[g.color] ?? 'Unknown';
 
 /**
- * The group menu of a widget header (React: GroupColorSelector's popover):
- * every group with its color and instrument; a click puts the widget in the
+ * The group menu of a widget header: every group with its color and instrument; a click puts the widget in the
  * group, the cross clears a configured group's instrument. A group's account
- * shows by name, not by id (parity fix 2).
+ * shows by name, not by id.
  */
 export function GroupMenu(props: {
   widget: Widget;

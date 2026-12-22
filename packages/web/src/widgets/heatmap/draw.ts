@@ -2,10 +2,10 @@ import type { HeatmapSlice, HeatmapTrade } from './history';
 import type { ColorScale } from './config';
 
 /**
- * Draws the historical-DOM heatmap (React: charts/Heatmap, ported from the
- * ui-profitmaker-cc library, after flowsurface): one column per slice colored
- * by resting size, the mid path, trades on top, the live depth histogram and
- * the price axis on the right.
+ * Draws the historical-DOM heatmap (ported from the ui-profitmaker-cc library,
+ * after flowsurface): one column per slice colored by resting size, the mid
+ * path, trades on top, the live depth histogram and the price axis on the
+ * right.
  */
 
 type Rgb = [number, number, number];

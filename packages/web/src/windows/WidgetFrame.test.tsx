@@ -104,7 +104,7 @@ describe('widget frame', () => {
     for (let i = 1; i <= 10; i++) window.dispatchEvent(pointer('pointermove', 100 + i * 5, 470 + i * 3));
     expect(frameQueue).toHaveLength(1);
     runFrame();
-    expect(frame().style.transform).toBe('translate3d(50px, 30px, 0)');
+    expect(frame().style.transform).toBe('translate3d(50px, 30px, 0px)');
     expect(frame().style.left).toBe('20px');
     expect(log.filter((l) => l[0] === 'frames')).toEqual([]);
     window.dispatchEvent(pointer('pointerup', 150, 500));

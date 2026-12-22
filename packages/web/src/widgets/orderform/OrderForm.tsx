@@ -27,7 +27,7 @@ interface Outcome {
 }
 
 /**
- * Place Order (React: OrderForm): a market or limit order for the group's own
+ * Place Order: a market or limit order for the group's own
  * account and instrument. The trading rules come from `market.info`; the
  * amount and price go out on the exchange's grid and are checked again after
  * rounding. A field shows its error once it was edited, Buy and Sell show every

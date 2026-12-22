@@ -156,7 +156,7 @@ const OVERSCAN = 10;
 
 /**
  * A list of fixed-height rows where only the visible ones (and 10 on each
- * side) are in the DOM (React: @tanstack/react-virtual).
+ * side) are in the DOM.
  */
 export function VirtualList<T>(props: { items: readonly T[]; rowHeight: number; label: string; class?: string; row: (item: () => T, index: number) => JSX.Element }) {
   const [scrollTop, setScrollTop] = createSignal(0);

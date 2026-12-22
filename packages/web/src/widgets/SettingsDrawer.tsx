@@ -8,8 +8,7 @@ import { createWidgetEnv, type WidgetEnvDeps } from './env';
 import { widgetModule } from './registry';
 
 /**
- * The right-hand panel with a widget's settings (React: SettingsDrawer and
- * WidgetSettingsManager). Escape, a backdrop click and the close button
+ * The right-hand panel with a widget's settings. Escape, a backdrop click and the close button
  * dismiss it; the light backdrop keeps the widget being set up visible.
  */
 export function SettingsDrawer(props: { open: boolean; widget: Widget | undefined; deps: WidgetEnvDeps; onClose: () => void }) {

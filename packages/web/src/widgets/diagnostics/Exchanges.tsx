@@ -10,9 +10,9 @@ import { createProviderList } from './sources';
 const providerIconClass = (p: ProviderInfo) => (p.kind === 'builtin' ? 'text-terminal-text/80' : 'text-terminal-text/60');
 
 /**
- * Exchanges diagnostic (React: ExchangesWidget, dev builds): the server's
+ * Exchanges diagnostic: the server's
  * providers and the exchanges the chosen one serves. A provider of any
- * exchange lists what the server serves (React: a fixed list of six).
+ * exchange lists what the server serves.
  * A click writes the exchange into the active group.
  */
 export default function Exchanges(props: WidgetEnv) {

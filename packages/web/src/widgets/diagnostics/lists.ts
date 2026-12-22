@@ -1,8 +1,7 @@
 import type { ExchangeAccount, Market, ProviderInfo } from '@profitmaker/types/contract';
 
 /**
- * Pure parts of the Exchanges, Markets and Pairs diagnostics (React:
- * ExchangesWidget, MarketsWidget, PairsWidget). The lists come from the
+ * Pure parts of the Exchanges, Markets and Pairs diagnostics. The lists come from the
  * server: its providers, the exchanges it serves and their symbols.
  */
 

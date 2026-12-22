@@ -8,7 +8,7 @@ import { AccountDropdown, ExchangeDropdown } from './pickers';
 import { createAccountChoice, createProviderList } from './sources';
 
 /**
- * Markets diagnostic (React: MarketsWidget, dev builds): the markets of an
+ * Markets diagnostic: the markets of an
  * exchange, from the capabilities of the server's providers that serve it.
  * A click writes the market (and its exchange) into the active group.
  */

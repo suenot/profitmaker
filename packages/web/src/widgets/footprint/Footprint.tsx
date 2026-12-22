@@ -40,7 +40,7 @@ const within = (min: number, max: number, otherwise: number) => (raw: string) =>
 };
 
 /**
- * Footprint, the cluster chart (React: FootprintWidget). No exchange serves
+ * Footprint, the cluster chart. No exchange serves
  * this shape, so the server adds up the trades: by time into candles and by
  * price into levels, the aggressor side picking the column. It keeps doing so
  * while anyone watches the pair, so a reload shows the bars gathered before.
