@@ -4,6 +4,7 @@ import { COMMAND_NAMES, COMMANDS, tickerSchema } from '@profitmaker/types/contra
 
 vi.mock('../middleware/requireUser', () => ({
   isLocalPageRequest: () => false,
+  getLocalSessionFromRequest: async () => null,
   getUserFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer good' ? { id: 'u1', email: 'u@x', name: null } : null),
   getSsoContextFromRequest: async () => null,
 }));

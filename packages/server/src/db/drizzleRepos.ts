@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as pgSchema from './schema';
 import {
@@ -36,6 +36,7 @@ const first = <T>(rows: T[]): T | null => rows[0] ?? null;
 
 export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Repositories {
   const identity = { id: t.users.id, email: t.users.email, name: t.users.name };
+  const ownCredential = (userId: string, id: string) => and(eq(t.exchangeCredentials.userId, userId), eq(t.exchangeCredentials.id, id));
 
   return {
     dialect: hooks.dialect,
@@ -318,6 +319,23 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
       async delete(userId, name) {
         await db.delete(t.userSecrets).where(and(eq(t.userSecrets.userId, userId), eq(t.userSecrets.name, name)));
       },
+    },
+
+    credentials: {
+      list: (userId) =>
+        db.select().from(t.exchangeCredentials).where(eq(t.exchangeCredentials.userId, userId)).orderBy(asc(t.exchangeCredentials.createdAtUs), asc(t.exchangeCredentials.id)),
+      get: async (userId, id) => first(await db.select().from(t.exchangeCredentials).where(ownCredential(userId, id))),
+      insert: async (row) => first(await db.insert(t.exchangeCredentials).values(row).returning())!,
+      update: async (userId, id, was, patch) =>
+        first(
+          await db
+            .update(t.exchangeCredentials)
+            .set(patch)
+            .where(and(ownCredential(userId, id), eq(t.exchangeCredentials.sealed, was)))
+            .returning(),
+        ),
+      delete: async (userId, id) => (await db.delete(t.exchangeCredentials).where(ownCredential(userId, id)).returning({ id: t.exchangeCredentials.id })).length > 0,
+      sealedWithOther: (keyId) => db.select().from(t.exchangeCredentials).where(ne(t.exchangeCredentials.keyId, keyId)),
     },
   };
 }

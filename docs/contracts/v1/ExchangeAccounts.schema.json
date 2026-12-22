@@ -13,5 +13,5 @@
   "required": [
     "accounts"
   ],
-  "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install."
+  "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install, and those this server keeps for the caller."
 }

@@ -49,6 +49,14 @@
           "type": "boolean",
           "description": "Sign-in through auth.marketmaker.cc."
         },
+        "email_sign_in": {
+          "description": "Sign-in with an email and a password kept by this server: POST /api/auth/login (1.20.0).",
+          "type": "boolean"
+        },
+        "email_sign_up": {
+          "description": "Anyone may create such an account: POST /api/auth/register (1.20.0).",
+          "type": "boolean"
+        },
         "stream_v2": {
           "type": "boolean",
           "description": "WebSocket /api/v2/stream is served."

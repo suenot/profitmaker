@@ -10,6 +10,7 @@ import type { AgentHost } from '@profitmaker/types/contract';
 const HOST: AgentHost = { url: 'http://127.0.0.1:8772', key: 'h'.repeat(43), version: '0.0.0', started_ts_us: 1_780_000_000_000_000 as AgentHost['started_ts_us'] };
 
 vi.mock('../services/bootstrapUser', () => ({ getBootstrapUser: async () => ({ id: 'owner-1', email: 'owner@local', name: null }) }));
+vi.mock('../services/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/auth')>()), validateSession: async () => null }));
 vi.mock('../services/apiToken', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/apiToken')>()),
   matchesApiToken: (t: string) => t === 'api-token',

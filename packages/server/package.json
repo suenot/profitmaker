@@ -7,6 +7,7 @@
     "dev": "bun --watch src/index.ts",
     "test": "vitest run && bun test ./src/db/sqlite.bun.test.ts",
     "test:watch": "vitest",
+    "keys:rotate": "bun run src/keys/rotateCli.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",

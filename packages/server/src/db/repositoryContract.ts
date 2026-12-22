@@ -183,6 +183,44 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(await repos.secrets.get(b!.id, 'svc')).toBe('sealed-b');
     });
 
+    it('credentials: rows of their owner, written only while unchanged', async () => {
+      const a = await repos.users.createIfAbsent({ email: email('cred-a'), passwordHash: 'h', name: null });
+      const b = await repos.users.createIfAbsent({ email: email('cred-b'), passwordHash: 'h', name: null });
+      const row = (id: string, userId: string, at: number) => ({
+        id,
+        userId,
+        exchange: 'binance',
+        label: null,
+        readOnly: true,
+        sealed: `sealed-${id}`,
+        keyId: `k1-${stamp}`,
+        createdAtUs: at,
+        updatedAtUs: at,
+      });
+      const [first, second, foreign] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+      const at = 1_766_400_000_000_123;
+      await repos.credentials.insert(row(second, a!.id, at + 1));
+      expect(await repos.credentials.insert(row(first, a!.id, at))).toEqual(row(first, a!.id, at));
+      await repos.credentials.insert(row(foreign, b!.id, at));
+      expect((await repos.credentials.list(a!.id)).map((r) => r.id)).toEqual([first, second]);
+      expect(await repos.credentials.get(a!.id, foreign)).toBeNull();
+      expect(await repos.credentials.delete(a!.id, foreign)).toBe(false);
+
+      expect(await repos.credentials.update(a!.id, first, 'something else', { label: 'x' })).toBeNull();
+      expect(await repos.credentials.update(b!.id, first, `sealed-${first}`, { label: 'x' })).toBeNull();
+      expect(await repos.credentials.update(a!.id, first, `sealed-${first}`, { sealed: 'new', keyId: `k2-${stamp}`, readOnly: false })).toMatchObject({
+        sealed: 'new',
+        readOnly: false,
+        label: null,
+      });
+      const others = (await repos.credentials.sealedWithOther(`k2-${stamp}`)).map((r) => r.id);
+      expect(others).toContain(second);
+      expect(others).toContain(foreign);
+      expect(others).not.toContain(first);
+      expect(await repos.credentials.delete(a!.id, first)).toBe(true);
+      expect(await repos.credentials.get(a!.id, first)).toBeNull();
+    });
+
     it('providers', async () => {
       const u = await repos.users.createIfAbsent({ email: email('prv'), passwordHash: 'h', name: null });
       const p = await repos.providers.create({ id: `p-${stamp}`, userId: u!.id, name: 'P', type: 'ccxt-server', exchanges: ['*'], priority: 1, config: {} });

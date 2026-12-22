@@ -6,6 +6,7 @@ const calls: unknown[] = [];
 
 vi.mock('../middleware/requireUser', () => ({
   isLocalPageRequest: () => false,
+  getLocalSessionFromRequest: async () => null,
   getSsoContextFromRequest: async () => sso,
   getUserFromRequest: async () => null,
 }));

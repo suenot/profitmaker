@@ -11,6 +11,7 @@ import {
   sessionExpiry,
 } from '../services/auth';
 import { defaultWorkspace } from '../services/defaultDashboard';
+import { registrationOpen } from '../services/registration';
 import {
   clientIp,
   loginRetryAfterMs,
@@ -19,13 +20,6 @@ import {
 } from '../services/loginThrottle';
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/**
- * Self-service registration is OFF unless explicitly enabled. Every account this
- * server issues is fully privileged, so on any reachable deployment an anonymous
- * visitor could otherwise mint one for themselves.
- */
-const ALLOW_REGISTRATION = /^(1|true|yes|on)$/i.test((process.env.ALLOW_REGISTRATION ?? '').trim());
 
 /**
  * A real bcrypt hash (cost 12) of a throwaway random secret. No account holds
@@ -45,7 +39,7 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
   .post(
     '/register',
     async ({ body, set }) => {
-      if (!ALLOW_REGISTRATION) {
+      if (!registrationOpen()) {
         set.status = 403;
         return { error: 'Registration is disabled on this server' };
       }

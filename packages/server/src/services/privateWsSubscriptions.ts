@@ -5,7 +5,8 @@ import type {
   PrivateTradingErrorEvent,
   PrivateTradingHeartbeat,
 } from '@profitmaker/types';
-import { fetchCredentials, invalidateCredentialCache } from './authAccounts';
+import { forgetKeys, resolveKeys } from '../keys/registry';
+import { ownerKey, type KeyOwner } from '../keys/types';
 import { heldSignIns } from './heldSignIns';
 import {
   getCCXTInstance,
@@ -23,7 +24,7 @@ const CHANNEL_UNAVAILABLE_ERRORS = new Set(['NotSupported', 'ArgumentsRequired']
 export interface PrivateWebSocketSubscription {
   id: string;
   socketId: string;
-  ssoUserId: string;
+  owner: KeyOwner;
   accountId: string;
   exchangeId: string;
   symbol: string;
@@ -46,7 +47,7 @@ export interface PrivateWebSocketSubscription {
 interface StartPrivateSubscriptionArgs {
   id: string;
   socketId: string;
-  ssoUserId: string;
+  owner: KeyOwner;
   accountId: string;
   exchangeId: string;
   symbol: string;
@@ -97,17 +98,13 @@ function remember(subscription: PrivateWebSocketSubscription): void {
 }
 
 async function buildRuntime(
-  subscription: Pick<PrivateWebSocketSubscription, 'id' | 'ssoUserId' | 'accountId' | 'exchangeId' | 'market'>,
+  subscription: Pick<PrivateWebSocketSubscription, 'id' | 'owner' | 'accountId' | 'exchangeId' | 'market'>,
 ): Promise<{ runtime: any; config: CCXTInstanceConfig }> {
   // The newest sign-in of the user, held while their socket is open: a stream
   // that reconnects hours later outlives the token it was opened with.
-  const userToken = heldSignIns.token(subscription.ssoUserId);
-  const credentials = await fetchCredentials({
-    ssoUserId: subscription.ssoUserId,
-    credentialId: subscription.accountId,
-    want: 'read',
-    ...(userToken ? { userToken } : {}),
-  });
+  const { owner } = subscription;
+  const bearer = owner.kind === 'sso' ? heldSignIns.token(owner.ssoUserId) : undefined;
+  const credentials = await resolveKeys(owner.kind === 'sso' && bearer ? { ...owner, bearer } : owner, subscription.accountId, 'read');
   const config: CCXTInstanceConfig = {
     exchangeId: subscription.exchangeId,
     marketType: subscription.market,
@@ -116,9 +113,9 @@ async function buildRuntime(
     secret: credentials.secret,
     password: credentials.password,
     // Each subscription owns exactly one runtime lease. It is still scoped by
-    // SSO identity and account, while teardown can close it without disturbing
+    // owner and account, while teardown can close it without disturbing
     // another symbol or browser tab.
-    instanceScope: `${subscription.ssoUserId}:${subscription.accountId}:${subscription.id}`,
+    instanceScope: `${ownerKey(owner)}:${subscription.accountId}:${subscription.id}`,
   };
   return { runtime: await getCCXTInstance(config, { lease: true }), config };
 }
@@ -131,8 +128,8 @@ async function replaceFailedRuntime(subscription: PrivateWebSocketSubscription, 
       const oldConfig = subscription.runtimeConfig;
       await releaseCCXTInstance(oldConfig, failed);
       // A watch authentication failure often means the saved key was rotated.
-      // Do not reuse the auth service cache on this recovery path.
-      invalidateCredentialCache(subscription.accountId);
+      // Do not reuse the keys kept in memory on this recovery path.
+      forgetKeys(subscription.accountId);
       const replacement = await buildRuntime(subscription);
       if (!subscription.active) {
         await releaseCCXTInstance(replacement.config, replacement.runtime);
@@ -269,7 +266,7 @@ export async function startPrivateSubscription(
     const subscription: PrivateWebSocketSubscription = {
       id: args.id,
       socketId: args.socketId,
-      ssoUserId: args.ssoUserId,
+      owner: args.owner,
       accountId: args.accountId,
       exchangeId: args.exchangeId,
       symbol: args.symbol,

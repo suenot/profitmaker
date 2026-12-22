@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.19.0",
+  "contract_version": "1.20.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -5173,7 +5173,7 @@
     {
       "name": "accounts.list",
       "title": "Exchange accounts",
-      "description": "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
+      "description": "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install, and those the server keeps for the caller): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -5202,7 +5202,7 @@
               "accounts"
             ],
             "additionalProperties": false,
-            "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install."
+            "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install, and those this server keeps for the caller."
           },
           "ExchangeAccount": {
             "type": "object",
@@ -5210,7 +5210,7 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5249,7 +5249,7 @@
                 "description": "Another user shared the account with the caller."
               },
               "source": {
-                "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
+                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only) or db (the database of the server) (1.20.0).",
                 "type": "string"
               },
               "key_suffix": {
@@ -5289,7 +5289,7 @@
     {
       "name": "accounts.sources",
       "title": "Where exchange keys can live",
-      "description": "The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install) whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.",
+      "description": "The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install; env: accounts the operator set on the server, read only; db: the database of the server), whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -5346,7 +5346,7 @@
     {
       "name": "accounts.create",
       "title": "Add an exchange account",
-      "description": "Keep the API keys of an exchange account in a writable key source (auth: the MarketMaker account of an SSO sign-in; keychain: a local install). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.",
+      "description": "Keep the API keys of an exchange account in a writable key source (auth: the MarketMaker account of an SSO sign-in; keychain: a local install; db: the database of the server, encrypted). The keys go only to the server and never come back. Needs trade access: the terminal page, never an API token or an agent.",
       "access": "trade",
       "target": "server",
       "destructive": false,
@@ -5409,7 +5409,7 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5448,7 +5448,7 @@
                 "description": "Another user shared the account with the caller."
               },
               "source": {
-                "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
+                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only) or db (the database of the server) (1.20.0).",
                 "type": "string"
               },
               "key_suffix": {
@@ -5572,7 +5572,7 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5611,7 +5611,7 @@
                 "description": "Another user shared the account with the caller."
               },
               "source": {
-                "description": "Where its keys live: auth (MarketMaker account, the default) or keychain (the OS keychain of a local install) (1.10.0).",
+                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only) or db (the database of the server) (1.20.0).",
                 "type": "string"
               },
               "key_suffix": {
@@ -5923,7 +5923,7 @@
     {
       "name": "account.balances",
       "title": "Balances",
-      "description": "Get the balances of a central exchange account. Needs an SSO sign-in.",
+      "description": "Get the balances of an exchange account. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -5984,7 +5984,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -6081,7 +6081,7 @@
     {
       "name": "account.orders",
       "title": "Orders",
-      "description": "Get the open orders (or all recent orders) of a central exchange account. Needs an SSO sign-in.",
+      "description": "Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6161,7 +6161,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "orders": {
                 "type": "array",
@@ -6408,7 +6408,7 @@
     {
       "name": "account.positions",
       "title": "Positions",
-      "description": "Get the open derivatives positions of a central exchange account. Needs an SSO sign-in.",
+      "description": "Get the open derivatives positions of an exchange account. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6472,7 +6472,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "positions": {
                 "type": "array",
@@ -6641,7 +6641,7 @@
     {
       "name": "account.myTrades",
       "title": "Own trades",
-      "description": "Get the fills of a central exchange account, oldest first. Needs an SSO sign-in.",
+      "description": "Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6713,7 +6713,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "trades": {
                 "type": "array",
@@ -6880,7 +6880,7 @@
     {
       "name": "account.ledger",
       "title": "Ledger",
-      "description": "Get the balance movements of a central exchange account (deposits, withdrawals, transfers, trades, fees), oldest first. Needs an SSO sign-in.",
+      "description": "Get the balance movements of an exchange account (deposits, withdrawals, transfers, trades, fees), oldest first. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6958,7 +6958,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7124,7 +7124,7 @@
     {
       "name": "account.leverageMarkets",
       "title": "Leverage limits",
-      "description": "Get the leverage bounds the exchange publishes for every derivatives pair of a central exchange account. Needs an SSO sign-in.",
+      "description": "Get the leverage bounds the exchange publishes for every derivatives pair of an exchange account. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -7188,7 +7188,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7254,7 +7254,7 @@
     {
       "name": "account.leverages",
       "title": "Leverage settings",
-      "description": "Get the leverage a central exchange account has set for some pairs. With no pairs named, what the provider reports for the account: the settings a batch call returns (every listed contract on the demo account), else those of the open positions. Needs an SSO sign-in.",
+      "description": "Get the leverage an exchange account has set for some pairs. With no pairs named, what the provider reports for the account: the settings a batch call returns (every listed contract on the demo account), else those of the open positions. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -7325,7 +7325,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7416,7 +7416,7 @@
     {
       "name": "account.transferWallets",
       "title": "Transfer wallets",
-      "description": "List the wallets of a central exchange account that funds can move between (spot, funding, futures...). Needs an SSO sign-in.",
+      "description": "List the wallets of an exchange account that funds can move between (spot, funding, futures...). Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -7471,7 +7471,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7522,7 +7522,7 @@
     {
       "name": "account.transferBalances",
       "title": "Transfer balances",
-      "description": "Get the free amounts of one wallet of a central exchange account, by the wallet id of account.transferWallets. Needs an SSO sign-in.",
+      "description": "Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -7583,7 +7583,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "wallet": {
                 "type": "string",
@@ -7625,7 +7625,7 @@
     {
       "name": "orders.place",
       "title": "Place an order",
-      "description": "Place a limit or market order through a central exchange account that has trade access. Needs an SSO sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.",
+      "description": "Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -8004,7 +8004,7 @@
     {
       "name": "orders.cancel",
       "title": "Cancel an order",
-      "description": "Cancel one open order of a central exchange account. Needs an SSO sign-in in the terminal and trade access.",
+      "description": "Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access.",
       "access": "trade",
       "target": "server",
       "destructive": false,
@@ -8325,7 +8325,7 @@
     {
       "name": "orders.cancelAll",
       "title": "Cancel all orders of a symbol",
-      "description": "Cancel every open order of one symbol on a central exchange account. Needs an SSO sign-in in the terminal and trade access.",
+      "description": "Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -10388,7 +10388,7 @@
     {
       "name": "account.setLeverage",
       "title": "Set leverage",
-      "description": "Set the leverage of up to 20 pairs of a central exchange account that has trade access, one after another; \"max\" takes each pair's published cap. Needs an SSO sign-in in the terminal.",
+      "description": "Set the leverage of up to 20 pairs of an exchange account that has trade access, one after another; \"max\" takes each pair's published cap. Needs your own sign-in in the terminal.",
       "access": "trade",
       "target": "server",
       "destructive": false,
@@ -10470,7 +10470,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "results": {
                 "type": "array",
@@ -10525,7 +10525,7 @@
     {
       "name": "account.transfer",
       "title": "Transfer",
-      "description": "Move funds between two wallets of a central exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs an SSO sign-in in the terminal.",
+      "description": "Move funds between two wallets of an exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs your own sign-in in the terminal.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -10603,7 +10603,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:..., 1.10.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
               },
               "transfer": {
                 "$ref": "#/$defs/Transfer"
@@ -11344,6 +11344,14 @@
                   "sso": {
                     "type": "boolean",
                     "description": "Sign-in through auth.marketmaker.cc."
+                  },
+                  "email_sign_in": {
+                    "description": "Sign-in with an email and a password kept by this server: POST /api/auth/login (1.20.0).",
+                    "type": "boolean"
+                  },
+                  "email_sign_up": {
+                    "description": "Anyone may create such an account: POST /api/auth/register (1.20.0).",
+                    "type": "boolean"
                   },
                   "stream_v2": {
                     "type": "boolean",

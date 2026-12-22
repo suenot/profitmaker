@@ -12,7 +12,8 @@ vi.mock('../db', () => ({
 }));
 
 import { setKeychainStoreForTests } from '../keys/registry';
-import { clearKeptSecrets, open, seal, userSecrets } from './userSecrets';
+import { open, seal } from './sealed';
+import { clearKeptSecrets, userSecrets } from './userSecrets';
 import { userSecretsKey } from './userSecretsConfig';
 
 const KEY = 'ab'.repeat(32);

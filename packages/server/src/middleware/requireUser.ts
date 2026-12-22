@@ -32,6 +32,12 @@ export const getUserFromRequest = async (request: Request): Promise<AuthUser | n
 /** True when a local install's own page sent the request (its page token): the owner at the terminal. */
 export const isLocalPageRequest = (request: Request): boolean => isPageToken(getBearerToken(request));
 
+/** The user a request signed in as with email and password on this server; null for any other token. */
+export const getLocalSessionFromRequest = async (request: Request): Promise<AuthUser | null> => {
+  const token = getBearerToken(request);
+  return token ? validateSession(token) : null;
+};
+
 /** Pull the raw Bearer token off a request, or null. */
 export const getBearerToken = (request: Request): string | null => {
   const header = request.headers.get('authorization');

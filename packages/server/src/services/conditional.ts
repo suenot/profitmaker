@@ -1,5 +1,6 @@
 import type { ConditionalOrder } from '@profitmaker/types/contract';
 import type { ConditionalRow, Repositories } from '../db/repositories';
+import { needsSsoSignIn } from '../keys/registry';
 import { ownerFromKey } from '../keys/types';
 import { keysNeedSignIn } from './authAccounts';
 import { heldSignIns } from './heldSignIns';
@@ -99,7 +100,7 @@ export class ConditionalEngine {
       this.topics.set(key, t);
     }
     t.rows.set(row.id, row);
-    if (this.deps.hold && !this.holds.has(row.id)) this.holds.set(row.id, this.deps.hold(row));
+    if (this.deps.hold && needsSsoSignIn(row.accountId) && !this.holds.has(row.id)) this.holds.set(row.id, this.deps.hold(row));
   }
 
   private watching(id: string): boolean {
@@ -196,7 +197,7 @@ const us = (d: Date | null) => (d ? d.getTime() * 1000 : null);
 
 /** Until when the server can place a waiting order on its owner's sign-in; null where it needs none. */
 function signInUntilUs(r: ConditionalRow): number | null {
-  if (r.status !== 'active' || !keysNeedSignIn()) return null;
+  if (r.status !== 'active' || !needsSsoSignIn(r.accountId) || !keysNeedSignIn()) return null;
   const owner = ownerFromKey(r.ssoUserId);
   return owner.kind === 'sso' ? (heldSignIns.untilMs(owner.ssoUserId) ?? 0) * 1000 : null;
 }

@@ -8,16 +8,18 @@ import {
   type CommandName,
 } from '@profitmaker/types/contract';
 import { ContractError } from '../market';
-import { getSsoContextFromRequest, getUserFromRequest, isLocalPageRequest } from '../middleware/requireUser';
+import { ownerOf } from '../market/queries';
+import { getUserFromRequest } from '../middleware/requireUser';
 import { agentGrantOfRequest } from '../services/agentTokens';
 import { parseInput, respond } from '../routes/v2';
 import { handlers, type CommandContext } from './handlers';
 
 /**
  * What a caller may do through commands. A signed-in caller reads and writes
- * its own terminal. Trading needs a terminal page signed in through SSO: the
- * central accounts live there, and API tokens (CLI, MCP, an agent) get no
- * trade grant: an agent proposes orders (orders.propose) and the owner confirms them.
+ * its own terminal. Trading needs a person's own sign-in, the one its exchange
+ * accounts belong to (ownerOf): SSO, or email and password on this server. API
+ * tokens (CLI, MCP, an agent) get no trade grant: an agent proposes orders
+ * (orders.propose) and the owner confirms them.
  * On a local install the page's own token trades (its keys are in the OS keychain),
  * and an agent session's token gets what the owner's policy gave it: read, or read and write,
  * but never a page-only command (runCommand): those take or remove the user's secrets.
@@ -25,7 +27,7 @@ import { handlers, type CommandContext } from './handlers';
 export async function grantedAccess(request: Request): Promise<ReadonlySet<CommandAccess>> {
   const agent = agentGrantOfRequest(request);
   if (agent) return new Set<CommandAccess>(agent.access === 'write' ? ['read', 'write'] : ['read']);
-  const trades = isLocalPageRequest(request) || (await getSsoContextFromRequest(request)) !== null;
+  const trades = (await ownerOf(request)) !== null;
   return new Set<CommandAccess>(trades ? ['read', 'write', 'trade'] : ['read', 'write']);
 }
 

@@ -10,6 +10,7 @@ import { balancesSchema, ledgerSchema, leverageMarketsSchema, leveragesSchema, t
 
 vi.mock('../middleware/requireUser', () => ({
   isLocalPageRequest: () => false,
+  getLocalSessionFromRequest: async () => null,
   getUserFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer sso' ? { id: 'u1', email: 'u@x', name: null } : null),
   getSsoContextFromRequest: async (r: Request) => (r.headers.get('authorization') === 'Bearer sso' ? { ssoUserId: 'sso-u1', bearer: 'sso' } : null),
 }));

@@ -1,5 +1,5 @@
 import { usFromIso, type AccountGrant, type ExchangeAccount } from '@profitmaker/types/contract';
-import { AuthAccountsError, fetchCredentials, invalidateCredentialCache, proxyMeExchanges } from '../services/authAccounts';
+import { AuthAccountsError, fetchCredentials, invalidateCredentialCache, proxyMeExchanges, safeWords } from '../services/authAccounts';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyErrorCode, type KeyOwner, type KeySource } from './types';
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -57,8 +57,7 @@ async function callAuth(owner: KeyOwner, call: Call): Promise<unknown> {
   const code = codeOf(status);
   if (code === 'UNAUTHORIZED') throw new KeyError(code, 'The accounts service did not accept the sign-in. Sign in again.');
   if (code === 'UPSTREAM_UNAVAILABLE') throw new KeyError(code, `The accounts service answered ${status}. Try again in a minute.`);
-  const said = text(record(body).error);
-  const safe = said && said.length <= 200 && !(call.secrets ?? []).some((s) => s && said.includes(s)) ? said : 'The accounts service refused the change.';
+  const safe = safeWords(record(body).error, call.secrets) || 'The accounts service refused the change.';
   throw new KeyError(code, call.say?.[status] ?? safe);
 }
 
@@ -172,6 +171,7 @@ export const authSource: KeySource = {
     await callAuth(owner, { method: 'DELETE', path: [localId], say: { 404: NOT_OWN } });
     invalidateCredentialCache(localId);
   },
+  forget: invalidateCredentialCache,
   sharing: {
     async grants(owner, localId) {
       const rows = await callAuth(owner, { method: 'GET', path: [localId, 'grants'], say: { 403: NOT_OWN, 404: NOT_OWN } });
