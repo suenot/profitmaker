@@ -6,6 +6,37 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-22
+
+The terminal has one client, built with SolidJS, and one API, v2. If you use the
+terminal in a browser, nothing to do: dashboards, settings and sign-ins stay.
+If you wrote a script or a module for 3.x, read Removed.
+
+Contract 1.22.0, types 0.28.0, server 0.32.0, web client 1.20.0, module SDK 3.0.0, MCP 2.14.2, CLI 2.13.2 (#311).
+
+### Removed
+- **The React client** (`packages/client`). It was kept as a way back since 3.50.0. Six widget types existed only there and are gone: the second Trades variant, the data provider demo, the notification test and three debug widgets. A saved widget of such a type shows a placeholder with a remove button.
+- **The v1 HTTP API and Socket.IO**, with the second port 3002. Everything they did is a command or a query of API v2 on the port of the server: `POST /api/v2/commands/:name`, `GET /api/v2/market/*`, `GET /api/v2/account/*` and the stream at `/api/v2/stream` ([docs/api-v2.md](docs/api-v2.md)). A reverse proxy no longer needs a route for `/socket.io` or port 3002. `GET /health` has no `socketPort`.
+- **Module SDK 1**: the React widget wrappers in the page and `ctx.io` in a module's backend. SDK 3 keeps the widget API of SDK 2 (`defineWidget`, `mount(el, ctx)`, `solidWidget`), so a module on SDK 2 with the `/v2` entry keeps working. The server refuses to install a module that asks for an older terminal API and says so ([docs/modules.md](docs/modules.md)).
+- **The old copies of your workspace in localStorage.** The SolidJS client moved dashboards, groups and settings to IndexedDB on the first visit; now it deletes the old keys, after the new copy is saved. If the browser refuses IndexedDB, the old keys stay (#279).
+- `scripts/control-demo.ts`: `scripts/stage3-scenario.ts` shows the same on API v2.
+
+### Changed
+- The state commands (dashboards, widgets, groups, settings) work on the database directly instead of calling the server's own HTTP routes.
+- The test with real accounts runs only with `PM_LIVE=1` and your own token and account ids.
+- The reference screenshots of the E2E suite come from the SolidJS client. The speed check no longer compares two clients: it fails when moving or resizing a window writes elsewhere in the page.
+- README and docs are rewritten for one client and one API; the first-module guide was followed step by step and works.
+
+### Fixed
+- **A page opened while the server ran in demo mode cannot trade after a switch to live, and the other way round.** The page tells the server which mode it was opened in; on a mismatch the server refuses the order and the page asks for a reload.
+- A chart no longer says "No data" while its history is loading, and no longer stays empty when the history was asked for before the sign-in was done.
+- Exchange keys that the exchange has just refused are read again at once on the next try, so a corrected key works without a wait.
+- Cancel all reports why an order was not canceled in words safe to show, not in the raw text of the exchange library.
+- A light theme no longer starts with a dark flash. The page has its icon, manifest and description again.
+- Agents are no longer offered widget types the terminal cannot draw.
+- The settings of Place Order no longer say that stop orders are missing.
+- The example provider module has a priority below the built-in provider, so installing it does not take over live data.
+
 ## [3.72.0] - 2026-12-22
 
 Contract 1.21.0, types 0.27.0, server 0.31.0, SolidJS client 1.19.0, MCP 2.14.2, CLI 2.13.2 (#343).

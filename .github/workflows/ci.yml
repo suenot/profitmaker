@@ -56,6 +56,10 @@ jobs:
         run: bun run test
         working-directory: packages/types
 
+      - name: Module tests (new listings)
+        run: bun run test
+        working-directory: modules/listing
+
       # docs/contracts holds the JSON Schema copy of contract v1 for other
       # languages; it must match the zod schemas (#212).
       - name: Contract files

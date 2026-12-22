@@ -1,5 +1,5 @@
 import type { RuntimeInfo } from '@profitmaker/types/contract';
-import { CONTRACT_MAJOR, CONTRACT_VERSION } from '@profitmaker/types/contract/version';
+import { CONTRACT_MAJOR } from '@profitmaker/types/contract/version';
 import { request, type ServerTarget } from './http';
 import { modeOf, pageMode, rememberMode } from './pageMode';
 
@@ -8,8 +8,6 @@ import { modeOf, pageMode, rememberMode } from './pageMode';
  * its version and its contract. A server on another contract major cannot
  * talk to this page, so the page asks for a reload (a deploy is under way).
  */
-
-export const CLIENT_CONTRACT = { version: CONTRACT_VERSION, major: CONTRACT_MAJOR } as const;
 
 export async function loadRuntime(target: ServerTarget, signal?: AbortSignal): Promise<RuntimeInfo> {
   const baseUrl = target.baseUrl();

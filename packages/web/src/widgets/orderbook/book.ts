@@ -5,7 +5,6 @@ import { readLookOverride, type WidgetLookOverride } from '../look';
 
 /** Price steps offered, in ticks of the instrument. 1 shows the raw book. */
 export const GROUP_MULTIPLIERS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000] as const;
-export const DEPTHS = [5, 10, 20, 50] as const;
 export const PRICE_DECIMALS = [0, 1, 2, 4, 8] as const;
 export const AMOUNT_DECIMALS = [0, 2, 4, 6, 8] as const;
 /** Levels per side read to infer the tick; the top of the book is enough. */

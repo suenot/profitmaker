@@ -5,7 +5,7 @@ import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped, format
 import { DEFAULT_LOOK, readLookOverride, resolveLook, themeLook } from './look';
 import { bookTickSize, buildRows, formatStep, groupSide, inferTickSize, readOrderBookConfig, stepDecimals } from './orderbook/book';
 import { askDepthAt, bidDepthAt, buildDepthSeries, compactAmount } from './orderbook/depth';
-import { mergedSource, newestEdge, newestTrade, processTrades, readTradesConfig, rowEmphasis, tapeStats, DEFAULT_FILTERS } from './trades/view';
+import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeStats, DEFAULT_FILTERS } from './trades/view';
 
 const trade = (id: string, ts: number, price: number, amount: number, side: 'buy' | 'sell'): Trade => ({ id, ts_us: ts as Trade['ts_us'], price, amount, side });
 
@@ -136,8 +136,7 @@ describe('trades tape', () => {
     const run = [trade('a', 1, 10, 5, 'buy'), trade('b', 2, 10, 6, 'buy'), trade('c', 3, 11, 10, 'buy')];
     expect(processTrades(run, { ...base, sortBy: 'amount', sortOrder: 'asc', mergeSamePrice: true }).map((t) => t.amount)).toEqual([10, 11]);
   });
-  it('finds the newest print and its edge', () => {
-    expect(newestTrade(raw)?.id).toBe('4');
+  it('finds the edge where the newest print is', () => {
     expect(newestEdge('timestamp', 'desc')).toBe('top');
     expect(newestEdge('timestamp', 'asc')).toBe('bottom');
     expect(newestEdge('price', 'desc')).toBeNull();

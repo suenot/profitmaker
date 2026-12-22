@@ -20,10 +20,6 @@ export function usFromMs(ms: number): TsUs {
   return asUs(Math.round(ms) * US_PER_MS);
 }
 
-export function msFromUs(us: number): number {
-  return Math.floor(us / US_PER_MS);
-}
-
 export type TimeUnit = 'us' | 'ms';
 
 const groupUs = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
