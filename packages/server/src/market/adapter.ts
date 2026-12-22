@@ -91,7 +91,7 @@ function capabilitiesOf(factory: ServerProviderFactory): ProviderCapabilities {
 }
 
 /**
- * A v1 server provider factory (ccxt, demo, module providers) as a v2
+ * A provider factory (ccxt, demo, a module's provider) as a
  * {@link MarketProvider}: the same instances, answers normalized to contract v1.
  */
 export function fromServerFactory(factory: ServerProviderFactory, options: AdapterOptions): MarketProvider {

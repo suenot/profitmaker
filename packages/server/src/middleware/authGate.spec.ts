@@ -58,14 +58,14 @@ describe('skip paths', () => {
 
 describe('rejections', () => {
   it('returns 401 when no bearer token is presented', async () => {
-    const { result, set, request } = await gate('/api/dashboards');
+    const { result, set, request } = await gate('/api/v2/runtime');
     expect(set.status).toBe(401);
     expect(result).toEqual({ error: 'Access token required' });
     expect(peekRequestIdentity(request)).toBeUndefined();
   });
 
   it('returns 403 for a token no resolver accepts', async () => {
-    const { result, set, request } = await gate('/api/dashboards', {
+    const { result, set, request } = await gate('/api/v2/runtime', {
       authorization: 'Bearer nope',
     });
     expect(set.status).toBe(403);
@@ -77,7 +77,7 @@ describe('rejections', () => {
 describe('API_TOKEN (server-to-server)', () => {
   it('passes through but records no identity', async () => {
     apiTokenMock.mockReturnValue(true);
-    const { result, set, request } = await gate('/api/dashboards', {
+    const { result, set, request } = await gate('/api/v2/runtime', {
       authorization: 'Bearer srv-token',
     });
     expect(result).toBeUndefined();
@@ -91,7 +91,7 @@ describe('API_TOKEN (server-to-server)', () => {
 describe('local session token', () => {
   it('passes through and records {userId, authUserId: null, roles: null}', async () => {
     validateSessionMock.mockResolvedValue({ id: 'u-1', email: 'a@b.c', name: null });
-    const { result, set, request } = await gate('/api/dashboards', {
+    const { result, set, request } = await gate('/api/v2/runtime', {
       authorization: 'Bearer session-token',
     });
     expect(result).toBeUndefined();
@@ -111,7 +111,7 @@ describe('SSO JWT', () => {
       name: 'X',
       roles: { profitmaker: 'admin' },
     });
-    const { result, set, request } = await gate('/api/dashboards', {
+    const { result, set, request } = await gate('/api/v2/runtime', {
       authorization: 'Bearer sso.jwt.token',
     });
     expect(result).toBeUndefined();

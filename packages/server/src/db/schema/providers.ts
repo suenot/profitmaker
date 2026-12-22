@@ -1,6 +1,10 @@
 import { pgTable, uuid, text, integer, jsonb, timestamp } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
+/**
+ * Not used since 4.0.0: it kept the React client's list of data providers. The table stays
+ * until its rows may be dropped, which is not reversible (see #347).
+ */
 export const dataProviders = pgTable('data_providers', {
   id: text('id').primaryKey(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),

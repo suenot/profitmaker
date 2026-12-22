@@ -4,7 +4,6 @@ import type {
   ServerProviderTrading,
   ServerWatchDataType,
   ProviderRequestConfig,
-  FetchTradesOptions,
   ExchangeCapabilities,
   LeverageMarket,
   LeverageMarketType,
@@ -162,36 +161,10 @@ async function unwatchChannel(ex: any, { dataType, symbol, timeframe }: WatchCha
 }
 
 /**
- * Built-in 'ccxt' provider. Thin wrapper over the existing ccxtCache so the
- * default data/trading path is byte-for-byte what it was before the registry
- * (zero behavior change). Other providers (e.g. module-supplied napi bindings)
- * register alongside it via the same factory contract.
+ * Built-in 'ccxt' provider: a thin wrapper over ccxtCache. Other providers
+ * (a module's native bindings, for example) register beside it through the
+ * same factory contract.
  */
-/** ccxt classes whose fetchTrades reads the `fetchTradesMethod` param. */
-const TRADES_METHOD_EXCHANGES = new Set(['binance', 'binanceus', 'binanceusdm', 'binancecoinm']);
-
-/**
- * ccxt params for a requested trades variant (#85). Binance picks the endpoint
- * from `fetchTradesMethod`, and each market has its own: spot `publicGet*`,
- * USDⓈ-M `fapiPublicGet*`, COIN-M `dapiPublicGet*`. Options have no
- * aggregated endpoint, so they keep ccxt's default. Other exchanges get no
- * param at all: ccxt would forward an unknown key to their API.
- */
-export function fetchTradesParams(ex: any, symbol: string, options?: FetchTradesOptions): Record<string, string> {
-  const wanted = options?.fetchTradesMethod;
-  if (!wanted || !TRADES_METHOD_EXCHANGES.has(ex?.id)) return {};
-  let market: any;
-  try {
-    market = ex.market(symbol);
-  } catch {
-    return {};
-  }
-  if (!market || market.option) return {};
-  const kind = wanted === 'publicGetAggTrades' ? 'AggTrades' : 'Trades';
-  const prefix = market.linear ? 'fapiPublicGet' : market.inverse ? 'dapiPublicGet' : 'publicGet';
-  return { fetchTradesMethod: prefix + kind };
-}
-
 function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance {
   // Lazily resolve the cached ccxt instance; one promise per request config.
   const instanceP = getCCXTInstance(config);
@@ -386,11 +359,8 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchOrderBook(symbol, limit) {
       return (await instanceP).fetchOrderBook(symbol, limit);
     },
-    async fetchTrades(symbol, since, limit, options) {
-      const ex = await instanceP;
-      if (!options?.fetchTradesMethod) return ex.fetchTrades(symbol, since, limit);
-      await ex.loadMarkets();
-      return ex.fetchTrades(symbol, since, limit, fetchTradesParams(ex, symbol, options));
+    async fetchTrades(symbol, since, limit) {
+      return (await instanceP).fetchTrades(symbol, since, limit);
     },
     async fetchOHLCV(symbol, timeframe, since, limit) {
       return (await instanceP).fetchOHLCV(symbol, timeframe, since, limit);

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AuthenticationError, PermissionDenied } from 'ccxt';
 import { frozenClock, US_PER_MS } from '@profitmaker/demo-exchange';
 import type { ConditionalRow } from '../db/repositories';
 
@@ -38,6 +39,7 @@ const { memoryCredentials } = await import('../keys/testing');
 const { ConditionalEngine, setConditionalEngine } = await import('../services/conditional');
 const { accountRequestFor } = await import('../market/queries');
 const { providerRegistry } = await import('../providers/registry');
+const { marketRegistry } = await import('../market');
 const { createDemoProviderFactory } = await import('../providers/demoProvider');
 
 const audit: string[] = [];
@@ -119,5 +121,20 @@ describe('accounts this server keeps, for a person signed in by email', () => {
     expect(secret).not.toHaveBeenCalled();
     expect(await run('orders.place', { ...order, account_id: 'keybook:e1' }, 'ann')).toMatchObject({ symbol: 'BTC/USDT', status: 'open' });
     expect(secret).toHaveBeenCalledExactlyOnceWith('e1', 'password', 'trade on binance, Main');
+
+    // Kept in memory while they work; read again once the exchange refuses them (they may have been corrected since).
+    const place = () => run('orders.place', { ...order, account_id: 'keybook:e1' }, 'ann');
+    const account = marketRegistry.providers().find((p) => p.account?.placeOrder)!.account!;
+    const venue = vi.spyOn(account, 'placeOrder');
+    const DENIED = { body: { code: 'EXCHANGE_ACCESS_DENIED' } };
+    venue.mockRejectedValueOnce(new PermissionDenied('these keys may not trade this market'));
+    await expect(place()).rejects.toMatchObject(DENIED);
+    await place();
+    expect(secret).toHaveBeenCalledTimes(1);
+    venue.mockRejectedValueOnce(new AuthenticationError('invalid api key'));
+    await expect(place()).rejects.toMatchObject(DENIED);
+    await place();
+    expect(secret).toHaveBeenCalledTimes(2);
+    venue.mockRestore();
   });
 });

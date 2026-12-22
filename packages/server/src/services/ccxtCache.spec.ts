@@ -14,7 +14,7 @@ import {
  * the secret entirely, so ANY caller who supplied a matching 8-char prefix (with
  * a junk secret) was handed back the cached instance belonging to whoever got
  * there first — carrying that user's real credentials. Reachable unauthenticated
- * over the Socket.IO `subscribe` handler with `dataType: 'balance'`.
+ * over the live balance stream of that time.
  *
  * Nothing here touches the network: every assertion is on the key string, and
  * the getCCXTInstance cases reject during validation, before any exchange is

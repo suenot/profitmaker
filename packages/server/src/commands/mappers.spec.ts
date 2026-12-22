@@ -27,11 +27,10 @@ describe('toContractEvent', () => {
     expect(groupSchema.parse(group.data)).toMatchObject({ trading_pair: 'BTC/USDT', account: null });
   });
 
-  it('keeps settings as key and value, and providers as their id only', () => {
+  it('keeps settings as key and value, and anything it does not know as its id only', () => {
     expect(toContractEvent({ ...base, domain: 'settings', id: 'theme', data: { key: 'theme', value: 'dark' } }).data).toEqual({ key: 'theme', value: 'dark' });
     expect(toContractEvent({ ...base, action: 'deleted' as const, domain: 'settings', id: 'theme', data: { key: 'theme' } }).data).toEqual({ key: 'theme', value: null });
-    expect(toContractEvent({ ...base, domain: 'settings', id: 'widget:w1', data: { widgetId: 'w1', settings: { a: 1 } } }).data).toEqual({ widget_id: 'w1', settings: { a: 1 } });
-    expect(toContractEvent({ ...base, domain: 'provider', id: 'p1', data: { id: 'p1', config: { apiKey: 'secret' } } }).data).toEqual({ id: 'p1' });
+    expect(toContractEvent({ ...base, domain: 'other', id: 'o1', data: { id: 'o1', config: { apiKey: 'secret' } } }).data).toEqual({ id: 'o1' });
   });
 });
 

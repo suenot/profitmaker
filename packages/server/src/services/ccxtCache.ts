@@ -344,22 +344,6 @@ export const cleanupCache = async (): Promise<void> => {
 };
 
 /**
- * Remove one exact runtime from the cache and close its sockets. `expected`
- * prevents an old failing watch loop from evicting a replacement installed by
- * another loop for the same configuration.
- */
-export const disposeCCXTInstance = async (
-  config: CCXTInstanceConfig,
-  expected?: any,
-): Promise<void> => {
-  const cacheKey = createCacheKey(config);
-  const cached = instanceCache.get(cacheKey);
-  if (!cached || (expected !== undefined && cached.instance !== expected)) return;
-  instanceCache.delete(cacheKey);
-  await closeInstance(cached.instance);
-};
-
-/**
  * Release one leased runtime and close it when its final owner is gone.
  *
  * `close: false` only drops the lease: the entry goes back to normal LRU/TTL

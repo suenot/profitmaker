@@ -9,9 +9,7 @@
 #             USER_SECRETS_KEY (absent: users' data service keys last until a restart),
 #             KEYS_MASTER_KEY, EXCHANGE_ACCOUNTS_FILE and the rest of docs/key-sources.md (absent: central accounts only),
 #             KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME} (six vars; absent: no broker tag)
-# Routing: https://profitmaker-api.marketmaker.cc → :3001 (REST + static client),
-#          same host /socket.io → :3002 (Socket.IO). Client provider config:
-#          serverUrl = socketUrl = https://profitmaker-api.marketmaker.cc
+# Routing: https://profitmaker-api.marketmaker.cc → :3001 (HTTP API, the stream /api/v2/stream, MCP, the page).
 
 services:
   profitmaker-db:
@@ -97,7 +95,6 @@ services:
       - ./providers:/run/providers:ro
     expose:
       - "3001"
-      - "3002"
     depends_on:
       profitmaker-db:
         condition: service_healthy
@@ -108,13 +105,6 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=web"
-      # Socket.IO router must win over the API router for /socket.io
-      - "traefik.http.routers.profitmaker-ws.rule=Host(`profitmaker-api.marketmaker.cc`) && PathPrefix(`/socket.io`)"
-      - "traefik.http.routers.profitmaker-ws.entrypoints=websecure"
-      - "traefik.http.routers.profitmaker-ws.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.profitmaker-ws.priority=20"
-      - "traefik.http.routers.profitmaker-ws.service=profitmaker-ws"
-      - "traefik.http.services.profitmaker-ws.loadbalancer.server.port=3002"
       - "traefik.http.routers.profitmaker-api.rule=Host(`profitmaker-api.marketmaker.cc`)"
       - "traefik.http.routers.profitmaker-api.entrypoints=websecure"
       - "traefik.http.routers.profitmaker-api.tls.certresolver=letsencrypt"

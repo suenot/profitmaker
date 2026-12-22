@@ -10,6 +10,7 @@ import {
 import { ContractError } from '../market';
 import { ownerOf } from '../market/queries';
 import { getUserFromRequest } from '../middleware/requireUser';
+import { checkExpectedMode } from '../providers/demoMode';
 import { agentGrantOfRequest } from '../services/agentTokens';
 import { parseInput, respond } from '../routes/v2';
 import { handlers, type CommandContext } from './handlers';
@@ -41,6 +42,11 @@ export async function runCommand(name: string, rawInput: unknown, request: Reque
   if (!user) throw ContractError.of('UNAUTHORIZED', 'sign in first');
   if (!(await grantedAccess(request)).has(spec.access)) throw ContractError.of('FORBIDDEN', `${name} needs ${spec.access} access`);
   if (spec.pageOnly && agentGrantOfRequest(request)) throw ContractError.of('FORBIDDEN', `${name} takes or removes a secret: do it in the terminal page`);
+  if (spec.access === 'trade') {
+    // A page that loaded in demo mode must not place a real order after a restart, nor the other way round (#201).
+    const refusal = checkExpectedMode(request.headers);
+    if (refusal) throw ContractError.of(refusal.code, refusal.message);
+  }
   const input = parseInput(spec.input, rawInput ?? {});
   const ctx: CommandContext = {
     request,

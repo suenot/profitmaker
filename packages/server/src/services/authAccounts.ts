@@ -62,7 +62,7 @@ export const holdSignIn = (ssoUserId: string): (() => void) => (keysNeedSignIn()
 
 export type AccessWant = 'trade' | 'read';
 
-/** Resolved credentials returned to the /api/exchange layer (kept in-process). */
+/** Resolved credentials of one account, kept in the server process. */
 export interface ResolvedCredentials {
   apiKey: string;
   secret: string;

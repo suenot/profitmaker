@@ -65,8 +65,8 @@ describe('registerBuiltinProviders', () => {
     registerBuiltinProviders({ PROFITMAKER_DEMO: '1', PROFITMAKER_DEMO_NOW: '2026-06-01T12:00:00Z' });
     expect(providerRegistry.has(DEMO_PROVIDER_ID)).toBe(true);
     expect(providerRegistry.has('ccxt')).toBe(false);
-    const { providerId, instance } = await providerRegistry.resolve({ exchangeId: 'binance' });
-    expect(providerId).toBe(DEMO_PROVIDER_ID);
+    const [{ factory }] = providerRegistry.entries();
+    const instance = await factory.create({ exchangeId: 'binance' });
     expect(((await instance.fetchTicker('BTC/USDT')) as { timestamp: number }).timestamp).toBe(T0 / US_PER_MS);
   });
 

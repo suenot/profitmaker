@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
-import type { Server as SocketIOServer } from 'socket.io';
 import type {
   BackendModuleContext,
   Disposable,
@@ -196,7 +195,6 @@ export interface BuiltContext {
 export function buildBackendModuleContext(
   id: string,
   version: string,
-  io: SocketIOServer,
   modulesDir: string,
   permissions: readonly ModulePermission[] = [],
 ): BuiltContext {
@@ -220,7 +218,6 @@ export function buildBackendModuleContext(
     version,
     log,
     routesPrefix: `/api/modules/${id}`,
-    io: io.of(`/m/${id}`),
     ccxt: {
       getInstance: (config) => {
         // Demo mode serves invented data only; a real exchange stays out of reach.

@@ -16,7 +16,7 @@ let remoteProviders: MarketProvider[] = [];
 
 const allExchanges = (): string[] => (ccxt as unknown as { exchanges: string[] }).exchanges;
 
-/** v1 factories (built-in and module providers) as v2 providers, adapted once per factory. */
+/** The factories of built-in and module providers as market providers, adapted once per factory. */
 function adaptedFactories(): MarketProvider[] {
   return providerRegistry.entries().map(({ factory, moduleId }) => {
     let provider = adapted.get(factory);
@@ -40,7 +40,7 @@ export function setRemoteProviders(providers: MarketProvider[]): void {
   remoteProviders = [...providers];
 }
 
-/** Process-wide v2 registry: v1 factories plus remote providers. */
+/** Every provider of the process: built-in, module and remote ones. */
 export const marketRegistry = new MarketRegistry(() => [
   ...adaptedFactories(),
   ...remoteProviders.filter((p) => !providerRegistry.has(p.id)),

@@ -1,9 +1,7 @@
 import { Elysia } from 'elysia';
-import { Server as SocketIOServer } from 'socket.io';
 import { existsSync } from 'fs';
 import { join, extname } from 'path';
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
 
 import { healthRoutes } from './routes/health';
 import { runtimeRoutes, readRuntimeMode } from './routes/runtime';
@@ -26,16 +24,7 @@ import { ContractError, StreamHub, loadRemoteProviders, marketRegistry, setRemot
 import { apiErrorSchema } from '@profitmaker/types/contract';
 import { createStreamSocket, STREAM_PATH, userTopic, type StreamIdentity, type StreamSocketData } from './market/socket';
 import { authRoutes } from './routes/auth';
-import { dashboardRoutes } from './routes/dashboards';
-import { widgetRoutes } from './routes/widgets';
-import { groupRoutes } from './routes/groups';
-import { accountRoutes } from './routes/accounts';
-import { settingsRoutes } from './routes/settings';
-import { providerRoutes } from './routes/providers';
-import { exchangeRoutes } from './routes/exchange';
-import { proxyRoutes } from './routes/proxy';
 import { moduleRoutes, moduleAssetRoutes } from './routes/modules';
-import { uiRoutes } from './routes/ui';
 import { moduleManager } from './modules/manager';
 import { authGate } from './middleware/authGate';
 import { apiCors, browserOrigins } from './middleware/cors';
@@ -43,42 +32,25 @@ import { isDemoMode, registerBuiltinProviders } from './providers';
 import { RELEASE_VERSION } from './version';
 import { cleanupCache } from './services/ccxtCache';
 import { holdSignIn, sweepCredentialCache } from './services/authAccounts';
-import { heldSignIns } from './services/heldSignIns';
 import { startKeySources } from './keys/registry';
-import { ownerFromKey, ownerKey, type KeyOwner } from './keys/types';
+import { ownerFromKey, type KeyOwner } from './keys/types';
 import { sweepLoginThrottle } from './services/loginThrottle';
 import { warmEgressIp } from './services/egressIp';
 import { validateSession, sweepExpiredSessions } from './services/auth';
 import { matchesApiToken } from './services/apiToken';
 import { getBootstrapUser } from './services/bootstrapUser';
 import { getSsoUserFromToken } from './services/ssoAuth';
-import { setStateEventsIO, setStateEventsV2, userRoom } from './services/stateEvents';
-import { setUiCommandsIO, setUiCommandsV2, registerUiCommandSocket, resolveUiCommand } from './services/uiCommands';
+import { setStateEventsV2 } from './services/stateEvents';
+import { setUiCommandsV2, resolveUiCommand } from './services/uiCommands';
 import { databaseTarget } from './db';
-import {
-  createSubscriptionKey,
-  startWebSocketSubscription,
-  addSubscription,
-  hasSubscription,
-  removeSubscriptionFromSocket,
-  removeSocketSubscriptions,
-  type WebSocketSubscription,
-} from './services/wsSubscriptions';
 import { usageMeter } from './services/usageMeter';
 import { userSecretsKey } from './services/userSecretsConfig';
-import {
-  activatePrivateSubscription,
-  hasPrivateSubscription,
-  startPrivateSubscription,
-  stopPrivateSubscription,
-  stopSocketPrivateSubscriptions,
-} from './services/privateWsSubscriptions';
 
 const PORT = Number(process.env.PORT) || 3001;
 // local | cloud | selfhost (GET /api/runtime). Read now so a typo stops the start.
 const RUNTIME_MODE = readRuntimeMode();
-// The address the API and Socket.IO listen on. Unset: every interface, as
-// before (Docker publishes the ports). 127.0.0.1 keeps the server off the
+// The address the server listens on. Unset: every interface (Docker publishes
+// the port). 127.0.0.1 keeps the server off the
 // network, for a reverse proxy on the same host or the browser tests.
 const LOCAL = RUNTIME_MODE === 'local';
 // The local page's own token (state/env): it alone trades; `profitmaker open` hands it to the owner's page.
@@ -101,16 +73,10 @@ const STATIC_DIR =
   process.env.STATIC_DIR ||
   (LOCAL && existsSync(join(profitmakerHome(process.env), 'app', 'web')) ? join(profitmakerHome(process.env), 'app', 'web') : join(import.meta.dir, '../../web/dist'));
 
-// Browser origins allowed to reach the REST API and the Socket.IO server (which
-// always runs cross-origin from the SPA — it listens on PORT + 1). Unset ⇒ local
-// dev origins only; a deployed terminal MUST set ALLOWED_ORIGINS to the public
+// Browser origins allowed to reach the API and the stream. Unset ⇒ local dev
+// origins only; a deployed terminal MUST set ALLOWED_ORIGINS to the public
 // origin(s) its client is served from.
 const { origins: BROWSER_ORIGINS, fromEnv: ORIGINS_FROM_ENV } = browserOrigins(process.env.ALLOWED_ORIGINS, PORT);
-
-// Subscriptions are backed by a live exchange websocket each, so an unbounded
-// count is a resource-exhaustion lever. Applies per socket.
-const MAX_SUBSCRIPTIONS_PER_SOCKET = 50;
-const PUBLIC_MARKET_DATA_TYPES = new Set(['ticker', 'trades', 'orderbook', 'ohlcv']);
 
 const streamOperationCode = (dataType: string): string =>
   `terminal.market.${dataType.replace(/[^a-zA-Z0-9_-]/g, '_')}_stream`;
@@ -178,22 +144,13 @@ const app = new Elysia()
   .use(runtimeRoutes)
   .use(authRoutes)
   .onBeforeHandle(authGate)
-  .use(dashboardRoutes)
-  .use(widgetRoutes)
-  .use(groupRoutes)
-  .use(accountRoutes)
-  .use(settingsRoutes)
-  .use(providerRoutes)
-  .use(exchangeRoutes)
   .use(v2Routes)
   .use(commandRoutes)
   .use(agentRoutes)
-  .use(proxyRoutes)
-  .use(uiRoutes)
   .use(moduleRoutes)
   .use(moduleAssetRoutes);
 
-// Commands run the v1 state routes in-process (commands/internal.ts).
+// The module commands run the /api/modules routes in-process (commands/internal.ts).
 setInternalHandler((req) => app.handle(req));
 
 /** Run a catalog command for a stream socket: the same route as POST /api/v2/commands/:name. */
@@ -240,8 +197,8 @@ function serveIndex(): Response {
 
 /**
  * Who a token belongs to, in the HTTP gate's order: a bare API_TOKEN (or a
- * local install's page token) is the bootstrap user; else a valid local session; else a valid SSO JWT. Shared by
- * the Socket.IO `authenticate` event and the v2 stream's `auth` message.
+ * local install's page token) is the bootstrap user; else a valid local session; else a valid SSO JWT. For the
+ * stream's `auth` message.
  * `owner`: whose exchange accounts it may stream, as ownerOf says for a request; an API token has none.
  */
 async function resolveSocketIdentity(token: string): Promise<(StreamIdentity & { owner: KeyOwner | null }) | null> {
@@ -267,7 +224,7 @@ const streamHub = new StreamHub({
     bunServer?.publish(topic, text);
   },
   usage: (client, channel) => {
-    // Same pricing operations as the Socket.IO stream (candles are 'ohlcv' there).
+    // The usage meter's catalog names candles 'ohlcv'.
     const dataType = channel.type === 'candles' ? STREAM_CANDLES_OPERATION : channel.type;
     // A footprint is the trades of its instrument, added up: priced as trades.
     const operation = usageMeter.describe(streamOperationCode(channel.type === 'footprint' ? 'trades' : dataType));
@@ -367,28 +324,14 @@ bunServer = Bun.serve({
   },
 });
 
-// Socket.IO runs its own HTTP server on PORT + 1, on the same address as the
-// API. Any other request gets 404, as with new SocketIOServer(port).
-const ioHttp = createServer((_req, res) => {
-  res.writeHead(404);
-  res.end();
-});
-const io = new SocketIOServer(ioHttp, {
-  cors: { origin: BROWSER_ORIGINS, methods: ['GET', 'POST'] },
-});
-ioHttp.listen(PORT + 1, LISTEN_HOST);
-
 if (!ORIGINS_FROM_ENV) {
   console.warn(
-    '[cors] ALLOWED_ORIGINS is unset — the API and Socket.IO accept local dev origins only ' +
+    '[cors] ALLOWED_ORIGINS is unset — the API and the stream accept local dev origins only ' +
       `(${BROWSER_ORIGINS.join(', ')}). Set ALLOWED_ORIGINS to this terminal's public origin before deploying.`,
   );
 }
 
-// Wire the Socket.IO server into the state-change and ui:command services so
-// REST mutations can broadcast to a user's room and commands can round-trip.
-setStateEventsIO(io);
-setUiCommandsIO(io);
+// State changes and ui:command go to every open page of the user over the stream.
 setStateEventsV2((userId, event) => {
   bunServer?.publish(userTopic(userId), JSON.stringify({ op: 'state:changed', event: toContractEvent(event) }));
 });
@@ -402,7 +345,7 @@ setUiCommandsV2({
   },
 });
 
-// Register the built-in 'ccxt' provider before serving any /api/exchange request
+// Register the built-in 'ccxt' provider before serving any market request
 // (modules register additional providers during moduleManager.init).
 registerBuiltinProviders();
 
@@ -418,9 +361,9 @@ if (isDemoMode()) {
   );
 }
 
-// Boot the module system once Socket.IO is available. A broken module records
-// its error and is skipped — it must never abort server boot.
-moduleManager.init(io).catch((err) => {
+// Boot the module system. A broken module records its error and is skipped — it
+// must never abort server boot.
+moduleManager.init().catch((err) => {
   console.error('[modules] init failed:', err);
 });
 
@@ -430,271 +373,6 @@ usageMeter.start();
 // failure) so the first exchange IP-whitelist rejection can already name the
 // address to add.
 warmEgressIp();
-
-io.on('connection', (socket) => {
-  console.log(`Client connected: ${socket.id}`);
-
-  // Subscription ids this socket actually created. Tracked here because the
-  // shared registry keys teardown by subscription id alone, so without an
-  // ownership set any socket could unsubscribe another socket's stream.
-  const ownedSubscriptions = new Set<string>();
-  const ownedPrivateSubscriptions = new Set<string>();
-  const pendingPrivateSubscriptions = new Set<string>();
-  // The private streams of this socket reconnect on its user's sign-in, held while it is open.
-  let releaseSignIn: (() => void) | null = null;
-
-  // Acks for ui:command round-trips (POST /api/ui/command).
-  registerUiCommandSocket(socket);
-
-  socket.on('authenticate', async (data) => {
-    // Resolve the caller to a user (same order as the HTTP gate): a bare
-    // API_TOKEN maps to the bootstrap user; else a valid local session; else a
-    // valid SSO JWT from auth.marketmaker.cc. On success the socket joins that
-    // user's room so it receives state:changed / ui:command events.
-    let userId: string | null = null;
-    let billingUserId: string | null = null;
-    let keyOwner: KeyOwner | null = null;
-    try {
-      if (typeof data?.token === 'string') {
-        const identity = await resolveSocketIdentity(data.token);
-        userId = identity?.userId ?? null;
-        billingUserId = identity?.billingUserId ?? null;
-        keyOwner = identity?.owner ?? null;
-      }
-    } catch (err) {
-      console.error('[socket] authenticate failed:', err);
-    }
-
-    if (!userId) {
-      socket.emit('auth_error', { error: 'Invalid token' });
-      socket.disconnect();
-      return;
-    }
-
-    releaseSignIn?.();
-    releaseSignIn = null;
-    if (billingUserId && socket.connected) {
-      releaseSignIn = holdSignIn(billingUserId);
-      heldSignIns.offer(billingUserId, data.token);
-    }
-    socket.data.userId = userId;
-    socket.data.billingUserId = billingUserId;
-    socket.data.keyOwner = keyOwner;
-    socket.join(userRoom(userId));
-    socket.emit('authenticated', { success: true, userId });
-  });
-
-  socket.on('subscribe', async (data) => {
-    const { exchangeId, symbol, dataType, timeframe, config, providerId } = data;
-    // Name the stream in every refusal: a client with several subscribes in
-    // flight on one socket must know which one failed.
-    const refuse = (error: string) =>
-      socket.emit('subscription_error', { error, exchangeId, symbol, dataType, timeframe });
-    if (!exchangeId || !symbol || !dataType) {
-      refuse('Missing required parameters');
-      return;
-    }
-    // Public market data remains usable without an account. Anything capable
-    // of exposing account state must use an authenticated socket (and new
-    // clients use the credential-free private:* accountId protocol instead).
-    if (!socket.data.userId && !PUBLIC_MARKET_DATA_TYPES.has(dataType)) {
-      refuse('Authentication required for account data');
-      return;
-    }
-
-    if (ownedSubscriptions.size >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
-      refuse(`Subscription limit reached (max ${MAX_SUBSCRIPTIONS_PER_SOCKET} per connection)`);
-      return;
-    }
-
-    const subscriptionKey = createSubscriptionKey(exchangeId, symbol, dataType, timeframe);
-    const subscriptionId = `${socket.id}:${subscriptionKey}`;
-    const operationCode = streamOperationCode(dataType);
-    const operation = usageMeter.describe(operationCode);
-
-    // A paid operation without a canonical auth-service identity could never be
-    // settled safely. Unknown and explicitly-free operations remain available.
-    if (operation.billing_model !== 'free' && /[1-9]/.test(operation.unit_price_mm) && !socket.data.billingUserId) {
-      refuse('Central billing identity required for this paid subscription');
-      return;
-    }
-
-    if (hasSubscription(subscriptionId)) {
-      refuse('Subscription already exists');
-      return;
-    }
-
-    const usage = usageMeter.beginStream({
-      userId: socket.data.billingUserId ?? undefined,
-      operationCode,
-      canonicalChannelHash: streamChannelHash(exchangeId, symbol, dataType, timeframe),
-      connectionId: socket.id,
-    });
-    // Provider resolution and the initial watch call are setup time. Active
-    // billing begins only after the first successfully delivered publication.
-    usage.pause();
-
-    const subscription: WebSocketSubscription = {
-      id: subscriptionId,
-      socketId: socket.id,
-      exchangeId,
-      symbol,
-      dataType,
-      timeframe,
-      config: { ...config, ccxtType: 'pro' as const },
-      providerId,
-      isActive: true,
-      usage,
-    };
-
-    addSubscription(subscription);
-    ownedSubscriptions.add(subscriptionId);
-
-    try {
-      await startWebSocketSubscription(
-        subscription,
-        (sid, d) => io.to(sid).emit('data', d),
-        (sid, d) => io.to(sid).emit('error', d)
-      );
-      socket.emit('subscribed', {
-        subscriptionId,
-        exchangeId,
-        symbol,
-        dataType,
-        timeframe,
-        operationCode: operation.operation_code,
-        billingModel: operation.billing_model,
-        priceVersion: operation.price_version ?? 'unregistered',
-        unitPriceMm: operation.unit_price_mm,
-        unitType: operation.unit_type,
-        channelWeight: operation.channel_weight ?? '1',
-      });
-    } catch (error) {
-      // Clean up orphan subscription on failure
-      ownedSubscriptions.delete(subscriptionId);
-      removeSubscriptionFromSocket(socket.id, subscriptionId);
-      refuse(error instanceof Error ? error.message : 'Unknown error');
-    }
-  });
-
-  socket.on('private:subscribe', async (data) => {
-    // Demo mode has paper accounts only; private streams would need a real exchange.
-    if (isDemoMode()) {
-      socket.emit('private:error', { error: 'Private streams are not available in demo mode', fatal: true });
-      return;
-    }
-    // Keys are resolved here for the owner of the account. The browser sends
-    // account/routing ids only; inline credentials are never accepted on this event.
-    const keyOwner = socket.data.keyOwner as KeyOwner | null | undefined;
-    if (!keyOwner) {
-      socket.emit('private:error', { error: 'Private streams need your own sign-in: an access token uses no exchange accounts', fatal: true });
-      return;
-    }
-
-    const accountId = typeof data?.accountId === 'string' ? data.accountId.trim() : '';
-    const exchangeId = typeof data?.exchangeId === 'string' ? data.exchangeId.trim() : '';
-    const symbol = typeof data?.symbol === 'string' ? data.symbol.trim() : '';
-    const market = typeof data?.market === 'string' ? data.market.trim() : undefined;
-    if (!accountId || !exchangeId || !symbol) {
-      socket.emit('private:error', { error: 'accountId, exchangeId and symbol are required', fatal: true });
-      return;
-    }
-    if (
-      ownedSubscriptions.size
-      + ownedPrivateSubscriptions.size
-      + pendingPrivateSubscriptions.size
-      >= MAX_SUBSCRIPTIONS_PER_SOCKET
-    ) {
-      socket.emit('private:error', { error: `Subscription limit reached (max ${MAX_SUBSCRIPTIONS_PER_SOCKET})`, fatal: true });
-      return;
-    }
-
-    const privateKey = createHash('sha256')
-      .update(`${ownerKey(keyOwner)}:${accountId}:${exchangeId}:${market ?? 'spot'}:${symbol}`)
-      .digest('hex');
-    const subscriptionId = `${socket.id}:private:${privateKey}`;
-    if (hasPrivateSubscription(subscriptionId) || pendingPrivateSubscriptions.has(subscriptionId)) {
-      socket.emit('private:error', { subscriptionId, accountId, error: 'Private subscription already exists', fatal: true });
-      return;
-    }
-
-    pendingPrivateSubscriptions.add(subscriptionId);
-    try {
-      const subscription = await startPrivateSubscription({
-        id: subscriptionId,
-        socketId: socket.id,
-        owner: keyOwner,
-        accountId,
-        exchangeId,
-        symbol,
-        market,
-        emitData: (socketId, event) => io.to(socketId).emit('private:data', event),
-        emitError: (socketId, event) => io.to(socketId).emit('private:error', event),
-        emitHeartbeat: (socketId, event) => io.to(socketId).emit('private:heartbeat', event),
-      });
-      if (!socket.connected) {
-        await stopPrivateSubscription(subscriptionId);
-        return;
-      }
-      ownedPrivateSubscriptions.add(subscriptionId);
-      socket.emit('private:subscribed', {
-        subscriptionId,
-        accountId,
-        exchangeId,
-        symbol,
-        capabilities: subscription.capabilities,
-        generation: subscription.runtimeGeneration,
-      });
-      activatePrivateSubscription(subscriptionId);
-    } catch {
-      socket.emit('private:error', {
-        accountId,
-        error: 'Private subscription failed',
-        fatal: true,
-      });
-    } finally {
-      pendingPrivateSubscriptions.delete(subscriptionId);
-    }
-  });
-
-  socket.on('private:unsubscribe', (data) => {
-    const subscriptionId = typeof data?.subscriptionId === 'string' ? data.subscriptionId : '';
-    if (!subscriptionId || !ownedPrivateSubscriptions.has(subscriptionId)) {
-      socket.emit('private:error', { error: 'Unknown private subscription', fatal: true });
-      return;
-    }
-    ownedPrivateSubscriptions.delete(subscriptionId);
-    void stopPrivateSubscription(subscriptionId);
-    socket.emit('private:unsubscribed', { subscriptionId });
-  });
-
-  socket.on('unsubscribe', (data) => {
-    const { subscriptionId } = data;
-    if (!subscriptionId) {
-      socket.emit('unsubscribe_error', { error: 'Missing subscriptionId' });
-      return;
-    }
-    // Teardown is keyed by subscription id alone, so refuse ids this socket does
-    // not own — otherwise passing `${otherSocketId}:${key}` kills their stream.
-    if (!ownedSubscriptions.has(subscriptionId)) {
-      socket.emit('unsubscribe_error', { error: 'Unknown subscription' });
-      return;
-    }
-    ownedSubscriptions.delete(subscriptionId);
-    removeSubscriptionFromSocket(socket.id, subscriptionId);
-    socket.emit('unsubscribed', { subscriptionId });
-  });
-
-  socket.on('disconnect', () => {
-    ownedSubscriptions.clear();
-    ownedPrivateSubscriptions.clear();
-    pendingPrivateSubscriptions.clear();
-    removeSocketSubscriptions(socket.id);
-    void stopSocketPrivateSubscriptions(socket.id);
-    releaseSignIn?.();
-    releaseSignIn = null;
-  });
-});
 
 // Cleanup cache every 10 minutes
 setInterval(cleanupCache, 10 * 60 * 1000);
@@ -710,7 +388,6 @@ setInterval(() => void sweepExpiredSessions(), 60 * 60 * 1000);
 
 console.log(`Profitmaker API server v${RELEASE_VERSION} running on port ${PORT} (Elysia/Bun)`);
 if (isDemoMode()) console.log('Demo mode: invented market data and paper accounts only (PROFITMAKER_DEMO)');
-console.log(`WebSocket server running on port ${PORT + 1} (Socket.IO)`);
 console.log(`Stream v2: ws://localhost:${PORT}${STREAM_PATH} (mode ${RUNTIME_MODE})`);
 console.log(`Database: ${databaseTarget.kind === 'postgres' ? 'Postgres' : `SQLite at ${databaseTarget.path}`}`);
 console.log(`Health check: http://localhost:${PORT}/health`);

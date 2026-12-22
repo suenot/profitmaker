@@ -1,12 +1,10 @@
-import type { Server as SocketIOServer } from 'socket.io';
-
-export type StateDomain = 'dashboard' | 'widget' | 'group' | 'settings' | 'provider' | 'conditional_order';
+export type StateDomain = 'dashboard' | 'widget' | 'group' | 'settings' | 'conditional_order';
 export type StateAction = 'created' | 'updated' | 'deleted';
 
 export interface StateChangedEvent {
   domain: StateDomain;
   action: StateAction;
-  /** Primary id of the affected row (widget/dashboard/group/provider id, or settings key). */
+  /** Primary id of the affected row (widget/dashboard/group/order id, or settings key). */
   id: string;
   /** Full row after the mutation, or minimal identifying payload for deletes. */
   data: unknown;
@@ -16,7 +14,6 @@ export interface StateChangedEvent {
   rev: number;
 }
 
-let io: SocketIOServer | null = null;
 /** Sends an event to the user's v2 stream sockets (set from index.ts). */
 let v2Send: ((userId: string, event: StateChangedEvent) => void) | null = null;
 
@@ -28,27 +25,18 @@ export function setStateEventsV2(send: (userId: string, event: StateChangedEvent
 /** Per-user monotonic revision counter for state:changed ordering. */
 const revByUser = new Map<string, number>();
 
-/** Wire the Socket.IO server in once it exists (called from index.ts on boot). */
-export function setStateEventsIO(server: SocketIOServer): void {
-  io = server;
-}
-
 function nextRev(userId: string): number {
   const next = (revByUser.get(userId) ?? 0) + 1;
   revByUser.set(userId, next);
   return next;
 }
 
-export function userRoom(userId: string): string {
-  return `user:${userId}`;
-}
-
 /**
- * Emit a state:changed event to a user's room after a successful mutation.
+ * Emit a state:changed event to the user's open pages after a successful mutation.
  *
  * Call this AFTER the DB write has committed and pass the full returned row in
- * `data`. `origin` should be the request's X-Client-Id header (if any) so the
- * originating client can suppress its own echo.
+ * `data`. `origin` is the writer's X-Client-Id (if any), so the page it came
+ * from can ignore its own echo.
  */
 export function emitStateChanged(params: {
   userId: string;
@@ -58,7 +46,7 @@ export function emitStateChanged(params: {
   data: unknown;
   origin?: string;
 }): void {
-  if (!io && !v2Send) return;
+  if (!v2Send) return;
   const event: StateChangedEvent = {
     domain: params.domain,
     action: params.action,
@@ -67,11 +55,5 @@ export function emitStateChanged(params: {
     origin: params.origin,
     rev: nextRev(params.userId),
   };
-  io?.to(userRoom(params.userId)).emit('state:changed', event);
-  v2Send?.(params.userId, event);
-}
-
-/** Read the X-Client-Id header (case-insensitive) from a request, if present. */
-export function clientIdFromRequest(request: Request): string | undefined {
-  return request.headers.get('x-client-id') || undefined;
+  v2Send(params.userId, event);
 }

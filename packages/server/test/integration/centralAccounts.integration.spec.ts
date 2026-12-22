@@ -1,50 +1,29 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { balancesSchema, exchangeAccountsSchema, type ExchangeAccount } from '@profitmaker/types/contract';
 
 /**
- * LIVE integration test for the central-accounts/accountId flow.
+ * Live test of the path an account takes: sign in at the auth service, the
+ * account list through the server, balances through the server with keys it
+ * fetches itself.
  *
- * GATED: the entire suite soft-skips unless MM_LOGIN + MM_PASS are present in the
- * repo-root .env (loaded by test/setup/loadEnv.ts). It hits real services:
- *   - auth.marketmaker.cc  (login + GET /api/v1/me/exchanges)
- *   - profitmaker-api.marketmaker.cc (POST /api/exchange/fetchBalance, accountId)
- *
- * READ-ONLY: it only logs in, lists accounts, and reads a balance. It NEVER
- * places or cancels an order. Secrets are read from process.env BY NAME and are
- * never hardcoded or logged.
- *
- * KNOWN STATE (2026-06-13): the server egress IP (195.178.4.137) is not yet
- * whitelisted on the owner's BingX keys, so fetchBalance reaches BingX but gets
- * code 100413 "Incorrect apiKey". We assert the path REACHES the exchange
- * (server→auth→BingX, a STRUCTURED response) and SOFT-skip the actual-balance
- * assertion pending the IP whitelist, rather than hard-failing.
+ * It runs only on request, with PM_LIVE=1 and MM_LOGIN and MM_PASS set
+ * (repo-root .env, loaded by test/setup/loadEnv.ts): an ordinary test run must
+ * not sign in anywhere or depend on the network. It only reads: it never places
+ * or cancels an order.
+ * Secrets are read from process.env by name and never logged.
  */
 
 const AUTH_URL = (process.env.AUTH_URL || 'https://auth.marketmaker.cc').replace(/\/$/, '');
 const PM_URL = (process.env.PROFITMAKER_API_URL || 'https://profitmaker-api.marketmaker.cc').replace(/\/$/, '');
+const LIVE = process.env.PM_LIVE === '1' && !!(process.env.MM_LOGIN && process.env.MM_PASS);
 
-// The two bingx accounts connected to suenot@gmail.com in the auth vault.
-const TRENDER_ID = 'd4a27718-fbc4-42e9-8080-0dcbab2f5a9e';
-const HIGHRISK2_ID = 'b2b6d582-ffbc-4d4a-a9f6-2279b4cd4f2d';
-// A bybit READ-ONLY account ('investor-ro') with a WORKING key — used for the
-// live-balance assertion (server egress IP is whitelisted on this bybit key).
-const BYBIT_RO_ID = '03676cc8-dcc5-4c40-b883-f8de0425fe91';
+/** The services may be a slow link away. */
+const LIVE_TIMEOUT_MS = 90_000;
 
-const HAVE_LOGIN = !!(process.env.MM_LOGIN && process.env.MM_PASS);
-
-interface ExchangeItem {
-  id: string;
-  exchange: string;
-  label?: string;
-  read_only?: boolean;
-  access_level?: string;
-  shared?: boolean;
-}
-
-// Shared across the ordered live tests.
 let token: string | null = null;
-let exchanges: ExchangeItem[] = [];
+let accounts: ExchangeAccount[] = [];
 
-/** Extract a bearer token from whatever shape the login endpoint returns. */
+/** The bearer token from whatever shape the login endpoint returns. */
 function tokenFrom(body: Record<string, unknown> | null): string | null {
   if (!body) return null;
   for (const k of ['token', 'access_token', 'accessToken', 'jwt']) {
@@ -54,7 +33,16 @@ function tokenFrom(body: Record<string, unknown> | null): string | null {
   return null;
 }
 
-describe.skipIf(!HAVE_LOGIN)('central-accounts integration (live, gated on MM_LOGIN/MM_PASS)', () => {
+async function command(name: string, input: unknown): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${PM_URL}/api/v2/commands/${name}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+describe.skipIf(!LIVE)('exchange accounts, live (PM_LIVE=1, needs MM_LOGIN and MM_PASS)', { timeout: LIVE_TIMEOUT_MS }, () => {
   beforeAll(async () => {
     try {
       const res = await fetch(`${AUTH_URL}/api/v1/auth/login`, {
@@ -62,136 +50,39 @@ describe.skipIf(!HAVE_LOGIN)('central-accounts integration (live, gated on MM_LO
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: process.env.MM_LOGIN, password: process.env.MM_PASS }),
       });
-      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      if (res.ok) token = tokenFrom(body);
+      if (res.ok) token = tokenFrom((await res.json().catch(() => null)) as Record<string, unknown> | null);
     } catch {
-      token = null; // network failure → live tests below soft-skip
+      token = null; // the auth service is out of reach: the tests below are skipped
     }
+  }, LIVE_TIMEOUT_MS);
+
+  it('signs in', (ctx) => {
+    if (!token) return ctx.skip('no token: the sign-in was refused or the auth service is out of reach');
+    expect(token.split('.')).toHaveLength(3);
   });
 
-  it('logs in with MM_LOGIN/MM_PASS and obtains an SSO token', (ctx) => {
-    if (!token) {
-      // Credentials rejected or auth unreachable — soft-skip per spec.
-      console.warn('[integration] login did not yield a token (creds rejected / auth unreachable) — soft-skipping live assertions');
-      ctx.skip();
-      return;
+  it('lists the accounts of the owner', async (ctx) => {
+    if (!token) return ctx.skip();
+    const { status, body } = await command('accounts.list', {});
+    expect(status).toBe(200);
+    accounts = exchangeAccountsSchema.parse(body).accounts;
+    expect(accounts.length).toBeGreaterThan(0);
+  });
+
+  it('reads the balances of an account, or gets the answer of its exchange', async (ctx) => {
+    if (!token || accounts.length === 0) return ctx.skip();
+    // One account with working keys is enough; the others may refuse this server's address.
+    const answers: string[] = [];
+    for (const account of accounts.slice(0, 5)) {
+      const { status, body } = await command('account.balances', { account_id: account.id, exchange: account.exchange });
+      expect(status, 'the sign-in is good').not.toBe(401);
+      if (status === 200) {
+        expect(balancesSchema.parse(body).account_id).toBe(account.id);
+        return;
+      }
+      answers.push(`${account.exchange}: ${body?.error?.code}`);
+      expect(body?.error?.code, account.exchange).not.toBe('INTERNAL');
     }
-    expect(typeof token).toBe('string');
-    expect(token!.split('.').length).toBe(3); // looks like a JWT
-  });
-
-  it('lists the connected bingx accounts via GET /api/v1/me/exchanges', async (ctx) => {
-    if (!token) { ctx.skip(); return; }
-    const res = await fetch(`${AUTH_URL}/api/v1/me/exchanges`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    exchanges = Array.isArray(body) ? body : (body?.accounts ?? []);
-    expect(Array.isArray(exchanges)).toBe(true);
-
-    const ids = exchanges.map((e) => e.id);
-    // The two known accounts should be present (own + any shared).
-    expect(ids).toContain(TRENDER_ID);
-    expect(ids).toContain(HIGHRISK2_ID);
-
-    const trender = exchanges.find((e) => e.id === TRENDER_ID);
-    expect(trender?.exchange).toBe('bingx');
-  });
-
-  it('accountId fetchBalance REACHES BingX through server→auth (structured response)', async (ctx) => {
-    if (!token) { ctx.skip(); return; }
-
-    const res = await fetch(`${PM_URL}/api/exchange/fetchBalance`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        config: { exchangeId: 'bingx', marketType: 'swap' },
-        accountId: TRENDER_ID,
-        want: 'read',
-      }),
-    });
-    // Read as TEXT then try JSON — the server may relay the CCXT error as plain
-    // text (e.g. `bingx {"code":100413,...}`) on a 500, which is NOT JSON.
-    const text = await res.text();
-    let body: any = null;
-    try { body = JSON.parse(text); } catch { /* plain-text exchange error */ }
-
-    // The flow must NOT be blocked at OUR gates: not a 401 (token good), and not
-    // a central-accounts denial (403 read-only / 503 misconfig) — those would
-    // mean we never reached the exchange. A BingX-native error is the success
-    // signal here: it proves server→auth→exchange ran end to end.
-    expect(res.status).not.toBe(401);
-    expect(text.length).toBeGreaterThan(0);
-
-    const success = res.status === 200 && body?.success === true;
-    const reachedExchange =
-      success ||
-      // STRUCTURED BingX response proving server→auth→BingX was exercised.
-      text.includes('100413') ||
-      /incorrect\s*api\s*key/i.test(text) ||
-      /bingx/i.test(text);
-
-    // It must NOT be one of our own pre-exchange rejections.
-    const ourRejection =
-      /SSO authentication required/i.test(text) ||
-      /read-only/i.test(text) ||
-      /central account credentials/i.test(text) ||
-      /account not found/i.test(text);
-    expect(ourRejection).toBe(false);
-
-    expect(reachedExchange).toBe(true);
-
-    if (success) {
-      // Live balance available (IP whitelisted) — assert the shape.
-      expect(body.data).toBeTruthy();
-    } else {
-      // SOFT-SKIP the actual-balance assertion: BingX rejected the server IP
-      // (100413). The path is proven; the balance check is pending the owner's
-      // IP whitelist of 195.178.4.137.
-      console.warn('[integration] fetchBalance reached BingX but the key/IP was rejected (100413) — balance assertion pending owner IP whitelist of 195.178.4.137; server→auth→exchange path verified');
-      ctx.skip();
-    }
-  });
-
-  it('accountId fetchBalance returns LIVE balances via the bybit read-only account', async (ctx) => {
-    if (!token) { ctx.skip(); return; }
-
-    // The bybit 'investor-ro' key works from the server IP, so this exercises the
-    // FULL path with real data: server → auth vault (decrypt) → bybit → balances.
-    const res = await fetch(`${PM_URL}/api/exchange/fetchBalance`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        config: { exchangeId: 'bybit', marketType: 'swap' },
-        accountId: BYBIT_RO_ID,
-        want: 'read',
-      }),
-    });
-    const text = await res.text();
-    let body: any = null;
-    try { body = JSON.parse(text); } catch { /* shouldn't happen on the 200 path */ }
-
-    // Must be our own success, not a gate rejection and not an exchange error.
-    expect(res.status).toBe(200);
-    expect(body?.success).toBe(true);
-
-    // A real ccxt balance carries a `total` map of asset → amount. Assert the
-    // shape (not specific holdings, which vary) — this is the live-data proof.
-    expect(body?.data).toBeTruthy();
-    expect(typeof body.data.total).toBe('object');
-    expect(body.data.total).not.toBeNull();
-    expect(Object.keys(body.data.total).length).toBeGreaterThan(0);
-    // ccxt also exposes free/used alongside total.
-    expect(body.data).toHaveProperty('free');
-    expect(body.data).toHaveProperty('used');
-  });
-});
-
-// Always-present marker so the file reports a passing test even when the live
-// suite is skipped (keeps `vitest run` output unambiguous about gating).
-describe('central-accounts integration gating', () => {
-  it(HAVE_LOGIN ? 'MM_LOGIN/MM_PASS present → live suite enabled' : 'MM_LOGIN/MM_PASS absent → live suite skipped', () => {
-    expect(typeof HAVE_LOGIN).toBe('boolean');
+    ctx.skip(`no exchange accepted the keys (${answers.join(', ')})`);
   });
 });

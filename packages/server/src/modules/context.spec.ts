@@ -20,11 +20,10 @@ import { buildBackendModuleContext, ModulePermissionError } from './context';
 import { getCCXTInstance } from '../services/ccxtCache';
 import { isDemoMode, providerRegistry } from '../providers';
 
-const fakeIo = { of: () => ({}) } as never;
 let dir: string;
 
 function build(permissions: ModulePermission[]) {
-  return buildBackendModuleContext('demo', '1.0.0', fakeIo, dir, permissions);
+  return buildBackendModuleContext('demo', '1.0.0', dir, permissions);
 }
 
 beforeEach(() => {

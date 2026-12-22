@@ -46,6 +46,6 @@ async function open(target: DatabaseTarget): Promise<{ repos: Repositories; clos
 export const databaseTarget = resolveDatabase();
 const opened = await open(databaseTarget);
 
-/** Storage for routes and services; they never see the dialect. */
+/** Storage for commands, routes and services; they never see the dialect. */
 export const repos: Repositories = opened.repos;
 export const closeDatabase = opened.close;

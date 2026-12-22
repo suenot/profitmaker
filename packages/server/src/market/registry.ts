@@ -20,9 +20,9 @@ export interface Resolved<T> {
 }
 
 /**
- * The v2 provider registry. It does not own providers: `source` lists them
- * on every call, so module providers that come and go in the v1 registry show
- * up here at once. Picks by capabilities, then health, then priority, and
+ * Chooses the provider of a request. It does not own providers: `source`
+ * lists them on every call, so module providers that come and go
+ * (providers/registry.ts) show up here at once. Picks by capabilities, then health, then priority, and
  * fails over to the next candidate when one fails for a reason another
  * provider might not have.
  */

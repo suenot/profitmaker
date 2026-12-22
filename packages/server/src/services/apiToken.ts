@@ -20,9 +20,6 @@ const API_TOKEN_DIGEST: Buffer | null = API_TOKEN === null ? null : sha256(API_T
 /** The configured API_TOKEN, for local mode's /local-config only (the page of this server on loopback). */
 export const configuredApiToken = (): string | null => API_TOKEN;
 
-/** True when an API_TOKEN is configured and the static-token path is available. */
-export const isApiTokenEnabled = (): boolean => API_TOKEN_DIGEST !== null;
-
 /**
  * Constant-time comparison against the configured API_TOKEN; always false when
  * none is configured. Comparing fixed-width SHA-256 digests rather than the raw
