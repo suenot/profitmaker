@@ -1,9 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import ccxt from 'ccxt';
-import { ContractError, allowsFailover, countsAgainstHealth, exchangeReason, toContractError } from './errors';
+import { ContractError, allowsFailover, countsAgainstHealth, exchangeReason, sentOnceError, toContractError } from './errors';
 import { DemoExchangeError } from '@profitmaker/demo-exchange';
 
 const named = (name: string, message = 'boom') => Object.assign(new Error(message), { name });
+
+describe('sentOnceError', () => {
+  it.each([
+    [new ccxt.RequestTimeout('slow'), 'TIMEOUT'],
+    [new ccxt.NetworkError('socket hang up'), 'UPSTREAM_UNAVAILABLE'],
+    [new ccxt.ExchangeNotAvailable('502'), 'UPSTREAM_UNAVAILABLE'],
+    [new ccxt.BadResponse('not JSON'), 'UPSTREAM_UNAVAILABLE'],
+    [new ccxt.OperationFailed('unclear'), 'UPSTREAM_UNAVAILABLE'],
+    [new Error('anything else'), 'INTERNAL'],
+  ] as const)('%s may have been carried out', (error, code) => {
+    expect(sentOnceError(error, 'orders.place').body).toMatchObject({ code, retryable: false, outcome: 'unknown', message: expect.stringContaining('The order may still have been placed') });
+  });
+
+  it.each([
+    [new ccxt.ExchangeError('generic'), 'UPSTREAM_UNAVAILABLE', false],
+    [new ccxt.OnMaintenance('later'), 'UPSTREAM_UNAVAILABLE', false],
+    [new ccxt.InvalidNonce('clock'), 'UPSTREAM_UNAVAILABLE', false],
+    [new ccxt.InsufficientFunds('poor'), 'INSUFFICIENT_FUNDS', false],
+    [new ccxt.RateLimitExceeded('429'), 'RATE_LIMITED', true],
+    [ContractError.of('NO_PROVIDER', 'none'), 'NO_PROVIDER', true],
+  ] as const)('%s was refused', (error, code, retryable) => {
+    const { body } = sentOnceError(error, 'orders.place');
+    expect(body).toMatchObject({ code, retryable });
+    expect(body.outcome).toBeUndefined();
+  });
+});
 
 describe('toContractError', () => {
   it.each([

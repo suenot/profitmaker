@@ -6,6 +6,18 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-22
+
+Contract 1.23.0, types 0.29.0, server 0.33.0, web client 1.21.0 (#348).
+
+### Added
+- An error of `orders.place` or `account.transfer` can carry `"outcome": "unknown"`: the request got no clear answer and may have been carried out ([docs/api-v2.md](docs/api-v2.md#http)).
+
+### Fixed
+- **An order that timed out no longer says "Try again".** The exchange may have taken it, so a second try could open the position twice. The order form, the DOM ladder, the scalper, the emergency close and confirmed proposals now say "not confirmed" and tell you to check the open orders and positions first. A transfer says to check both wallets.
+- The same holds when the terminal loses the server while an order is on its way.
+- For scripts: these errors are `"retryable": false` now. They were `true`, which invited an automatic second order. Reads, cancels and leverage changes stay retryable.
+
 ## [4.0.1] - 2026-12-22
 
 Server 0.32.1 (#351). Update from 4.0.0 if you have modules installed.

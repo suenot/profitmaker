@@ -6,9 +6,11 @@ current. If you hit something that is not here, open an issue on
 
 ## Trading
 
-- **Check open orders after a timeout.** If placing an order times out, the
-  order may still have reached the exchange. Look at open orders before you
-  place it again.
+- **"Order not confirmed": check before you place it again.** The exchange or
+  the server did not answer in time, or the connection broke. The order may
+  still have been placed. The terminal reads your account again at once: look at
+  the open orders and positions first. A transfer without an answer works the
+  same way: check both wallets.
 - **Amount rounding on some exchanges.** A few exchanges describe precision as a
   number of significant digits, not as a step size (Bitfinex is one). The order
   form then shows no lot size and allows up to 8 decimals, and the exchange may

@@ -5,6 +5,8 @@ import type { MarketInfo } from '@profitmaker/types/contract';
 import OrderForm from './orderform/OrderForm';
 import OrderFormSettings from './orderform/OrderFormSettings';
 import { envFor, fakeData, tick } from './testing';
+import { ApiError } from '../server/http';
+import { orUnknownOutcome } from '../server/unknownOutcome';
 import { createPicks, type Picks } from '../state/picks';
 
 afterEach(cleanup);
@@ -163,6 +165,21 @@ describe('Place Order body', () => {
     await ready();
     expect(placed(query)[1]).toMatchObject({ post_only: true });
     expect(placed(query)[1]).not.toHaveProperty('time_in_force');
+  });
+
+  it('does not call an order failed when the server never answered, and reads the account again (#348)', async () => {
+    const lost = orUnknownOutcome('orders.place', new ApiError('TIMEOUT', 'the server did not answer in time', 0, true));
+    const { f } = setup({ place: () => Promise.reject(lost) });
+    await ready();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    const shown = document.querySelector('[data-pm-order-outcome="failed"]')!.textContent;
+    expect(shown).toContain('Order not confirmed');
+    expect(shown).toContain('check the open orders and positions before you place it again');
+    expect(f.refreshed).toContain('a1');
+    // The entry stays for a second try after the check.
+    expect(field('amount').value).toBe('0.1');
   });
 
   it('does not explain a rejected IOC order as missing liquidity', async () => {

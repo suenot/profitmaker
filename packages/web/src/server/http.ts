@@ -17,12 +17,15 @@ export class ApiError extends Error {
   readonly code: ClientErrorCode;
   readonly status: number;
   readonly retryable: boolean;
-  constructor(code: ClientErrorCode, message: string, status: number, retryable: boolean) {
+  /** An order or a transfer that may have been carried out: check before sending it again. */
+  readonly outcomeUnknown: boolean;
+  constructor(code: ClientErrorCode, message: string, status: number, retryable: boolean, outcomeUnknown = false) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.retryable = retryable;
+    this.outcomeUnknown = outcomeUnknown;
   }
 }
 
@@ -63,9 +66,9 @@ async function errorOf(res: Response): Promise<ApiError> {
   }
   const e = (body as { error?: unknown } | undefined)?.error;
   if (e && typeof e === 'object') {
-    const { code, message, retryable } = e as { code?: unknown; message?: unknown; retryable?: unknown };
+    const { code, message, retryable, outcome } = e as { code?: unknown; message?: unknown; retryable?: unknown; outcome?: unknown };
     if (typeof code === 'string') {
-      return new ApiError(code as ErrorCode, typeof message === 'string' ? message : code, res.status, retryable === true);
+      return new ApiError(code as ErrorCode, typeof message === 'string' ? message : code, res.status, retryable === true, outcome === 'unknown');
     }
   }
   const message = typeof e === 'string' ? e : `the server answered ${res.status}`;

@@ -1,4 +1,5 @@
 import { asTsUs, type ExchangeAccounts, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
+import type { SentOnceCommand } from '@profitmaker/types/unknown-outcome';
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getLocalSessionFromRequest, getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requireUser';
@@ -7,7 +8,7 @@ import { canonicalAccountId, forgetKeys, listAccounts, resolveKeys } from '../ke
 import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
 import { heldSignIns } from '../services/heldSignIns';
 export { toExchangeAccount } from '../keys/authSource';
-import { ContractError, keysRefused, toContractError } from './errors';
+import { ContractError, keysRefused, sentOnceError, toContractError } from './errors';
 import type { Footprints } from './footprints';
 import { marketRegistry } from './index';
 import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
@@ -175,8 +176,13 @@ const dropRefusedKeys =
     }
   };
 const readAccount = <T>(req: AccountRequest, at: ResolveRequest, run: (p: MarketProvider) => Promise<T>) => marketRegistry.call(at, dropRefusedKeys(req, run));
-/** One provider only: an order or a transfer is never repeated elsewhere. */
+/** One provider only: a change on the exchange is never repeated elsewhere. */
 const tradeAccount = <T>(req: AccountRequest, at: ResolveRequest, run: (p: MarketProvider) => Promise<T>) => marketRegistry.callOnce(at, dropRefusedKeys(req, run));
+/** For what must not be sent twice either: with no clear answer the error says the outcome is unknown. */
+const sendOnce = <T>(command: SentOnceCommand, req: AccountRequest, at: ResolveRequest, run: (p: MarketProvider) => Promise<T>) => {
+  const guarded = dropRefusedKeys(req, run);
+  return marketRegistry.callOnce(at, (p) => guarded(p).catch((error: unknown) => Promise.reject(sentOnceError(error, command))));
+};
 
 export const accountQueries = {
   /** The caller's accounts from every key source it has (metadata only); empty for an API token. */
@@ -298,7 +304,7 @@ function placeWith(req: AccountRequest, q: OrderInput) {
     ...(q.take_profit ? { take_profit: { trigger_price: q.take_profit.trigger_price } } : {}),
     ...(q.stop_loss ? { stop_loss: { trigger_price: q.stop_loss.trigger_price } } : {}),
   };
-  return tradeAccount(req, scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
+  return sendOnce('orders.place', req, scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
 }
 
 /**
@@ -348,7 +354,7 @@ export const tradeQueries = {
   /** A move between two wallets; keys with trade access, one provider only (never repeated elsewhere). */
   async transfer(request: Request, q: AccountScope & { currency: string; amount: number; from: string; to: string }) {
     const req = await accountRequest(request, q, 'trade');
-    return tradeAccount(req, scope(q, 'transfers', 'spot'), (p) =>
+    return sendOnce('account.transfer', req, scope(q, 'transfers', 'spot'), (p) =>
       need(p, 'transfer').transfer!({ ...req, currency: q.currency, amount: q.amount, from: q.from, to: q.to }),
     );
   },

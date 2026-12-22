@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { CircleAlert, CircleCheck, Minus, Plus, RotateCw, TriangleAlert, X } from 'lucide';
 import type { CommandInput, Market, OrderStatus } from '@profitmaker/types/contract';
 import { ASSUMED_TAKER_FEE, clientOrderId, decimalPlaces, formatDecimal, isDecimalDraft, isStep, parseDecimalDraft, roundToStep } from '../../trading/orderMath';
+import { outcomeUnknown } from '../../server/unknownOutcome';
 import { placeOrder, tradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { Segmented, Switch } from '../../ui/controls';
@@ -405,7 +406,7 @@ export default function OrderForm(props: WidgetEnv) {
         until = untilSignInEnds(await props.bus.query('conditional.create', { ...where, ...o }), props.prefs.state.tz);
         done.push(describe(o));
       } catch (err) {
-        return { ok: false, text: `${done.length ? `${done.join(' and ')} set; ` : ''}${describe(o)} not set: ${message(err)}` };
+        return { ok: false, text: `${done.length ? `${done.join(' and ')} set; ` : ''}${describe(o)} not ${outcomeUnknown(err) ? 'confirmed' : 'set'}: ${message(err)}` };
       }
     }
     return { ok: true, text: `${done.join(' and ')} kept by the server${until}` };
@@ -424,7 +425,7 @@ export default function OrderForm(props: WidgetEnv) {
       setOutcome({ ok: true, title: 'Stop kept by the server', detail: `${summary}. It fires while the terminal is closed too${until && `,${until}`}.` });
       if ([amountText(), priceText()].join('|') === entry) clearEntry();
     } catch (err) {
-      setOutcome({ ok: false, title: 'Stop not kept', detail: message(err) });
+      setOutcome({ ok: false, title: outcomeUnknown(err) ? 'Stop not confirmed' : 'Stop not kept', detail: message(err) });
     } finally {
       lock = false;
       setBusy(null);
@@ -476,7 +477,7 @@ export default function OrderForm(props: WidgetEnv) {
         clearOwnEntry();
       }
     } catch (err) {
-      setOutcome({ ok: false, title: 'Order failed', detail: message(err) });
+      setOutcome({ ok: false, title: outcomeUnknown(err) ? 'Order not confirmed' : 'Order failed', detail: message(err) });
     } finally {
       lock = false;
       setBusy(null);

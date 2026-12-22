@@ -1,4 +1,5 @@
 import type { Order, Position } from '@profitmaker/types/contract';
+import { outcomeUnknown } from '../server/unknownOutcome';
 import { cancelAllOrders, placeOrder, type TradeTarget, type Trader } from './orders';
 
 /**
@@ -104,7 +105,7 @@ export async function cancelAndFlatten(t: Trader, target: TradeTarget, options: 
   try {
     await placeOrder(t, { ...scope, side: position.side === 'long' ? 'sell' : 'buy', type: 'market', amount: position.contracts, reduce_only: true });
   } catch (err) {
-    return { ok: false, canceled, flattened: 0, message: `The close order was refused: ${err instanceof Error ? err.message : String(err)}` };
+    return { ok: false, canceled, flattened: 0, message: `The close order was ${outcomeUnknown(err) ? 'not confirmed' : 'refused'}: ${err instanceof Error ? err.message : String(err)}` };
   }
   try {
     await settle(t, target, true, opts);

@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js';
 import type { CommandInput, CommandName, CommandOutput, StreamClientMessage, StreamServerMessage } from '@profitmaker/types/contract';
 import { randomId } from '../lib/ids';
 import { ApiError, canSendToken } from './http';
+import { orUnknownOutcome } from './unknownOutcome';
 
 /**
  * One WebSocket to `/api/v2/stream` for the page: market topics, commands,
@@ -91,7 +92,7 @@ export function createStream(opts: StreamOptions) {
   const failures = () => (failuresSig(), cur.failures);
 
   const listeners = new Map<ServerOp, Set<(m: StreamServerMessage) => void>>();
-  const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void; timer: ReturnType<typeof setTimeout> }>();
+  const pending = new Map<string, { name: CommandName; resolve: (v: unknown) => void; reject: (e: unknown) => void; timer: ReturnType<typeof setTimeout> }>();
   let ws: WebSocket | null = null;
   let running = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -120,7 +121,7 @@ export function createStream(opts: StreamOptions) {
   const failPending = (why: string) => {
     for (const [id, p] of pending) {
       clearTimeout(p.timer);
-      p.reject(new ApiError('NETWORK', why, 0, true));
+      p.reject(orUnknownOutcome(p.name, new ApiError('NETWORK', why, 0, true)));
       pending.delete(id);
     }
   };
@@ -208,7 +209,7 @@ export function createStream(opts: StreamOptions) {
           pending.delete(m.id);
           clearTimeout(p.timer);
           if (m.ok) p.resolve(m.result);
-          else p.reject(new ApiError(m.error?.code ?? 'INTERNAL', m.error?.message ?? 'the command failed', 0, m.error?.retryable === true));
+          else p.reject(new ApiError(m.error?.code ?? 'INTERNAL', m.error?.message ?? 'the command failed', 0, m.error?.retryable === true, m.error?.outcome === 'unknown'));
         }
       }
       emit(m);
@@ -345,9 +346,9 @@ export function createStream(opts: StreamOptions) {
         }
         const timer = setTimeout(() => {
           pending.delete(id);
-          reject(new ApiError('TIMEOUT', `${name} got no answer in time`, 0, true));
+          reject(orUnknownOutcome(name, new ApiError('TIMEOUT', `${name} got no answer in time`, 0, true)));
         }, commandTimeoutMs);
-        pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
+        pending.set(id, { name, resolve: resolve as (v: unknown) => void, reject, timer });
       });
     },
   };

@@ -1,5 +1,6 @@
 import type { CommandInput, CommandName, CommandOutput } from '@profitmaker/types/contract';
 import { request, type RequestOptions, type ServerTarget } from './http';
+import { orUnknownOutcome } from './unknownOutcome';
 
 /**
  * Runs a command of the catalog on the server (`POST /api/v2/commands/:name`).
@@ -12,5 +13,7 @@ export function runCommand<N extends CommandName>(
   input: CommandInput<N>,
   opts: RequestOptions = {},
 ): Promise<CommandOutput<N>> {
-  return request<CommandOutput<N>>(target, 'POST', `/api/v2/commands/${encodeURIComponent(name)}`, input, opts);
+  return request<CommandOutput<N>>(target, 'POST', `/api/v2/commands/${encodeURIComponent(name)}`, input, opts).catch((err: unknown) => {
+    throw orUnknownOutcome(name, err);
+  });
 }
