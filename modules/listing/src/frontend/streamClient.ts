@@ -3,7 +3,7 @@ import type { ModuleListing, StreamFrameStatus } from '../shared/types';
 /**
  * Per-user live stream client for the Live Listings widget.
  *
- * The module's socket push channel is gone; live data arrives over
+ * Live data arrives over
  * `GET /api/modules/listing/stream` (SSE, authenticated by the terminal's
  * api.fetch so the session Bearer cookie/header rides along). The server
  * frames are `\n\n`-delimited:

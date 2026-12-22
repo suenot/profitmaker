@@ -1,6 +1,6 @@
 export * from './types';
 export * from './manifest';
-export * from './client-runtime';
+export { TERMINAL_API_VERSION } from './version';
 
 // Re-export the server-provider contract from @profitmaker/types so provider
 // modules can import ServerProviderFactory/Instance/etc. straight from the SDK
@@ -11,6 +11,5 @@ export type {
   ServerProviderTrading,
   ServerWatchDataType,
   ProviderRequestConfig,
-  AvailableProvider,
   ExchangeCapabilities,
 } from '@profitmaker/types';

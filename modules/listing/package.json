@@ -1,6 +1,6 @@
 {
   "name": "profitmaker-module-listing",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "ListingAPIs widgets for the Profitmaker terminal: live listing feed (SSE), trends, stats",
   "type": "module",
   "license": "MIT",
@@ -72,9 +72,8 @@
     "@solidjs/compiler": "2.0.4",
     "@solidjs/vite-plugin": "3.0.1",
     "@solidjs/web": "2.0.5",
-    "@types/react": "^18.3.0",
     "elysia": "^1.4.32",
-    "jsdom": "^26.1.0",
+    "jsdom": "31.3.0",
     "solid-js": "2.0.5",
     "typescript": "^5.5.3",
     "vite": "^8.4.4",

@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/module-sdk",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "scripts": {
     "typecheck": "bun check"
   },
@@ -10,20 +10,11 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./vite": "./src/vite.ts",
-    "./runtime/react": "./runtime/react.js",
-    "./runtime/react-dom": "./runtime/react-dom.js",
-    "./runtime/react-dom-client": "./runtime/react-dom-client.js",
-    "./runtime/jsx-runtime": "./runtime/jsx-runtime.js",
-    "./runtime/jsx-dev-runtime": "./runtime/jsx-dev-runtime.js",
-    "./runtime/zustand": "./runtime/zustand.js",
-    "./runtime/sdk": "./runtime/sdk.js",
     "./v2": "./src/v2.ts",
     "./solid": "./src/solid.ts"
   },
   "files": [
-    "src",
-    "runtime"
+    "src"
   ],
   "keywords": [
     "profitmaker",
@@ -38,14 +29,10 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "react": "^18.0.0",
     "solid-js": "^2.0.0",
     "@solidjs/web": "^2.0.0"
   },
   "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    },
     "solid-js": {
       "optional": true
     },

@@ -60,12 +60,8 @@ export const ModuleBackendSchema = z.object({
 });
 
 /**
- * Module ids the host application reserves for itself. Must stay in sync with
- * HOST_OWNER in packages/client/src/modules/registry.ts — the sdk cannot import
- * client code, so the duplication is deliberate. A module named like the host
- * owner would own every built-in widget's registry entry: hiding it in the
- * Module Store would unregister every built-in widget, including the Module
- * Store itself, so such ids are rejected at manifest validation.
+ * Module ids the host reserves for itself: a module may not present itself as
+ * the terminal, so such ids are rejected at manifest validation.
  */
 export const RESERVED_MODULE_IDS: readonly string[] = ['host'];
 
@@ -79,8 +75,8 @@ export const ModuleManifestSchema = z.object({
   description: z.string().default(''),
   /**
    * Semver range of the terminal API the module needs. The server installs a
-   * module whose range admits any of TERMINAL_API_VERSIONS. The SolidJS
-   * terminal loads a frontend only when the range admits the widget API 2.0.0.
+   * module, and the terminal loads its frontend, only when the range admits
+   * TERMINAL_API_VERSION.
    */
   minTerminalApi: z.string().default('>=1.0.0'),
   /** Declarative (not enforced) — surfaced in the Module Store so users know what a module touches */
@@ -124,11 +120,3 @@ export function parseModuleManifest(pkgJson: unknown): ModuleManifest {
   const pkg = z.object({ profitmaker: z.unknown() }).parse(pkgJson);
   return ModuleManifestSchema.parse(pkg.profitmaker);
 }
-
-/**
- * The terminal API versions this release implements: 1.0.0 (the backend
- * context, and the React widgets of the React client until the cutover) and
- * 2.0.0 (SDK 2 widgets of the SolidJS terminal). A manifest range that admits
- * either can be installed.
- */
-export const TERMINAL_API_VERSIONS = ['1.0.0', '2.0.0'] as const;

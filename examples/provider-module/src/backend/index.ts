@@ -13,10 +13,10 @@ import type {
  * Example PROVIDER module.
  *
  * Registers a server-side data provider ('mock') with the terminal's provider
- * registry via `ctx.providers.register(...)`. Once registered, the mock provider
- * is resolved by /api/exchange/* and the Socket.IO watch loop just like the
- * built-in 'ccxt' — e.g. `POST /api/exchange/fetchTicker {..., providerId:"mock"}`
- * returns this provider's data, and it appears in GET /api/providers/available.
+ * registry via `ctx.providers.register(...)`. From then on it answers for the
+ * 'mockex' exchange like the built-in 'ccxt' does for its own: in widgets, in
+ * the commands (`market.ticker`) and in the live stream. `providers.list`
+ * shows it with the id of this module.
  *
  * The data here is static/random for illustration. A REAL provider would do the
  * same thing wrapping anything — a REST client, a websocket feed, or a NATIVE
@@ -96,7 +96,7 @@ const mockProviderFactory: ServerProviderFactory = {
   id: 'mock',
   displayName: 'Mock Provider (example)',
   supportedExchanges: SUPPORTED,
-  priority: 50, // higher priority than built-in ccxt (100) for the exchanges it serves
+  priority: 150, // the lowest number is asked first; a module's provider starts at 101, after the built-in one (100)
   create: makeMockInstance,
 };
 

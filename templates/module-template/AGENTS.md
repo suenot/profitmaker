@@ -16,7 +16,7 @@ A module may ship a **frontend** (a widget bundle), a **backend** (an Elysia
 plugin + background services), or both. The host:
 - mounts the backend plugin under `/api/modules/<id>` (auth-protected),
 - serves the frontend bundle at `/modules/<id>/bundle.js` (public),
-- gives the backend a `BackendModuleContext` (log, storage, jobs, io, ccxt, providers).
+- gives the backend a `BackendModuleContext` (log, storage, jobs, ccxt, providers).
 
 ### Module flavors
 
@@ -44,7 +44,7 @@ Edit `package.json`:
 - `profitmaker.frontend` / `profitmaker.backend` — drop whichever half you don't
   ship (the manifest requires at least one).
 - If you publish outside this monorepo, change `@profitmaker/module-sdk` from
-  `workspace:*` to a real version (e.g. `^2.0.0`).
+  `workspace:*` to a real version (e.g. `^3.0.0`).
 
 ## 2. Build
 
@@ -140,7 +140,7 @@ npm publish
 Requirements the store enforces on install:
 - the `profitmaker-module` keyword is present,
 - `package.json.profitmaker` validates against the manifest schema,
-- `profitmaker.minTerminalApi` admits the terminal's widget API (`>=2.0.0` for the SolidJS terminal; the SolidJS terminal loads only such frontends).
+- `profitmaker.minTerminalApi` admits the terminal's API version, 2.0.0 (ask for `>=2.0.0`).
 
 ## 5. Install into a terminal
 
@@ -170,6 +170,9 @@ Lifecycle after install:
 - **Bundle what you use.** SDK 2 shares no framework with the terminal: plain
   DOM (this template), Solid 2 (`@profitmaker/module-sdk/solid` and
   `@solidjs/vite-plugin`) or anything else goes into your bundle.
+- **Live data from your backend is a route.** Poll it like this template's
+  `/state`, or stream it as server-sent events and read the body of
+  `ctx.fetch` (`modules/listing` does that).
 - **No orders from modules.** `ctx.command` refuses trade commands; propose,
   and let the user place orders in the terminal.
 - **Storage is per-module JSON.** `ctx.storage` persists to a single file under

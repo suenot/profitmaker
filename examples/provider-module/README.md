@@ -18,7 +18,7 @@ ctx.providers.register({
   id: 'mock',
   displayName: 'Mock Provider (example)',
   supportedExchanges: ['mockex'],
-  priority: 50,
+  priority: 150,
   create: (config) => makeMockInstance(config), // → ServerProviderInstance
 });
 ```
@@ -31,30 +31,39 @@ The host **auto-unregisters** every provider a module registered when the module
 stops or is disabled — no manual cleanup needed (the `dispose()` in `stop()` is
 belt-and-braces).
 
-## Routing & priority
+## Which provider answers
 
-`/api/exchange/*` and the Socket.IO watch loop resolve a provider via
-`registry.resolve(exchange, providerId?)`:
+For every request the server takes the providers that serve the exchange, the
+market and the data type, and asks them in this order:
 
-- **Explicit:** pass `providerId: "mock"` in the request body to force this provider.
-- **By priority:** for an exchange this provider supports (`mockex`), the lowest
-  `priority` number wins. This module uses `50`, ahead of the built-in `ccxt`
-  (`100`), so `mockex` requests resolve here automatically.
+- **Pinned:** a request with `provider=mock` goes to this provider only.
+- **By priority:** the lowest `priority` number first, the next one when it fails.
+  The built-in `ccxt` has `100`. A module's provider needs `101` or more and a
+  list of exchanges (not `'*'`): a provider gets the account's keys, so a module
+  must never take over an exchange the built-in one serves.
 
-The response includes a `provider` field reporting which provider served it.
+`mockex` is served by this module alone, so its requests come here without
+pinning. The `X-Profitmaker-Provider` header of the
+answer names the provider that gave it.
 
 ## Try it
 
-1. Build: `bun run build`
-2. Install it into a running terminal (dev): drop the package where the module
-   loader can see it and enable it, or `bun add` it in the installed-modules dir.
-3. Verify:
-   - `GET /api/providers/available` now lists `{ id: "mock", fromModule: "mock-provider", ... }`
-   - `POST /api/exchange/fetchTicker { "config": { "exchangeId": "mockex" }, "symbol": "MOCK/USDT" }`
-     returns mock data with `"provider": "mock"`
-   - `POST /api/exchange/fetchTicker { ..., "providerId": "mock" }` forces it explicitly
-4. Disable the module → the `mock` provider disappears from `/api/providers/available`,
-   and `ccxt` keeps serving everything else.
+1. Build: `bun run build`.
+2. Start the server with this folder as a dev module and enable it:
+   `PROFITMAKER_DEV_MODULES=/path/to/examples/provider-module` (see
+   "Dev modules" in [docs/modules.md](../../docs/modules.md)).
+3. Ask for data. `$TOKEN` is your API token:
+
+   ```bash
+   # lists "mock" with the module it comes from
+   curl -s localhost:3001/api/v2/providers -H "Authorization: Bearer $TOKEN"
+
+   # a mock ticker; the header X-Profitmaker-Provider says "mock"
+   curl -si 'localhost:3001/api/v2/market/ticker?exchange=mockex&symbol=MOCK/USDT' \
+     -H "Authorization: Bearer $TOKEN"
+   ```
+
+4. Disable the module: `mock` leaves the list, and `ccxt` keeps serving everything else.
 
 ## Permissions
 
