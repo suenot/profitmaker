@@ -108,6 +108,8 @@ exchange. `/health` reports
   answers on every run and every machine.
 - **News.** `news.search` and `news.sources` answer with invented headlines that
   link to `example.com`, repeatable like the prices.
+- **Signals.** `signals.list` answers with nine invented rules on US tickers,
+  repeatable too. The demo market itself has crypto coins only.
 - **Paper accounts.** A request with an `accountId` reaches the paper account
   of that central account, whichever of its keys the auth service hands out for
   reading or trading. Inline keys reach an account of their own, one per

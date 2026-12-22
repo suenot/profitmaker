@@ -19,4 +19,5 @@ export * from './state';
 export * from './commands';
 export * from './conditional';
 export * from './news';
+export * from './signals';
 export * from './agent';

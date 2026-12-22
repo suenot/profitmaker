@@ -15,8 +15,9 @@ const ENGINES: Record<ChartEngine, (p: ChartEngineProps) => unknown> = {
   lightweight: lazy(() => import('./LightweightChart')),
 };
 
-// Only a chart that shows news loads the news code.
+// Only a chart that shows news or signals loads their code.
 const NewsMarks = lazy(() => import('./NewsMarks').then((m) => ({ default: m.NewsMarks })));
+const SignalMarks = lazy(() => import('./SignalMarks').then((m) => ({ default: m.SignalMarks })));
 
 const NO_CANDLES: readonly never[] = [];
 
@@ -106,6 +107,11 @@ export default function Chart(props: WidgetEnv) {
           <Show when={cfg().news}>
             <Loading>
               <NewsMarks env={props} candles={candles()} viewVersion={viewVersion()} view={() => view?.() ?? null} project={() => projection?.() ?? null} />
+            </Loading>
+          </Show>
+          <Show when={cfg().signals}>
+            <Loading>
+              <SignalMarks env={props} candles={candles()} viewVersion={viewVersion()} project={() => projection?.() ?? null} row={cfg().news ? 1 : 0} />
             </Loading>
           </Show>
           <Show when={cover()}>

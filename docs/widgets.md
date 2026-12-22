@@ -30,8 +30,9 @@ Built-in types:
 
 | Type | Component | Category | Description |
 |------|-----------|----------|-------------|
-| `chart` | `Chart.tsx` | public | Live OHLCV candlestick chart (Night Vision or TradingView Lightweight Charts), with news marks on request |
+| `chart` | `Chart.tsx` | public | Live OHLCV candlestick chart (Night Vision or TradingView Lightweight Charts), with news and signal marks on request |
 | `news` | `widgets/news/News.tsx` (SolidJS client) | public | Headlines about the coin of the selected group, or about the market, each with a link to its source |
+| `signals` | `widgets/signals/Signals.tsx` (SolidJS client) | public | Where daily trading rules on US stocks and indexes stand after the last US close. Offered only where the server has signals |
 | `orderbook` | `OrderBookWidget.tsx` | public | Live order book (bid/ask depth, spread) |
 | `trades` | `TradesWidget.tsx` | public | Live trade feed (filtering, aggregated mode) |
 | `footprint` | `FootprintWidget.tsx` | public | Cluster chart: bid/ask volume per price, imbalances, POC |
@@ -392,3 +393,27 @@ in a new tab. The widget is part of the SolidJS client.
 - **Server.** The server reads the headlines from a news-warehouse service named by `NEWS_WAREHOUSE_URL` (see
   [configuration.md](configuration.md#news)) and keeps an answer for 30 seconds. The address and the token never reach
   the page. Without the setting the widget says that news is not connected. Demo mode serves invented headlines.
+
+## Signals widget and signal marks
+
+`signals` shows where daily trading rules on US stocks and indexes stand. The rules read closed trading days, so the
+list changes once a day, after the US close. The widget is part of the SolidJS client.
+
+- **States.** Confirmed, Waiting for confirmation, Getting close and Cancelled, in this order, the latest change first.
+  Rules with nothing to say now are folded under a line at the end of the list. Each rule has the day its present state
+  began on, and History lists the days it was confirmed or cancelled on in the last 180 days.
+- **Which rules.** A group with a pair that follows a US ticker shows the rules of that ticker, and a tab All shows the
+  rest (`all: true` in the widget config). A derivative goes by its name (`SPY/USDT:USDT` is `SPY`), a tokenized stock
+  by the names exchanges give it (`SPYB/USDT`, `AAPLX/USDT`). `SPX` on a crypto exchange is a memecoin, so the index is
+  matched only as `US500` or `SPX500`. With any other pair the widget shows the whole list.
+- **How far to trust them.** The line at the bottom names the last closed day. It also says when the rules were never
+  tested on real market history (`validated_on: "synthetic"` in the answer).
+- **On the chart.** Settings, Marks, Signals marks the days a rule on the pair's ticker was confirmed or cancelled, at the
+  candle of that day's US close, for the last 400 days. The marks work on both chart engines, open a card like the news
+  marks do, and are off by default (`signals: true` in the widget config).
+- **Calls.** The `signals.list` command every 5 minutes. A signal places no order: an agent that acts on one proposes an
+  order with `orders_propose`, and the owner confirms it.
+- **Server and access.** The server asks the control panel named by `CONTROL_PANEL_URL` (see
+  [configuration.md](configuration.md#signals)) with the sign-in token of the user who asks, and the control panel
+  decides who may see signals. Without the setting neither the add menu nor the Module Store offers the widget. Demo mode
+  serves invented rules.

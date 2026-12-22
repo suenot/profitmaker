@@ -8,4 +8,5 @@ export * from './paper';
 export * from './prices';
 export * from './rng';
 export * from './sha256';
+export * from './signals';
 export * from './venue';

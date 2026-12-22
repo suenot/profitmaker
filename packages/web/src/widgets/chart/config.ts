@@ -19,9 +19,11 @@ export interface ChartConfig {
   indicators: IndicatorId[];
   /** Headlines about the pair's coin, marked at the candle they were published in. */
   news: boolean;
+  /** Signals of the rules on the pair's US ticker, marked at the close they were read at. */
+  signals: boolean;
 }
 
-export const CHART_DEFAULTS: ChartConfig = { timeframe: '1h', engine: 'nightvision', indicators: [], news: false };
+export const CHART_DEFAULTS: ChartConfig = { timeframe: '1h', engine: 'nightvision', indicators: [], news: false, signals: false };
 
 /** A saved list of indicator ids: known ids in catalog order, each once. */
 const indicatorList: Reader<IndicatorId[]> = (raw, fallback) =>
@@ -32,6 +34,7 @@ const SCHEMA: Schema<ChartConfig> = {
   engine: oneOf<ChartEngine>(CHART_ENGINES.map((e) => e.value)),
   indicators: indicatorList,
   news: bool,
+  signals: bool,
 };
 
 export function readChartConfig(raw: Readonly<Record<string, unknown>> | null | undefined): ChartConfig {

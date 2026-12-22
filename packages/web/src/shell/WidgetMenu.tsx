@@ -6,6 +6,7 @@ import type { Groups } from '../state/groups';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
+import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { offeredWidgets, type WidgetInfo } from '../widgets/catalog';
 
 const MENU_WIDTH = 300;
@@ -29,6 +30,8 @@ export function WidgetMenu(props: {
   bus: Bus;
   /** Built-in types the user switched off. */
   off: () => readonly string[];
+  /** What the server says it has. */
+  features?: () => RuntimeInfo['features'] | undefined;
   dev?: boolean;
 }) {
   let menu: HTMLDivElement | undefined;
@@ -38,7 +41,7 @@ export function WidgetMenu(props: {
   const [sub, setSub] = createSignal({ x: 0, y: 0, placement: 'right' as 'right' | 'left' | 'bottom' | 'top' });
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const offered = createMemo(() => offeredWidgets({ off: props.off(), dev: props.dev ?? import.meta.env.DEV }));
+  const offered = createMemo(() => offeredWidgets({ off: props.off(), dev: props.dev ?? import.meta.env.DEV, features: props.features?.() }));
   const inCategory = (c: WidgetInfo['category']) => offered().filter((w) => w.category === c);
   const pos = () => ({ x: Math.max(0, Math.min(props.x, window.innerWidth - MENU_WIDTH - PADDING)), y: Math.max(0, Math.min(props.y, window.innerHeight - 500)) });
 

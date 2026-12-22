@@ -72,7 +72,7 @@ CLIENT = 'react'
 
 # Widget types only the SolidJS client has. The compared scenarios leave them
 # out, as the reference cannot have them; the web scenarios cover them.
-WEB_ONLY_WIDGETS = ['news']
+WEB_ONLY_WIDGETS = ['news', 'signals']
 
 # Runs in the page's own JavaScript world, before any page script.
 MAIN_WORLD_JS = """(() => {
@@ -878,6 +878,36 @@ def pick_instrument(s: Scenario) -> None:
     menu.locator('[data-pm-group="Red"]').click()
     menu.wait_for(state='detached')
     form.locator('[data-pm-order-form="blocked"]').wait_for()
+
+
+@web_scenario
+def signals(s: Scenario) -> None:
+    """The Signals widget on the invented rules: where they stand, the history of one, those without a signal."""
+    for wtype in DEFAULT_RECTS:
+        s.close(wtype)
+    menu = open_menu(s, 800, 120)
+    menu.locator('[data-pm-menu-item="signals"]').click()
+    widget = s.widget('signals')
+    rows = widget.locator('[data-pm-signal]')
+    rows.first.wait_for()
+    # The demo market has crypto coins only, so the widget says why it lists every rule.
+    s.check('list', 'says that no rule follows the pair', 1, widget.get_by_text('These are for US stocks and indexes.').count())
+    s.check('list', 'says what the rules were tested on', 1, widget.get_by_text('never tested on real market history').count())
+    groups = widget.locator('[data-pm-signal-group]').evaluate_all('(all) => all.map((g) => g.dataset.pmSignalGroup)')
+    order = ['confirmed', 'at_level', 'approaching', 'invalidated']
+    s.check('list', 'groups, the most pressing first', [g for g in order if g in groups], groups)
+    s.shot('list', target=widget, need=1)
+
+    history = widget.locator('[data-pm-signal-history]')
+    widget.get_by_role('button', name='History of').first.click()
+    history.wait_for()
+    s.check('history', 'has events', True, history.locator('li').count() > 0)
+    s.shot('history', target=widget, need=1)
+
+    before = rows.count()
+    widget.get_by_role('button', name='without a signal').click()
+    s.page.wait_for_function('(n) => document.querySelectorAll("[data-pm-signal]").length > n', arg=before)
+    s.check('all', 'every invented rule is listed', 9, rows.count())
 
 
 @web_scenario

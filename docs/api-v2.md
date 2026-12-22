@@ -17,11 +17,11 @@ for the React client until the cutover.
   "version": "3.20.0",
   "contract": { "version": "1.2.0", "major": 1 },
   "demo": false,
-  "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true, "news": true, "conditional_needs_sign_in": false }
+  "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true, "news": true, "signals": true, "conditional_needs_sign_in": false }
 }
 ```
 
-`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload. `agent_dock` is true on a local install while its agent host runs. `news` (contract 1.14.0) is true when the server has a news source. `conditional_needs_sign_in` (contract 1.15.0) is true when conditional orders fire only while the server holds a valid sign-in of their owner ([conditional orders](conditional-orders.md#sign-in)).
+`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload. `agent_dock` is true on a local install while its agent host runs. `news` (contract 1.14.0) is true when the server has a news source. `signals` (contract 1.16.0) is true when it has a source of trading signals; whether a user may see them is known only from the answer to `signals.list`. `conditional_needs_sign_in` (contract 1.15.0) is true when conditional orders fire only while the server holds a valid sign-in of their owner ([conditional orders](conditional-orders.md#sign-in)).
 
 ## Agent host (local install, contract 1.11.0)
 

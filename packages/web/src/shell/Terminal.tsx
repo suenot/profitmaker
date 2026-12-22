@@ -165,7 +165,7 @@ export function Terminal(props: {
         {(w) => <InstrumentPicker widget={w()} group={props.groups.of(w())} anchor={popover()!.anchor} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
       </Show>
       <Show when={menuAt()}>
-        {(at) => <WidgetMenu x={at().x} y={at().y} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} />}
+        {(at) => <WidgetMenu x={at().x} y={at().y} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} features={() => props.system.runtime()?.features} />}
       </Show>
       <div class="fixed right-[calc(0.5rem+var(--pm-dock,0px))] bottom-2 flex items-center gap-2">
         <div class="flex items-center rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted">

@@ -7,7 +7,6 @@ import { Icon } from '../ui/Icon';
 import { isTransparentGroup } from './frames';
 import {
   MARKETS,
-  SYMBOLS_PER_MARKET,
   buildInstruments,
   exchangesToLoad,
   groupInstrument,
@@ -40,7 +39,7 @@ function loadCatalog(bus: Bus, exchange: string): Promise<MarketCatalog> {
     p = Promise.all(
       MARKETS.map((market) =>
         bus.query('market.symbols', { exchange, market }).then(
-          (r) => [market, [...new Set(r.symbols)].slice(0, SYMBOLS_PER_MARKET)] as const,
+          (r) => [market, [...new Set(r.symbols)]] as const,
           () => [market, [] as string[]] as const,
         ),
       ),

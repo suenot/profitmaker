@@ -6,6 +6,19 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.66.0] - 2026-12-22
+
+Contract 1.16.0, server 0.26.0, SolidJS client 1.13.0, MCP 2.12.0, CLI 2.11.0 (#314).
+
+### Added
+- **Signals widget.** Where daily trading rules on US stocks and indexes stand after the last US close: confirmed, waiting for confirmation, getting close or cancelled, since which day, and the history of each. With a pair such as `SPY/USDT:USDT` it shows the rules of that ticker, with any other pair all of them. It says so when the rules were never tested on real market history.
+- **Signals on the chart.** Settings, Marks, Signals marks the days a rule on the pair's ticker was confirmed or cancelled, at the candle of that day's US close. The switch appears for pairs that follow a US ticker; the marks are off by default.
+- Command `signals.list` (MCP `signals_list`): your agent can read the same signals. A signal is not an order: the agent proposes one, and you confirm it.
+- Server setting `CONTROL_PANEL_URL` connects the source of signals ([how](docs/configuration.md#signals)). The source sees who asks and decides who may see them. Without the setting the widget is not offered. Demo mode has invented rules.
+
+### Fixed
+- **Every pair of an exchange can be found in the instrument picker.** It knew only the first 500 of each market, so `SPY/USDT:USDT` and hundreds of other futures on Bybit, Binance and OKX could not be picked (#333).
+
 ## [3.65.0] - 2026-12-22
 
 Server 0.25.0, SolidJS client 1.12.0, types 0.21.1 (#313).

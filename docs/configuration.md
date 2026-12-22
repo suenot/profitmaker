@@ -19,7 +19,7 @@ same variables with comments.
 | `MODULES_DIR` | `packages/server/.modules` | Where installed modules and `modules.json` live. |
 | `MODULES_ADMIN_TOKEN` | empty | Operator token for installing, updating and removing modules. The browser sends it from the **Operator token** field in the Module Store. With no token and no SSO admin, module management answers 503. |
 | `PROFITMAKER_DEV_MODULES` | empty | Absolute path to a module folder to load live in dev mode. See [Write your first module](guide-first-module.md). |
-| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market, invented headlines and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `providerId` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
+| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market, invented headlines and signals, and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `providerId` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
 | `PROFITMAKER_DEMO_NOW` | empty (real clock) | Freezes the demo clock at an ISO 8601 time with a zone (`2026-06-01T12:00:00Z`) or an integer count of microseconds, so every answer repeats. For tests and screenshots. |
 | `PROFITMAKER_DEMO_SEED` | `42` | Picks another invented market: an integer from 0 to 4294967295. A bad value in any `PROFITMAKER_DEMO_*` setting stops the start. |
 | `PROFITMAKER_REMOTE_PROVIDERS` | empty | Path of a JSON file with more market data providers: another server that answers contract v1, or [Stream](api-v2.md#stream). Read at start; a bad file stops the start. Demo mode ignores it. |
@@ -36,6 +36,17 @@ no news source; everything else works.
 |---|---|---|
 | `NEWS_WAREHOUSE_URL` | empty (no news) | Address of the service, `http://` or `https://`. A value that is not one counts as empty and is reported once in the log. |
 | `NEWS_WAREHOUSE_TOKEN` | empty | Bearer token, when the service asks for one. It stays on the server. |
+
+## Signals
+
+The Signals widget, the signal marks on the chart and the `signals.list` command read from a control panel, or from any
+service that answers `GET /api/v1/signals?symbol=&days=` with the schema `control-panel/signals/1`. The server holds no
+key for it: it passes on the sign-in token of the user who asks, and the service decides who may see signals. So signals
+need [single sign-on](#single-sign-on-marketmaker-accounts), and a local install has them in demo mode only.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CONTROL_PANEL_URL` | empty (no signals) | Address of the service. It receives your users' sign-in tokens, so it must be one you trust and `https://` (`http://` only on the same machine). Any other value counts as empty and is reported once in the log. |
 
 ## Single sign-on (MarketMaker accounts)
 
