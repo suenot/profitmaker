@@ -41,7 +41,7 @@ declare at least one of `frontend` or `backend`.
 | `id` | string | yes | — | Lowercase kebab-case, must start with a letter (`^[a-z][a-z0-9-]*$`). Used in URLs and widget-type namespacing. |
 | `displayName` | string | yes | — | Human-readable name. |
 | `description` | string | no | `''` | Shown in the Module Store. |
-| `minTerminalApi` | string | no | `'>=1.0.0'` | Semver range checked against `TERMINAL_API_VERSION`. |
+| `minTerminalApi` | string | no | `'>=1.0.0'` | Semver range checked against `TERMINAL_API_VERSION`. Set `'>=2.0.0'`: the default means terminal API 1, and this terminal refuses it. |
 | `permissions` | string[] | no | `[]` | Declarative (see below). |
 | `frontend` | object | no\* | — | Frontend bundle descriptor. |
 | `backend` | object | no\* | — | Backend entry descriptor. |
@@ -264,11 +264,24 @@ next server restart. Operations that only change *state* apply immediately.
 | `install` | yes (fresh import) | started immediately | no |
 | `enable` | reuses loaded code | started immediately | no |
 | `disable` | — | stopped + jobs cleared immediately | no |
-| `upgrade` | no (on-disk only) | unchanged until restart | **yes** (`pendingRestart`) |
+| `upgrade` | only if the old code never ran | unchanged until restart | **yes** (`pendingRestart`), unless the old code never ran |
 | `uninstall` | no (stays resident) | stopped + removed immediately | **yes** (`pendingRestart`) |
 
 A module that throws during load or `start()` is recorded with an `error` and
-left **installed but inactive** — a broken module never aborts server boot.
+left **installed but inactive** — a broken module never aborts server boot. The
+next boot tries it again.
+
+The terminal API is checked on install and on every start, so a module that was
+installed before an update of the terminal is checked too. A module whose range
+also admits terminal API 1, such as the default `>=1.0.0`, was built for API 1
+and does not start: publish a version that asks for `>=2.0.0`, then press
+Upgrade in the Module Store.
+
+An error a module does not catch later (in a timer, a stream callback, a promise
+without `catch`) stops that module and is shown as its `error`; the server and
+the other modules go on. This works when the error's stack leads into the
+module's folder. A module still runs in the server's process and can end it, for
+example with `process.exit()`: install only modules you trust.
 
 ### Dev modules
 
@@ -299,7 +312,7 @@ host's static-asset design. The **lifecycle routes** (`install`, `enable`,
 | `POST /api/modules/install` | `{ name, version? }` | `bun add --exact`, validate, start. `name` is validated against the npm name grammar (rejected with 400 otherwise). |
 | `POST /api/modules/:id/enable` | — | Start the module at runtime. |
 | `POST /api/modules/:id/disable` | — | Stop it (clears jobs, removes routes). |
-| `POST /api/modules/:id/upgrade` | — | `bun update`; sets `pendingRestart`. |
+| `POST /api/modules/:id/upgrade` | — | `bun update`; sets `pendingRestart` if the old code already ran, else starts the new one. |
 | `DELETE /api/modules/:id` | — | `bun remove`; stops it, sets `pendingRestart`. |
 | `ALL /api/modules/:id/*` | — | Dispatch to the module's own routes (prefix stripped). |
 | `GET /modules/:id/bundle.js` | — | Frontend ESM bundle (`application/javascript`, no-cache). Public. |

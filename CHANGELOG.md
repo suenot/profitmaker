@@ -6,6 +6,16 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-22
+
+Server 0.32.1 (#351). Update from 4.0.0 if you have modules installed.
+
+### Fixed
+- **An installed module built for terminal API 1 no longer takes the server down.** 4.0.0 checked the API only on install, and the common range `>=1.0.0` also admits 2.0.0. So a module installed before the update started, called `ctx.io`, which is gone, and the server ended and restarted in a loop. Now the check runs on every start, and an open range counts as API 1. The module stays installed, and the Module Store says which version it needs.
+- **An error a module does not catch stops that module, not the server.** The Module Store shows the error.
+- A module that failed once is tried again at the next start of the server. Before, it stayed off until someone disabled and enabled it.
+- Upgrade takes over the manifest of the new version and clears the old error. A module that was refused starts at once, without a restart.
+
 ## [4.0.0] - 2026-12-22
 
 The terminal has one client, built with SolidJS, and one API, v2. If you use the
