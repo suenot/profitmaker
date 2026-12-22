@@ -109,7 +109,8 @@ already, while a change of which window covers which still fails.
   `data-pm-differs="<id>"` (the chart canvas, drawn in the theme's colors:
   `chart-canvas`; the signed values of Futures Stats, in the price colors:
   `price-colors`; the footprint canvas: `footprint-canvas`; an icon lucide 1.x
-  redrew: `lucide-icon`). Its box is painted over like a pending one, but only when
+  redrew: `lucide-icon`; the AssetFeed key form, whose text says where the key is
+  kept: `assetfeed-key`). Its box is painted over like a pending one, but only when
   `regions` in `e2e/web-differences.json` documents the id; an undocumented
   id is compared and named in the report.
 - As of 3.36.0 the SolidJS client passes every scenario. In `widgets` the

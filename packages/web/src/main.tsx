@@ -13,6 +13,7 @@ import { createStream, streamUrlOf } from './server/stream';
 import { initState } from './state';
 import { createBus } from './sync/bus';
 import { legacyWidgetBackfill } from './state/legacy';
+import { assetFeedKeyOf } from './widgets/assetfeed/key';
 
 // Read the saved state before the first render: the page opens as it was left.
 const app = await initState();
@@ -63,6 +64,8 @@ const bus = createBus({
   legacyPatches: () => legacyWidgetBackfill(safeStorage()),
 });
 bus.start();
+// The AssetFeed key is kept by the server, per user (#276).
+stream.on('authenticated', (m) => assetFeedKeyOf(bus).signedIn(m.user_id));
 const data = createDataClient({ stream, target, fetchSettings: () => app.stores.connection.state.fetch });
 data.start();
 

@@ -150,4 +150,11 @@ export interface Repositories {
     getWidget(widgetId: string, userId: string): Promise<WidgetSettingRow | null>;
     putWidget(widgetId: string, userId: string, settings: unknown): Promise<{ row: WidgetSettingRow; created: boolean }>;
   };
+
+  /** Sealed text only: services/userSecrets.ts seals a value before it comes here and opens what it reads. */
+  secrets: {
+    get(userId: string, name: string): Promise<string | null>;
+    put(userId: string, name: string, sealed: string): Promise<void>;
+    delete(userId: string, name: string): Promise<void>;
+  };
 }

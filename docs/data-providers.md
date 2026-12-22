@@ -179,8 +179,10 @@ What the demo does not do:
   refused as `NotSupported`.
 - Private streams (`private:subscribe`) are refused; balances still stream
   through `subscribe`.
-- The CORS proxy (`POST /api/proxy/request`) answers 403, so widgets that read
-  outside sites through it (Asset Feed Mentions) show an error.
+- The CORS proxy (`POST /api/proxy/request`) answers 403, so a widget that reads
+  an outside site through it shows an error.
+- AssetFeed Mentions shows invented mentions and sentiment once any key is entered.
+  The key is kept in memory and goes nowhere.
 - `GET /api/exchange/list` still lists the exchanges ccxt knows. It reads the
   installed ccxt package and makes no request.
 - A request with an `accountId` still fetches the stored keys from the auth

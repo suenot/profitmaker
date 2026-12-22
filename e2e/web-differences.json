@@ -67,6 +67,10 @@
       "reason": "The SolidJS client draws icons with lucide 1.x, the React client with lucide-react 0.462; a few icons were redrawn between them (MessageSquareText in the AssetFeed Mentions title). Only the icon box is painted over in both images."
     },
     {
+      "id": "assetfeed-key",
+      "reason": "AssetFeed Mentions (parity fix 108, 3.67.0): the note under the key field says where the terminal server keeps the key, where the React widget says that the browser keeps it. Only the note is painted over in both images."
+    },
+    {
       "id": "dom-ladder",
       "reason": "DOM Ladder (parity fixes 38 to 46): the grid sits on multiples of the instrument tick (here an automatic step of 2 from the gaps of the book, so rows read 88394, 88392) where the React ladder steps by the smallest gap between levels (1.8: 88406.2, 88404.4); bids group down and asks up; the toolbar fits one line with the exchange and market on the status line; book colors come from the theme; sizes in a column share their decimals. The body is painted over in both images; the window frame and title bar are compared."
     },

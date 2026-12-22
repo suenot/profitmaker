@@ -18,6 +18,7 @@ import {
   transferResultSchema,
   transferWalletsSchema,
 } from './account';
+import { ASSETFEED_DAYS, assetFeedKeySchema, assetFeedMentionsSchema } from './assetfeed';
 import { exchangeIdSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
 import {
   candlesSchema,
@@ -62,6 +63,8 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O extends z.Zo
   destructive?: boolean;
   /** Needs the operator credential (module lifecycle). */
   operator?: boolean;
+  /** Takes or removes a secret of the user: for the terminal page alone, never for an agent, a module or the command line. */
+  pageOnly?: boolean;
 }
 
 const spec = <I extends z.ZodObject, O extends z.ZodObject>(s: CommandSpec<I, O>): CommandSpec<I, O> => s;
@@ -546,6 +549,64 @@ export const COMMANDS = {
     output: signalListSchema,
     access: 'read',
     target: 'server',
+  }),
+
+  // --- AssetFeed ------------------------------------------------------------
+  'assetfeed.mentions': spec({
+    name: 'assetfeed.mentions',
+    title: 'Social mentions of a coin',
+    description:
+      "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about an hour. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
+    input: z.object({
+      coin: z
+        .string()
+        .regex(/^[A-Za-z0-9]{1,20}$/)
+        .describe('Base coin, e.g. BTC. Not a pair: BTC/USDT is BTC.'),
+      days: z.literal(ASSETFEED_DAYS).default(30).describe('Window in days.'),
+      fresh: z.boolean().default(false).describe('Ask AssetFeed again even when a kept answer exists, unless it is younger than a minute. Costs two requests.'),
+    }),
+    output: assetFeedMentionsSchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'assetfeed.key': spec({
+    name: 'assetfeed.key',
+    title: 'AssetFeed key status',
+    description: 'Whether the user has an AssetFeed API key on this server, and where the server keeps it. Never the key itself.',
+    input: empty,
+    output: assetFeedKeySchema,
+    access: 'read',
+    target: 'server',
+  }),
+  'assetfeed.setKey': spec({
+    name: 'assetfeed.setKey',
+    title: 'Set the AssetFeed key',
+    description: 'Save the AssetFeed API key of the user on the server, in place of the one saved before.',
+    input: z.object({
+      api_key: z
+        .string()
+        .trim()
+        .min(8)
+        .max(512)
+        .regex(/^[\x21-\x7e]+$/, 'an API key has no spaces and only plain characters')
+        .describe('The key from assetfeed.com. No answer ever carries it.'),
+      if_none: z.boolean().default(false).describe('Keep a key the server already has instead of replacing it.'),
+    }),
+    output: assetFeedKeySchema,
+    access: 'write',
+    target: 'server',
+    pageOnly: true,
+  }),
+  'assetfeed.removeKey': spec({
+    name: 'assetfeed.removeKey',
+    title: 'Remove the AssetFeed key',
+    description: 'Delete the AssetFeed API key of the user from the server. AssetFeed itself keeps the key valid: it is revoked at assetfeed.com.',
+    input: empty,
+    output: assetFeedKeySchema,
+    access: 'write',
+    target: 'server',
+    destructive: true,
+    pageOnly: true,
   }),
 
   // --- account (read) -------------------------------------------------------
@@ -1095,6 +1156,12 @@ export function withToolNames(text: string): string {
   return out;
 }
 
+/** Commands an agent or a module may be offered: neither the trade ones nor those of the terminal page alone. */
+export function isToolCommand(name: CommandName): boolean {
+  const c: CommandSpec = COMMANDS[name];
+  return c.access !== 'trade' && c.pageOnly !== true;
+}
+
 /** The catalog without schemas objects: names, access and JSON Schemas (GET /api/v2/commands, docs). */
 export function describeCommands(): Array<{
   name: string;
@@ -1104,6 +1171,7 @@ export function describeCommands(): Array<{
   target: 'server' | 'ui';
   destructive: boolean;
   operator: boolean;
+  page_only: boolean;
   input: unknown;
   output: unknown;
 }> {
@@ -1117,6 +1185,7 @@ export function describeCommands(): Array<{
       target: c.target,
       destructive: c.destructive === true,
       operator: c.operator === true,
+      page_only: c.pageOnly === true,
       input: z.toJSONSchema(c.input, { io: 'input', target: 'draft-2020-12', unrepresentable: 'any' }),
       output: z.toJSONSchema(c.output, { io: 'output', target: 'draft-2020-12', unrepresentable: 'any' }),
     };

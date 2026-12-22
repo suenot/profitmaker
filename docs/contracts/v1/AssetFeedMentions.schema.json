@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AssetFeedMentions.schema.json",
+  "type": "object",
+  "properties": {
+    "coin": {
+      "type": "string"
+    },
+    "days": {
+      "type": "number",
+      "enum": [
+        7,
+        30,
+        90
+      ]
+    },
+    "ts_us": {
+      "description": "When the server read the series from AssetFeed",
+      "$ref": "TsUs.schema.json"
+    },
+    "mentions": {
+      "type": "array",
+      "items": {
+        "$ref": "AssetFeedPoint.schema.json"
+      },
+      "description": "Social mentions a day, oldest first"
+    },
+    "index": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "AssetFeedPoint.schema.json"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Sentiment index a day, 0 to 100, oldest first; null when it could not be read"
+    }
+  },
+  "required": [
+    "coin",
+    "days",
+    "ts_us",
+    "mentions",
+    "index"
+  ],
+  "description": "Social mentions and sentiment of one coin, from AssetFeed"
+}

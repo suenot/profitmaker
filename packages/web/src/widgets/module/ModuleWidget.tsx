@@ -101,9 +101,10 @@ export default function ModuleWidgetBody(props: WidgetEnv & { part?: 'body' | 's
       },
     },
     async command<T>(name: string, input: Record<string, unknown> = {}, o?: { signal?: AbortSignal }): Promise<T> {
-      const spec = (COMMANDS as Record<string, { access: string } | undefined>)[name];
+      const spec = (COMMANDS as Record<string, { access: string; pageOnly?: boolean } | undefined>)[name];
       if (!spec) throw new Error(`unknown command "${name}"`);
       if (spec.access === 'trade') throw new Error(`${name} is a trade command: modules cannot place orders or move funds`);
+      if (spec.pageOnly) throw new Error(`${name} takes or removes a secret of the user: modules cannot call it`);
       const signal = o?.signal;
       if (signal?.aborted) throw abortError();
       const answer = props.bus.query(name as CommandName, input as never) as Promise<T>;

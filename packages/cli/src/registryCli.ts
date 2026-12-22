@@ -9,13 +9,16 @@ import { COMMAND_NAMES, COMMANDS, type CommandName, type CommandSpec } from '@pr
  * come from each input schema: `dashboard_id` is `--dashboard-id`; booleans
  * are `--flag [true|false]` (`--flag` alone is true); other values are
  * JSON-parsed when they look like JSON, so objects, arrays and numbers work.
- * The server runs the command, exactly as for MCP and the web client.
+ * The server runs the command, exactly as for MCP and the web client. Commands
+ * of the terminal page alone are left out: they take a secret, and one typed
+ * here would stay in the shell history.
  */
 export function registerRegistryCommands(program: Commander): void {
   const groups = new Map<string, Commander>();
 
   for (const name of COMMAND_NAMES) {
     const spec: CommandSpec = COMMANDS[name];
+    if (spec.pageOnly) continue;
     const [domain, verb] = name.split('.') as [string, string];
     let group = groups.get(domain);
     if (!group) {
@@ -86,7 +89,7 @@ function unwrap(schema: z.ZodType): z.ZodType {
 
 function isBoolean(schema: z.ZodType): boolean {
   const s = unwrap(schema);
-  return s instanceof z.ZodBoolean || (s instanceof z.ZodLiteral && typeof s.value === 'boolean');
+  return s instanceof z.ZodBoolean || (s instanceof z.ZodLiteral && [...s.values].every((v) => typeof v === 'boolean'));
 }
 
 /** `listTypes` -> `list-types` for the subcommand name. */

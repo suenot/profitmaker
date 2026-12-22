@@ -140,3 +140,15 @@ export const conditionalOrders = sqliteTable(
   },
   (t) => [index('conditional_orders_status_idx').on(t.status), index('conditional_orders_user_id_idx').on(t.userId)],
 );
+
+export const userSecrets = sqliteTable(
+  'user_secrets',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    sealed: text('sealed').notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [unique('user_secrets_user_id_name_unique').on(table.userId, table.name)],
+);

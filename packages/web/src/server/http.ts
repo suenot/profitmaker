@@ -37,6 +37,8 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Headers carrying a secret of their own (the modules operator token): sent only where the access token may go. */
   secretHeaders?: Record<string, string>;
+  /** The body carries a secret of its own (an exchange or service key): it needs the same channel as the access token, token or not. */
+  carriesSecret?: boolean;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'DELETE';
@@ -87,36 +89,14 @@ export async function request<T>(target: ServerTarget, method: HttpMethod, path:
   });
 }
 
-/**
- * A request whose answer is read whatever its status: the server's CORS proxy
- * passes the upstream status through with its own envelope. The body is null
- * when it is not JSON. Network failures and timeouts still throw ApiError.
- */
-export async function requestAny(target: ServerTarget, method: HttpMethod, path: string, body?: unknown, opts: RequestOptions & { carriesSecret?: boolean } = {}): Promise<{ status: number; body: unknown }> {
-  // A request carrying a secret of its own (an outside API key) needs the
-  // same channel as the access token, token or not.
-  const url = urlOf(target.baseUrl(), path, opts.query);
-  if (opts.carriesSecret && !canSendToken(url)) {
-    throw new ApiError('FORBIDDEN', `refusing to send credentials over plain HTTP to ${new URL(url).host}; use https`, 0, false);
-  }
-  return send(target, method, path, body, opts, async (res) => {
-    // Only a body that is not JSON reads as null: a stalled or broken body still fails.
-    const text = await res.text();
-    try {
-      return { status: res.status, body: text ? (JSON.parse(text) as unknown) : null };
-    } catch {
-      return { status: res.status, body: null };
-    }
-  });
-}
-
 async function send<T>(target: ServerTarget, method: HttpMethod, path: string, body: unknown, opts: RequestOptions, read: (res: Response) => Promise<T>): Promise<T> {
   const url = urlOf(target.baseUrl(), path, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', 'x-client-id': CLIENT_ID };
-  if (opts.secretHeaders && Object.keys(opts.secretHeaders).length > 0) {
-    if (!canSendToken(url)) throw new ApiError('FORBIDDEN', `refusing to send credentials over plain HTTP to ${new URL(url).host}; use https`, 0, false);
-    Object.assign(headers, opts.secretHeaders);
+  const ownSecret = opts.secretHeaders !== undefined && Object.keys(opts.secretHeaders).length > 0;
+  if ((ownSecret || opts.carriesSecret) && !canSendToken(url)) {
+    throw new ApiError('FORBIDDEN', `refusing to send credentials over plain HTTP to ${new URL(url).host}; use https`, 0, false);
   }
+  if (ownSecret) Object.assign(headers, opts.secretHeaders);
   const token = target.token();
   if (token) {
     if (!canSendToken(url)) {

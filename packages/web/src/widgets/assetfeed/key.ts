@@ -1,11 +1,13 @@
 import { createSignal } from 'solid-js';
+import type { AssetFeedKey } from '@profitmaker/types/contract';
+import { ApiError } from '../../server/http';
+import type { Bus } from '../../sync/bus';
 
 /**
- * The AssetFeed API key: one for every AssetFeed widget, kept in this
- * browser's localStorage under the React client's key (so a saved key stays)
- * and sent only to the terminal server, which calls AssetFeed. A save or
- * removal in another tab reaches this one. When storage is blocked the key
- * lives in memory for this page only.
+ * The AssetFeed API key of the user, one for every AssetFeed widget. The
+ * terminal server keeps it and calls AssetFeed with it: the page learns only
+ * whether there is one (#276). Before 3.67.0 the key was in this browser's
+ * localStorage; such a key is given to the server once and deleted here.
  */
 
 export const API_KEY_STORAGE = 'profitmaker.assetfeed.apiKey';
@@ -20,31 +22,137 @@ export function readStored(key: string): string {
   }
 }
 
-function writeStored(key: string, value: string): boolean {
+function dropStoredKey(): void {
   try {
-    if (typeof localStorage === 'undefined') return false;
-    if (value) localStorage.setItem(key, value);
-    else localStorage.removeItem(key);
-    return true;
+    localStorage.removeItem(API_KEY_STORAGE);
   } catch {
-    return false;
+    // Storage is blocked: nothing was read from it either.
   }
 }
 
-const [key, setKey] = createSignal(readStored(API_KEY_STORAGE));
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (e) => {
-    // Another tab saved, removed or cleared the key: it wins over a key kept here in memory.
-    if (e.key === null || e.key === API_KEY_STORAGE) setKey(readStored(API_KEY_STORAGE));
-  });
+export interface KeyState {
+  /**
+   * loading     not answered yet
+   * none, set   what the server has
+   * old_server  a server before 3.67.0, which cannot keep a key
+   * signed_out  the server does not accept the session
+   * error       no answer to go by; `message` says why
+   */
+  status: 'loading' | 'none' | 'set' | 'old_server' | 'signed_out' | 'error';
+  keptIn: AssetFeedKey['kept_in'] | null;
+  message: string | null;
+  /** Grows when the key may be another one: what was asked with the old key is asked again. */
+  revision: number;
 }
 
-/** The current key; empty when there is none. */
-export const apiKey = (): string => key();
+function createKeyStore(bus: Pick<Bus, 'query'>) {
+  let now: KeyState = { status: 'loading', keptIn: null, message: null, revision: 0 };
+  const [state, setState] = createSignal<KeyState>(now);
+  const put = (next: Partial<KeyState>) => {
+    now = { ...now, message: null, ...next };
+    setState(now);
+  };
+  const settle = (a: AssetFeedKey) => put({ status: a.is_set ? 'set' : 'none', keptIn: a.kept_in });
 
-/** Saves a key (empty removes it). */
-export function storeApiKey(value: string): void {
-  writeStored(API_KEY_STORAGE, value);
-  setKey(value);
+  /** The newest question: an answer to an earlier one is dropped. */
+  let run = 0;
+  let asking: Promise<void> | null = null;
+  let user: string | null = null;
+  let used = false;
+
+  /** Asks for the status; a key left in this browser goes to the server first. */
+  async function read(): Promise<AssetFeedKey> {
+    const old = readStored(API_KEY_STORAGE).trim();
+    if (old) {
+      try {
+        const answer = await bus.query('assetfeed.setKey', { api_key: old, if_none: true });
+        dropStoredKey();
+        return answer;
+      } catch (error) {
+        // BAD_REQUEST: the saved text was never a key. After any other failure it waits here for the next try.
+        if (!(error instanceof ApiError && error.code === 'BAD_REQUEST')) throw error;
+        dropStoredKey();
+      }
+    }
+    return bus.query('assetfeed.key', {});
+  }
+
+  async function ask(): Promise<void> {
+    const mine = ++run;
+    try {
+      const answer = await read();
+      if (mine === run) settle(answer);
+    } catch (error) {
+      if (mine !== run) return;
+      const code = error instanceof ApiError ? error.code : 'INTERNAL';
+      if (code === 'NOT_FOUND') put({ status: 'old_server' });
+      else if (code === 'UNAUTHORIZED') put({ status: 'signed_out' });
+      // A passing failure does not undo what the server said before.
+      else if (now.status !== 'set' && now.status !== 'none') put({ status: 'error', message: error instanceof Error ? error.message : null });
+    }
+  }
+
+  function load(): Promise<void> {
+    if (asking) return asking;
+    const mine: Promise<void> = ask().finally(() => {
+      if (asking === mine) asking = null;
+    });
+    asking = mine;
+    return mine;
+  }
+
+  return {
+    state,
+    /** Asks the server again; what is shown stays until it answers. */
+    load,
+    /** A widget is on screen: the status is needed. */
+    use(): void {
+      used = true;
+      if (now.status !== 'set' && now.status !== 'none') void load();
+    },
+    /** The user asked to try again. */
+    retry(): void {
+      put({ status: 'loading' });
+      void load();
+    },
+    /** Replaces the key on the server. Throws ApiError; the key saved before stays then. */
+    async save(key: string): Promise<void> {
+      const answer = await bus.query('assetfeed.setKey', { api_key: key });
+      dropStoredKey();
+      run++;
+      put({ revision: now.revision + 1 });
+      settle(answer);
+    },
+    async remove(): Promise<void> {
+      const answer = await bus.query('assetfeed.removeKey', {});
+      dropStoredKey();
+      run++;
+      settle(answer);
+    },
+    /**
+     * The page signed in, for the first time or again. The key left in this
+     * browser moves now, with or without a widget on screen; a server that
+     * keeps keys in memory may have restarted, so a used status is asked again.
+     */
+    signedIn(userId: string): void {
+      if (user !== null && user !== userId) put({ status: 'loading', keptIn: null, revision: now.revision + 1 });
+      user = userId;
+      if (!used && !readStored(API_KEY_STORAGE)) return;
+      asking = null; // A question sent before the sign-in may be refused.
+      void load();
+    },
+  };
+}
+export type AssetFeedKeyStore = ReturnType<typeof createKeyStore>;
+
+const stores = new WeakMap<object, AssetFeedKeyStore>();
+
+/** The one key store of a page's bus. */
+export function assetFeedKeyOf(bus: Pick<Bus, 'query'>): AssetFeedKeyStore {
+  let store = stores.get(bus);
+  if (!store) {
+    store = createKeyStore(bus);
+    stores.set(bus, store);
+  }
+  return store;
 }

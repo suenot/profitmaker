@@ -1,6 +1,6 @@
 import { McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { COMMAND_NAMES, COMMANDS, toolNameOf, withToolNames, type CommandName, type CommandSpec } from '@profitmaker/types/contract';
+import { COMMAND_NAMES, COMMANDS, isToolCommand, toolNameOf, withToolNames, type CommandName, type CommandSpec } from '@profitmaker/types/contract';
 import pkg from '../package.json';
 import { ApiClient, ApiError } from './client';
 
@@ -22,11 +22,13 @@ const ACCESS_NOTE: Record<CommandSpec['access'], string> = {
 /**
  * The tools, built from the command catalog of @profitmaker/types. Trade
  * commands are left out: the server gives API tokens no trade grant, and an
- * agent proposes orders for the user to confirm, it does not place them. With
- * `readOnly` the commands that change the terminal are left out too.
+ * agent proposes orders for the user to confirm, it does not place them. So are
+ * the commands of the terminal page alone, which take a secret: a key has no
+ * place in a conversation. With `readOnly` the commands that change the
+ * terminal are left out too.
  */
 export function toolDefinitions({ readOnly = false }: { readOnly?: boolean } = {}): ToolDefinition[] {
-  const offered = (command: CommandName) => COMMANDS[command].access === 'read' || (!readOnly && COMMANDS[command].access === 'write');
+  const offered = (command: CommandName) => isToolCommand(command) && (!readOnly || COMMANDS[command].access === 'read');
   return COMMAND_NAMES.filter(offered).map((command) => {
     const spec: CommandSpec = COMMANDS[command];
     const notes = [ACCESS_NOTE[spec.access]];
@@ -42,7 +44,7 @@ export function toolDefinitions({ readOnly = false }: { readOnly?: boolean } = {
         readOnlyHint: spec.access === 'read',
         destructiveHint: spec.destructive === true,
         idempotentHint: spec.access === 'read',
-        openWorldHint: command.startsWith('market.') || command.startsWith('account.') || command.startsWith('modules.'),
+        openWorldHint: command.startsWith('market.') || command.startsWith('account.') || command.startsWith('modules.') || command.startsWith('assetfeed.'),
       },
     };
   });

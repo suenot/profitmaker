@@ -84,6 +84,7 @@ describe('module widget (SDK 2)', () => {
     flush();
     await tick();
     await expect(ctx.command('orders.place', {})).rejects.toThrow('modules cannot place orders or move funds');
+    await expect(ctx.command('assetfeed.setKey', { api_key: 'a-key-of-a-module' })).rejects.toThrow('modules cannot call it');
     await expect(ctx.command('no.such', {})).rejects.toThrow('unknown command');
     expect(ctx.config()).toEqual({ lang: 'en' });
     ctx.setConfig({ lang: 'ru' });

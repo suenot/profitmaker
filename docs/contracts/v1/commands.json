@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.16.0",
+  "contract_version": "1.17.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -9,6 +9,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -91,6 +92,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -291,6 +293,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -375,6 +378,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -471,6 +475,7 @@
       "target": "server",
       "destructive": true,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -514,6 +519,7 @@
       "target": "ui",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -563,6 +569,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -650,6 +657,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -812,6 +820,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1027,6 +1036,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1255,6 +1265,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1413,6 +1424,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1573,6 +1585,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1786,6 +1799,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1823,6 +1837,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1986,6 +2001,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2136,6 +2152,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2239,6 +2256,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2369,6 +2387,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2517,6 +2536,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2641,6 +2661,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2678,6 +2699,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2834,6 +2856,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2874,6 +2897,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2964,6 +2988,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3172,6 +3197,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3375,6 +3401,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3530,6 +3557,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3702,6 +3730,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3917,6 +3946,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4126,6 +4156,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4305,6 +4336,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4398,6 +4430,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4613,6 +4646,278 @@
       }
     },
     {
+      "name": "assetfeed.mentions",
+      "title": "Social mentions of a coin",
+      "description": "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about an hour. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "page_only": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "coin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{1,20}$",
+            "description": "Base coin, e.g. BTC. Not a pair: BTC/USDT is BTC."
+          },
+          "days": {
+            "default": 30,
+            "description": "Window in days.",
+            "type": "number",
+            "enum": [
+              7,
+              30,
+              90
+            ]
+          },
+          "fresh": {
+            "default": false,
+            "description": "Ask AssetFeed again even when a kept answer exists, unless it is younger than a minute. Costs two requests.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "coin"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/AssetFeedMentions",
+        "$defs": {
+          "AssetFeedMentions": {
+            "type": "object",
+            "properties": {
+              "coin": {
+                "type": "string"
+              },
+              "days": {
+                "type": "number",
+                "enum": [
+                  7,
+                  30,
+                  90
+                ]
+              },
+              "ts_us": {
+                "description": "When the server read the series from AssetFeed",
+                "$ref": "#/$defs/TsUs"
+              },
+              "mentions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/AssetFeedPoint"
+                },
+                "description": "Social mentions a day, oldest first"
+              },
+              "index": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/AssetFeedPoint"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Sentiment index a day, 0 to 100, oldest first; null when it could not be read"
+              }
+            },
+            "required": [
+              "coin",
+              "days",
+              "ts_us",
+              "mentions",
+              "index"
+            ],
+            "additionalProperties": false,
+            "description": "Social mentions and sentiment of one coin, from AssetFeed"
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "AssetFeedPoint": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "description": "Day, YYYY-MM-DD"
+              },
+              "value": {
+                "description": "Null: AssetFeed has no value for the day",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "date",
+              "value"
+            ],
+            "additionalProperties": false,
+            "description": "One day of an AssetFeed series"
+          }
+        }
+      }
+    },
+    {
+      "name": "assetfeed.key",
+      "title": "AssetFeed key status",
+      "description": "Whether the user has an AssetFeed API key on this server, and where the server keeps it. Never the key itself.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "page_only": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/AssetFeedKey",
+        "$defs": {
+          "AssetFeedKey": {
+            "type": "object",
+            "properties": {
+              "is_set": {
+                "type": "boolean"
+              },
+              "kept_in": {
+                "type": "string",
+                "enum": [
+                  "keychain",
+                  "database",
+                  "memory"
+                ],
+                "description": "Where this server keeps the key: the keychain of the computer, its database (encrypted), or its memory until it restarts"
+              }
+            },
+            "required": [
+              "is_set",
+              "kept_in"
+            ],
+            "additionalProperties": false,
+            "description": "Whether the user has an AssetFeed API key on this server; the key itself is never answered"
+          }
+        }
+      }
+    },
+    {
+      "name": "assetfeed.setKey",
+      "title": "Set the AssetFeed key",
+      "description": "Save the AssetFeed API key of the user on the server, in place of the one saved before.",
+      "access": "write",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "page_only": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 512,
+            "pattern": "^[\\x21-\\x7e]+$",
+            "description": "The key from assetfeed.com. No answer ever carries it."
+          },
+          "if_none": {
+            "default": false,
+            "description": "Keep a key the server already has instead of replacing it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "api_key"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/AssetFeedKey",
+        "$defs": {
+          "AssetFeedKey": {
+            "type": "object",
+            "properties": {
+              "is_set": {
+                "type": "boolean"
+              },
+              "kept_in": {
+                "type": "string",
+                "enum": [
+                  "keychain",
+                  "database",
+                  "memory"
+                ],
+                "description": "Where this server keeps the key: the keychain of the computer, its database (encrypted), or its memory until it restarts"
+              }
+            },
+            "required": [
+              "is_set",
+              "kept_in"
+            ],
+            "additionalProperties": false,
+            "description": "Whether the user has an AssetFeed API key on this server; the key itself is never answered"
+          }
+        }
+      }
+    },
+    {
+      "name": "assetfeed.removeKey",
+      "title": "Remove the AssetFeed key",
+      "description": "Delete the AssetFeed API key of the user from the server. AssetFeed itself keeps the key valid: it is revoked at assetfeed.com.",
+      "access": "write",
+      "target": "server",
+      "destructive": true,
+      "operator": false,
+      "page_only": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/AssetFeedKey",
+        "$defs": {
+          "AssetFeedKey": {
+            "type": "object",
+            "properties": {
+              "is_set": {
+                "type": "boolean"
+              },
+              "kept_in": {
+                "type": "string",
+                "enum": [
+                  "keychain",
+                  "database",
+                  "memory"
+                ],
+                "description": "Where this server keeps the key: the keychain of the computer, its database (encrypted), or its memory until it restarts"
+              }
+            },
+            "required": [
+              "is_set",
+              "kept_in"
+            ],
+            "additionalProperties": false,
+            "description": "Whether the user has an AssetFeed API key on this server; the key itself is never answered"
+          }
+        }
+      }
+    },
+    {
       "name": "accounts.list",
       "title": "Exchange accounts",
       "description": "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
@@ -4620,6 +4925,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4735,6 +5041,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4791,6 +5098,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4932,6 +5240,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5094,6 +5403,7 @@
       "target": "server",
       "destructive": true,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5129,6 +5439,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5215,6 +5526,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5313,6 +5625,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5362,6 +5675,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5519,6 +5833,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5845,6 +6160,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6077,6 +6393,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6315,6 +6632,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6558,6 +6876,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6687,6 +7006,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6848,6 +7168,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6953,6 +7274,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7055,6 +7377,7 @@
       "target": "server",
       "destructive": true,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7433,6 +7756,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7753,6 +8077,7 @@
       "target": "server",
       "destructive": true,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7855,6 +8180,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8295,6 +8621,7 @@
       "target": "server",
       "destructive": true,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8599,6 +8926,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8903,6 +9231,7 @@
       "target": "server",
       "destructive": true,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9270,6 +9599,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9547,6 +9877,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9809,6 +10140,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9945,6 +10277,7 @@
       "target": "server",
       "destructive": true,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10101,6 +10434,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10132,6 +10466,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10170,6 +10505,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10212,6 +10548,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10249,6 +10586,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10511,6 +10849,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10571,6 +10910,7 @@
       "target": "server",
       "destructive": true,
       "operator": true,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10612,6 +10952,7 @@
       "target": "server",
       "destructive": false,
       "operator": true,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10651,6 +10992,7 @@
       "target": "server",
       "destructive": false,
       "operator": true,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10690,6 +11032,7 @@
       "target": "server",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10805,6 +11148,7 @@
       "target": "ui",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10845,6 +11189,7 @@
       "target": "ui",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10900,6 +11245,7 @@
       "target": "ui",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10963,6 +11309,7 @@
       "target": "ui",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11012,6 +11359,7 @@
       "target": "ui",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11061,6 +11409,7 @@
       "target": "ui",
       "destructive": false,
       "operator": false,
+      "page_only": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
