@@ -2,6 +2,7 @@ import { For, Show, createMemo } from 'solid-js';
 import type { WidgetEnv } from '../env';
 import { useMarketHandle } from '../market';
 import { DataSourceInfo, SelectField, SettingsSection, ToggleField } from '../parts';
+import { tickerOf } from '../signals/model';
 import { CHART_DEFAULTS, CHART_ENGINES, CHART_TIMEFRAMES, readChartConfig, toggleIndicator } from './config';
 import { INDICATORS } from './indicators';
 
@@ -14,6 +15,12 @@ import { INDICATORS } from './indicators';
 export default function ChartSettings(props: WidgetEnv) {
   const cfg = createMemo(() => readChartConfig(props.widget().config));
   const handle = useMarketHandle(props.data, props.instrument, 'candles', () => cfg().timeframe);
+  const news = () => props.system.runtime()?.features.news !== false;
+  /** The US ticker whose signals this chart can show. */
+  const ticker = () => {
+    const i = props.instrument();
+    return i && props.system.runtime()?.features.signals === true ? tickerOf(i.symbol) : null;
+  };
   return (
     <div class="space-y-6 text-terminal-text" data-pm-settings="chart">
       <SettingsSection title="Data" hint="The chart follows the group's instrument">
@@ -42,14 +49,26 @@ export default function ChartSettings(props: WidgetEnv) {
           )}
         </For>
       </SettingsSection>
-      <Show when={props.system.runtime()?.features.news !== false}>
+      <Show when={news() || ticker()}>
         <SettingsSection title="Marks">
-          <ToggleField
-            label="News"
-            hint="Headlines about the pair's coin, at the candle they were published in"
-            checked={cfg().news}
-            onChange={(on) => props.setConfig({ news: on })}
-          />
+          <Show when={news()}>
+            <ToggleField
+              label="News"
+              hint="Headlines about the pair's coin, at the candle they were published in"
+              checked={cfg().news}
+              onChange={(on) => props.setConfig({ news: on })}
+            />
+          </Show>
+          <Show when={ticker()}>
+            {(t) => (
+              <ToggleField
+                label="Signals"
+                hint={`Days a rule on ${t()} was confirmed or cancelled, at the US close`}
+                checked={cfg().signals}
+                onChange={(on) => props.setConfig({ signals: on })}
+              />
+            )}
+          </Show>
         </SettingsSection>
       </Show>
       <button

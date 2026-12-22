@@ -38,6 +38,8 @@ export function MarksLayer<M extends ChartMark>(props: {
   /** What the marks are, for assistive technology. */
   title: string;
   icon: IconNode;
+  /** Rows of other marks under this one: 0 stands on the time axis. */
+  row?: number;
   label: (marks: readonly M[]) => string;
   card: (marks: () => readonly M[]) => JSX.Element;
 }) {
@@ -46,6 +48,9 @@ export function MarksLayer<M extends ChartMark>(props: {
   /** The mark that Tab stops at: the last one focused, else the newest. */
   const [stop, setStop] = createSignal<string | null>(null);
 
+  /** How far this row stands above the time axis. */
+  const lift = () => (props.row ?? 0) * GAP;
+
   let frame = 0;
   let closing: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
@@ -53,11 +58,11 @@ export function MarksLayer<M extends ChartMark>(props: {
     clearTimeout(closing);
   });
 
-  function place(marks: readonly M[], candles: readonly Candle[]): Placed<M>[] {
+  function place(marks: readonly M[], candles: readonly Candle[], lift: number): Placed<M>[] {
     const p = marks.length > 0 ? props.project() : null;
     if (!p || !(p.step > 0)) return [];
     const cardWidth = Math.min(CARD.width, p.right - p.left - 2 * CARD.margin);
-    const cardHeight = Math.min(CARD.height, p.bottom - SIZE - 2 * CARD.margin);
+    const cardHeight = Math.min(CARD.height, p.bottom - lift - SIZE - 2 * CARD.margin);
     const out: Placed<M>[] = [];
     for (const c of clusterMarks(candles, marks, Math.ceil(GAP / p.step))) {
       const x = Math.round((p.x(c.from) + p.x(c.to)) / 2);
@@ -70,11 +75,11 @@ export function MarksLayer<M extends ChartMark>(props: {
   }
 
   createEffect(
-    () => ({ marks: props.marks, candles: props.candles, version: props.viewVersion }),
-    ({ marks, candles }) => {
+    () => ({ marks: props.marks, candles: props.candles, lift: lift(), version: props.viewVersion }),
+    ({ marks, candles, lift }) => {
       // The engine lays out the new view in this frame; the marks follow in the next.
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setPlaced(() => place(marks, candles)));
+      frame = requestAnimationFrame(() => setPlaced(() => place(marks, candles, lift)));
     },
   );
 
@@ -144,7 +149,7 @@ export function MarksLayer<M extends ChartMark>(props: {
             >
               <Show when={isOpen()}>
                 {/* Ties the mark to its candle. */}
-                <div class="pointer-events-none absolute bottom-5 left-0 border-l border-dashed border-terminal-muted/60" style={{ height: `${Math.max(0, c().y - 20)}px` }} />
+                <div class="pointer-events-none absolute left-0 border-l border-dashed border-terminal-muted/60" style={{ bottom: `${lift() + 20}px`, height: `${Math.max(0, c().y - lift() - 20)}px` }} />
               </Show>
               <button
                 type="button"
@@ -155,7 +160,7 @@ export function MarksLayer<M extends ChartMark>(props: {
                   'absolute flex cursor-pointer items-center justify-center rounded border text-[10px] leading-none font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-brand',
                   isOpen() ? 'border-brand bg-terminal-accent text-terminal-text' : 'border-terminal-border bg-terminal-widget text-terminal-muted hover:text-terminal-text',
                 ]}
-                style={{ width: `${SIZE}px`, height: `${SIZE}px`, left: `${-SIZE / 2}px`, bottom: '2px' }}
+                style={{ width: `${SIZE}px`, height: `${SIZE}px`, left: `${-SIZE / 2}px`, bottom: `${lift() + 2}px` }}
                 onClick={() => open(c().key)}
               >
                 <Show when={c().marks.length > 1} fallback={<Icon icon={props.icon} size={11} />}>
@@ -164,7 +169,7 @@ export function MarksLayer<M extends ChartMark>(props: {
               </button>
               <Show when={isOpen()}>
                 {/* The gap to the mark is padding, so the pointer does not leave on its way up. */}
-                <div class="absolute" style={{ left: `${c().cardLeft}px`, width: `${c().cardWidth}px`, bottom: `${SIZE + 2}px`, 'padding-bottom': '6px' }}>
+                <div class="absolute" style={{ left: `${c().cardLeft}px`, width: `${c().cardWidth}px`, bottom: `${lift() + SIZE + 2}px`, 'padding-bottom': '6px' }}>
                   <div class="overflow-y-auto rounded-ui border border-terminal-border bg-terminal-widget pb-1.5 text-sm shadow-lg" style={{ 'max-height': `${c().cardHeight}px` }} data-pm-mark-card="">
                     {props.card(() => c().marks)}
                   </div>

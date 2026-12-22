@@ -19,6 +19,7 @@ describe('chart config', () => {
       engine: 'lightweight',
       indicators: ['sma', 'rsi'],
       news: false,
+      signals: false,
     });
     expect(readChartConfig({ news: true }).news).toBe(true);
     expect(readChartConfig({ news: 'yes' }).news).toBe(false);

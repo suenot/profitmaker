@@ -1,10 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { Boxes, KeyRound, LoaderCircle, Package, RefreshCw, Search } from 'lucide';
+import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { request } from '../../server/http';
 import { BUILTIN_WIDGETS_OFF, MODULES_OFF } from '../../state/userSettings';
 import { Segmented, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { BUILTIN_WIDGETS } from '../catalog';
+import { BUILTIN_WIDGETS, servedBy } from '../catalog';
 import type { WidgetEnv } from '../env';
 import { adminHeaders, getAdminToken, setAdminToken } from './adminToken';
 
@@ -138,7 +139,7 @@ export default function ModuleStoreBody(props: WidgetEnv) {
 
       <div class="min-h-0 flex-1 overflow-auto">
         <Show when={tab() === 'builtin'}>
-          <BuiltinList off={s.settings.builtinOff()} onToggle={(type, on) => toggleList(BUILTIN_WIDGETS_OFF, s.settings.builtinOff(), type, on)} />
+          <BuiltinList features={s.runtime()?.features} off={s.settings.builtinOff()} onToggle={(type, on) => toggleList(BUILTIN_WIDGETS_OFF, s.settings.builtinOff(), type, on)} />
         </Show>
         <Show when={tab() === 'installed'}>
           <Show when={!listError()} fallback={<p class="text-red-500">Could not list the modules: {listError()}</p>}>
@@ -230,13 +231,13 @@ export default function ModuleStoreBody(props: WidgetEnv) {
   );
 }
 
-function BuiltinList(props: { off: readonly string[]; onToggle: (type: string, on: boolean) => void }) {
+function BuiltinList(props: { features: RuntimeInfo['features'] | undefined; off: readonly string[]; onToggle: (type: string, on: boolean) => void }) {
   const dev = import.meta.env.DEV;
-  const items = BUILTIN_WIDGETS.filter((w) => !w.hiddenFromStore && (dev || !w.dev));
+  const items = createMemo(() => BUILTIN_WIDGETS.filter((w) => !w.hiddenFromStore && (dev || !w.dev) && servedBy(w, props.features)));
   return (
     <div>
       <p class="mb-2 text-terminal-muted">Built-in widgets ship with the terminal. Switching one off hides it from your add menu; widgets already on a dashboard stay.</p>
-      <For each={items}>
+      <For each={items()}>
         {(w) => (
           <div class="flex items-center gap-2 border-b border-terminal-border/30 py-1.5" data-pm-builtin={w.type}>
             <Icon icon={w.icon} size={14} class="text-terminal-muted" />

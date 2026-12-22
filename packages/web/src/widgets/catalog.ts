@@ -1,4 +1,5 @@
-import { ArrowLeftRight, ArrowUpDown, BookOpen, Bug, ChartColumn, ChartLine, ChartPie, Columns3, FileText, Gauge, Globe, Grid3x3, Handshake, Layers, MessageSquareText, Newspaper, Package, Percent, Puzzle, Rows3, Server, Settings, TrendingUp, Wallet, type IconNode } from 'lucide';
+import { ArrowLeftRight, ArrowUpDown, BookOpen, Bug, ChartColumn, ChartLine, ChartPie, Columns3, FileText, Gauge, Globe, Grid3x3, Handshake, Layers, MessageSquareText, Newspaper, Package, Percent, Puzzle, Rows3, Server, Settings, TrendingUp, Wallet, Zap, type IconNode } from 'lucide';
+import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { moduleWidget, moduleWidgets, type ModuleWidgetEntry } from './moduleRegistry';
 
 /**
@@ -27,7 +28,13 @@ export interface WidgetInfo {
   hiddenFromStore?: boolean;
   /** Registered in dev builds only. */
   dev?: boolean;
+  /** Offered only by a server that says it has this. */
+  needs?: 'signals';
 }
+
+type Features = RuntimeInfo['features'];
+/** Whether the server has what the widget shows. */
+export const servedBy = (w: WidgetInfo, features: Features | undefined): boolean => !w.needs || features?.[w.needs] === true;
 
 const w = (info: WidgetInfo) => info;
 
@@ -39,6 +46,7 @@ export const BUILTIN_WIDGETS: readonly WidgetInfo[] = [
   w({ type: 'heatmap', title: 'Heatmap', description: 'Order-book depth over time, with trades on top', icon: Layers, category: 'public', defaultSize: { width: 760, height: 520 }, showGroupSelector: true, needsTransparentGroup: true }),
   w({ type: 'assetfeedMentions', title: 'AssetFeed Mentions', description: 'How often the selected coin is talked about, and how bullish the talk is (AssetFeed API key)', icon: MessageSquareText, category: 'public', defaultSize: { width: 420, height: 300 }, showGroupSelector: true, needsTransparentGroup: true }),
   w({ type: 'news', title: 'News', description: "Headlines about the pair's coin, and crypto, business, regulator and central bank news", icon: Newspaper, category: 'public', defaultSize: { width: 440, height: 520 }, showGroupSelector: true, needsTransparentGroup: true }),
+  w({ type: 'signals', title: 'Signals', description: 'Daily rules on US stocks and indexes: confirmed, getting close, cancelled', icon: Zap, category: 'public', defaultSize: { width: 440, height: 520 }, showGroupSelector: true, needsTransparentGroup: true, needs: 'signals' }),
   w({ type: 'futuresStats', title: 'Futures Stats', description: "Funding rate and countdown, open interest, mark and index price of the pair's perpetual", icon: Percent, category: 'public', defaultSize: { width: 440, height: 400 }, showGroupSelector: true, needsTransparentGroup: true }),
   w({ type: 'userBalances', hasSettings: true, title: 'User Balances', description: 'Balances across every account, table or pie', icon: Wallet, category: 'private', defaultSize: { width: 700, height: 600 }, showGroupSelector: false }),
   w({ type: 'userTradingData', hasSettings: true, title: 'User Trading Data', description: 'Trades, positions and open orders per account', icon: ChartColumn, category: 'private', defaultSize: { width: 800, height: 650 }, showGroupSelector: false }),
@@ -89,11 +97,11 @@ export function widgetInfo(type: string): WidgetInfo | undefined {
 
 /**
  * The widgets the add menu offers: built-ins of this build (dev-only ones in
- * dev builds), minus those the user switched off in the Module Store. The
- * locked Module Store is never off.
+ * dev builds) that the server can fill, minus those the user switched off in
+ * the Module Store. The locked Module Store is never off.
  */
-export function offeredWidgets(opts: { off: readonly string[]; dev: boolean }): WidgetInfo[] {
+export function offeredWidgets(opts: { off: readonly string[]; dev: boolean; features?: Features | undefined }): WidgetInfo[] {
   const off = new Set(opts.off);
-  const builtins = BUILTIN_WIDGETS.filter((x) => (opts.dev || !x.dev) && (x.locked || !off.has(x.type)));
+  const builtins = BUILTIN_WIDGETS.filter((x) => (opts.dev || !x.dev) && servedBy(x, opts.features) && (x.locked || !off.has(x.type)));
   return [...builtins, ...[...moduleWidgets().values()].map(moduleInfo)];
 }

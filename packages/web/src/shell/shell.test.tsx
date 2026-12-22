@@ -86,4 +86,9 @@ describe('add-widget menu', () => {
     expect(offeredWidgets({ off: [], dev: true }).some((w) => w.type === 'pairs')).toBe(true);
     expect(screen).toBeDefined();
   });
+
+  it('offers signals only on a server that has them', () => {
+    const offered = (features?: object) => offeredWidgets({ off: [], dev: false, features: features as never }).some((w) => w.type === 'signals');
+    expect([offered(), offered({ signals: false }), offered({ signals: true })]).toEqual([false, false, true]);
+  });
 });
