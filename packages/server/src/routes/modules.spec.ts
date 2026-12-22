@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../modules/manager', () => ({
   moduleManager: {
-    apiVersion: '1.0.0',
+    apiVersion: '2.0.0',
     list: mocks.list,
     install: mocks.install,
     enable: mocks.enable,

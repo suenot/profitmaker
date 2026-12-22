@@ -3,10 +3,9 @@ import { markInternal } from '../middleware/internalRequest';
 import type { ErrorCode } from '@profitmaker/types/contract';
 
 /**
- * Commands that change terminal state run the existing v1 routes in-process,
- * so their checks, database writes and `state:changed` events stay in one
- * place. The request carries the caller's own credentials; it never leaves
- * the process.
+ * The module commands run the module routes (`/api/modules*`) in-process, so
+ * the checks of who may install or start a module stay in one place. The
+ * request carries the caller's own credentials; it never leaves the process.
  */
 
 let handler: ((req: Request) => Promise<Response>) | null = null;
@@ -36,7 +35,7 @@ const CODE_BY_STATUS: Record<number, ErrorCode> = {
   504: 'TIMEOUT',
 };
 
-/** Call a v1 route as the caller; a failure becomes a ContractError with the route's own message. */
+/** Call a route as the caller; a failure becomes a ContractError with the route's own message. */
 export async function internalJson<T = any>(
   caller: CallerHeaders,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',

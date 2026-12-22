@@ -80,7 +80,7 @@ export interface FrameState {
   collapsed: boolean;
 }
 
-/** Inline style of a widget frame (React style keys; lengths as CSS strings). */
+/** Inline style of a widget frame (camelCase keys; lengths as CSS strings). */
 export interface FrameStyle {
   left: number | string;
   top: number | string;

@@ -1,8 +1,7 @@
 import type { ExchangeAccount, Group, Market } from '@profitmaker/types/contract';
 
 /**
- * The instrument picker of a widget header (React: InstrumentHeaderControl
- * and useInstrumentSearchCatalog): every symbol of the user's account
+ * The instrument picker of a widget header: every symbol of the user's account
  * exchanges, of the group's exchange and of the public exchanges a query
  * names, searched by account, exchange, market and pair.
  */

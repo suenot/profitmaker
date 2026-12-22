@@ -81,7 +81,7 @@ export default function UserBalancesBody(props: WidgetEnv) {
         when={p.accounts().length > 0}
         fallback={<NoAccounts system={props.system} text="Add an exchange account to view balances" />}
       >
-        <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-user-balances="" data-pm-differs="user-balances">
+        <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-user-balances="">
           <div class="mb-2 flex items-center gap-2 text-xs text-terminal-muted">
             <label class="relative flex-1">
               <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2">

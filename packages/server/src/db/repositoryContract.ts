@@ -43,9 +43,9 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       const widgets = await repos.widgets.list(dash!.id);
       expect(widgets).toHaveLength(6);
       expect(widgets.every((w) => w.isVisible === true && w.isMinimized === false)).toBe(true);
-      const settings = await repos.settings.list(user.id);
-      expect(Object.fromEntries(settings.map((s) => [s.key, s.value]))).toMatchObject({ activeDashboardId: dash!.id, theme: 'dark' });
-      expect(await repos.providers.list(user.id)).toHaveLength(1);
+      const [group] = await repos.groups.list(user.id);
+      expect(group).toMatchObject({ name: 'Default', tradingPair: 'BTC/USDT' });
+      expect(widgets.every((w) => w.groupId === group!.id)).toBe(true);
     });
 
     it('register is all or nothing and reports a taken email', async () => {
@@ -64,10 +64,8 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
         await repos.register(
           { email: email('half'), passwordHash: 'h', name: null },
           { token: `h1-${stamp}`, expiresAt: new Date() },
-          (userId) => {
-            const seed = defaultWorkspace(userId);
-            return { ...seed, settings: () => { throw new Error('seed failed'); } };
-          },
+          // The last insert of the seed: a widget with no type breaks NOT NULL.
+          { ...defaultWorkspace, widgets: [{ ...defaultWorkspace.widgets[0]!, type: null as unknown as string }] },
         );
       } catch {
         failed = true;
@@ -151,22 +149,16 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(await repos.widgets.setPositions({})).toEqual([]);
     });
 
-    it('settings: put reports created, putMany upserts in one go, widget settings', async () => {
+    it('settings: put reports created, list, get, delete', async () => {
       const u = await repos.users.createIfAbsent({ email: email('set'), passwordHash: 'h', name: null });
       expect((await repos.settings.put(u!.id, 'theme', 'dark')).created).toBe(true);
       const again = await repos.settings.put(u!.id, 'theme', 'light');
       expect(again).toMatchObject({ created: false, row: { key: 'theme', value: 'light' } });
-      await repos.settings.putMany(u!.id, [['theme', 'blue'], ['extra', { a: [1, 2] }]]);
+      await repos.settings.put(u!.id, 'extra', { a: [1, 2] });
       const all = Object.fromEntries((await repos.settings.list(u!.id)).map((s) => [s.key, s.value]));
-      expect(all).toEqual({ theme: 'blue', extra: { a: [1, 2] } });
+      expect(all).toEqual({ theme: 'light', extra: { a: [1, 2] } });
       await repos.settings.delete(u!.id, 'extra');
       expect(await repos.settings.get(u!.id, 'extra')).toBeNull();
-
-      const d = await repos.dashboards.create({ userId: u!.id, title: 'D', layout: {}, isDefault: false });
-      const w = await repos.widgets.create({ dashboardId: d.id, type: 'chart', defaultTitle: 'C', position: { x: 0, y: 0, width: 1, height: 1 }, config: {} });
-      expect((await repos.settings.putWidget(w.id, u!.id, { tf: '1m' })).created).toBe(true);
-      expect(await repos.settings.putWidget(w.id, u!.id, { tf: '5m' })).toMatchObject({ created: false, row: { settings: { tf: '5m' } } });
-      expect((await repos.settings.getWidget(w.id, u!.id))!.settings).toEqual({ tf: '5m' });
     });
 
     it('secrets: one sealed text per user and name', async () => {
@@ -219,14 +211,6 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(others).not.toContain(first);
       expect(await repos.credentials.delete(a!.id, first)).toBe(true);
       expect(await repos.credentials.get(a!.id, first)).toBeNull();
-    });
-
-    it('providers', async () => {
-      const u = await repos.users.createIfAbsent({ email: email('prv'), passwordHash: 'h', name: null });
-      const p = await repos.providers.create({ id: `p-${stamp}`, userId: u!.id, name: 'P', type: 'ccxt-server', exchanges: ['*'], priority: 1, config: {} });
-      expect(p).toMatchObject({ status: 'connected', exchanges: ['*'] });
-      expect(await repos.providers.update(u!.id, p.id, { priority: 7 })).toMatchObject({ priority: 7 });
-      expect(await repos.providers.delete(u!.id, p.id)).toMatchObject({ id: p.id });
     });
   });
   describe('conditional orders', () => {

@@ -24,6 +24,7 @@ export function fakeData() {
   let book: { bids: BookLevel[]; asks: BookLevel[] } | null = null;
   let trades: Trade[] = [];
   let candles: Candle[] = [];
+  let historyPending = false;
   let footprint: FootprintView | null = null;
   let error: { code: string; message: string } | null = null;
   let earlierCalls = 0;
@@ -58,6 +59,7 @@ export function fakeData() {
         trades: () => (version(), trades),
         tradePrecision: () => 'ms',
         candles: () => (version(), candles),
+        historyPending: () => (version(), historyPending),
         footprint: () => (version(), footprint),
         loadEarlier: () => {
           earlierCalls++;
@@ -123,8 +125,10 @@ export function fakeData() {
       trades = t;
       setVersion((v) => v + 1);
     },
-    setCandles(c: Candle[]) {
+    /** The candles of every handle; pending: the history they belong to has no answer yet. */
+    setCandles(c: Candle[], pending = false) {
       candles = c;
+      historyPending = pending;
       setVersion((v) => v + 1);
     },
     setFootprint(f: FootprintView | null) {

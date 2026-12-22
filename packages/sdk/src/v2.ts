@@ -10,8 +10,8 @@
  */
 import type { BookLevel, Candle, Market, Ticker, Trade } from '@profitmaker/types/contract';
 
-/** Version of the widget API this SDK describes. */
-export const WIDGET_API_VERSION = '2.0.0';
+/** Version of the widget API this SDK describes: the terminal API version. */
+export { TERMINAL_API_VERSION as WIDGET_API_VERSION } from './version';
 
 /** The group a widget follows: the instrument and account it shares with its group. */
 export interface GroupSnapshot {

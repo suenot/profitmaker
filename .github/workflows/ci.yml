@@ -27,15 +27,11 @@ jobs:
         run: bun run test
         working-directory: packages/server
 
-      - name: Client tests
-        run: bun run test
-        working-directory: packages/client
-
       - name: Web tests
         run: bun run test
         working-directory: packages/web
 
-      # The SolidJS client (#220): it must build; its bundle is checked by size in review.
+      # The terminal must build; its bundle is checked by size in review.
       - name: Web build
         run: bun run build
         working-directory: packages/web
@@ -60,17 +56,20 @@ jobs:
         run: bun run test
         working-directory: packages/types
 
+      - name: Module tests (new listings)
+        run: bun run test
+        working-directory: modules/listing
+
       # docs/contracts holds the JSON Schema copy of contract v1 for other
       # languages; it must match the zod schemas (#212).
       - name: Contract files
         run: bun run contracts:check
 
-      # Every workspace package with a typecheck script: server, client, types,
+      # Every workspace package with a typecheck script: server, web, types,
       # wm-core, demo-exchange, sdk, cli, mcp and the modules (#109).
       - name: Typecheck
         run: bun run typecheck
 
-      # Client: eslint, errors fail and warnings are capped by --max-warnings
-      # (#107). Every other package: oxlint, where any warning fails (#212).
+      # oxlint: any warning fails (#212).
       - name: Lint
         run: bun run lint

@@ -44,6 +44,21 @@ describe('trading commands', () => {
     expect(wants).toEqual([]);
   });
 
+  it('refuses to trade for a page that loaded in the other mode, before it asks for the keys (#201)', async () => {
+    const page = (mode: string) => new Request('http://x/api/v2/commands/x', { headers: { authorization: 'Bearer sso', 'x-profitmaker-expect-mode': mode } });
+    const symbol = { account_id: 'paper-1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' } as const;
+    // These tests run without PROFITMAKER_DEMO: the server is live.
+    await expect(runCommand('orders.place', order, page('demo'))).rejects.toMatchObject({
+      body: { code: 'CONFLICT', message: 'This page was loaded while the server ran in demo mode; it now runs live. Reload the page before trading.' },
+    });
+    await expect(runCommand('orders.cancel', { ...symbol, order_id: '1' }, page('demo'))).rejects.toMatchObject({ body: { code: 'CONFLICT' } });
+    await expect(runCommand('orders.place', order, page('paper'))).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    expect(wants).toEqual([]);
+    // Reading stays open: the page still shows its data until it is reloaded.
+    await expect(runCommand('account.orders', symbol, page('demo'))).resolves.toBeDefined();
+    wants.length = 0;
+  });
+
   it('places, lists and cancels a paper order, asking for the keys with trade access', async () => {
     const placed = await runCommand('orders.place', order, as('sso'));
     const o = placed.value as { id: string; status: string; price: number; side: string; amount: number };

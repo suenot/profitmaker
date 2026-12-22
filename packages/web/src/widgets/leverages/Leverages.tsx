@@ -141,7 +141,7 @@ export default function LeveragesBody(props: WidgetEnv) {
   return (
     <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in to view leverages" />}>
       <Show when={p.accounts().length > 0} fallback={<NoAccounts system={props.system} text="Add an exchange account to inspect leverage settings" />}>
-        <div class="flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-leverages="" data-pm-differs="leverages">
+        <div class="flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-leverages="">
           <div class="flex items-end gap-2">
             <div class="flex-1">
               <AccountSelect accounts={p.accounts()} value={accountId()} onChange={(id) => props.setConfig({ accountId: id })} />

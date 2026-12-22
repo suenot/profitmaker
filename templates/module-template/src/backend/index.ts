@@ -12,7 +12,6 @@ import type {
  *  - ctx.log         prefixed logging
  *  - ctx.storage     persisted counter (survives enable/disable, not deleted)
  *  - ctx.jobs.every  a heartbeat that ticks every 10s and is auto-cleared on stop
- *  - ctx.io          Socket.IO namespace '/m/example' — push live updates to clients
  *  - ctx.ccxt        shared CCXT access (used by /ticker below)
  *  - routes          an Elysia plugin; the host mounts it under /api/modules/example
  *
@@ -34,14 +33,13 @@ const moduleDefinition: BackendModule = {
     // Restore the persisted counter so it survives disable/enable cycles.
     heartbeat = (await ctx.storage.get<number>(STORAGE_KEY)) ?? 0;
 
-    // Heartbeat: bump the counter, persist it, and push it to any connected
-    // clients on this module's Socket.IO namespace. Auto-cleared on stop().
+    // Heartbeat: bump the counter and persist it; the widget reads it from
+    // /state. Auto-cleared on stop().
     job = ctx.jobs.every(
       10_000,
       async () => {
         heartbeat += 1;
         await ctx.storage.set(STORAGE_KEY, heartbeat);
-        ctx.io.emit('heartbeat', heartbeat);
         ctx.log.info(`heartbeat #${heartbeat}`);
       },
       'heartbeat',

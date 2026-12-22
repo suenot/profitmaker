@@ -22,7 +22,7 @@ itself.
 
 The server accepts three kinds of bearer token (a local install adds the page
 token and agent tokens, see [Local Mode](#local-mode-3580)), checked in order on every
-`/api/*` and `/ws` request (`packages/server/src/index.ts` `onBeforeHandle`):
+`/api/*` request (`packages/server/src/middleware/authGate.ts`):
 
 1. **`API_TOKEN`** — a server-to-server secret (env `API_TOKEN`). Maps to the
    single bootstrap user. Intended for agents, scripts, and `curl`.
@@ -33,7 +33,7 @@ token and agent tokens, see [Local Mode](#local-mode-3580)), checked in order on
    auth service's **public JWKS** (`packages/server/src/services/ssoAuth.ts`).
 
 If none match, the request is rejected (401 with no token, 403 with an invalid
-one). The Socket.IO handshake (`authenticate`) uses the same resolution order.
+one). The live stream (`/api/v2/stream`) takes the same tokens.
 
 ### Local auth (self-host)
 
@@ -51,7 +51,7 @@ one). The Socket.IO handshake (`authenticate`) uses the same resolution order.
 - `POST /api/auth/register | login | logout`, `GET /api/auth/me`.
 - Sign-up is closed unless `ALLOW_REGISTRATION` is set. An account made here has
   full access to the server's API, and trades with the exchange accounts it owns.
-- The SolidJS client has a form for this sign-in on a self-hosted server (3.71.0).
+- The terminal has a form for this sign-in on a self-hosted server (3.71.0).
   It keeps the session token in `localStorage` together with the address of the
   server that gave it, and sends it to no other. A script that runs on the page
   could read the token and act as the user until it ends or the user signs out;
@@ -72,7 +72,7 @@ one). The Socket.IO handshake (`authenticate`) uses the same resolution order.
   auto-provisioned.
 - `auth.marketmaker.cc` is overridable for dev/staging via `AUTH_URL`.
 
-On the client (`packages/client/src/services/ssoClient.ts`), the terminal runs on
+In the browser (`packages/web/src/session/sso.ts`) the terminal runs on
 a `*.marketmaker.cc` subdomain and shares the ecosystem **`mm_session` cookie**.
 On load it silently bootstraps a session by calling auth's
 `/api/v1/auth/session` with `credentials: 'include'`; a valid cookie returns a
@@ -80,15 +80,14 @@ fresh JWT, which becomes the bearer the terminal presents to its own server.
 
 #### Multiple simultaneous logins
 
-`packages/client/src/services/sessionManager.ts` holds **N ecosystem sessions at
-once, one active**, in `localStorage` (`profitmaker.sso.sessions`).
+`packages/web/src/session/sessions.ts` holds **N ecosystem sessions at once, one
+active**, in `localStorage` (`profitmaker.sso.sessions`).
 
-- Quick-switch the active identity; "Add login" appends a new identity
-  (`/login?prompt=login`) without clobbering the others.
-- `getSsoToken()` returns the **active** session's token, so every downstream
-  consumer follows the active identity automatically.
-- A JWT past its `exp` is flagged `stale` and its token is withheld until
-  re-login (there is no refresh flow today).
+- Switching makes another identity active; "Add login" adds one
+  (`/login?prompt=login`) and keeps the others.
+- Requests and the live stream always carry the **active** session's token.
+- A token is renewed through the `mm_session` cookie once 80% of its life has
+  passed. One past its `exp` is not sent any more: the page asks for a sign-in.
 
 ## Central Accounts (SSO mode)
 
@@ -98,18 +97,13 @@ server-to-server only when a call needs them.
 
 ### How a private call resolves keys
 
-When the browser makes an authenticated call (balance, trades, orders,
-positions, ledger, create/cancel order), it sends only:
+For balances, orders, positions, own trades, the ledger and order entry the page
+sends the account's id (`account`) and the user's SSO JWT, nothing more.
 
-```
-{ accountId, want: 'read' | 'trade' }   + the user's SSO JWT
-```
+The server (`accountRequest` in `packages/server/src/market/queries.ts`) then:
 
-The server (`packages/server/src/routes/exchange.ts`,
-`resolveAuthedConfig`) then:
-
-1. Verifies the SSO context from the bearer JWT
-   (`getSsoContextFromRequest`). No JWT → 401.
+1. Takes the caller from the bearer JWT (`getSsoContextFromRequest`). No
+   sign-in, no account data.
 2. Calls the **internal** endpoint
    `POST /api/v1/internal/exchange-credentials` with the server-only header
    `X-Internal-Secret` to fetch the decrypted keys for `{ accountId, want }`
@@ -126,8 +120,8 @@ Resolved keys are cached in server memory only, for ≤60s, keyed by
 Neither is the session token, and an error text that repeats it or a secret is
 replaced before it reaches the page.
 
-If the secret is unset, the `accountId` flow returns 503 but the rest of the
-server still boots.
+If the secret is unset, requests for an account answer 503 and the rest of the
+server works.
 
 ### Sign-ins held for work with no request
 
@@ -147,19 +141,18 @@ why it is not stored on disk.
 ### Per-account access levels
 
 Accounts can be shared with other ecosystem users at **read** or **trade**
-level. The SolidJS client manages them through commands
+level. The terminal manages them through commands
 (`accounts.create`, `accounts.update`, `accounts.remove`,
 `accounts.grants`, `accounts.share`, `accounts.revoke`; contract 1.12.0,
-`packages/server/src/keys/authSource.ts`), the React client through
-`/api/accounts/*` (`packages/server/src/routes/accounts.ts`). Both forward the
+`packages/server/src/keys/authSource.ts`). They forward the
 caller's own JWT to auth's `/api/v1/me/exchanges*`, so auth decides what the
 caller may change. The commands need trade access and are never MCP tools: an
 agent cannot add, change, share or remove an account.
 
 Access is enforced server-side, with defense in depth:
 
-- `createOrder` / `cancelOrder` always request `want: 'trade'`; a body can never
-  downgrade a trade op.
+- Orders, cancels, leverage changes and transfers always ask for `want: 'trade'`;
+  nothing in the request can lower that.
 - Private reads (balance, trades, orders, positions, ledger) request
   `want: 'read'`.
 - If `want: 'trade'` is requested against a read-only grant, auth refuses, and
@@ -173,21 +166,11 @@ Access is enforced server-side, with defense in depth:
 
 ### Account management is metadata-only in the browser
 
-In the SolidJS client (`packages/web/src/shell/accounts`) keys are typed into
-plain inputs, read once when the form is sent and cleared. They are never in the
+In the terminal (`packages/web/src/shell/accounts`) keys are typed into plain
+inputs, read once when the form is sent and cleared. They are never in the
 page's state, in browser storage or in a log. The page gets back metadata: the
 last characters of the API key, whether there is a read-only key pair, the date
 and, for the owner, the people the account is shared with.
-
-In the React client `packages/client/src/store/accountStore.ts` adds an account by POSTing the keys
-to `/api/accounts` (which forwards to the auth vault) and then keeps only the
-returned **metadata** (`id`, `exchange`, `label`, `read_only`, `access_level`,
-`shared`, …). The credential `id` is what later flows as `accountId`.
-
-The legacy in-browser AES path (below) is retained **only** as a one-time
-migration source: `migrateLegacyLocalAccounts()` reads any old `user-store`
-localStorage accounts that still carry plaintext keys, pushes them up to the
-auth vault, then `purgeLegacyLocalAccounts()` deletes the local copy.
 
 ## Key Sources
 
@@ -244,19 +227,11 @@ and does not trade.
 Whatever the source, the server has the plain keys in memory while it signs
 requests. Give it keys without withdrawal rights, bound to its IP address.
 
-## Keys Sent with a Request
+## No Keys in a Request
 
-The v1 routes (`/api/exchange/*`), used by the React client and by scripts, also take
-keys inline, in the `config` object of a call (`apiKey`, `secret`, `password`). The
-server:
-
-- Holds keys in memory only for the lifetime of the cached CCXT instance.
-- Does **not** persist them to disk.
-- Requires inline `apiKey` + `secret` for any private operation when no
-  `accountId` is present (`requireCreds`).
-
-The SolidJS client never sends keys this way. The v1 routes go away with the React
-client (#311).
+The API takes no exchange keys in a call: an account is named by its id, and the
+server gets the keys from its key source. Keys reach the server only when an account
+is added or its keys are replaced (`accounts.create`, `accounts.update`).
 
 ## User Secrets (3.67.0)
 
@@ -279,9 +254,6 @@ in `localStorage`, where any script on the page could read it.
   The API token of the server can, as it stands for the owner.
 - **On the way.** The page sends a key only over https, to a loopback server or to its
   own origin. The same holds for `accounts.create` and `accounts.update`.
-
-The React client still keeps the AssetFeed key in `localStorage`. It is removed with
-the client (#311).
 
 ## Local Mode (3.58.0)
 
@@ -325,7 +297,7 @@ host than 127.0.0.1.
   (whether the session reads the local exchange accounts). `trade` does not
   exist for these tokens.
 - An agent token opens commands (`/api/v2/commands`) and `/mcp`, nothing else:
-  no v1 route, no stream, no dock. It proposes orders; it cannot place, confirm
+  no other route, no stream, no dock. It proposes orders; it cannot place, confirm
   or cancel one, nor add or remove an account, nor set or remove a user secret.
 - Tokens are kept in memory as hashes, at most 32 at a time. One ends when it is
   revoked, when it expires (12 hours by default, a week at most), and with the
@@ -343,26 +315,6 @@ nothing about the owner's other files. The API token is still served to any
 local process: it reads and writes the terminal layout and can propose orders,
 which only the owner's page confirms. Use exchange keys without withdrawal
 rights.
-
-### Legacy browser-side encryption (being phased out)
-
-Earlier versions encrypted keys in the browser and stored them in localStorage.
-That code still exists at `packages/client/src/utils/encryption.ts` but is now
-used only by the migration importer described above.
-
-| Parameter | Value |
-|-----------|-------|
-| Algorithm | AES-256-GCM (Web Crypto) |
-| Key length | 256 bits |
-| Salt length | 16 bytes |
-| IV length | 12 bytes (random per encryption) |
-| KDF | PBKDF2 |
-| KDF iterations | 100,000 |
-| KDF hash | SHA-256 |
-
-The derived key was held in memory only (cleared on reload), and the encrypted
-value was `Base64(IV ‖ ciphertext)`. New self-host installs do not need a master
-password; ecosystem users never used this path at all.
 
 ## KuCoin Broker Pro (hosted only)
 
@@ -401,8 +353,9 @@ misused.
 
 - **No exchange keys in the browser** — they live in a key source of the server;
   the page only names the account.
-- **Every endpoint authenticated** — `/api/*` and `/ws` require a bearer token
-  (API_TOKEN, local session, or SSO JWT via public JWKS).
+- **Every endpoint authenticated** — `/api/*` requires a bearer token (`API_TOKEN`,
+  local session, or SSO JWT via public JWKS). Only sign-in and `/api/runtime`, which
+  says how the server runs, answer without one.
 - **RS256 + JWKS** — SSO tokens are verified with the auth service's public key;
   the alg is pinned, and no token-signing secret is in this repo.
 - **Server-side access enforcement** — read-only grants can't trade (403),
@@ -414,9 +367,10 @@ misused.
 
 ### Remaining risks
 
-- **Inline self-host credentials over plain HTTP** — without TLS, inline keys
-  travel in the clear on the local network. Run the server on localhost or
-  behind TLS.
+- **A self-hosted server over plain HTTP** — without TLS the sign-in, the
+  account data and the exchange keys you add travel in the clear on the network.
+  The page refuses only a plain HTTP server other than its own. Run the server on
+  localhost or behind TLS.
 - **Server compromise** — the terminal server briefly holds plaintext keys in
   memory while a call is in flight (both modes); protect the host.
 - **`AUTH_INTERNAL_SECRET` / `EXCHANGE_KEYS_SECRET` / `API_TOKEN` leakage** —

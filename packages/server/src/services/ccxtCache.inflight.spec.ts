@@ -3,7 +3,6 @@ import ccxt from 'ccxt';
 import {
   getCCXTInstance,
   releaseCCXTInstance,
-  disposeCCXTInstance,
   type CCXTInstanceConfig,
 } from './ccxtCache';
 
@@ -17,7 +16,7 @@ const config: CCXTInstanceConfig = { exchangeId: 'kraken', marketType: 'spot', c
 const KrakenProto = (ccxt as any).kraken.prototype;
 
 afterEach(async () => {
-  await disposeCCXTInstance(config);
+  await releaseCCXTInstance(config);
   vi.restoreAllMocks();
 });
 
@@ -67,7 +66,7 @@ describe('getCCXTInstance — in-flight coalescing', () => {
     const { spy, release } = gatedLoadMarkets();
     release();
     const first = await getCCXTInstance(config);
-    await disposeCCXTInstance(config, first);
+    await releaseCCXTInstance(config, first);
     const second = await getCCXTInstance(config);
     expect(second).not.toBe(first);
     expect(spy).toHaveBeenCalledTimes(2);

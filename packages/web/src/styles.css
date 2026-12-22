@@ -317,7 +317,7 @@ html.light[data-grain='on'] body::after {
 .pm-book-row.is-bid:hover { background-color: var(--pm-up-row-hover); }
 .pm-book-row.is-bid .pm-book-price { color: var(--pm-up-text); }
 
-/* The settings drawer slides in from the right (React: the Radix sheet). */
+/* The settings drawer slides in from the right. */
 @keyframes pm-drawer-in {
   from { transform: translateX(100%); }
 }

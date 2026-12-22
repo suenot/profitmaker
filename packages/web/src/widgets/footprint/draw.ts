@@ -1,8 +1,7 @@
 import type { FootprintCandle, FootprintLevel } from './aggregate';
 
 /**
- * Draws the footprint (React: charts/Footprint, ported from the
- * ui-profitmaker-cc library): per candle and price level the bid and ask
+ * Draws the footprint (ported from the ui-profitmaker-cc library): per candle and price level the bid and ask
  * volume, diagonal imbalances, the point of control and a delta row.
  */
 

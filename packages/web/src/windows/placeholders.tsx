@@ -1,17 +1,7 @@
 import { AlertTriangle, Trash2 } from 'lucide';
 import { Icon } from '../ui/Icon';
-import type { WidgetInfo } from '../widgets/catalog';
 
-/** The body of a widget whose content is ported in Phase 4 (the frame marks it pending). */
-export function PendingBody(props: { info: WidgetInfo }) {
-  return (
-    <div class="flex h-full items-center justify-center text-xs text-terminal-muted">
-      {props.info.title}
-    </div>
-  );
-}
-
-/** A saved widget whose type no build or module provides (React: UnknownWidgetPlaceholder). */
+/** A saved widget whose type no build or module provides. */
 export function UnknownWidget(props: { type: string; onRemove: () => void }) {
   return (
     <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-terminal-muted">

@@ -1,6 +1,6 @@
 import type { FuturesStats, FuturesStatsSection } from '@profitmaker/types/contract';
 
-/** Pure helpers of the Futures Stats widget (React: futuresStats.ts). Times are µs. */
+/** Pure helpers of the Futures Stats widget. Times are µs. */
 
 /** Funding and open interest move slowly; 15 s keeps the tile fresh without hammering the exchange. */
 export const FUTURES_STATS_REFRESH_MS = 15_000;

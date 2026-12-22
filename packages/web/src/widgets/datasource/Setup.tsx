@@ -39,14 +39,14 @@ export default function DataSetupBody(props: WidgetEnv) {
   const when = (us: number | null) => (us ? `${formatDay(us, tz())} ${formatClock(us, { tz: tz(), precision: 's' })}` : '—');
 
   return (
-    <div class="flex h-full min-h-0 flex-col gap-4 overflow-auto text-xs text-terminal-text" data-pm-data-setup="" data-pm-differs="data-provider-setup">
+    <div class="flex h-full min-h-0 flex-col gap-4 overflow-auto text-xs text-terminal-text" data-pm-data-setup="">
       <section class="space-y-2">
         <h3 class="text-sm font-medium">Server</h3>
         <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <span class="text-terminal-muted">Address</span>
-          <span class="truncate" data-pm-server-url="">{s.connection.serverUrl()}</span>
+          <span class="truncate" data-pm-volatile="env">{s.connection.serverUrl()}</span>
           <span class="text-terminal-muted">Version</span>
-          <span>{s.runtime() ? `${s.runtime()!.version} · contract ${s.runtime()!.contract.version} · ${s.runtime()!.mode}${s.runtime()!.demo ? ' · demo' : ''}` : '—'}</span>
+          <span data-pm-volatile="env">{s.runtime() ? `${s.runtime()!.version} · contract ${s.runtime()!.contract.version} · ${s.runtime()!.mode}${s.runtime()!.demo ? ' · demo' : ''}` : '—'}</span>
           <span class="text-terminal-muted">Stream</span>
           <span>
             {s.stream.state()}

@@ -7,7 +7,6 @@ COPY package.json bun.lock bunfig.toml ./
 COPY packages/types/package.json packages/types/
 COPY packages/sdk/package.json packages/sdk/
 COPY packages/server/package.json packages/server/
-COPY packages/client/package.json packages/client/
 COPY packages/cli/package.json packages/cli/
 COPY packages/mcp/package.json packages/mcp/
 COPY packages/wm-core/package.json packages/wm-core/

@@ -1,7 +1,7 @@
 import { usFromMs, type Dashboard, type Group, type TsUs, type Widget, type WidgetPosition } from '@profitmaker/types/contract';
 
 /**
- * Rows of the v1 state routes (camelCase, ISO times) as contract objects
+ * Rows of the state tables (camelCase, Date or ISO times) as contract objects
  * (snake_case, µs). The rows come from our own database, so the mapping is
  * lenient: a missing field gets its column default.
  */
@@ -36,7 +36,7 @@ export function toPosition(v: unknown): WidgetPosition {
   };
 }
 
-/** A contract position as the v1 routes store it. */
+/** A contract position as the database stores it. */
 export function fromPosition(p: WidgetPosition): Record<string, number> {
   return { x: p.x, y: p.y, width: p.width, height: p.height, ...(p.z_index === undefined ? {} : { zIndex: p.z_index }) };
 }
@@ -73,10 +73,9 @@ export function toWidget(row: Row): Widget {
 }
 
 /**
- * A state:changed event for the v2 stream: the v1 row as the contract object
- * (`Dashboard`, `Widget`, `Group`), settings as `{ key, value }` or
- * `{ widget_id, settings }`, providers as `{ id }` only (their config can
- * hold credentials).
+ * A change of the terminal state for the stream: the row as the contract
+ * object (`Dashboard`, `Widget`, `Group`), a setting as `{ key, value }`.
+ * Anything else goes out as `{ id }` only: a row can hold more than pages may see.
  */
 export function toContractEvent<E extends { domain: string; id: string; data: unknown }>(event: E): E {
   const row = object(event.data);
@@ -88,13 +87,7 @@ export function toContractEvent<E extends { domain: string; id: string; data: un
     case 'group':
       return { ...event, data: toGroup(row) };
     case 'settings':
-      return {
-        ...event,
-        data:
-          typeof row.widgetId === 'string'
-            ? { widget_id: row.widgetId, settings: row.settings ?? null }
-            : { key: typeof row.key === 'string' ? row.key : event.id, value: row.value ?? null },
-      };
+      return { ...event, data: { key: typeof row.key === 'string' ? row.key : event.id, value: row.value ?? null } };
     case 'conditional_order':
       // Already a ConditionalOrder (services/conditional.ts toConditionalOrder).
       return event;

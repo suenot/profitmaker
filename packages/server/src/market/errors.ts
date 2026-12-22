@@ -78,6 +78,13 @@ function codeFor(error: Error): ErrorCode {
   return 'INTERNAL';
 }
 
+/** The exchange does not accept these keys at all (not: they may not do this, or not from this address). */
+export function keysRefused(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const names = errorNames(error);
+  return names.includes('AuthenticationError') && !names.includes('PermissionDenied') && !names.includes('AccountSuspended');
+}
+
 /** Codes about the request itself, where the exchange's reason tells the user what to change. */
 const WITH_REASON: ReadonlySet<ErrorCode> = new Set(['BAD_REQUEST', 'INVALID_ORDER', 'INSUFFICIENT_FUNDS']);
 // Long tokens (keys, signatures, ids) never leave the server.

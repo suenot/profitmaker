@@ -1,7 +1,7 @@
 {
   "name": "profitmaker",
   "private": true,
-  "version": "3.72.0",
+  "version": "4.0.0",
   "engines": {
     "node": "24.x"
   },
@@ -13,15 +13,13 @@
   "scripts": {
     "dev": "bun --filter '@profitmaker/web' dev",
     "build": "bun --filter '@profitmaker/web' build",
-    "dev:react": "bun --filter '@profitmaker/client' dev",
-    "build:react": "bun --filter '@profitmaker/client' build",
     "server": "bun --filter '@profitmaker/server' start",
     "server:dev": "bun --filter '@profitmaker/server' dev",
     "test": "bun run --filter '*' test",
     "e2e": "bun e2e/run.ts",
     "e2e:update": "bun e2e/run.ts --update",
     "typecheck": "bun --filter '*' typecheck",
-    "lint": "bun --filter '@profitmaker/client' lint && oxlint --deny-warnings",
+    "lint": "oxlint --deny-warnings",
     "contracts:build": "bun --filter '@profitmaker/types' contracts:build",
     "contracts:check": "bun --filter '@profitmaker/types' contracts:check"
   },

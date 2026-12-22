@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/types",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "scripts": {
     "test": "bun test",
     "typecheck": "bun check",
@@ -17,7 +17,8 @@
     ".": "./src/index.ts",
     "./contract": "./src/contract/index.ts",
     "./contract/version": "./src/contract/version.ts",
-    "./group-colors": "./src/groupColors.ts"
+    "./group-colors": "./src/groupColors.ts",
+    "./server-mode": "./src/serverMode.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.3.14"

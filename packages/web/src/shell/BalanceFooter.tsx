@@ -6,7 +6,7 @@ import { snapshotStore, type SnapshotStore } from '../portfolio/snapshots';
 const CLOCK_MS = 60_000;
 
 /**
- * Balance footer (React: BottomLeftInfo, #39): the user's portfolio in USD
+ * Balance footer (#39): the user's portfolio in USD
  * across every account and today's change. While the page is open it reads
  * stale balances once an hour and stores a snapshot of the total under the
  * portfolio's owner; the change is measured from yesterday's last snapshot.

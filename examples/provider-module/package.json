@@ -1,6 +1,6 @@
 {
   "name": "profitmaker-module-mock-provider",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Example Profitmaker module that registers a server-side mock data provider",
   "type": "module",
   "license": "MIT",
@@ -15,7 +15,7 @@
     "id": "mock-provider",
     "displayName": "Mock Provider",
     "description": "Registers a server-side 'mock' data provider (static/random data) to demonstrate ctx.providers.register.",
-    "minTerminalApi": ">=1.0.0",
+    "minTerminalApi": ">=2.0.0",
     "permissions": ["provider", "market-data"],
     "backend": {
       "entry": "dist/backend/index.js",

@@ -71,7 +71,7 @@ export default function DealsBody(props: WidgetEnv) {
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-deals="" data-pm-differs="deals">
+    <div class="flex h-full min-h-0 flex-col text-terminal-text" data-pm-deals="">
       <Show
         when={open()}
         fallback={

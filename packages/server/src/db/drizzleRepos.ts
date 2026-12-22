@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as pgSchema from './schema';
 import {
@@ -28,7 +28,7 @@ export interface DialectHooks {
   registerAtomically(
     user: NewUser,
     session: { token: string; expiresAt: Date },
-    workspace: (userId: string) => WorkspaceSeed,
+    workspace: WorkspaceSeed,
   ): Promise<UserIdentity>;
 }
 
@@ -185,28 +185,6 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
       },
     },
 
-    providers: {
-      list: (userId) => db.select().from(t.dataProviders).where(eq(t.dataProviders.userId, userId)),
-      async create(values) {
-        const [row] = await db.insert(t.dataProviders).values(values).returning();
-        return row!;
-      },
-      async update(userId, id, patch) {
-        return first(
-          await db
-            .update(t.dataProviders)
-            .set({ ...patch, updatedAt: new Date() })
-            .where(and(eq(t.dataProviders.id, id), eq(t.dataProviders.userId, userId)))
-            .returning(),
-        );
-      },
-      async delete(userId, id) {
-        return first(
-          await db.delete(t.dataProviders).where(and(eq(t.dataProviders.id, id), eq(t.dataProviders.userId, userId))).returning(),
-        );
-      },
-    },
-
     conditional: {
       async create(values) {
         const [row] = await db.insert(t.conditionalOrders).values(values).returning();
@@ -276,32 +254,8 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
         const [row] = await db.insert(t.userSettings).values({ userId, key, value }).returning();
         return { row: row!, created: true };
       },
-      async putMany(userId, entries) {
-        if (entries.length === 0) return;
-        // #95: one statement for the batch; the (user_id, key) unique index
-        // decides insert or update. Postgres and SQLite both read excluded.*.
-        await db
-          .insert(t.userSettings)
-          .values(entries.map(([key, value]) => ({ userId, key, value })))
-          .onConflictDoUpdate({
-            target: [t.userSettings.userId, t.userSettings.key],
-            set: { value: sql`excluded.value`, updatedAt: new Date() },
-          });
-      },
       async delete(userId, key) {
         await db.delete(t.userSettings).where(and(eq(t.userSettings.userId, userId), eq(t.userSettings.key, key)));
-      },
-      async getWidget(widgetId, userId) {
-        return first(
-          await db.select().from(t.widgetSettings).where(and(eq(t.widgetSettings.widgetId, widgetId), eq(t.widgetSettings.userId, userId))),
-        );
-      },
-      async putWidget(widgetId, userId, settings) {
-        const where = and(eq(t.widgetSettings.widgetId, widgetId), eq(t.widgetSettings.userId, userId));
-        const updated = first(await db.update(t.widgetSettings).set({ settings, updatedAt: new Date() }).where(where).returning());
-        if (updated) return { row: updated, created: false };
-        const [row] = await db.insert(t.widgetSettings).values({ widgetId, userId, settings }).returning();
-        return { row: row!, created: true };
       },
     },
 

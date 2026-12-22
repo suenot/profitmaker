@@ -1,5 +1,4 @@
 import type { Candle, Market } from '@profitmaker/types/contract';
-import { tzOffsetHours } from '../../lib/time';
 import type { MarketInstrument } from '../env';
 import type { OhlcvRow } from './indicators';
 
@@ -106,7 +105,3 @@ export function candlesBetween(rows: readonly OhlcvRow[], fromMs: number, toMs: 
   return first && last && first[0]! <= last[0]! ? [first[0]!, last[0]!] : null;
 }
 
-/** A time in ms moved into the terminal's time zone, for charts that draw UTC. */
-export function zonedMs(ms: number, tz: string): number {
-  return ms + tzOffsetHours(tz, new Date(ms)) * 3_600_000;
-}

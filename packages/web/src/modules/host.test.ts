@@ -9,7 +9,7 @@ const widget = (type: string) => ({ type, title: type, defaultSize: { width: 300
 afterEach(() => vi.unstubAllGlobals());
 
 describe('module host', () => {
-  it('loads SDK 2 modules, refuses the rest with the reason, and skips hidden ones', async () => {
+  it('loads modules, refuses the rest with the reason, and skips hidden ones', async () => {
     vi.stubGlobal('fetch', async () =>
       new Response(
         JSON.stringify({
@@ -42,7 +42,7 @@ describe('module host', () => {
     expect([...moduleWidgets().keys()]).toEqual(['news.feed']);
     expect(host.loaded()).toEqual(['news']);
     expect(host.errors()).toEqual({
-      old: 'built with SDK 1 for the React client: rebuild it with @profitmaker/module-sdk 2',
+      old: 'built with SDK 1 for the old React client: rebuild it with @profitmaker/module-sdk 3',
       legacy: 'asks for terminal API ^1.0.0; this terminal has 2.0.0',
     });
     expect(styles.add).toHaveBeenCalledWith('news', 'http://localhost:3001/modules/news/style.css?v=1.0.0');

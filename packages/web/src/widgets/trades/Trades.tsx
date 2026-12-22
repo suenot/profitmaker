@@ -17,7 +17,7 @@ import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis,
 const OVERSCAN = 5;
 
 /**
- * The public trade tape (React: TradesWidgetV2): newest first by default,
+ * The public trade tape: newest first by default,
  * filtered, sorted and merged as the settings say, large prints emphasized
  * (and a blip, when asked). Only the visible rows are in the DOM.
  */

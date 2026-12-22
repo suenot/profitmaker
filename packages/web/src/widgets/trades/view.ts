@@ -104,13 +104,6 @@ export function newestEdge(sortBy: TradesSortBy, sortOrder: TradesSortOrder): 't
   return sortOrder === 'desc' ? 'top' : 'bottom';
 }
 
-/** The latest print in the list, whatever its order. */
-export function newestTrade(trades: readonly Trade[]): Trade | undefined {
-  let newest: Trade | undefined;
-  for (const t of trades) if (!newest || t.ts_us > newest.ts_us) newest = t;
-  return newest;
-}
-
 export interface TradesViewOptions {
   filters: TradesFilters;
   sortBy: TradesSortBy;

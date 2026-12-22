@@ -25,7 +25,7 @@ import { isInternalRequest } from './internalRequest';
  *
  * Kept as a standalone function (not inline in index.ts) so the gate — the
  * security boundary of the whole HTTP surface — is unit-testable without
- * booting Bun.serve/Socket.IO.
+ * booting the server.
  */
 export async function authGate({
   request,
@@ -38,7 +38,7 @@ export async function authGate({
 
   // Skip auth for health, auth routes, and static files
   if (pathname === '/health' || pathname === '/api/runtime' || pathname.startsWith('/api/auth')) return;
-  if (!pathname.startsWith('/api/') && !pathname.startsWith('/ws')) return;
+  if (!pathname.startsWith('/api/')) return;
 
   const authHeader = request.headers.get('authorization');
   const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;

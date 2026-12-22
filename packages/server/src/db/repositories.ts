@@ -2,7 +2,7 @@ import type { InferInsertModel, InferSelectModel } from 'drizzle-orm';
 import type * as pg from './schema';
 
 /**
- * What routes and services need from storage, with no SQL and no dialect.
+ * What commands, routes and services need from storage, with no SQL and no dialect.
  * Two implementations share one drizzle body (./drizzleRepos): Postgres for
  * the hosted and self-hosted servers, SQLite for the local install.
  */
@@ -11,9 +11,7 @@ export type UserRow = InferSelectModel<typeof pg.users>;
 export type DashboardRow = InferSelectModel<typeof pg.dashboards>;
 export type WidgetRow = InferSelectModel<typeof pg.widgets>;
 export type GroupRow = InferSelectModel<typeof pg.groups>;
-export type ProviderRow = InferSelectModel<typeof pg.dataProviders>;
 export type UserSettingRow = InferSelectModel<typeof pg.userSettings>;
-export type WidgetSettingRow = InferSelectModel<typeof pg.widgetSettings>;
 export type ConditionalRow = InferSelectModel<typeof pg.conditionalOrders>;
 export type CredentialRow = InferSelectModel<typeof pg.exchangeCredentials>;
 export type CredentialPatch = Partial<Pick<CredentialRow, 'label' | 'readOnly' | 'sealed' | 'keyId' | 'updatedAtUs'>>;
@@ -24,14 +22,12 @@ export type NewUser = Pick<InferInsertModel<typeof pg.users>, 'email' | 'passwor
 export type NewDashboard = Omit<InferInsertModel<typeof pg.dashboards>, 'id' | 'createdAt' | 'updatedAt'>;
 export type NewWidget = Omit<InferInsertModel<typeof pg.widgets>, 'id' | 'createdAt' | 'updatedAt'>;
 export type NewGroup = Omit<InferInsertModel<typeof pg.groups>, 'id' | 'createdAt' | 'updatedAt'>;
-export type NewProvider = Omit<InferInsertModel<typeof pg.dataProviders>, 'createdAt' | 'updatedAt'>;
 
 export type DashboardPatch = Partial<Pick<DashboardRow, 'title' | 'description' | 'layout' | 'isDefault'>>;
 export type WidgetPatch = Partial<
   Pick<WidgetRow, 'userTitle' | 'position' | 'preCollapsePosition' | 'config' | 'groupId' | 'showGroupSelector' | 'isVisible' | 'isMinimized'>
 >;
 export type GroupPatch = Partial<Pick<GroupRow, 'name' | 'color' | 'tradingPair' | 'account' | 'exchange' | 'market' | 'description'>>;
-export type ProviderPatch = Partial<Pick<ProviderRow, 'name' | 'type' | 'status' | 'exchanges' | 'priority' | 'config'>>;
 
 export interface UserIdentity {
   id: string;
@@ -42,11 +38,8 @@ export interface UserIdentity {
 /** The default workspace of a new user, as data (services/defaultDashboard). */
 export interface WorkspaceSeed {
   group: Omit<NewGroup, 'userId'>;
-  provider: Omit<NewProvider, 'userId'>;
   dashboard: Omit<NewDashboard, 'userId'>;
   widgets: Array<Omit<NewWidget, 'dashboardId' | 'groupId'>>;
-  /** Settings to store; dashboard_id and group_id placeholders are filled in. */
-  settings: (ids: { dashboardId: string; groupId: string }) => Array<[string, unknown]>;
 }
 
 /** A unique index refused the write (email taken, for example). */
@@ -86,7 +79,7 @@ export interface Repositories {
   register(
     user: NewUser,
     session: { token: string; expiresAt: Date },
-    workspace: (userId: string) => WorkspaceSeed,
+    workspace: WorkspaceSeed,
   ): Promise<UserIdentity>;
 
   dashboards: {
@@ -120,13 +113,6 @@ export interface Repositories {
     delete(userId: string, id: string): Promise<GroupRow | null>;
   };
 
-  providers: {
-    list(userId: string): Promise<ProviderRow[]>;
-    create(values: NewProvider): Promise<ProviderRow>;
-    update(userId: string, id: string, patch: ProviderPatch): Promise<ProviderRow | null>;
-    delete(userId: string, id: string): Promise<ProviderRow | null>;
-  };
-
   conditional: {
     create(values: NewConditional): Promise<ConditionalRow>;
     /** Every user's active orders (the engine loads them at start). */
@@ -147,10 +133,7 @@ export interface Repositories {
     list(userId: string): Promise<UserSettingRow[]>;
     get(userId: string, key: string): Promise<UserSettingRow | null>;
     put(userId: string, key: string, value: unknown): Promise<{ row: UserSettingRow; created: boolean }>;
-    putMany(userId: string, entries: Array<[string, unknown]>): Promise<void>;
     delete(userId: string, key: string): Promise<void>;
-    getWidget(widgetId: string, userId: string): Promise<WidgetSettingRow | null>;
-    putWidget(widgetId: string, userId: string, settings: unknown): Promise<{ row: WidgetSettingRow; created: boolean }>;
   };
 
   /** Sealed text only: services/userSecrets.ts seals a value before it comes here and opens what it reads. */

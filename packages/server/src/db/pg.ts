@@ -14,13 +14,10 @@ export function isPgUniqueViolation(err: unknown): boolean {
 /** Insert a new user's default workspace with an open transaction. */
 export async function seedWorkspace(tx: Db, userId: string, seed: WorkspaceSeed): Promise<void> {
   const [group] = await tx.insert(schema.groups).values({ ...seed.group, userId }).returning();
-  await tx.insert(schema.dataProviders).values({ ...seed.provider, userId }).onConflictDoNothing();
   const [dashboard] = await tx.insert(schema.dashboards).values({ ...seed.dashboard, userId }).returning();
   if (seed.widgets.length > 0) {
     await tx.insert(schema.widgets).values(seed.widgets.map((w) => ({ ...w, dashboardId: dashboard!.id, groupId: group!.id })));
   }
-  const settings = seed.settings({ dashboardId: dashboard!.id, groupId: group!.id });
-  if (settings.length > 0) await tx.insert(schema.userSettings).values(settings.map(([key, value]) => ({ userId, key, value })));
 }
 
 export function postgresHooks(db: Db): DialectHooks {
@@ -50,7 +47,7 @@ export function postgresHooks(db: Db): DialectHooks {
             .values(user)
             .returning({ id: schema.users.id, email: schema.users.email, name: schema.users.name });
           await tx.insert(schema.sessions).values({ userId: created!.id, token: session.token, expiresAt: session.expiresAt });
-          await seedWorkspace(tx as unknown as Db, created!.id, workspace(created!.id));
+          await seedWorkspace(tx as unknown as Db, created!.id, workspace);
           return created!;
         });
       } catch (err) {

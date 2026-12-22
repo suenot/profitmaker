@@ -2,11 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTRACT_MAJOR } from '@profitmaker/types/contract/version';
 import { runCommand } from './commands';
 import { ApiError, CLIENT_ID, request } from './http';
-import { loadRuntime, needsReload } from './runtime';
+import { clearPageModesForTests } from './pageMode';
+import { loadRuntime } from './runtime';
 
 const target = { baseUrl: () => 'https://server.test/', token: () => 'tok' };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearPageModesForTests();
+});
 
 function stubFetch(answer: (url: string, init: RequestInit) => Response | Promise<Response>) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -83,7 +87,7 @@ describe('server requests', () => {
     await expect(request(target, 'GET', '/api/x', undefined, { timeoutMs: 30 })).rejects.toMatchObject({ code: 'TIMEOUT' });
   });
 
-  it('reads the runtime and asks for a reload on another contract major', async () => {
+  it('reads the runtime, then names the mode it loaded in with every request (#201)', async () => {
     const info = {
       mode: 'cloud', version: '3.20.0', contract: { version: '1.2.0', major: CONTRACT_MAJOR }, demo: false,
       features: { agent_dock: false, local_files: false, keychain: false, sso: true, stream_v2: true },
@@ -91,7 +95,9 @@ describe('server requests', () => {
     const calls = stubFetch(() => Response.json(info));
     const got = await loadRuntime(target);
     expect(calls[0]!.url).toBe('https://server.test/api/runtime');
-    expect(needsReload(got)).toBe(false);
-    expect(needsReload({ contract: { version: '2.0.0', major: CONTRACT_MAJOR + 1 } })).toBe(true);
+    expect(got.version).toBe('3.20.0');
+    expect(calls[0]!.init.headers).not.toHaveProperty('X-Profitmaker-Expect-Mode');
+    await loadRuntime(target);
+    expect(calls[1]!.init.headers).toMatchObject({ 'X-Profitmaker-Expect-Mode': 'live' });
   });
 });

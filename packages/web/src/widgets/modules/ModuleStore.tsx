@@ -108,7 +108,7 @@ export default function ModuleStoreBody(props: WidgetEnv) {
   };
 
   return (
-    <div class="flex h-full min-h-0 flex-col gap-3 text-xs text-terminal-text" data-pm-module-store="" data-pm-differs="module-store">
+    <div class="flex h-full min-h-0 flex-col gap-3 text-xs text-terminal-text" data-pm-module-store="">
       <div class="flex items-center gap-2">
         <div class="flex-1">
           <Segmented label="Module Store" value={tab()} options={TABS} onChange={setTab} />

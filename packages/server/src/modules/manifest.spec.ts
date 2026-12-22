@@ -2,10 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { ModuleManifestSchema } from '@profitmaker/module-sdk';
 
 /**
- * A module named "host" would own every built-in widget's registry entry
- * (HOST_OWNER in the client registry): hiding it in the Module Store would
- * unregister every built-in widget, including the Module Store itself. The
- * schema is the gate — both install paths in manager.ts parse through it.
+ * The id "host" is reserved: a module may not present itself as the terminal.
+ * The schema is the gate: both install paths in manager.ts parse through it.
  */
 
 const manifest = (id: string) => ({

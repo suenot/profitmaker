@@ -1,8 +1,8 @@
 # Run with Docker
 
 One image holds the server and the built client. On start it applies the
-database migrations, then serves the terminal on port 3001 and Socket.IO on
-3002.
+database migrations, then serves the terminal, the API and the live stream on
+port 3001.
 
 ## Compose file
 
@@ -36,8 +36,7 @@ services:
       KEYS_MASTER_KEY: ${KEYS_MASTER_KEY:-}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-}
     ports:
-      - "3001:3001"   # terminal and REST API
-      - "3002:3002"   # Socket.IO (live data)
+      - "3001:3001"
     restart: unless-stopped
 
 volumes:
@@ -111,16 +110,14 @@ whatever image runs.
 
 ## On a server with a domain
 
-Put a reverse proxy (Caddy, nginx, Traefik) in front and route both ports
-under one host:
+Put a reverse proxy (Caddy, nginx, Traefik) in front and route the host to port
+3001. Live data is a WebSocket at `/api/v2/stream` on the same port: Caddy and
+Traefik pass it through as is, nginx needs the `Upgrade` and `Connection`
+headers.
 
-- `/socket.io` to port 3002
-- everything else to port 3001
-
-Then set `ALLOWED_ORIGINS=https://your-domain` and stop publishing the ports
-to the outside. The client works out the socket address from the page
-address: with no port in the URL it uses the same host, so the `/socket.io`
-route is what makes live data work.
+Then set `ALLOWED_ORIGINS=https://your-domain` and stop publishing the port to
+the outside. Without that setting the page loads but live data is refused: the
+stream checks the origin of the page even on the same host.
 
 `docker-compose.prod.yml` in the repo is the compose we use for
 terminal.marketmaker.cc. It expects our Traefik network and hostnames, so treat

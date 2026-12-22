@@ -101,7 +101,7 @@ export default function DocsBody(props: WidgetEnv) {
     },
   );
   return (
-    <div class="flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-docs="" data-pm-differs="docs">
+    <div class="flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-docs="">
       <Segmented label="API & Agents" value={tab()} options={TABS} onChange={setTab} />
       <div class="min-h-0 flex-1 overflow-auto pr-1">
         <Show when={tab() === 'overview'}>

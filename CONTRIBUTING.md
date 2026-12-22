@@ -1,85 +1,96 @@
 # Contributing to Profitmaker
 
-Thanks for your interest in contributing! Profitmaker is an open source crypto trading terminal.
+Thanks for your interest in contributing. Profitmaker is an open source crypto
+trading terminal: a server on Bun and a client on SolidJS 2.
 
-## Getting Started
+## Getting started
 
 ```bash
-# Fork and clone
 git clone https://github.com/<your-username>/profitmaker.git
 cd profitmaker
-
-# Install dependencies (Bun required)
 bun install
 
-# Start development
-bun dev          # Client on port 8080
-bun server:dev   # Server on port 3001 (optional)
+bun dev          # the client, on port 5173
+bun server:dev   # the server, on port 3001
 ```
 
-## Project Structure
+The server needs a database: SQLite in a file is enough. The demo market needs no
+exchange and no keys. [Getting started](docs/getting-started.md) has both.
+
+## Project structure
 
 ```
 packages/
-├── types/    # @profitmaker/types -- shared TypeScript types (incl. provider contracts)
-├── sdk/      # @profitmaker/module-sdk -- module SDK (widget/manifest/runtime)
-├── server/   # @profitmaker/server -- Elysia (Bun) + Socket.IO backend (+ provider registry)
-└── client/   # @profitmaker/client -- React + Vite frontend (widgets, stores, UI)
+├── types/          the contract: schemas and types of everything on the wire
+├── server/         the server: Elysia on Bun, commands, providers, the live stream
+├── web/            the terminal: SolidJS 2, Vite, Tailwind
+├── wm-core/        window geometry: drag, snap, resize, without a framework
+├── sdk/            @profitmaker/module-sdk, for modules
+├── cli/            the command line
+├── mcp/            the MCP server for agents
+└── demo-exchange/  the invented market of the demo mode
+modules/            modules developed here
+templates/          the module template
+e2e/                browser tests with reference screenshots
 ```
 
-## Pull Request Process
+[Architecture](docs/architecture.md) says how the parts work together.
 
-1. Create a feature branch from `master`
-2. Make your changes
-3. Run tests: `bun test`
-4. Run lint: `bun lint`
-5. Ensure production build works: `bun run build`
-6. Open a PR with a clear description of what changed and why
+## Pull requests
 
-## Code Style
+1. Open an issue first for anything bigger than a small fix.
+2. Branch from `master`.
+3. Run the checks that CI runs:
 
-See [CRUSH.md](./CRUSH.md) for detailed coding guidelines. Key points:
+   ```bash
+   bun run lint
+   bun run typecheck
+   bun run test
+   bun run contracts:check
+   bun run build
+   ```
 
-- TypeScript for all files
-- shadcn/ui for UI components
-- Zustand for state management
-- Use selectors: `useStore(s => s.field)` not `useStore()`
-- Virtual scroll for lists >50 items
+4. Update the docs that describe what you changed.
+5. Open a pull request that says what changed and why, with `Closes #<issue>`.
 
-## Adding a Widget
+A change you can see needs a look in the browser. `bun run e2e --sqlite` compares the
+terminal with reference screenshots; [e2e/README.md](e2e/README.md) says how to set
+it up and how to update them.
 
-Widgets are resolved through a dynamic **WidgetRegistry**
-(`packages/client/src/modules/registry.ts`) keyed by a `type` string. You have
-two paths:
+## Code style
 
-### Built-in widget (ships with the terminal)
+- TypeScript everywhere, `unknown` and a narrowing check instead of `any`.
+- What crosses the wire has a schema in `packages/types/src/contract`. After a change
+  there run `bun run contracts:build` and commit the result.
+- An action on the server is a command in the catalog, so the terminal, the CLI and
+  agents get it at once. Do not add a route for it.
+- Solid 2, not Solid 1 and not React: components run once, state lives in signals and
+  stores, derived values in memos. [State](docs/state-management.md) says what is
+  stored where.
+- Colours come from the theme's variables, never from a hard-coded value. See
+  [theming](docs/theming.md).
+- A test goes next to the file it covers.
 
-1. Create the component in `packages/client/src/components/widgets/YourWidget.tsx`.
-2. Register it in `packages/client/src/modules/builtinWidgets.tsx` — add a
-   `WidgetDefinition` (`type`, `title`, `icon`, `category`, `defaultSize`,
-   `Component`, optional `Settings`/`HeaderActions`) to `BUILTIN_DEFINITIONS`.
-   `category` (`public` | `private` | `diagnostics`) controls its menu section;
-   `system` widgets are registered but not shown in the add-widget menu.
+## Adding a widget
 
-That's it — `TradingTerminal`, `WidgetMenu`, `WidgetSettingsManager` and
-`WidgetSimple` all read the registry, so no other wiring is needed. The widget
-`type` is a free-form string (`WidgetSchema.type` is `z.string().min(1)`); the
-prior built-in list lives as `BUILTIN_WIDGET_TYPES` in
-`packages/{client,types}/src/dashboard.ts` for reference.
+**In a module, without touching this repository.** This is the way for anything a
+community would use, and for a widget with its own backend. Copy
+`templates/module-template/` and follow [the first module guide](docs/guide-first-module.md)
+and the [module reference](docs/modules.md).
 
-### As a module (no core changes)
+**Built in.** Add the type in three places, and a test fails when the first two differ:
 
-For anything community-facing or full-stack (a widget + a backend service),
-build a **module** instead of touching the core. Copy `templates/module-template/`
-and follow `docs/modules.md` (and the template's `AGENTS.md`). Modules register
-widgets at runtime via the host Terminal API and appear in the add-widget menu's
-**Modules** section — no PR to this repo required.
+1. `packages/web/src/widgets/catalog.ts`: title, icon, menu section and default size;
+2. `packages/web/src/widgets/registry.ts`: the lazy import of the component and of its settings;
+3. `BUILTIN_WIDGET_TYPES` in `packages/types`: the list that the server offers to agents.
 
-## Reporting Issues
+[Widgets](docs/widgets.md) describes what a widget gets and what it must do.
 
-- **Bugs**: open a GitHub issue with steps to reproduce
-- **Security vulnerabilities**: email [suenot@gmail.com](mailto:suenot@gmail.com) directly
+## Reporting issues
+
+- **Bugs**: open a GitHub issue with the steps, the version from the bottom-left corner of the terminal and what you expected.
+- **Security vulnerabilities**: email [suenot@gmail.com](mailto:suenot@gmail.com), not an issue.
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License with Commons Clause.
+By contributing, you agree that your contributions are licensed under the MIT License with Commons Clause.

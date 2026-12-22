@@ -2,7 +2,7 @@ import './style.css';
 import { defineModule, defineWidget, type WidgetContext } from '@profitmaker/module-sdk/v2';
 
 /**
- * Example widget frontend (module SDK 2): plain DOM, no framework. A widget is
+ * Example widget frontend: plain DOM, no framework. A widget is
  * `mount(el, ctx)`; it returns how to dispose. Everything opened through
  * `ctx` (group listeners, market data) also closes with the widget.
  */

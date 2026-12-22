@@ -2,8 +2,33 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Profitmaker</title>
+    <meta name="description" content="Open-source trading terminal: charts, order books, trades and orders on 100+ exchanges in one workspace." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Profitmaker" />
+    <meta property="og:description" content="Open-source trading terminal: charts, order books, trades and orders on 100+ exchanges in one workspace." />
+    <meta property="og:image" content="https://terminal.marketmaker.cc/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script>
+      // The theme of the last visit before the first paint (pm-look is written by src/shell/appearanceState.ts); the app applies the rest.
+      (function () {
+        var look = {};
+        try { look = JSON.parse(localStorage.getItem('pm-look')) || {}; } catch (e) {}
+        var mode = look.mode || 'dark';
+        if (mode === 'system') mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        var root = document.documentElement;
+        root.dataset.theme = look[mode] || 'graphite';
+        root.dataset.mode = mode;
+        root.classList.add(mode);
+        root.style.colorScheme = mode;
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

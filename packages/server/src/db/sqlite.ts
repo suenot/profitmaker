@@ -54,16 +54,10 @@ function sqliteHooks(db: SqliteDb, raw: Database): DialectHooks {
             .returning({ id: schema.users.id, email: schema.users.email, name: schema.users.name })
             .get();
           tx.insert(schema.sessions).values({ userId: created.id, token: session.token, expiresAt: session.expiresAt }).run();
-          const seed = workspace(created.id);
-          const group = tx.insert(schema.groups).values({ ...seed.group, userId: created.id }).returning().get();
-          tx.insert(schema.dataProviders).values({ ...seed.provider, userId: created.id }).onConflictDoNothing().run();
-          const dashboard = tx.insert(schema.dashboards).values({ ...seed.dashboard, userId: created.id }).returning().get();
-          if (seed.widgets.length > 0) {
-            tx.insert(schema.widgets).values(seed.widgets.map((w) => ({ ...w, dashboardId: dashboard.id, groupId: group.id }))).run();
-          }
-          const settings = seed.settings({ dashboardId: dashboard.id, groupId: group.id });
-          if (settings.length > 0) {
-            tx.insert(schema.userSettings).values(settings.map(([key, value]) => ({ userId: created.id, key, value }))).run();
+          const group = tx.insert(schema.groups).values({ ...workspace.group, userId: created.id }).returning().get();
+          const dashboard = tx.insert(schema.dashboards).values({ ...workspace.dashboard, userId: created.id }).returning().get();
+          if (workspace.widgets.length > 0) {
+            tx.insert(schema.widgets).values(workspace.widgets.map((w) => ({ ...w, dashboardId: dashboard.id, groupId: group.id }))).run();
           }
           return created;
         });

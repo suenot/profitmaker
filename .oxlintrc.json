@@ -1,7 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
-    "packages/client/**",
     "**/node_modules/**",
     "**/dist/**",
     "graphify-out/**",

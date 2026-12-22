@@ -29,7 +29,7 @@ export default function OrderFormSettings(props: WidgetEnv) {
       </SettingsSection>
       <p class="text-xs text-terminal-muted">
         Orders go to the account and instrument of the widget's group. Amounts and prices are put on the exchange's lot and tick grid before sending: the amount
-        down, a buy price down and a sell price up. Post only orders rest on the book, so they are always GTC. Stop orders are not offered yet.
+        down, a buy price down and a sell price up. Post only orders rest on the book, so they are always GTC.
       </p>
     </div>
   );

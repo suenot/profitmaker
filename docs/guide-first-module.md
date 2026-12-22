@@ -1,12 +1,12 @@
 # Write your first module
 
 A module adds your own code to the terminal: a backend (HTTP routes, background
-jobs, storage, live pushes, shared exchange access) and a frontend (React
-widgets). In this guide you make a module called `my-signals` and give it one
+jobs, storage, shared exchange access) and a frontend (widgets in plain
+JavaScript, SolidJS or any other framework you bundle). In this guide you make a module called `my-signals` and give it one
 real feature: the bid-ask spread of any pair, in basis points.
 
 You need a [self-hosted install from source](getting-started.md) with the
-server and client running.
+server and the web client running.
 
 ## 1. Scaffold it
 
@@ -30,7 +30,7 @@ What you get:
 modules/my-signals/
 ├── package.json         manifest under the "profitmaker" key
 ├── src/backend/index.ts routes, a heartbeat job, storage
-└── src/frontend/index.tsx the widget
+└── src/frontend/index.ts the widget
 ```
 
 The template's display name still says "Example Module". Change
@@ -121,13 +121,17 @@ bun packages/cli/src/bin.ts widgets add --dashboard-id <id> --type my-signals.he
 ```
 
 To show the spread, call your route from the widget in
-`src/frontend/index.tsx`. The host adds the auth header for you:
+`src/frontend/index.ts`. A path given to `ctx.fetch` is relative to your
+module's routes, and the terminal adds the sign-in of the page. In `mountHello`,
+put this at the end of the `ctx.group.subscribe` listener:
 
-```tsx
-const res = await getTerminal().api.fetch(
-  `/api/modules/my-signals/spread?exchange=${group.exchange}&symbol=${group.symbol}`,
-);
-const { spreadBps } = await res.json();
+```ts
+const query = new URLSearchParams({ exchange: group.exchange, symbol: group.symbol });
+void ctx.fetch(`/spread?${query}`).then(async (res) => {
+  if (!res.ok) return;
+  const { spreadBps } = (await res.json()) as { spreadBps: number };
+  title.textContent = `Spread ${spreadBps.toFixed(3)} bps`;
+});
 ```
 
 Frontend changes need `bun run build` and a page reload. Dev modules are served

@@ -303,6 +303,8 @@
     "footprint",
     "heatmap",
     "assetfeedMentions",
+    "news",
+    "signals",
     "futuresStats",
     "userBalances",
     "userTradingData",
@@ -316,6 +318,35 @@
     "system.docs"
    ],
    "widgets": [],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "news": {
+   "widgets": [
+    {
+     "box": [
+      580,
+      289,
+      440,
+      520
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 520,
+     "position": "absolute",
+     "state": "normal",
+     "title": "News",
+     "type": "news",
+     "width": 440,
+     "x": 580,
+     "y": 240,
+     "z": 2
+    }
+   ],
    "workspace": [
     0,
     49,
@@ -342,7 +373,7 @@
      "width": 350,
      "x": 625,
      "y": 225,
-     "z": 6
+     "z": 2
     }
    ],
    "workspace": [
@@ -400,6 +431,35 @@
      "width": 1200,
      "x": 200,
      "y": 120,
+     "z": 2
+    }
+   ],
+   "workspace": [
+    0,
+    49,
+    1600,
+    951
+   ]
+  },
+  "signals": {
+   "widgets": [
+    {
+     "box": [
+      580,
+      289,
+      440,
+      520
+     ],
+     "group": "Select group color",
+     "groupColor": "rgba(0, 0, 0, 0)",
+     "height": 520,
+     "position": "absolute",
+     "state": "normal",
+     "title": "Signals",
+     "type": "signals",
+     "width": 440,
+     "x": 580,
+     "y": 240,
      "z": 2
     }
    ],

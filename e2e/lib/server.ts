@@ -9,7 +9,7 @@
 
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { freePortPair } from './ports';
+import { freePort } from './ports';
 import { BUN, baseEnv, spawnLogged, stopChild } from './proc';
 
 /** The demo venue's frozen clock; the browser's clock is frozen at the same instant. */
@@ -68,7 +68,7 @@ export const startLocalServer = (opts: LocalServerOptions): Promise<RunningServe
   launch(opts, { PROFITMAKER_MODE: 'local', PROFITMAKER_HOME: opts.home, PROFITMAKER_PAGE_TOKEN: opts.pageToken });
 
 async function launch(opts: LaunchOptions, modeEnv: Record<string, string>): Promise<RunningServer> {
-  const port = freePortPair();
+  const port = freePort();
   const url = `http://127.0.0.1:${port}`;
   const modulesDir = join(opts.root, 'modules');
   mkdirSync(modulesDir, { recursive: true });
@@ -79,13 +79,12 @@ async function launch(opts: LaunchOptions, modeEnv: Record<string, string>): Pro
     env: {
       ...baseEnv(),
       PORT: String(port),
-      // Both ports on loopback only: the auth stub signs in anyone who asks.
+      // On loopback only: the auth stub signs in anyone who asks.
       LISTEN_HOST: '127.0.0.1',
       PROFITMAKER_DEMO: '1',
       API_TOKEN: opts.apiToken,
       STATIC_DIR: opts.staticDir,
       MODULES_DIR: modulesDir,
-      // The page and Socket.IO (PORT+1) are different origins.
       ALLOWED_ORIGINS: url,
       HTTP_PROXY: proxy,
       HTTPS_PROXY: proxy,

@@ -16,7 +16,7 @@ trends and global stats — powered by [ListingAPIs](https://listingapis.com).
 
 ## Terminal
 
-From 0.3.0 the widgets are built with module SDK 2 (`@profitmaker/module-sdk/v2`, Solid 2 bundled in) and load in the SolidJS terminal. The manifest asks for `"minTerminalApi": ">=2.0.0"`, so the React client (terminal API 1.0.0) does not load this frontend; use 0.2.x there until the cutover. The backend is unchanged. Alerts go through the widget context: `ctx.notify` toasts and `ctx.reveal` brings a collapsed window back.
+The widgets are built with `@profitmaker/module-sdk/v2`, with Solid 2 bundled in, and the manifest asks for `"minTerminalApi": ">=2.0.0"`. Alerts go through the widget context: `ctx.notify` toasts and `ctx.reveal` brings a collapsed window back.
 
 ## Per-user billing
 

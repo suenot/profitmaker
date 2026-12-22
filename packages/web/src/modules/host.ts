@@ -39,11 +39,11 @@ const domStyles = {
   },
 };
 
-/** Why a bundle cannot run here, or null when it is an SDK 2 module of this id. */
+/** Why a bundle cannot run here, or null when it is a module of this id (SDK 3, or SDK 2 with the v2 entry). */
 export function bundleProblem(id: string, exported: unknown): string | null {
   const m = exported as Partial<FrontendModule> & { register?: unknown } | undefined;
   if (!m || typeof m !== 'object') return 'the bundle has no default export';
-  if (m.sdk !== 2) return typeof m.register === 'function' ? 'built with SDK 1 for the React client: rebuild it with @profitmaker/module-sdk 2' : 'the default export is not an SDK 2 module';
+  if (m.sdk !== 2) return typeof m.register === 'function' ? 'built with SDK 1 for the old React client: rebuild it with @profitmaker/module-sdk 3' : 'the default export is not a module: build it with defineModule() of @profitmaker/module-sdk 3';
   if (m.id !== id) return `the bundle says it is "${String(m.id)}", the manifest says "${id}"`;
   if (!Array.isArray(m.widgets)) return 'the module lists no widgets';
   const list = m.widgets as unknown[];

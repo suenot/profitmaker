@@ -4,9 +4,8 @@ import type { Bus } from '../../sync/bus';
 import { accountExchanges, errorText } from './lists';
 
 /**
- * The optional account and the exchange of the Markets and Pairs diagnostics
- * (React: their account and exchange dropdowns). The first account is taken
- * until the user picks; an account brings its exchange; "No account" keeps
+ * The optional account and the exchange of the Markets and Pairs diagnostics.
+ * The first account is taken until the user picks; an account brings its exchange; "No account" keeps
  * the exchange and offers every exchange the server serves.
  */
 export function createAccountChoice(bus: Bus) {

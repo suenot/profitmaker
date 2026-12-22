@@ -40,7 +40,7 @@ const within = (min: number, max: number, otherwise: number) => (raw: string) =>
 };
 
 /**
- * Footprint, the cluster chart (React: FootprintWidget). No exchange serves
+ * Footprint, the cluster chart. No exchange serves
  * this shape, so the server adds up the trades: by time into candles and by
  * price into levels, the aggressor side picking the column. It keeps doing so
  * while anyone watches the pair, so a reload shows the bars gathered before.
@@ -71,7 +71,7 @@ export default function Footprint(props: WidgetEnv) {
       <Show when={props.instrument()} fallback={<NoInstrument />}>
         {(i) => (
           <>
-            <div class="mb-2 flex flex-wrap items-center gap-2 text-xs" data-pm-differs="footprint-toolbar">
+            <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
               <span class="font-medium text-terminal-text">{i().symbol}</span>
               <span class="text-terminal-muted">
                 {i().exchange} · {i().market}
@@ -165,7 +165,7 @@ export default function Footprint(props: WidgetEnv) {
               </Show>
             </div>
 
-            <div class="mt-1 flex items-center gap-2 text-[10px] text-terminal-muted" data-pm-differs="footprint-footer">
+            <div class="mt-1 flex items-center gap-2 text-[10px] text-terminal-muted">
               <Icon icon={Grid3x3} size={11} />
               <Show
                 when={startsAt()}
@@ -234,7 +234,7 @@ function FootprintCanvas(props: { candles: readonly FootprintCandle[]; cfg: Foot
     },
   );
   return (
-    <div ref={(e) => (host = e)} class="relative h-full w-full bg-terminal-widget text-terminal-text" data-pm-differs="footprint-canvas">
+    <div ref={(e) => (host = e)} class="relative h-full w-full bg-terminal-widget text-terminal-text" data-pm-footprint-canvas="">
       <canvas ref={(e) => (canvas = e)} class="block" />
     </div>
   );

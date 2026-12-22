@@ -4,10 +4,9 @@ import { nowUs } from '../lib/time';
 import type { Stores } from './stores';
 
 /**
- * What a new user starts with, as in the React client: the "Main Dashboard"
- * with Balance, Place Order, Chart and Transaction History
- * (dashboardStore.createDefaultDashboard), and the transparent group with a
- * public instrument plus seven color groups (groupStore.initializeDefaultGroups).
+ * What a new user starts with: the "Main Dashboard" with Balance, Place Order,
+ * Chart and Transaction History, and the transparent group with a public
+ * instrument plus seven color groups.
  * Ids are local until the bus imports them into an empty server.
  */
 

@@ -10,7 +10,7 @@ import { AccountDropdown, ExchangeDropdown } from './pickers';
 import { createAccountChoice, createProviderList } from './sources';
 
 /**
- * Pairs diagnostic (React: PairsWidget, dev builds): the symbols of an
+ * Pairs diagnostic: the symbols of an
  * exchange market from the server, filtered by a search. A click writes the
  * whole instrument (and the account, when one is picked) into the active
  * group. Only the newest load may write the list, so a slow answer for a

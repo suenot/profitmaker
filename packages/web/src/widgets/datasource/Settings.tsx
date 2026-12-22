@@ -81,7 +81,7 @@ export default function DataSettingsBody(props: WidgetEnv) {
   const uid = createUniqueId();
 
   return (
-    <div class="flex h-full min-h-0 flex-col gap-4 overflow-y-auto text-xs text-terminal-text" data-pm-data-settings="" data-pm-differs="data-provider-settings">
+    <div class="flex h-full min-h-0 flex-col gap-4 overflow-y-auto text-xs text-terminal-text" data-pm-data-settings="">
       <section class="space-y-2">
         <h3 class="text-sm font-medium">Data fetching method</h3>
         <Segmented label="Data fetching method" value={fetch().method} options={METHODS} onChange={(m) => c.setFetch({ method: m })} />

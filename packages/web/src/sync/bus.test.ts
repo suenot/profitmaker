@@ -3,7 +3,7 @@ import { flush } from 'solid-js';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
 import { createStream } from '../server/stream';
-import { LEGACY_BACKFILL_FLAG, SYNC_IMPORTED_FLAG, type LegacyPatch } from '../state/legacy';
+import { LEGACY_BACKFILL_FLAG, LEGACY_WIDGETS_KEY, SYNC_IMPORTED_FLAG, type LegacyPatch } from '../state/legacy';
 import { createStores } from '../state/stores';
 import { FakeServer } from '../test/fakeServer';
 import { createBus } from './bus';
@@ -15,7 +15,7 @@ afterEach(() => {
   for (const s of stops.splice(0)) s();
 });
 
-async function setup(seed?: (server: FakeServer) => void, opts: { token?: string; identity?: (token: string | undefined) => string | null; legacyPatches?: () => ReadonlyMap<string, readonly LegacyPatch[]> } = {}) {
+async function setup(seed?: (server: FakeServer) => void, opts: { token?: string; identity?: (token: string | undefined) => string | null } = {}) {
   const server = new FakeServer();
   seed?.(server);
   const backend = memoryBackend();
@@ -32,7 +32,6 @@ async function setup(seed?: (server: FakeServer) => void, opts: { token?: string
     notify: (t) => notes.push(t),
     framesDelayMs: 5,
     ...(opts.identity ? { identity: opts.identity } : {}),
-    ...(opts.legacyPatches ? { legacyPatches: opts.legacyPatches } : {}),
   });
   bus.start();
   stops.push(() => { bus.stop(); stream.stop(); host.dispose(); });
@@ -52,17 +51,17 @@ function seedWorkspace(server: FakeServer) {
 
 describe('command bus', () => {
   it('backfills the React per-widget settings into the server widgets once, never over a server value (#274)', async () => {
-    const patches = new Map<string, LegacyPatch[]>([
-      ['w1', [{ type: 'chart', patch: { indicators: ['ema', 'rsi'], timeframe: '4h' } }, { type: 'orderForm', patch: { confirm: true } }]],
-      ['gone', [{ type: 'chart', patch: { indicators: ['macd'] } }]],
-    ]);
+    const patches: Record<string, LegacyPatch[]> = {
+      w1: [{ type: 'chart', patch: { indicators: ['ema', 'rsi'], timeframe: '4h' } }, { type: 'orderForm', patch: { confirm: true } }],
+      gone: [{ type: 'chart', patch: { indicators: ['macd'] } }],
+    };
     const { server, backend, start, stores, bus } = await setup(
       (s) => {
         seedWorkspace(s);
         s.widgets[0]!.config = { timeframe: '1h' };
       },
-      { legacyPatches: () => patches },
     );
+    await backend.setMeta(LEGACY_WIDGETS_KEY, patches);
     await start();
     await tick(30);
     flush();
@@ -71,7 +70,7 @@ describe('command bus', () => {
     expect(await backend.getMeta(`${LEGACY_BACKFILL_FLAG}:u1`)).toMatchObject({ widgets: 1 });
     // A later change on the server is not undone by another load.
     server.widgets[0]!.config = { timeframe: '1h', indicators: [] };
-    patches.set('w1', [{ type: 'chart', patch: { indicators: ['ema'], style: 'line' } }]);
+    await backend.setMeta(LEGACY_WIDGETS_KEY, { w1: [{ type: 'chart', patch: { indicators: ['ema'], style: 'line' } }] });
     await bus.hydrate();
     await tick(30);
     expect(server.widgets[0]!.config).toEqual({ timeframe: '1h', indicators: [] });

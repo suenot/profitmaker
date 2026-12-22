@@ -21,7 +21,7 @@ const toggleClass = (on: boolean) => (on ? 'bg-terminal-accent text-terminal-tex
 const selectClass = 'rounded border border-terminal-border bg-terminal-accent/30 px-1.5 py-0.5 text-terminal-text';
 
 /**
- * Heatmap, the historical DOM (React: HeatmapWidget): the live book sampled
+ * Heatmap, the historical DOM: the live book sampled
  * on an interval and drawn as a time series, trades on top. The exchange
  * serves a current book only, so the widget keeps its own history: a ring of
  * slices of the top levels, bounded by the interval and the slice count. A

@@ -6,7 +6,7 @@ module. It ships both halves of a module:
 - **Backend** (`src/backend/index.ts`): an Elysia plugin mounted under
   `/api/modules/example`. A 10 s heartbeat job persists a counter through
   `ctx.storage`, and a `/ticker` route uses CCXT.
-- **Frontend** (`src/frontend/index.ts`): a module SDK 2 widget
+- **Frontend** (`src/frontend/index.ts`): a widget
   (`example.hello`) in plain DOM. It shows its group's ticker through
   `ctx.market` and the heartbeat read from `/state`, and it has a settings
   panel for its label.
@@ -41,11 +41,9 @@ a workspace package:
 ```
 
 When you copy this module **out** of the monorepo to publish it, replace
-`workspace:*` with a real version range, e.g. `"^2.0.0"`. The SDK is only needed
+`workspace:*` with a real version range, e.g. `"^3.0.0"`. The SDK is only needed
 at build time (`defineModule` and the types). The terminal shares nothing else
-with the bundle, so a framework you use is bundled. `@types/react` stays a dev
-dependency only because the backend imports the SDK root, whose types still
-include the React API of SDK 1; nothing React goes into the bundle.
+with the bundle, so a framework you use is bundled.
 
 ## Build
 
@@ -57,7 +55,7 @@ bun run build          # builds frontend (vite) + backend (bun build)
 
 `bun run build:frontend` is a Vite library build: one ES module whose default
 export is `defineModule(...)`, and `style.css` beside it. The manifest asks for
-`"minTerminalApi": ">=2.0.0"`, the widget API of the SolidJS terminal.
+`"minTerminalApi": ">=2.0.0"`, the current terminal API.
 
 `bun run build:backend` bundles the Elysia plugin for the Bun runtime.
 

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { memoryBackend } from '../persist/backend';
+import { describe, expect, it, vi } from 'vitest';
+import { memoryBackend, type Backend } from '../persist/backend';
 import { initState } from './index';
-import { API_TOKEN_KEY, LEGACY_FLAG, LEGACY_KEYS, SYNC_IMPORTED_FLAG, legacyWidgetBackfill, missingKeys } from './legacy';
+import { API_TOKEN_KEY, LEGACY_CLEANED_FLAG, LEGACY_FLAG, LEGACY_KEYS, LEGACY_WIDGETS_KEY, SYNC_IMPORTED_FLAG, legacyWidgetBackfill, missingKeys } from './legacy';
 
 const ISO = '2026-12-01T10:00:00.000Z';
 const US = Date.parse(ISO) * 1000;
@@ -85,10 +85,9 @@ function reactStorage(): Storage {
 }
 
 describe('moving the React client state', () => {
-  it('moves the six stores and the viewer choices once, in contract shape, keeping the old keys', async () => {
+  it('moves the six stores and the viewer choices once, in contract shape', async () => {
     const backend = memoryBackend();
     const storage = reactStorage();
-    const before = JSON.stringify(Object.fromEntries(Array.from({ length: storage.length }, (_, i) => [storage.key(i), storage.getItem(storage.key(i)!)])));
     const { stores, legacy, host } = await initState({ backend, storage, seed: false });
 
     expect(legacy?.moved).toEqual(expect.arrayContaining(Object.values(LEGACY_KEYS).filter((k) => k !== LEGACY_KEYS.cookieConsent)));
@@ -126,12 +125,8 @@ describe('moving the React client state', () => {
     expect(saved.size).toBeGreaterThanOrEqual(7);
     expect(JSON.stringify([...saved.values()])).not.toContain('tok-secret-123');
 
-    // The old keys stay for a rollback.
-    for (const key of Object.values(LEGACY_KEYS)) {
-      if (key === LEGACY_KEYS.cookieConsent) continue;
-      expect(before).toContain(key);
-      expect(storage.getItem(key)).not.toBeNull();
-    }
+    // This page has no IndexedDB, so the old keys are the only lasting copy: they stay.
+    expect(storage.getItem(LEGACY_KEYS.dashboards)).not.toBeNull();
     expect(await backend.getMeta(LEGACY_FLAG)).toMatchObject({ moved: legacy?.moved });
     host.dispose();
   });
@@ -186,6 +181,59 @@ describe('moving the React client state', () => {
   });
 });
 
+describe('deleting the old keys (#279)', () => {
+  const lasting = (): Backend => ({ ...memoryBackend(), kind: 'indexeddb' });
+  const oldKeys = (s: Storage) => Object.values(LEGACY_KEYS).filter((k) => s.getItem(k) !== null);
+
+  it('deletes them after the move, keeping the per-widget settings and the server token', async () => {
+    const backend = lasting();
+    const storage = reactStorage();
+    const { host, stores } = await initState({ backend, storage, seed: false });
+    expect(stores.workspace.state.dashboards).toHaveLength(2);
+    expect(oldKeys(storage)).toEqual([]);
+    expect(storage.getItem(API_TOKEN_KEY)).toBe('tok-secret-123');
+    expect(await backend.getMeta(LEGACY_WIDGETS_KEY)).toMatchObject({ w3: [{ type: 'orderForm', patch: { confirm: true } }] });
+    expect(await backend.getMeta(LEGACY_CLEANED_FLAG)).toBeTruthy();
+    host.dispose();
+  });
+
+  it('deletes them in a profile that was moved by an earlier release', async () => {
+    const backend = lasting();
+    const storage = reactStorage();
+    await backend.setMeta(LEGACY_FLAG, { at_ts_us: 1, moved: [], dropped: 0 });
+    const { host, legacy } = await initState({ backend, storage, seed: false });
+    expect(legacy).toBeNull();
+    expect(oldKeys(storage)).toEqual([]);
+    expect(await backend.getMeta(LEGACY_WIDGETS_KEY)).toHaveProperty('w1');
+    host.dispose();
+  });
+
+  it('keeps them when the move could not be saved', async () => {
+    const backend: Backend = { ...lasting(), putDocs: () => Promise.reject(new Error('disk full')) };
+    const storage = reactStorage();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { host } = await initState({ backend, storage, seed: false });
+    expect(oldKeys(storage)).toContain(LEGACY_KEYS.dashboards);
+    expect(await backend.getMeta(LEGACY_CLEANED_FLAG)).toBeUndefined();
+    warn.mockRestore();
+    host.dispose();
+  });
+
+  it('never reads or writes them again after the first start', async () => {
+    const backend = lasting();
+    (await initState({ backend, storage: reactStorageEmpty(), seed: false })).host.dispose();
+    const touched: string[] = [];
+    const watched = new Proxy(reactStorageEmpty(), {
+      get(target, prop) {
+        const v = Reflect.get(target, prop) as unknown;
+        return typeof v === 'function' ? (...args: unknown[]) => (touched.push(`${String(prop)} ${String(args[0])}`), (v as (...a: unknown[]) => unknown).apply(target, args)) : v;
+      },
+    });
+    (await initState({ backend, storage: watched, seed: false })).host.dispose();
+    expect(touched).toEqual([]);
+  });
+});
+
 function reactStorageEmpty(): Storage {
   const s = reactStorage();
   s.clear();
@@ -198,7 +246,6 @@ describe('legacy backfill (#274)', () => {
     expect(patches.get('w1')).toEqual([{ type: 'chart', patch: { indicators: expect.arrayContaining(['sma', 'rsi']) } }]);
     expect(patches.get('w3')?.[0]).toMatchObject({ type: 'orderForm', patch: { confirm: true, timeInForce: 'IOC' } });
     expect(patches.has('bad')).toBe(false);
-    expect(legacyWidgetBackfill(null).size).toBe(0);
   });
 
   it('keeps only the keys the server config lacks', () => {

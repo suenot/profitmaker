@@ -16,8 +16,8 @@ against e2e/reference.
 
 The agent scenario (`bun run e2e -- agent`) opens a local install instead: the
 page token comes in E2E_PAGE_TOKEN, the page keeps the real clock and nothing
-is compared with the reference. Web scenarios cover what only the SolidJS client
-has: they run with it by default and check themselves, without a reference.
+is compared with the reference. Checked scenarios show live content: they check
+themselves and leave screenshots, without a reference.
 
 Determinism: Date in the page is frozen at the demo clock (timers still run),
 Math.random is seeded per scenario, the browser reaches only 127.0.0.1, and a
@@ -52,7 +52,7 @@ MASK_COLOR = '#FF00FF'
 PAPER_ROW = '00000000-0000-4000-8000-0000000000a1|binance|spot|BTC/USDT'
 PAPER_QUERY = 'paper spot btc/usdt'
 
-# createDefaultDashboard() in packages/client/src/store/dashboardStore.ts.
+# The dashboard the terminal gives a new user.
 DEFAULT_RECTS = {
     'portfolio': (20, 80, 800, 350),
     'orderForm': (840, 80, 350, 550),
@@ -66,13 +66,6 @@ DEFAULT_TITLES = {
     'transactionHistory': 'Transaction History',
 }
 COLLAPSED_H = 'var(--widget-header-h)'
-# The client under test: 'react' (packages/client) or 'web' (packages/web, the
-# SolidJS client). Set from --client by main().
-CLIENT = 'react'
-
-# Widget types only the SolidJS client has. The compared scenarios leave them
-# out, as the reference cannot have them; the web scenarios cover them.
-WEB_ONLY_WIDGETS = ['news', 'signals']
 
 # Runs in the page's own JavaScript world, before any page script.
 MAIN_WORLD_JS = """(() => {
@@ -124,6 +117,10 @@ GEOMETRY_JS = """() => {
 # Waits until the CSS transitions and finite animations running now end (at
 # most 3 s), so a step reads final colors and sizes, not a frame in between.
 # Endless ones (spinners) are left alone.
+# Every chart on the page has drawn: its engine is loaded and nothing covers it.
+CHARTS_DRAWN_JS = """() => [...document.querySelectorAll('[data-pm-chart]')].every((c) =>
+  c.querySelector('[data-pm-chart-engine] canvas') && !c.querySelector('[data-pm-part="chart-cover"]'))"""
+
 SETTLE_JS = """async () => {
   const running = document.getAnimations().filter((a) => {
     const end = a.effect ? a.effect.getComputedTiming().endTime : Infinity;
@@ -190,43 +187,9 @@ PARK_JS = """() => {
   return null;
 }"""
 
-# Boxes the SolidJS client marks [data-pm-pending]: content it has not ported
-# yet (widget bodies, the balance footer), relative to the top-left corner of
-# a screenshot. compare.py paints them over
-# in both the shot and the reference, so the frame around them is compared.
-# Boxes marked [data-pm-differs="<id>"] hold content that differs from the
-# React client on purpose (the chart drawn in the theme's colors); compare.py
-# paints them over only when web-differences.json documents the id.
-# Each box comes with its stacking level, and the windows and overlays above it
-# are listed too: compare.py keeps what lies above a pending box in the
-# comparison (the header of a window over another window's body).
-PENDING_JS = """([ox, oy]) => {
-  const zOf = (el) => {
-    for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
-      const s = getComputedStyle(e);
-      if (s.position !== 'static' && s.zIndex !== 'auto') return Number(s.zIndex) || 0;
-    }
-    return 0;
-  };
-  const rel = (el) => { const r = el.getBoundingClientRect(); return [r.x - ox, r.y - oy, r.width, r.height].map((n) => Math.round(n * 100) / 100); };
-  const boxes = (sel) => [...document.querySelectorAll(sel)].map((el) => ({ box: rel(el), z: zOf(el) })).filter((b) => b.box[2] > 0 && b.box[3] > 0);
-  const pending = boxes('[data-pm-pending]');
-  const differs = [...document.querySelectorAll('[data-pm-differs]')]
-    .map((el) => ({ id: el.getAttribute('data-pm-differs'), box: rel(el), z: zOf(el) }))
-    .filter((b) => b.box[2] > 0 && b.box[3] > 0);
-  if (!pending.length && !differs.length) return null;
-  // Opaque layers only: the collapsed strip is see-through, what lies under it shows.
-  const above = boxes('[data-pm-widget],[data-pm-widget-menu],[data-pm-submenu],' +
-    '[data-pm-group-menu],[data-pm-instrument-menu],[data-pm-settings-drawer]');
-  return { pending, differs, above };
-}"""
-
 # Drops the browser's local copy of the dashboards, so a reload can only show
-# what the server kept. The React client keeps it in localStorage, the
-# SolidJS client in the 'workspace' document of its IndexedDB.
-DROP_LOCAL_JS = {
-    'react': "mw:localStorage.removeItem('dashboard-store')",
-    'web': """() => new Promise((resolve, reject) => {
+# what the server kept: it lives in the 'workspace' document of the IndexedDB.
+DROP_LOCAL_JS = """() => new Promise((resolve, reject) => {
   const open = indexedDB.open('profitmaker');
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
@@ -236,8 +199,7 @@ DROP_LOCAL_JS = {
     tx.oncomplete = () => { db.close(); resolve(true); };
     tx.onerror = () => reject(tx.error);
   };
-})""",
-}
+})"""
 
 TOKENISH = re.compile(r'eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|[A-Za-z0-9+/_=-]{40,}')
 
@@ -417,13 +379,6 @@ class Scenario:
         self.page.wait_for_timeout(250)
         options = {'animations': 'disabled', 'caret': 'hide', 'scale': 'css',
                    'mask': [self.page.locator('[data-pm-volatile]')], 'mask_color': MASK_COLOR}
-        if target is not None:
-            box = target.bounding_box() or {'x': 0, 'y': 0}
-            origin = [box['x'], box['y']]
-        elif clip is not None:
-            origin = [clip['x'], clip['y']]
-        else:
-            origin = [0, 0]
         started = time.monotonic()
         prev, last, same, frames = None, None, 0, 0
         while True:
@@ -443,9 +398,6 @@ class Scenario:
         stable = same >= need
         (self.dir / f'{name}.png').write_bytes(last)
         self.shots[name] = {'stable': stable, 'frames': frames, 'ms': round(elapsed)}
-        pending = self.page.evaluate(PENDING_JS, origin)
-        if pending:
-            self.shots[name]['pending'] = pending
         if not stable:
             box = self.shots[name]['diffBox'] = diff_box(prev, last)
             print(f'  UNSTABLE {self.name}/{name}: still changing after {frames} frames, in {box}', flush=True)
@@ -592,7 +544,7 @@ def rename(s: Scenario) -> None:
     # the reload shows can only come from the server, so the rename and the
     # reset must have reached it (#205), not only the local store. (Production
     # builds drop console.log, so the bridge's "hydrated" line is not there.)
-    s.page.evaluate(DROP_LOCAL_JS[CLIENT])
+    s.page.evaluate(DROP_LOCAL_JS)
     s.page.reload(wait_until='load')
     try:
         s.part('portfolio', 'title').filter(has_text='Wallet').wait_for(timeout=30000)
@@ -653,8 +605,8 @@ def settings(s: Scenario) -> None:
 
 # ---------------------------------------------------------------- speed
 # Frame intervals and DOM writes during a gesture, measured in the page. The
-# perf scenarios run on both clients (`bun run e2e -- perf`); nothing is
-# compared with the reference.
+# perf scenarios run with `bun run e2e -- perf`; nothing is compared with the
+# reference.
 PERF_START_JS = """(frameSel) => {
   const frame = document.querySelector(frameSel);
   const body = frame && frame.querySelector('[data-pm-part=body]');
@@ -713,11 +665,6 @@ def open_menu(s: Scenario, x: float, y: float):
     return menu
 
 
-def shared_types(menu) -> list[str]:
-    """The widget types of the add menu that both clients have."""
-    return [t for t in menu.evaluate(MENU_ITEMS_JS) if t not in WEB_ONLY_WIDGETS]
-
-
 def close_menu(s: Scenario, menu) -> None:
     box = menu.bounding_box()
     x = 8 if box and box['x'] > 40 else VIEWPORT['width'] - 8
@@ -738,7 +685,7 @@ def context_menu(s: Scenario) -> None:
     x, y = s.empty_point(from_right=True, from_bottom=False)
     menu = open_menu(s, x, y)
     s.shot('menu', target=menu, park=False)
-    items = shared_types(menu)
+    items = menu.evaluate(MENU_ITEMS_JS)
     sub = open_diagnostics(s)
     a, b = menu.bounding_box(), sub.bounding_box()
     left, top = min(a['x'], b['x']), min(a['y'], b['y'])
@@ -762,7 +709,7 @@ def widgets(s: Scenario) -> None:
         s.close(wtype)
     x, y = 60, 120
     menu = open_menu(s, x, y)
-    items = shared_types(menu)
+    items = menu.evaluate(MENU_ITEMS_JS)
     diagnostics = open_diagnostics(s).evaluate(MENU_ITEMS_JS)
     close_menu(s, menu)
     s.step('menu', {'items': items, 'diagnostics': diagnostics})
@@ -785,14 +732,14 @@ def widgets(s: Scenario) -> None:
         s.close(wtype)
 
 
-# ----------------------------------------------------- the SolidJS client only
-# What the React client never had. Nothing is compared with the reference: a
+# --------------------------------------------------------- checked scenarios
+# Their screens show live content, so nothing is compared with the reference: a
 # scenario checks what it does and leaves screenshots.
-WEB_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
+CHECKED_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
 
 
-def web_scenario(fn: Callable[[Scenario], None]) -> Callable[[Scenario], None]:
-    WEB_SCENARIOS[fn.__name__.replace('_', '-')] = fn
+def checked_scenario(fn: Callable[[Scenario], None]) -> Callable[[Scenario], None]:
+    CHECKED_SCENARIOS[fn.__name__.replace('_', '-')] = fn
     return fn
 
 
@@ -806,7 +753,7 @@ def chart_setting(s: Scenario, change: Callable[[Any], None]) -> None:
     drawer.wait_for(state='hidden')
 
 
-@web_scenario
+@checked_scenario
 def news(s: Scenario) -> None:
     """The News widget: the pair's coin and the general feeds; then headlines marked on the chart, in both engines."""
     page = s.page
@@ -864,7 +811,7 @@ def news(s: Scenario) -> None:
         card.wait_for(state='detached')
 
 
-@web_scenario
+@checked_scenario
 def pick_instrument(s: Scenario) -> None:
     """The instrument of a new user's Place Order, which has no group color, picked with the window maximized."""
     form = s.widget('orderForm')
@@ -880,7 +827,7 @@ def pick_instrument(s: Scenario) -> None:
     form.locator('[data-pm-order-form="blocked"]').wait_for()
 
 
-@web_scenario
+@checked_scenario
 def signals(s: Scenario) -> None:
     """The Signals widget on the invented rules: where they stand, the history of one, those without a signal."""
     for wtype in DEFAULT_RECTS:
@@ -910,7 +857,7 @@ def signals(s: Scenario) -> None:
     s.check('all', 'every invented rule is listed', 9, rows.count())
 
 
-@web_scenario
+@checked_scenario
 def assetfeed(s: Scenario) -> None:
     """The AssetFeed key goes to the server: the widget works after a reload, and the browser keeps nothing."""
     key = 'e2e-assetfeed-key'
@@ -938,7 +885,7 @@ def assetfeed(s: Scenario) -> None:
     field.wait_for()
 
 
-@web_scenario
+@checked_scenario
 def stop_sign_in(s: Scenario) -> None:
     """A stop kept by the server where keys come only on the user's sign-in: said before it is set, the time after."""
     page = s.page
@@ -1181,9 +1128,7 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
     page.set_default_timeout(20000)
     s = Scenario(page, name, out)
     try:
-        # Perf scenarios run on both clients against one server: one user per client.
-        user = f'{name}-{CLIENT}' if name in PERF_SCENARIOS else name
-        page.context.add_cookies([{'name': USER_COOKIE, 'value': user, 'url': base}])
+        page.context.add_cookies([{'name': USER_COOKIE, 'value': name, 'url': base}])
         seed = zlib.crc32(name.encode()) & 0xFFFFFFFF
         local = name in AGENT_SCENARIOS
         if local:
@@ -1208,6 +1153,9 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
         page.wait_for_selector('[data-pm-workspace]', timeout=30000)
         page.wait_for_selector('[data-pm-widget]', timeout=30000)
         page.evaluate('() => document.fonts.ready.then(() => true)')
+        # The default dashboard has a chart: its engine loads on first use, and its
+        # history can come after the stream's open candle.
+        page.wait_for_function(CHARTS_DRAWN_JS, timeout=30000)
         page.wait_for_timeout(1500)
         clock = {
             'now': page.evaluate('mw:Date.now()'),
@@ -1222,7 +1170,7 @@ def run_one(browser, base: str, name: str, out: Path, fixed_ms: int) -> dict[str
         if s.failed:
             raise CheckFailed('the page clock is not frozen at the demo clock')
 
-        {**SCENARIOS, **WEB_SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}[name](s)
+        {**SCENARIOS, **CHECKED_SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}[name](s)
         record['ok'] = not s.failed
     except Exception as error:  # one scenario failing must not stop the others
         record['error'] = redact(f'{type(error).__name__}: {error}')
@@ -1252,35 +1200,30 @@ def main() -> int:
     parser.add_argument('--out', type=Path, help='output folder')
     parser.add_argument('--demo-now', help='demo clock, ISO 8601 (PROFITMAKER_DEMO_NOW of the server)')
     parser.add_argument('--only', help='comma-separated scenario names')
-    parser.add_argument('--client', choices=['react', 'web'], default='react', help='the client under test')
     parser.add_argument('--list', action='store_true', help='print the scenario names and exit')
     args = parser.parse_args()
 
     if args.list:
-        for name, fn in {**SCENARIOS, **WEB_SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}.items():
+        for name, fn in {**SCENARIOS, **CHECKED_SCENARIOS, **PERF_SCENARIOS, **AGENT_SCENARIOS}.items():
             print(f'{name:14} {(fn.__doc__ or "").strip()}')
         return 0
     if not (args.base and args.proxy and args.out and args.demo_now):
         parser.error('--base, --proxy, --out and --demo-now are required')
-    global CLIENT
-    CLIENT = args.client
 
-    names = [*SCENARIOS, *(WEB_SCENARIOS if CLIENT == 'web' else ())]
+    names = [*SCENARIOS, *CHECKED_SCENARIOS]
     if args.only:
         names = [n.strip() for n in args.only.split(',') if n.strip()]
-        known = [*SCENARIOS, *WEB_SCENARIOS, *PERF_SCENARIOS, *AGENT_SCENARIOS]
+        known = [*SCENARIOS, *CHECKED_SCENARIOS, *PERF_SCENARIOS, *AGENT_SCENARIOS]
         unknown = [n for n in names if n not in known]
         if unknown:
             parser.error(f'unknown scenario(s): {", ".join(unknown)}; known: {", ".join(known)}')
-        if CLIENT != 'web' and any(n in WEB_SCENARIOS for n in names):
-            parser.error(f'only the SolidJS client has: {", ".join(n for n in names if n in WEB_SCENARIOS)} (--client web)')
         if any(n in AGENT_SCENARIOS for n in names) and not os.environ.get('E2E_PAGE_TOKEN'):
             parser.error('the agent scenario needs the page token of a local server in E2E_PAGE_TOKEN (bun run e2e -- agent)')
 
     fixed_ms = int(datetime.fromisoformat(args.demo_now.replace('Z', '+00:00')).timestamp() * 1000)
     args.out.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
-        'demoNow': args.demo_now, 'viewport': VIEWPORT, 'complete': not args.only, 'client': args.client,
+        'demoNow': args.demo_now, 'viewport': VIEWPORT, 'complete': not args.only,
         'browser': resolve_verstr(), 'scenarios': {},
     }
     with Camoucat(**launch_options(args.proxy)) as browser:

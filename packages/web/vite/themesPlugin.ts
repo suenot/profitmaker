@@ -35,10 +35,9 @@ async function fetchText(url: string): Promise<string> {
 
 /**
  * Reads the terminal themes of the catalog and their stylesheets once per
- * build, falling back to the last good copy under `root`. Also used by the
- * React client's plugin (packages/client/vite/themesPlugin.ts).
+ * build, falling back to the last good copy under `root`.
  */
-export function catalogLoader(opts: { root: string }): () => Promise<{ themes: CatalogTheme[]; css: string }> {
+function catalogLoader(opts: { root: string }): () => Promise<{ themes: CatalogTheme[]; css: string }> {
   const base = (process.env.PM_THEMES_URL || 'https://themes.marketmaker.cc').replace(/\/+$/, '');
   const cacheDir = path.join(opts.root, 'node_modules/.cache/pm-themes');
   // One file, replaced atomically: the cache is either the last good catalog or absent.

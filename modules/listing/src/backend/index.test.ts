@@ -6,15 +6,10 @@ import type { StatsData, TrendsData } from '../shared/types';
 
 /** In-memory BackendModuleContext (shape from the task brief). */
 function makeCtx() {
-  const emitted: [string, unknown[]][] = [];
   const storageMap = new Map<string, unknown>();
   const ctx = {
     id: 'listing', version: '0.1.0', routesPrefix: '/api/modules/listing',
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
-    io: {
-      emit: (...args: unknown[]) => { emitted.push([args[0] as string, args.slice(1)]); return true; },
-      on: () => undefined,
-    },
     jobs: { every: () => ({ dispose: () => undefined }), once: () => ({ dispose: () => undefined }) },
     storage: {
       get: async <T,>(k: string) => (storageMap.get(k) as T) ?? null,
@@ -26,7 +21,7 @@ function makeCtx() {
     providers: { register: () => ({ dispose: () => undefined }), unregister: () => false },
     env: { dataDir: '/tmp' },
   } as never;
-  return { ctx, emitted, storageMap };
+  return { ctx, storageMap };
 }
 
 const TRENDS: TrendsData = {
@@ -218,9 +213,9 @@ describe('listing backend module', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('without a bridge secret there is no global stream: poller endpoints only, no socket events', async () => {
+  it('without a bridge secret there is no global stream: poller endpoints only', async () => {
     const { fetchImpl } = makeFetchImpl();
-    const { routes, emitted } = await startApp({ env: { LISTINGAPIS_API_KEY: 'server-key' }, fetchImpl: fetchImpl });
+    const { routes } = await startApp({ env: { LISTINGAPIS_API_KEY: 'server-key' }, fetchImpl: fetchImpl });
 
     await vi.advanceTimersByTimeAsync(0); // poller kickoff refresh settles
     const trends = await (await get(routes, '/trends')).json();
@@ -233,7 +228,6 @@ describe('listing backend module', () => {
     expect(urls.some((u) => u.includes('/api/public/stream'))).toBe(false);
     expect(urls.some((u) => u.includes('/listings'))).toBe(false);
     expect(urls.every((u) => u.includes('/trends') || u.includes('/stats') || u.includes('/exchanges'))).toBe(true);
-    expect(emitted).toEqual([]); // no socket listing/status pushes anymore
   });
 
   describe('/stream', () => {
@@ -310,7 +304,7 @@ describe('listing backend module', () => {
         // first subscriber is attached, then stays there for the next one.
         userStream: () => new Response(makeStream([sseFrame('hello', { ok: true }), sseFrame('listing', streamPayload(7))]), { status: 200 }),
       });
-      const { routes, emitted } = await startApp({ env: BRIDGE_ENV, fetchImpl: fetchImpl });
+      const { routes } = await startApp({ env: BRIDGE_ENV, fetchImpl: fetchImpl });
 
       // warm the user's stream: one connection consumes the buffered listing.
       // The chunks are enqueued eagerly, so both upstream frames are processed
@@ -327,7 +321,6 @@ describe('listing backend module', () => {
       expect(parseFrame(warmFrames[2]).data).toMatchObject({ id: 7 });
       warm.body?.cancel().catch(() => {});
       expect(streamAuths).toEqual(['Bearer sk_1']); // per-user minted key, not the server key
-      expect(emitted).toEqual([]); // nothing is pushed over the socket anymore
 
       // the next subscriber gets hello, the catch-up state, then 7 replayed
       // from the ring — before any of its own live events (the upstream is

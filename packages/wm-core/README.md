@@ -1,6 +1,6 @@
 # @profitmaker/wm-core
 
-Window rules of the Profitmaker dashboard: snapping, bounds, drag, resize, z-order, collapse and the frame style. Plain functions with no framework and no DOM access, so the React client and the SolidJS client (#196) share one implementation and behave the same.
+Window rules of the Profitmaker dashboard: snapping, bounds, drag, resize, z-order, collapse and the frame style. Plain functions with no framework and no DOM access: the web client calls them, and table tests check them without a browser.
 
 ## Rules
 

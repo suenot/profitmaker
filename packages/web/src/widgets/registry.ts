@@ -4,7 +4,7 @@ import { moduleWidget } from './moduleRegistry';
 import type { WidgetEnv } from './env';
 import { OrderBookHeaderActions } from './orderbook/HeaderActions';
 
-/** A ported widget: its body, its settings panel and extra header buttons. */
+/** What draws a widget: its body, its settings panel and extra header buttons. */
 export interface WidgetModule {
   Body: Component<WidgetEnv>;
   Settings?: Component<WidgetEnv>;
@@ -17,9 +17,9 @@ const PORTFOLIO: WidgetModule = {
 };
 
 /**
- * The widgets ported so far. Bodies and settings load on first use, one build
- * chunk each; header actions are a few buttons and come with the shell.
- * A catalog type without an entry here is still a placeholder (Phase 4).
+ * The built-in widgets, one entry per catalog type. Bodies and settings load on
+ * first use, one build chunk each; header actions are a few buttons and come
+ * with the shell.
  */
 const MODULES: Readonly<Record<string, WidgetModule>> = {
   orderbook: {
@@ -51,7 +51,7 @@ const MODULES: Readonly<Record<string, WidgetModule>> = {
     Settings: lazy(() => import('./orderform/OrderFormSettings')),
   },
   portfolio: PORTFOLIO,
-  // The React client draws the legacy "custom" type as the Balance widget.
+  // The legacy "custom" type of old dashboards is the Balance widget.
   custom: PORTFOLIO,
   transactionHistory: { Body: lazy(() => import('./transactions/TransactionHistory')) },
   deals: { Body: lazy(() => import('./deals/Deals')) },
@@ -95,6 +95,3 @@ export function widgetModule(type: string): WidgetModule | undefined {
   const m = moduleWidget(t);
   return MODULES[t] ?? (m ? (m.def.settings ? MODULE_WIDGET_WITH_SETTINGS : MODULE_WIDGET) : undefined);
 }
-
-/** Types with a ported body (tests, diagnostics). */
-export const PORTED_TYPES: readonly string[] = Object.keys(MODULES);

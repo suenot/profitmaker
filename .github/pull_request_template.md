@@ -1,7 +1,11 @@
-Please check the following:
+## What changed and why
 
-1. Make sure you are targeting the `master` branch, pull requests on release branches are only allowed for bug fixes.
-2. Read contributing guidelines: https://github.com/kupi-network/kupi-terminal/blob/master/CONTRIBUTING.md
-3. Describe what your pull request does and which issue you're targeting (if any)
+Closes #
 
-**You MUST delete the content above including this line before posting, otherwise your pull request will be invalid.**
+## How it was checked
+
+- [ ] `bun run lint`, `bun run typecheck`, `bun run test`, `bun run contracts:check`
+- [ ] Looked at in the browser, if it can be seen
+- [ ] Docs updated, if they describe what changed
+
+Read [CONTRIBUTING.md](https://github.com/suenot/profitmaker/blob/master/CONTRIBUTING.md) first if this is your first pull request here.

@@ -36,13 +36,17 @@ paste the server's `API_TOKEN`, or sign in. See
 
 ## Live data does not update behind my proxy
 
-Socket.IO runs on `PORT + 1`. Route `/socket.io` to it and set
-`ALLOWED_ORIGINS` to your site's origin. See [Docker](docker.md#on-a-server-with-a-domain).
+Two things to check. `ALLOWED_ORIGINS` must hold your site's origin, or the
+server refuses the live stream with 403. And the proxy must pass WebSocket
+upgrades of `/api/v2/stream` (nginx needs the `Upgrade` and `Connection`
+headers). See [Docker](docker.md#on-a-server-with-a-domain).
 
 ## Can an AI agent trade for me?
 
-Not through the control channel. Agents can build dashboards, read market
-data and write modules. Placing orders stays with you in the order panel.
+It can propose an order, and you decide. `orders.propose` puts the order on a
+card in your open terminal with the agent's note; Confirm places it, Reject
+drops it. An agent has no command that places an order by itself. Dashboards,
+market data and modules are open to it.
 
 ## Can I add my own indicator or data source?
 

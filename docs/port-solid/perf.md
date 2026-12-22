@@ -1,15 +1,16 @@
-# Speed: the SolidJS client against the React client
+# Speed of the window gestures
 
-Plan, Phase 3: the frame time of the SolidJS client must not be worse than the
-React client's on the same scenario and the same machine. There are no
-baseline numbers from Phase 0 (owner decision, 2026-12-19), so every
-measurement runs both clients side by side.
+Moving and resizing a window must not redraw the widget or write anywhere else in
+the page. This page says how that is measured and keeps the numbers. Until 4.0.0
+the rule was a comparison: the SolidJS client had to be no slower than the React
+client on the same machine. The React client is gone, so the check now looks at
+what the gestures write.
 
 ## How it is measured
 
-`bun run e2e -- perf` starts the E2E stack (demo server, Postgres, headless
-Camoufox at 1600×1000), builds both clients and runs the `perf-drag` scenario
-on each, as its own user: Balance and Chart stay on the dashboard, an Order
+`bun run e2e -- perf` starts the E2E stack (demo server, Postgres or, with
+`--sqlite`, SQLite, headless Camoufox at 1600×1000), builds the client and runs the
+`perf-drag` scenario: Balance and Chart stay on the dashboard, an Order
 Book opens where Place Order was, then three header drags and three resizes
 (top-left corner) of the Chart and three resizes of the Order Book, 120 pointer
 moves each. During each group of gestures the page records:
@@ -20,9 +21,19 @@ moves each. During each group of gestures the page records:
   inside its body, writes elsewhere;
 - the wall time of the gestures.
 
-The run fails when the SolidJS client's p95 is more than 2 ms longer, or it has
-more than one extra frame over 20 ms, than the React client's. The numbers go
-to `e2e/out/perf.json`.
+The run fails when a gesture writes outside the window, or when a drag writes
+inside its body. The frame times depend on the machine and its display, so they are
+printed and not judged. The numbers go to `e2e/out/perf.json`.
+
+## 4.0.0 (2026-12-22, #311)
+
+Demo server on SQLite, the display at about 60 Hz:
+
+| Gesture | frames | p50 | p95 | max | over 20 ms | body writes | other writes |
+|---|---|---|---|---|---|---|---|
+| drag | 455 | 16.68 ms | 25.06 ms | 41.9 ms | 142 | 0 | 0 |
+| resize (Chart) | 454 | 16.66 ms | 25 ms | 33.34 ms | 51 | 5400 | 0 |
+| resize (Order Book) | 460 | 16.6 ms | 25 ms | 33.12 ms | 32 | 153 | 0 |
 
 ## Phase 3 (3.25.0, 2026-12-20)
 

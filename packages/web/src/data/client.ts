@@ -91,6 +91,11 @@ export interface MarketHandle {
   tradePrecision: (t: Trade) => TsPrecision | undefined;
   /** Oldest first; the last one may still be open. */
   candles: Accessor<Candle[]>;
+  /**
+   * Candles and trades only: the read of the history has no answer yet. The
+   * stream can send the open candle before it: that one alone is not the chart.
+   */
+  historyPending: Accessor<boolean>;
   /** Volume per price level and bar, a copy made at most once per version; null before the first data. */
   footprint: Accessor<FootprintView | null>;
   /**
@@ -198,7 +203,8 @@ interface MarketEntry {
   ticker: Ticker | null;
   poll: ReturnType<typeof setTimeout> | null;
   historyLoaded: boolean;
-  dirty: boolean;
+  /** The history was asked for and has no final answer yet; read with the version. */
+  historyPending: boolean;  dirty: boolean;
   set: {
     version: (fn: (v: number) => number) => void;
     status: (v: EntryStatus) => void;
@@ -545,20 +551,36 @@ export function createDataClient(opts: DataClientOptions) {
    * History the stream does not send: recent trades and candles, once per
    * entry. A read that failed is made again when the entry is subscribed the
    * next time (after a sign-in, a reconnect), and soon after a passing failure.
+   * A page also asks for history while it still signs in: a refusal that comes
+   * when there is another token already is not final.
    */
   function loadHistory(e: MarketEntry) {
     if (e.historyLoaded || (e.channel.type !== 'candles' && e.channel.type !== 'trades')) return;
     e.historyLoaded = true;
-    fetchOnce(e, true).catch((err: unknown) => {
-      e.historyLoaded = false;
-      console.warn(`[data] history of ${e.key} failed`, err);
-      if (err instanceof ApiError && err.retryable) {
-        setTimeout(() => {
-          // While the entry is polled, the poll reads what is missing.
-          if (entries.get(e.key) === e && e.get.status() !== 'polling') loadHistory(e);
-        }, HISTORY_RETRY_MS);
-      }
-    });
+    e.historyPending = true;
+    const asked = target.token();
+    fetchOnce(e, true).then(
+      () => {
+        e.historyPending = false; // shown with the version the read has just marked
+      },
+      (err: unknown) => {
+        e.historyLoaded = false;
+        console.warn(`[data] history of ${e.key} failed: ${err instanceof Error ? err.message : String(err)}`);
+        if (target.token() !== asked && entries.get(e.key) === e) {
+          loadHistory(e);
+          return;
+        }
+        if (err instanceof ApiError && err.retryable) {
+          setTimeout(() => {
+            // While the entry is polled, the poll reads what is missing.
+            if (entries.get(e.key) === e && e.get.status() !== 'polling') loadHistory(e);
+          }, HISTORY_RETRY_MS);
+          return;
+        }
+        e.historyPending = false;
+        touch(e);
+      },
+    );
   }
 
   function stopPoll(e: MarketEntry) {
@@ -575,6 +597,7 @@ export function createDataClient(opts: DataClientOptions) {
       if (!entries.has(e.key)) return;
       try {
         await fetchOnce(e);
+        e.historyPending = false;
         e.set.error(null);
       } catch (err) {
         e.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
@@ -690,6 +713,7 @@ export function createDataClient(opts: DataClientOptions) {
         ticker: null,
         poll: null,
         historyLoaded: false,
+        historyPending: false,
         dirty: false,
         set: { version: setVersion, status: setStatus, provider: setProvider, transport: setTransport, isFallback: setIsFallback, error: setError },
         get: { version, status, provider, transport, isFallback, error },
@@ -741,6 +765,10 @@ export function createDataClient(opts: DataClientOptions) {
           entry.cache.candles = entry.candles.slice();
         }
         return entry.cache.candles;
+      },
+      historyPending: () => {
+        entry.get.version();
+        return entry.historyPending;
       },
       footprint: () => {
         const v = entry.get.version();

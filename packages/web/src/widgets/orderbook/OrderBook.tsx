@@ -133,7 +133,7 @@ export default function OrderBook(props: WidgetEnv) {
   const classic = () => look().book === 'classic';
 
   return (
-    <div class="flex h-full w-full flex-col" data-pm-orderbook="" data-pm-differs="orderbook">
+    <div class="flex h-full w-full flex-col" data-pm-orderbook="">
       <Show when={handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
       <Show when={props.instrument()} fallback={<NoInstrument />}>
         <Show

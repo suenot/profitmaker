@@ -31,7 +31,7 @@ interface Mount {
 }
 
 /**
- * The candlestick chart (React: Chart on NightVision). The engine is
+ * The candlestick chart. The engine is
  * NightVision or TradingView Lightweight Charts, chosen in the settings;
  * either loads on first use. Timeframe, engine and indicators live in the
  * widget config. Scrolling to the oldest candle loads older ones.
@@ -48,10 +48,13 @@ export default function Chart(props: WidgetEnv) {
     const m = { engine: cfg().engine, title: seriesTitle(i), tz: props.prefs.state.tz, theme: themeVersion() };
     return { key: JSON.stringify([h.key, m.engine, m.tz, m.theme]), ...m };
   }, { equals: (a: Mount | undefined, b: Mount | undefined) => a?.key === b?.key });
-  // What covers the chart while it has no candles.
+  // What covers the chart while it has no candles. The stream's open candle can
+  // come before the history: alone it draws nothing, so the chart still loads.
   const cover = createMemo((): { kind: 'loading' } | { kind: 'error'; message: string } | null => {
     const h = handle();
-    if (!h || h.candles().length > 0) return null;
+    if (!h) return null;
+    const count = h.candles().length;
+    if (count > 1 || (count === 1 && !h.historyPending())) return null;
     const err = h.error();
     return h.status() === 'error' && err ? { kind: 'error', message: err.message } : { kind: 'loading' };
   });

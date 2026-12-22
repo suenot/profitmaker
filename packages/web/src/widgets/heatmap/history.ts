@@ -1,7 +1,7 @@
 import type { BookLevel, Trade } from '@profitmaker/types/contract';
 
 /**
- * The heatmap's own history (React: HeatmapWidget): the exchange serves a
+ * The heatmap's own history: the exchange serves a
  * current book only, so every interval a slice of the top levels goes into a
  * ring, and the prints of the tape are kept apart from the shared tape, which
  * holds far fewer than a drawn window on a busy instrument. Times are µs.

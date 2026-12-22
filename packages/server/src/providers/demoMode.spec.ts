@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EXPECT_MODE_HEADER } from '@profitmaker/types';
+import { EXPECT_MODE_HEADER } from '@profitmaker/types/server-mode';
 import { checkExpectedMode } from './demoMode';
 
 const DEMO = { PROFITMAKER_DEMO: '1' };
@@ -20,21 +20,21 @@ describe('checkExpectedMode (#201)', () => {
 
   it('refuses a page loaded in demo mode once the server runs live', () => {
     expect(checkExpectedMode(page('demo'), LIVE)).toEqual({
-      status: 409,
-      error: 'This page was loaded while the server ran in demo mode; it now runs live. Reload the page before trading.',
+      code: 'CONFLICT',
+      message: 'This page was loaded while the server ran in demo mode; it now runs live. Reload the page before trading.',
     });
   });
 
   it('refuses a page loaded live once the server runs in demo mode', () => {
     expect(checkExpectedMode(page('live'), DEMO)).toEqual({
-      status: 409,
-      error: 'This page was loaded while the server ran live; it now runs in demo mode. Reload the page before trading.',
+      code: 'CONFLICT',
+      message: 'This page was loaded while the server ran live; it now runs in demo mode. Reload the page before trading.',
     });
   });
 
   it('refuses a value that names no mode', () => {
     for (const value of ['', 'paper', 'true']) {
-      expect(checkExpectedMode(page(value), DEMO)).toEqual({ status: 400, error: 'X-Profitmaker-Expect-Mode must be demo or live' });
+      expect(checkExpectedMode(page(value), DEMO)).toEqual({ code: 'BAD_REQUEST', message: 'X-Profitmaker-Expect-Mode must be demo or live' });
     }
   });
 });

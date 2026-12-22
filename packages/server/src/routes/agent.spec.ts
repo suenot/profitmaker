@@ -29,6 +29,11 @@ vi.mock('../services/uiCommands', () => ({
   broadcastUiCommand: () => {},
 }));
 
+vi.mock('../services/terminalState', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/terminalState')>()),
+  listSettings: async () => ({ theme: 'dark' }),
+}));
+
 const { authGate } = await import('../middleware/authGate');
 const { agentRoutes } = await import('./agent');
 const { commandRoutes } = await import('../commands/routes');
@@ -55,7 +60,7 @@ const app = new Elysia()
   .onBeforeHandle(authGate)
   .use(commandRoutes)
   .use(agentRoutes)
-  .get('/api/settings', () => ({ success: true, data: { theme: 'dark' } }))
+  .get('/api/modules', () => ({ modules: [] }))
   .get('/api/v2/account/list', () => ({ accounts: [] }));
 setInternalHandler((req) => app.handle(req));
 
@@ -102,7 +107,7 @@ describe('the dock', () => {
     expect(mac).toBe(createHmac('sha256', KEY).update(`dock:${expires}`).digest('base64url'));
     expect(JSON.stringify(res.body)).not.toContain(KEY);
     // The dock token opens nothing on this server.
-    expect((await call('GET', '/api/settings', dock.token)).status).toBe(403);
+    expect((await call('GET', '/api/modules', dock.token)).status).toBe(403);
     expect((await call('POST', '/api/v2/agent/tokens', dock.token, { access: 'read', accounts: false })).status).toBe(403);
   });
 
@@ -137,7 +142,7 @@ describe('agent tokens', () => {
     }
     expect((await call('POST', '/api/v2/agent/tokens', KEY, { access: 'trade', accounts: true })).status).toBe(400);
     // The key itself opens nothing else.
-    expect((await call('GET', '/api/settings', KEY)).status).toBe(403);
+    expect((await call('GET', '/api/modules', KEY)).status).toBe(403);
     expect((await command('market.ticker', { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }, KEY)).status).toBe(403);
   });
 
@@ -194,7 +199,7 @@ describe('agent tokens', () => {
 
   it('reaches other routes only through a command', async () => {
     const { token } = await mint({ access: 'write', accounts: true });
-    expect((await call('GET', '/api/settings', token)).status).toBe(403);
+    expect((await call('GET', '/api/modules', token)).status).toBe(403);
     expect((await call('GET', '/api/v2/account/list', token)).status).toBe(403);
     expect((await call('POST', '/api/v2/agent/dock', token)).status).toBe(403);
     expect((await command('settings.list', {}, token)).body).toEqual({ settings: { theme: 'dark' } });

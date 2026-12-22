@@ -3,9 +3,7 @@ import { cors } from '@elysiajs/cors';
 /**
  * Browser origins allowed to call this server cross-origin (#91).
  *
- * One list serves both the REST API (PORT) and Socket.IO (PORT + 1), so a
- * browser origin that may open live data may also call the API, and nothing
- * else may. Requests without an Origin header (CLI, MCP, server-to-server) and
+ * Requests without an Origin header (CLI, MCP, server-to-server) and
  * same-origin requests (the server also serves the built client) are not
  * affected: CORS only governs what a browser lets a foreign page read.
  */

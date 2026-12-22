@@ -3,9 +3,8 @@ import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { moduleWidget, moduleWidgets, type ModuleWidgetEntry } from './moduleRegistry';
 
 /**
- * The built-in widget types (as in the React client's builtinWidgets): what
- * the add menu and the Module Store list. Components come with each widget in
- * Phase 4; until then a frame shows the type.
+ * The built-in widget types: what the add menu and the Module Store list. What
+ * draws each of them is in registry.ts.
  */
 export type WidgetCategory = 'public' | 'private' | 'diagnostics' | 'system' | 'modules';
 

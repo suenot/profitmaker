@@ -3,14 +3,15 @@ import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getLocalSessionFromRequest, getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requireUser';
 import { agentGrantOfRequest } from '../services/agentTokens';
-import { canonicalAccountId, listAccounts, resolveKeys } from '../keys/registry';
+import { canonicalAccountId, forgetKeys, listAccounts, resolveKeys } from '../keys/registry';
 import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
 import { heldSignIns } from '../services/heldSignIns';
 export { toExchangeAccount } from '../keys/authSource';
-import { ContractError } from './errors';
+import { ContractError, keysRefused, toContractError } from './errors';
 import type { Footprints } from './footprints';
 import { marketRegistry } from './index';
 import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
+import type { ResolveRequest } from './registry';
 
 /**
  * Market and account reads of API v2, shared by the HTTP routes
@@ -159,6 +160,24 @@ const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 
   provider: q.provider,
 });
 
+/**
+ * A call with the keys of an account. When the exchange refuses the keys, the
+ * copy kept in memory is dropped, so keys corrected since are read at once.
+ */
+const dropRefusedKeys =
+  <T>(req: AccountRequest, run: (p: MarketProvider) => Promise<T>) =>
+  async (p: MarketProvider): Promise<T> => {
+    try {
+      return await run(p);
+    } catch (error) {
+      if (keysRefused(error)) forgetKeys(req.accountId);
+      throw error;
+    }
+  };
+const readAccount = <T>(req: AccountRequest, at: ResolveRequest, run: (p: MarketProvider) => Promise<T>) => marketRegistry.call(at, dropRefusedKeys(req, run));
+/** One provider only: an order or a transfer is never repeated elsewhere. */
+const tradeAccount = <T>(req: AccountRequest, at: ResolveRequest, run: (p: MarketProvider) => Promise<T>) => marketRegistry.callOnce(at, dropRefusedKeys(req, run));
+
 export const accountQueries = {
   /** The caller's accounts from every key source it has (metadata only); empty for an API token. */
   async list(request: Request): Promise<{ value: ExchangeAccounts }> {
@@ -174,12 +193,12 @@ export const accountQueries = {
 
   async balances(request: Request, q: AccountScope & { wallet?: string }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'balances', 'spot'), (p) => p.account!.balances({ ...req, ...(q.wallet ? { wallet: q.wallet } : {}) }));
+    return readAccount(req, scope(q, 'balances', 'spot'), (p) => p.account!.balances({ ...req, ...(q.wallet ? { wallet: q.wallet } : {}) }));
   },
 
   async orders(request: Request, q: AccountScope & { symbol?: string; status: 'open' | 'all'; since_us?: number; limit?: number }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'orders', 'spot'), (p) =>
+    return readAccount(req, scope(q, 'orders', 'spot'), (p) =>
       p.account!.orders({
         ...req,
         status: q.status,
@@ -192,14 +211,14 @@ export const accountQueries = {
 
   async positions(request: Request, q: AccountScope & { symbols?: string[] }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'positions', 'futures'), (p) =>
+    return readAccount(req, scope(q, 'positions', 'futures'), (p) =>
       p.account!.positions({ ...req, ...(q.symbols && q.symbols.length > 0 ? { symbols: q.symbols } : {}) }),
     );
   },
 
   async ledger(request: Request, q: AccountScope & { wallet?: string; currency?: string; since_us?: number; limit?: number }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'ledger', 'spot'), (p) => {
+    return readAccount(req, scope(q, 'ledger', 'spot'), (p) => {
       if (!p.account?.ledger) throw ContractError.of('NOT_SUPPORTED', `provider ${p.id} reads no ledger`);
       return p.account.ledger({
         ...req,
@@ -213,31 +232,31 @@ export const accountQueries = {
 
   async leverageMarkets(request: Request, q: AccountScope & { market_type?: 'swap' | 'future' }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'leverage', 'futures'), (p) =>
+    return readAccount(req, scope(q, 'leverage', 'futures'), (p) =>
       need(p, 'leverageMarkets').leverageMarkets!({ ...req, ...(q.market_type ? { market_type: q.market_type } : {}) }),
     );
   },
 
   async leverages(request: Request, q: AccountScope & { symbols?: string[]; refresh?: boolean }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'leverage', 'futures'), (p) =>
+    return readAccount(req, scope(q, 'leverage', 'futures'), (p) =>
       need(p, 'leverages').leverages!({ ...req, ...(q.symbols?.length ? { symbols: q.symbols } : {}), ...(q.refresh ? { refresh: true } : {}) }),
     );
   },
 
   async transferWallets(request: Request, q: AccountScope) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'transfers', 'spot'), (p) => need(p, 'transferWallets').transferWallets!(req));
+    return readAccount(req, scope(q, 'transfers', 'spot'), (p) => need(p, 'transferWallets').transferWallets!(req));
   },
 
   async transferBalances(request: Request, q: AccountScope & { wallet: string }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'transfers', 'spot'), (p) => need(p, 'transferBalances').transferBalances!({ ...req, wallet: q.wallet }));
+    return readAccount(req, scope(q, 'transfers', 'spot'), (p) => need(p, 'transferBalances').transferBalances!({ ...req, wallet: q.wallet }));
   },
 
   async myTrades(request: Request, q: AccountScope & { symbol?: string; since_us?: number; limit?: number }) {
     const req = await accountRequest(request, q);
-    return marketRegistry.call(scope(q, 'my_trades', 'spot'), (p) =>
+    return readAccount(req, scope(q, 'my_trades', 'spot'), (p) =>
       p.account!.myTrades({
         ...req,
         ...(q.symbol ? { symbol: q.symbol } : {}),
@@ -279,7 +298,7 @@ function placeWith(req: AccountRequest, q: OrderInput) {
     ...(q.take_profit ? { take_profit: { trigger_price: q.take_profit.trigger_price } } : {}),
     ...(q.stop_loss ? { stop_loss: { trigger_price: q.stop_loss.trigger_price } } : {}),
   };
-  return marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
+  return tradeAccount(req, scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'placeOrder').placeOrder({ ...req, order }));
 }
 
 /**
@@ -298,14 +317,14 @@ export const tradeQueries = {
   },
   async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string }) {
     const req = await accountRequest(request, q, 'trade');
-    const r = await marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: q.order_id }));
+    const r = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: q.order_id }));
     return { ...r, value: { account_id: q.account_id, order_id: q.order_id, order: r.value } };
   },
 
   /** Cancels the open orders of a symbol one by one; each failure is reported, the rest go on. */
   async cancelAll(request: Request, q: AccountScope & { symbol: string }) {
     const req = await accountRequest(request, q, 'trade');
-    const open = await marketRegistry.callOnce(scope(q, 'orders', 'spot'), (p) => p.account!.orders({ ...req, status: 'open', symbol: q.symbol }));
+    const open = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) => p.account!.orders({ ...req, status: 'open', symbol: q.symbol }));
     const provider = marketRegistry.get(open.provider)!;
     const canceled: string[] = [];
     const failed: { order_id: string; message: string }[] = [];
@@ -314,7 +333,7 @@ export const tradeQueries = {
         await tradingOf(provider, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: o.id });
         canceled.push(o.id);
       } catch (error) {
-        failed.push({ order_id: o.id, message: error instanceof Error ? error.message : String(error) });
+        failed.push({ order_id: o.id, message: toContractError(error).body.message });
       }
     }
     return { value: { account_id: q.account_id, canceled, failed }, provider: open.provider };
@@ -323,13 +342,13 @@ export const tradeQueries = {
   /** Leverage of up to 20 pairs; keys with trade access, one provider only. */
   async setLeverage(request: Request, q: AccountScope & { symbols: string[]; leverage: number | 'max' }) {
     const req = await accountRequest(request, q, 'trade');
-    return marketRegistry.callOnce(scope(q, 'leverage', 'futures'), (p) => need(p, 'setLeverage').setLeverage!({ ...req, symbols: q.symbols, leverage: q.leverage }));
+    return tradeAccount(req, scope(q, 'leverage', 'futures'), (p) => need(p, 'setLeverage').setLeverage!({ ...req, symbols: q.symbols, leverage: q.leverage }));
   },
 
   /** A move between two wallets; keys with trade access, one provider only (never repeated elsewhere). */
   async transfer(request: Request, q: AccountScope & { currency: string; amount: number; from: string; to: string }) {
     const req = await accountRequest(request, q, 'trade');
-    return marketRegistry.callOnce(scope(q, 'transfers', 'spot'), (p) =>
+    return tradeAccount(req, scope(q, 'transfers', 'spot'), (p) =>
       need(p, 'transfer').transfer!({ ...req, currency: q.currency, amount: q.amount, from: q.from, to: q.to }),
     );
   },

@@ -2,9 +2,9 @@ import { createSignal } from 'solid-js';
 
 /**
  * Ecosystem sign-ins (auth.marketmaker.cc): the page can hold several, one of
- * them active. Sessions stay in localStorage under the React client's key and
- * shape, so a rollback keeps them; a JWT is a credential and never goes to
- * IndexedDB.
+ * them active. Sessions stay in localStorage, under the key and in the shape
+ * of the first versions, so nobody is signed out by an update; a JWT is a
+ * credential and never goes to IndexedDB.
  *
  * Reads go to a plain copy and writes change it at once, so a token read right
  * after a sign-in is already the new one; a signal makes the reads reactive.

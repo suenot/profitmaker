@@ -1,5 +1,7 @@
 import type { ErrorCode } from '@profitmaker/types/contract';
+import { EXPECT_MODE_HEADER } from '@profitmaker/types/server-mode';
 import { randomId } from '../lib/ids';
+import { pageMode } from './pageMode';
 import { requestLog, type RequestError } from './requestLog';
 
 /**
@@ -93,6 +95,8 @@ export async function request<T>(target: ServerTarget, method: HttpMethod, path:
 async function send<T>(target: ServerTarget, method: HttpMethod, path: string, body: unknown, opts: RequestOptions, read: (res: Response) => Promise<T>): Promise<T> {
   const url = urlOf(target.baseUrl(), path, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', 'x-client-id': CLIENT_ID };
+  const mode = pageMode(target.baseUrl());
+  if (mode) headers[EXPECT_MODE_HEADER] = mode;
   const ownSecret = opts.secretHeaders !== undefined && Object.keys(opts.secretHeaders).length > 0;
   if ((ownSecret || opts.carriesSecret) && !canSendToken(url)) {
     throw new ApiError('FORBIDDEN', `refusing to send credentials over plain HTTP to ${new URL(url).host}; use https`, 0, false);

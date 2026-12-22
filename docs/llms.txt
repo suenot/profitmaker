@@ -1,37 +1,47 @@
-# Profitmaker Modules — LLM index
+# Profitmaker: index for AI agents
 
-One-page reference for building a Profitmaker terminal **module** (an npm package
-that adds widgets and/or backend services to a running terminal). Full docs:
-`docs/modules.md`. Starting point: `profitmaker module scaffold <id>`, which
-copies `templates/module-template/` into `modules/<id>`. The SDK is not on npm
-yet, so a module builds only inside the repo's `modules/` workspace. Walkthrough:
-`docs/guide-first-module.md`. All env vars: `docs/configuration.md`.
+Two jobs start here: driving a running terminal, and building a module for it.
 
-**Driving a running terminal from the backend** (create/arrange/operate
-dashboards & widgets via API, with live updates to open browsers): see
-`docs/remote-control.md` and `docs/server-api.md`. Quick proof:
-`bun scripts/control-demo.ts`.
+## Drive a running terminal
 
-**AI agents drive the terminal via MCP; humans/scripts via CLI** — both over one
-shared command registry (`@profitmaker/mcp`). MCP: `docs/mcp.md`
-(`.mcp.json`, tool reference, scalping-dashboard scenario). CLI: `docs/cli.md`
-(`profitmaker <domain> <verb>`). Stdio entrypoint: `profitmaker mcp`.
+Every action is a command of one catalog (dashboards, widgets, groups, market
+data, account reads, order proposals, the live page). Open pages show each
+change at once.
 
-A module is an npm package with the `profitmaker-module` keyword and a
-`profitmaker` key in `package.json` (the manifest). It may ship a `frontend`
-(widget bundle), a `backend` (Elysia plugin + services), or both. Host API
-version: `TERMINAL_API_VERSION` = `1.0.0`; declare compatibility via
-`profitmaker.minTerminalApi`.
+- MCP tools: `docs/mcp.md` (`.mcp.json`, tool reference, a worked scenario).
+  Stdio entrypoint: `profitmaker mcp`.
+- CLI: `docs/cli.md` (`profitmaker <domain> <verb>`).
+- HTTP and WebSocket: `docs/api-v2.md` (`POST /api/v2/commands/:name`,
+  `/api/v2/stream`).
+- How the pieces work together: `docs/remote-control.md`. A script to run:
+  `bun scripts/stage3-scenario.ts`.
 
-## Manifest (package.json `profitmaker` key)
+An API token or an agent token cannot trade: propose an order with
+`orders.propose`, the user confirms it in the page.
+
+## Build a module
+
+A module is an npm package that adds widgets, backend services or both to a
+running terminal. It has the `profitmaker-module` keyword and a `profitmaker` key
+in `package.json` (the manifest). Full reference: `docs/modules.md`. Walkthrough:
+`docs/guide-first-module.md`. Env vars: `docs/configuration.md`.
+
+Start with `profitmaker module scaffold <id>`: it copies
+`templates/module-template/` into `modules/<id>`. The SDK
+(`@profitmaker/module-sdk` 3) is not on npm yet, so a module builds only inside
+the repo's `modules/` workspace. The API version of the host
+(`TERMINAL_API_VERSION`) is `2.0.0`; the server refuses a module whose
+`minTerminalApi` does not admit it.
+
+### Manifest (the `profitmaker` key of package.json)
 
 ```jsonc
 {
   "manifestVersion": 1,
-  "id": "example",                       // ^[a-z][a-z0-9-]*$ ; used in URLs + widget types
+  "id": "example",                       // ^[a-z][a-z0-9-]*$ ; used in URLs and widget types
   "displayName": "Example Module",
-  "minTerminalApi": ">=1.0.0",
-  "permissions": ["market-data", "storage", "jobs"], // gates ctx APIs (ModulePermissionError)
+  "minTerminalApi": ">=2.0.0",
+  "permissions": ["market-data", "storage", "jobs"], // what the backend may use (ModulePermissionError)
   "frontend": {
     "entry": "dist/frontend/index.js",   // served at /modules/<id>/bundle.js
     "style": "dist/frontend/style.css",  // optional, /modules/<id>/style.css
@@ -42,70 +52,71 @@ version: `TERMINAL_API_VERSION` = `1.0.0`; declare compatibility via
 ```
 
 Permissions: `market-data | private-data | orders | network | storage | jobs | provider`.
-The server gates `ctx.ccxt` (market-data; private-data or orders with keys),
-`ctx.storage`, `ctx.jobs` and `ctx.providers.register` on them.
-At least one of `frontend` / `backend` is required. See
+The server checks `ctx.ccxt` (market-data; private-data or orders with keys),
+`ctx.storage`, `ctx.jobs` and `ctx.providers.register` against them; `network` is a
+declaration only. A module has a `frontend`, a `backend` or both. See
 `docs/modules.md#manifest-reference`.
 
-## Frontend (`@profitmaker/module-sdk`)
+### Frontend (`@profitmaker/module-sdk/v2`)
 
-Default-export a module built with `defineModule`. Widget types are
-`<moduleId>.<widgetName>`; they appear under the **Modules** menu section.
-
-```tsx
-import { defineModule, useWidgetGroup, useMarketData, useModuleSocket, getTerminal } from '@profitmaker/module-sdk';
-import type { WidgetDefinition, WidgetProps, WidgetSettingsProps } from '@profitmaker/module-sdk';
-
-function HelloWidget({ widgetId, groupId, config, updateConfig }: WidgetProps) {
-  const group = useWidgetGroup(groupId);                       // { exchange?, symbol?, market?, account?, isComplete }
-  const { ticker } = useMarketData({                           // candles|trades|orderbook|ticker, reactive
-    exchange: group.exchange ?? '', symbol: group.symbol ?? '',
-    dataType: 'ticker', market: group.market, subscriberId: widgetId,
-  });
-  const socket = useModuleSocket('example');                   // Socket.IO to /m/example
-  if (!group.isComplete) return <div className="text-terminal-muted">Pick an exchange & symbol.</div>;
-  return <div className="text-terminal-text">{(config.label as string) ?? group.symbol}: {ticker?.last ?? '—'}</div>;
-}
-
-const hello: WidgetDefinition = {
-  type: 'example.hello', title: 'Example Hello', icon: 'LineChart',
-  category: 'modules', defaultSize: { width: 360, height: 220 }, // pixels
-  Component: HelloWidget,
-};
-
-export default defineModule({ id: 'example', widgets: [hello] });
-```
-
-Key interfaces:
+A widget is a function `mount(el, ctx)` that draws into `el` and returns how to
+clean up. Use plain DOM, SolidJS (`solidWidget` from
+`@profitmaker/module-sdk/solid`) or any framework you bundle: the terminal shares
+none. Widget types are `<moduleId>.<name>`.
 
 ```ts
-interface WidgetProps { widgetId: string; groupId?: string; config: Record<string, unknown>; updateConfig: (patch: Record<string, unknown>) => void; }
-interface WidgetSettingsProps { widgetId: string; groupId?: string; }
-interface WidgetDefinition { type: string; title: string; icon?: string; category?: string; defaultSize: { width: number; height: number }; showGroupSelector?: boolean; needsTransparentGroup?: boolean; Component: ComponentType<WidgetProps>; Settings?: ComponentType<WidgetSettingsProps>; HeaderActions?: ComponentType<{ widgetId: string }>; }
+import { defineModule, defineWidget } from '@profitmaker/module-sdk/v2';
+
+export default defineModule({
+  id: 'example',
+  widgets: [
+    defineWidget({
+      type: 'example.hello',
+      title: 'Example Hello',
+      defaultSize: { width: 360, height: 220 }, // pixels
+      mount(el, ctx) {
+        let stop: (() => void) | null = null;
+        const off = ctx.group.subscribe((group) => {
+          stop?.();
+          stop = null;
+          if (!group?.exchange || !group.market || !group.symbol) {
+            el.textContent = 'Pick an exchange and a symbol in the group.';
+            return;
+          }
+          const { exchange, market, symbol } = group;
+          stop = ctx.market({ exchange, market, symbol, type: 'ticker' }, (s) => {
+            el.textContent = `${symbol}: ${s.ticker?.last ?? '—'}`;
+          });
+        });
+        return () => {
+          stop?.();
+          off();
+        };
+      },
+    }),
+  ],
+});
 ```
 
-Terminal API (`window.__PROFITMAKER__` / `getTerminal()`):
-`widgets.{register,registerMany,unregister}`, `stores.{useDataProviderStore,
-useGroupStore, useDashboardStore, useSettingsDrawerStore}`, `hooks.{useWidgetGroup,
-useMarketData, useModuleSocket}`, `api.fetch(path, init?)` (authed; pass the FULL
-`/api/modules/<id>/...` path), `api.baseUrl`, `notify.{success,error,info}`.
+`ctx` (`WidgetContext`):
 
-Persist config from a `Settings` panel (it has no `updateConfig`):
-`getTerminal().stores.useDashboardStore.getState().updateWidgetConfig(widgetId, patch)`.
+- `config()`, `setConfig(patch)`, `onConfig(fn)`: the widget's saved settings.
+- `group.current`, `group.subscribe((group, signal) => …)`: the group's
+  `{ id, name, color, exchange, market, symbol, account }`; each may be null.
+- `market({ exchange, market, symbol, type, timeframe? }, onData)`: live data, type
+  `ticker | orderbook | trades | candles`; returns how to stop.
+- `command(name, input?, { signal }?)`: a command of the terminal's catalog.
+- `fetch(path, init?)`: a route of your own backend, relative to it (`/hello`),
+  with the page's sign-in.
+- `theme.mode()`, `theme.onChange(fn)`, `notify(kind, title, message?)`, `reveal()`.
 
-Theming — use the host palette classes: `bg-terminal-bg`, `bg-terminal-widget`,
-`bg-terminal-accent`, `text-terminal-text`, `text-terminal-muted`,
-`border-terminal-border`. See `docs/modules.md#frontend-modules` and
-`docs/theming.md`.
+An optional `settings(el, ctx)` draws the settings panel; save with
+`ctx.setConfig`. Colours are the terminal's CSS variables: `docs/theming.md`.
 
-**Single React instance:** the vite preset aliases `react`/`react-dom`/`zustand`/
-the SDK to host runtime shims — write normal imports; nothing is bundled. See
-`docs/modules.md#the-single-react-instance-rule`.
+### Backend (`@profitmaker/module-sdk`)
 
-## Backend (`@profitmaker/module-sdk`)
-
-Default-export a `BackendModule`. **Routes are relative to root** — the host
-mounts the plugin under `/api/modules/<id>` and strips that prefix.
+Default-export a `BackendModule`. **Routes are relative to root**: the host mounts
+them under `/api/modules/<id>` and strips that prefix.
 
 ```ts
 import { Elysia } from 'elysia';
@@ -114,8 +125,8 @@ import type { BackendModule } from '@profitmaker/module-sdk';
 const mod: BackendModule = {
   async start(ctx) {
     let n = (await ctx.storage.get<number>('count')) ?? 0;
-    ctx.jobs.every(10_000, async () => { n++; await ctx.storage.set('count', n); ctx.io.emit('heartbeat', n); });
-    const routes = new Elysia().get('/hello', () => ({ ok: true, id: ctx.id })); // -> /api/modules/<id>/hello
+    ctx.jobs.every(10_000, async () => { n += 1; await ctx.storage.set('count', n); });
+    const routes = new Elysia().get('/hello', () => ({ ok: true, id: ctx.id, n })); // -> /api/modules/<id>/hello
     return { routes };
   },
   async stop() {},
@@ -124,28 +135,27 @@ export default mod;
 ```
 
 `BackendModuleContext`: `id`, `version`, `log.{info,warn,error}`, `routesPrefix`,
-`io` (Socket.IO namespace `/m/<id>`), `ccxt.getInstance({ exchangeId, marketType?,
-sandbox?, apiKey?, secret?, password? })`, `storage.{get,set,delete,all}`
-(per-module JSON, survives disable), `jobs.{every,once}` (auto-cleared on stop),
+`ccxt.getInstance({ exchangeId, marketType?, sandbox?, apiKey?, secret?, password? })`,
+`providers.{register,unregister}`, `storage.{get,set,delete,all}` (JSON of this
+module, kept when it is disabled), `jobs.{every,once}` (stopped with the module),
 `env.dataDir`. See `docs/modules.md#backendmodulecontext`.
 
-## Build, dev-load, publish, install
+### Build, load, publish, install
 
 ```bash
-bun install && bun run build          # -> dist/frontend/index.js (+ style.css), dist/backend/index.js
-# dev-load (no publish), from packages/server:
-DATABASE_URL=postgres://USER@localhost:5432/profitmaker API_TOKEN=test-token \
-  PROFITMAKER_DEV_MODULES=/abs/path/to/module bun src/index.ts
+bun install && bun run build           # -> dist/frontend/index.js (+ style.css), dist/backend/index.js
+# load it without publishing, from the repo root:
+PROFITMAKER_DEV_MODULES=/abs/path/to/module bun run server:dev
 npm publish                            # keep the profitmaker-module keyword
 ```
 
-Management API (all `/api/modules/*` require Bearer auth; `/modules/*` assets are
+Management API (`/api/modules/*` needs a Bearer token, `/modules/*` files are
 public): `GET /api/modules`, `GET /api/modules/search?q=`,
-`POST /api/modules/install {name,version?}`, `POST /api/modules/:id/enable|disable|upgrade`,
-`DELETE /api/modules/:id`, `ALL /api/modules/:id/*` (dispatch),
-`GET /modules/:id/bundle.js|style.css`.
+`POST /api/modules/install {name,version?}`,
+`POST /api/modules/:id/enable|disable|upgrade`, `DELETE /api/modules/:id`,
+`ALL /api/modules/:id/*` (your routes), `GET /modules/:id/bundle.js|style.css`.
 
-Runtime model: `install`/`enable`/`disable` apply with no restart;
-`upgrade`/`uninstall` set `pendingRestart` (Bun can't evict a loaded ES module).
-See `docs/modules.md#runtime-model`. Full agent loop:
+`install`, `enable` and `disable` apply with no restart; `upgrade` and uninstall
+answer `pendingRestart`, because Bun cannot unload an ES module. See
+`docs/modules.md#runtime-model`. The full loop for an agent:
 `templates/module-template/AGENTS.md`.

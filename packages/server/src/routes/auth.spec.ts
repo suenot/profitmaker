@@ -119,7 +119,7 @@ describe('POST /api/auth/register provisioning (#92)', () => {
     const [user, session, workspace] = mocks.register.mock.calls[0]!;
     expect(user).toEqual({ email: 'new@example.com', passwordHash: 'hash', name: null });
     expect(session).toEqual({ token: 'hashed:session-token', expiresAt: new Date('2027-01-18T00:00:00Z') });
-    expect(workspace('u2').provider.id).toBe('primary-server-u2');
+    expect(workspace.dashboard.title).toBe('Main Dashboard');
   });
 
   it('fails the request when provisioning fails, so the transaction rolls back', async () => {

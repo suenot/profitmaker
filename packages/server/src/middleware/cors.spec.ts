@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Elysia } from 'elysia';
 import { apiCors, browserOrigins, devOrigins } from './cors';
 
-/** #91: the REST API answers CORS only for ALLOWED_ORIGINS, like Socket.IO. */
+/** #91: the REST API answers CORS only for ALLOWED_ORIGINS. */
 
 describe('browserOrigins', () => {
   it('falls back to local dev origins when ALLOWED_ORIGINS is unset or blank', () => {

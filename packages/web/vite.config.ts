@@ -10,7 +10,7 @@ import rootPackage from '../../package.json' with { type: 'json' };
 export default defineConfig({
   plugins: [solid(), tailwindcss(), themesCatalog({ root: new URL('.', import.meta.url).pathname })],
   define: { __PM_VERSION__: JSON.stringify(rootPackage.version) },
-  // 5173 is in the server's default dev origins (CORS); the React client keeps 8080.
+  // 5173 is in the server's default dev origins (CORS).
   server: { port: 5173 },
   test: {
     environment: 'jsdom',

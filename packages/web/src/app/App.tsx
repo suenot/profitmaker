@@ -4,7 +4,7 @@ import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
 import { refreshRecovered } from '../account/recovered';
 import { createPortfolio } from '../portfolio/service';
-import { needsReload, needsSignIn } from '../server/runtime';
+import { needsSignIn, reloadReason } from '../server/runtime';
 import type { Stream } from '../server/stream';
 import type { EmailSession } from '../session/email';
 import type { Sessions } from '../session/sessions';
@@ -55,6 +55,7 @@ export function App(props: AppProps) {
   const appearance = createAppearance(stores.prefs);
   const health = createServerHealth(() => stores.connection.serverUrl());
   const [runtime, setRuntime] = createSignal<RuntimeInfo | null>(null);
+  const mustReload = () => (runtime() === null ? null : reloadReason(runtime()!, stores.connection.serverUrl()));
   const [notificationsOpen, setNotificationsOpen] = createSignal(false);
   const [appearanceOpen, setAppearanceOpen] = createSignal(false);
   // A panel stays mounted after its first open, so it can animate closed.
@@ -136,7 +137,7 @@ export function App(props: AppProps) {
   // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
   refreshRecovered(props.bus, props.data);
   const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => signedIn() || !needsSignIn(runtime()) });
-  // Server modules (SDK 2): loaded once the user is known, again when the user hides or shows one.
+  // Server modules: loaded once the user is known, again when the user hides or shows one.
   const modulesOff = () => stores.userSettings.modulesOff(owner());
   const moduleHost = createModuleHost({ target, hidden: modulesOff });
   createEffect(
@@ -220,9 +221,9 @@ export function App(props: AppProps) {
           <CookieNotice prefs={stores.prefs} />
         </Show>
         {/* The bottom-left corner: the balance footer and the version of the client and the server. */}
-        <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2" data-pm-differs="balance-footer">
+        <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2">
           <BalanceFooter portfolio={portfolio} />
-          <div class="pointer-events-none text-[10px] text-terminal-muted/60" data-testid="app-version">
+          <div class="pointer-events-none text-[10px] text-terminal-muted/60" data-testid="app-version" data-pm-volatile="env">
             Profitmaker {APP_VERSION}
             <Show when={runtime()}>{(r) => <> · server {r().version}{r().demo ? ' · demo' : ''}</>}</Show>
           </div>
@@ -252,9 +253,7 @@ export function App(props: AppProps) {
           <NotificationHistory open={notificationsOpen()} onOpenChange={setNotificationsOpen} notifications={stores.notifications} tz={stores.prefs.state.tz} />
         </Loading>
       </Show>
-      <Show when={runtime() !== null && needsReload(runtime()!)}>
-        <ReloadDialog />
-      </Show>
+      <Show when={mustReload()}>{(reason) => <ReloadDialog reason={reason()} />}</Show>
       <Show when={agentOpen()}>
         <Errored fallback={(err, reset) => <LoadFailed what="The agent column" error={err()} onRetry={reset} onClose={toggleAgent} />}>
           <Loading>
@@ -269,8 +268,8 @@ export function App(props: AppProps) {
   );
 }
 
-/** The server moved to another contract major: a native modal asks for a reload. */
-function ReloadDialog() {
+/** The page cannot go on with this server (reloadReason): a native modal asks for a reload. */
+function ReloadDialog(props: { reason: string }) {
   let dialog: HTMLDialogElement | undefined;
   onSettled(() => {
     if (dialog && !dialog.open) dialog.showModal?.();
@@ -283,7 +282,7 @@ function ReloadDialog() {
       onCancel={(e) => e.preventDefault()}
     >
       <p id="reload-title" class="mb-4">
-        The server was updated. Reload the page to keep working.
+        {props.reason}
       </p>
       <button type="button" autofocus class="rounded-ui bg-brand px-3 py-1.5 text-brand-ink" onClick={() => location.reload()}>
         Reload

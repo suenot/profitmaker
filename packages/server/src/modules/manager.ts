@@ -1,12 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { join, isAbsolute, normalize, sep } from 'path';
 import { pathToFileURL } from 'url';
-import type { Server as SocketIOServer } from 'socket.io';
 
 import {
   ModuleManifestSchema,
   TERMINAL_API_VERSION,
-  TERMINAL_API_VERSIONS,
   type ModuleManifest,
   type InstalledModule,
   type BackendModule,
@@ -99,7 +97,6 @@ function assertValidVersion(version: string): void {
 }
 
 class ModuleManager {
-  private io: SocketIOServer | null = null;
   private modulesDir = '';
   private loaded = new Map<string, LoadedModule>();
   /** id -> dispatch handler (an Elysia-like plugin's handle()). */
@@ -210,9 +207,8 @@ class ModuleManager {
    * then start the ones that are enabled. A broken module records its error
    * and is skipped; it must never abort server boot.
    */
-  async init(io: SocketIOServer): Promise<void> {
+  async init(): Promise<void> {
     if (this.initialized) return;
-    this.io = io;
     this.modulesDir = this.resolveModulesDir();
     this.ensureModulesDir();
 
@@ -314,7 +310,6 @@ class ModuleManager {
   private async start(id: string): Promise<void> {
     const m = this.loaded.get(id);
     if (!m) throw new Error(`unknown module ${id}`);
-    if (!this.io) throw new Error('manager not initialized');
     // Idempotent: starting an already-running module would register a second
     // set of jobs/providers and orphan the first clearJobs closure.
     if (m.running) return;
@@ -335,7 +330,6 @@ class ModuleManager {
     const { ctx, clearJobs, clearProviders } = buildBackendModuleContext(
       id,
       version,
-      this.io,
       this.modulesDir,
       manifest.permissions ?? [],
     );
@@ -475,17 +469,17 @@ class ModuleManager {
       if (!pkg) throw new Error(`installed package.json not found for ${opts.name}`);
       const manifest = ModuleManifestSchema.parse(pkg.profitmaker);
 
-      if (!TERMINAL_API_VERSIONS.some((v) => Bun.semver.satisfies(v, manifest.minTerminalApi))) {
+      if (!Bun.semver.satisfies(TERMINAL_API_VERSION, manifest.minTerminalApi)) {
         throw new Error(
-          `module ${manifest.id} requires terminal API ${manifest.minTerminalApi}, host implements ${TERMINAL_API_VERSIONS.join(' and ')}`,
+          `module ${manifest.id} requires terminal API ${manifest.minTerminalApi}, this terminal has ${TERMINAL_API_VERSION}`,
         );
       }
 
       const id = manifest.id;
       // A manifest id is owned by the package that first claimed it. Without
       // this, any package could declare an incumbent's id and inherit its
-      // /api/modules/<id> routes, its /m/<id> socket namespace and its
-      // persisted state/<id>.json. Reinstalling the SAME package is still fine.
+      // /api/modules/<id> routes and its persisted state/<id>.json.
+      // Reinstalling the SAME package is still fine.
       const incumbent = this.loaded.get(id);
       if (incumbent && incumbent.state.npmName !== opts.name) {
         throw new Error(

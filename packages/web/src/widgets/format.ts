@@ -27,7 +27,7 @@ const priceFormats = [
   [0, new Intl.NumberFormat('en-US', { minimumFractionDigits: 6, maximumFractionDigits: 8 })],
 ] as const;
 
-/** A price with grouping and decimals by its size (React: formatPrice): 88,379.32, 1.2345, 0.012345. */
+/** A price with grouping and decimals by its size: 88,379.32, 1.2345, 0.012345. */
 export function formatPrice(price: number): string {
   if (price === 0) return '0.00';
   const f = priceFormats.find(([from]) => price >= from) ?? priceFormats[3];
