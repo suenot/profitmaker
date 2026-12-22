@@ -1,7 +1,6 @@
 /**
  * Child process of buildClient(): vite build with an explicit outDir and an
- * explicit (empty) envDir, with the Vite the client itself depends on (the
- * React and SolidJS clients use different majors).
+ * explicit (empty) envDir, with the Vite the client itself depends on.
  *
  *   bun --no-env-file e2e/lib/viteBuild.ts <clientRoot> <outDir> <envDir>
  */

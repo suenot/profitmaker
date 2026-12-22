@@ -5,15 +5,12 @@
  *   bun run e2e:update          run every scenario and write the result as the reference
  *   bun run e2e -- serve        start the stack and keep it up, to write scenarios against
  *   bun run e2e -- setup        create e2e/.venv with Camoucat, the Camoufox browser (needs the internet once)
- *   bun run e2e -- perf         window gestures on both clients, side by side (e2e/out/perf.json)
+ *   bun run e2e -- perf         speed of the window gestures (e2e/out/perf.json)
  *   bun run e2e -- agent        the agent column of a local install, with a stand-in for the agent host
  *
- * Flags: --client react|web (the client under test: the React client, the
- * default, or the SolidJS client; both are compared with the same reference,
- * which only the React client writes until the cutover), --only a,b
- * (scenarios by name), --keep (keep the temp dir),
- * --for <s> (serve: stop after s seconds, default 1800), --sqlite (store in a
- * SQLite file, as the local install does, instead of Postgres).
+ * Flags: --only a,b (scenarios by name), --keep (keep the temp dir), --for <s>
+ * (serve: stop after s seconds, default 1800), --sqlite (store in a SQLite
+ * file, as the local install does, instead of Postgres).
  *
  * Everything runs on 127.0.0.1: a throwaway Postgres (or SQLite file), an auth stub, the
  * server in demo mode with a frozen clock and Camoufox headless. A blocking
@@ -27,7 +24,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { E2E_ACCOUNTS, startAuthStub } from './lib/authStub';
 import { startAgentHost } from './lib/agentHost';
 import { startBlockingProxy } from './lib/blockingProxy';
-import { buildClient, type Client } from './lib/build';
+import { buildClient } from './lib/build';
 import { startPostgres } from './lib/postgres';
 import { baseEnv, reapNaming, run, stopOnAbort } from './lib/proc';
 import { DEMO_NOW, startLocalServer, startServer } from './lib/server';
@@ -45,11 +42,10 @@ interface Args {
   only: string | null;
   serveSeconds: number;
   sqlite: boolean;
-  client: Client;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { command: 'run', update: false, keep: false, only: null, serveSeconds: 1800, sqlite: false, client: 'react' };
+  const args: Args = { command: 'run', update: false, keep: false, only: null, serveSeconds: 1800, sqlite: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') continue; // `bun run e2e -- <args>` can pass the separator through
@@ -59,16 +55,9 @@ function parseArgs(argv: string[]): Args {
     else if (arg === '--sqlite') args.sqlite = true;
     else if (arg === '--only') args.only = argv[++i] ?? null;
     else if (arg === '--for') args.serveSeconds = Number(argv[++i]);
-    else if (arg === '--client') {
-      const client = argv[++i];
-      if (client !== 'react' && client !== 'web') throw new Error('--client takes react or web');
-      args.client = client;
-    }
     else throw new Error(`unknown argument: ${arg}`);
   }
   if (!Number.isFinite(args.serveSeconds) || args.serveSeconds <= 0) throw new Error('--for takes seconds > 0');
-  // The reference is what the SolidJS client has to match; it cannot write it.
-  if (args.update && args.client !== 'react') throw new Error('--update writes the reference from the React client only (until the cutover)');
   return args;
 }
 
@@ -144,80 +133,51 @@ interface PerfResult {
 }
 
 /**
- * The window gestures of the perf-drag scenario on both clients, one after
- * the other on this machine, each signed in as its own user. Writes
- * e2e/out/perf.json and fails when the SolidJS client's frames are slower
- * than the React client's (p95 more than 2 ms longer, or more frames over 20 ms).
+ * The window gestures of the perf-drag scenario. Prints the frame times, which
+ * depend on the machine, and writes them to e2e/out/perf.json. Fails on what
+ * does not depend on it: a gesture may write only to its own window, and a
+ * drag may not touch that window's content.
  */
-async function perf(opts: {
-  python: string;
-  root: string;
-  serverUrl: string;
-  client: Client;
-  databaseUrl: string;
-  authUrl: string;
-  internalSecret: string;
-  proxyPort: number;
-  cleanup: Array<() => unknown>;
-  stop: AbortSignal;
-}) {
+async function perf(opts: { python: string; root: string; serverUrl: string; proxyPort: number; cleanup: Array<() => unknown>; stop: AbortSignal }) {
   const browserTmp = join(opts.root, 'tmp');
   mkdirSync(browserTmp);
   opts.cleanup.push(() => reapNaming(browserTmp));
-  const results = {} as Record<Client, Record<string, PerfResult>>;
-  for (const client of ['react', 'web'] as const) {
-    let url = opts.serverUrl;
-    if (client !== opts.client) {
-      const sub = join(opts.root, client);
-      mkdirSync(sub);
-      const staticDir = await buildClient({ repo: REPO, root: sub, authUrl: opts.authUrl, client, signal: opts.stop });
-      const server = await startServer({
-        repo: REPO, root: sub, databaseUrl: opts.databaseUrl, authUrl: opts.authUrl, internalSecret: opts.internalSecret,
-        apiToken: randomToken(), staticDir, proxyPort: opts.proxyPort, signal: opts.stop,
-      });
-      opts.cleanup.push(() => server.stop());
-      url = server.url;
-    }
-    const out = join(OUT_DIR, `perf-${client}`);
-    rmSync(out, { recursive: true, force: true });
-    mkdirSync(out, { recursive: true });
-    const browser = stopOnAbort(
-      Bun.spawn(
-        [opts.python, '-I', join(E2E_DIR, 'browser/run.py'), '--base', url, '--proxy', String(opts.proxyPort), '--out', out, '--demo-now', DEMO_NOW, '--client', client, '--only', 'perf-drag'],
-        { env: pythonEnv(opts.proxyPort, browserTmp), stdout: 'inherit', stderr: 'inherit' },
-      ),
-      opts.stop,
-    );
-    const code = await browser.exited;
-    opts.stop.throwIfAborted();
-    if (code !== 0) throw new Error(`the perf scenario failed on the ${client} client; see ${out}`);
-    const report = JSON.parse(readFileSync(join(out, 'browser.json'), 'utf8')) as { scenarios: Record<string, { notes?: { perf?: Record<string, PerfResult> } }> };
-    results[client] = report.scenarios['perf-drag']?.notes?.perf ?? {};
-  }
+  const out = join(OUT_DIR, 'perf');
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  const browser = stopOnAbort(
+    Bun.spawn(
+      [opts.python, '-I', join(E2E_DIR, 'browser/run.py'), '--base', opts.serverUrl, '--proxy', String(opts.proxyPort), '--out', out, '--demo-now', DEMO_NOW, '--only', 'perf-drag'],
+      { env: pythonEnv(opts.proxyPort, browserTmp), stdout: 'inherit', stderr: 'inherit' },
+    ),
+    opts.stop,
+  );
+  const code = await browser.exited;
+  opts.stop.throwIfAborted();
+  if (code !== 0) throw new Error(`the perf scenario failed; see ${out}`);
+  const report = JSON.parse(readFileSync(join(out, 'browser.json'), 'utf8')) as { scenarios: Record<string, { notes?: { perf?: Record<string, PerfResult> } }> };
+  const results = report.scenarios['perf-drag']?.notes?.perf ?? {};
   writeFileSync(join(OUT_DIR, 'perf.json'), JSON.stringify(results, null, 2) + '\n');
-  const worse: string[] = [];
-  for (const gesture of Object.keys(results.react)) {
-    const r = results.react[gesture]!;
-    const w = results.web[gesture];
-    if (!w) {
-      worse.push(`${gesture}: no result on the web client`);
+  const wrong: string[] = [];
+  for (const gesture of ['drag', 'resize', 'book']) {
+    const m = results[gesture];
+    if (!m) {
+      wrong.push(`${gesture}: no result`);
       continue;
     }
-    for (const [client, m] of [['react', r], ['web', w]] as const) {
-      console.log(
-        `e2e perf: ${gesture.padEnd(6)} ${client.padEnd(5)} frames ${m.frames}, p50 ${m.p50} ms, p95 ${m.p95} ms, max ${m.max} ms, over 20 ms ${m.over20}; ` +
-          `frame style writes ${m.frameStyleWrites}, body writes ${m.bodyWrites}, other writes ${m.otherWrites}; ${m.wallMs} ms`,
-      );
-    }
-    if ((w.p95 ?? 0) > (r.p95 ?? 0) + 2) worse.push(`${gesture}: p95 ${w.p95} ms against ${r.p95} ms`);
-    if (w.over20 > r.over20 + 1) worse.push(`${gesture}: ${w.over20} frames over 20 ms against ${r.over20}`);
+    console.log(
+      `e2e perf: ${gesture.padEnd(6)} frames ${m.frames}, p50 ${m.p50} ms, p95 ${m.p95} ms, max ${m.max} ms, over 20 ms ${m.over20}; ` +
+        `frame style writes ${m.frameStyleWrites}, body writes ${m.bodyWrites}, other writes ${m.otherWrites}; ${m.wallMs} ms`,
+    );
+    if (m.otherWrites > 0) wrong.push(`${gesture}: ${m.otherWrites} DOM writes outside the window`);
+    if (gesture === 'drag' && m.bodyWrites > 0) wrong.push(`drag: ${m.bodyWrites} DOM writes in the content of the window`);
   }
-  if (worse.length) throw new Error(`the SolidJS client is slower: ${worse.join('; ')} (e2e/out/perf.json)`);
-  console.log('e2e perf: the SolidJS client is not slower than the React client (e2e/out/perf.json)');
+  if (wrong.length) throw new Error(`window gestures do more work than they should: ${wrong.join('; ')} (e2e/out/perf.json)`);
+  console.log('e2e perf: passed (e2e/out/perf.json)');
 }
 
 /**
- * The agent column (#310) as a local install has it: the SolidJS client, a
+ * The agent column (#310) as a local install has it: a
  * server in local mode with a page token and a paper account, and a stand-in
  * for the agent host. Nothing is compared with the reference, which has no
  * such column: the scenario checks what it does and leaves screenshots.
@@ -228,7 +188,7 @@ async function agent(opts: { python: string; root: string; proxyPort: number; cl
   mkdirSync(home, { mode: 0o700 });
   // 64 characters: browser/run.py takes a run of 40 or more for a secret and leaves it out of the report.
   const pageToken = randomToken() + randomToken();
-  const staticDir = await buildClient({ repo: REPO, root, client: 'web', signal: stop });
+  const staticDir = await buildClient({ repo: REPO, root, signal: stop });
   const server = await startLocalServer({ repo: REPO, root, home, pageToken, apiToken: randomToken(), staticDir, proxyPort: opts.proxyPort, signal: stop });
   opts.cleanup.push(() => server.stop());
   stop.throwIfAborted();
@@ -252,7 +212,7 @@ async function agent(opts: { python: string; root: string; proxyPort: number; cl
   opts.cleanup.push(() => reapNaming(browserTmp));
   const browser = stopOnAbort(
     Bun.spawn(
-      [opts.python, '-I', join(E2E_DIR, 'browser/run.py'), '--base', server.url, '--proxy', String(opts.proxyPort), '--out', out, '--demo-now', DEMO_NOW, '--client', 'web', '--only', 'agent'],
+      [opts.python, '-I', join(E2E_DIR, 'browser/run.py'), '--base', server.url, '--proxy', String(opts.proxyPort), '--out', out, '--demo-now', DEMO_NOW, '--only', 'agent'],
       // In the environment, not in argv, where every user of the machine reads it.
       { env: { ...pythonEnv(opts.proxyPort, browserTmp), E2E_PAGE_TOKEN: pageToken }, stdout: 'inherit', stderr: 'inherit' },
     ),
@@ -283,9 +243,8 @@ async function main(stop: AbortSignal) {
       return;
     }
     const internalSecret = randomToken();
-    // The SolidJS client runs with the separate key service, which gives keys only
-    // on the user's sign-in; the React client with the auth service's own route.
-    const keyServiceSecret = args.client === 'web' ? randomToken() : undefined;
+    // The separate key service gives keys only on the user's sign-in.
+    const keyServiceSecret = randomToken();
     const auth = await startAuthStub({ internalSecret, keyServiceSecret });
     cleanup.push(() => auth.stop());
     stop.throwIfAborted();
@@ -302,7 +261,7 @@ async function main(stop: AbortSignal) {
             await migrate(pg.url);
             return pg;
           }),
-      buildClient({ repo: REPO, root, authUrl: auth.url, client: args.client, signal: stop }),
+      buildClient({ repo: REPO, root, authUrl: auth.url, signal: stop }),
     ]);
     stop.throwIfAborted();
     if (buildResult.status === 'rejected' || pgResult.status === 'rejected') {
@@ -326,7 +285,7 @@ async function main(stop: AbortSignal) {
     });
     cleanup.push(() => server.stop());
     stop.throwIfAborted();
-    console.log(`e2e: stack up in ${((Date.now() - started) / 1000).toFixed(1)} s: ${server.url} (${args.client} client, demo clock ${DEMO_NOW})`);
+    console.log(`e2e: stack up in ${((Date.now() - started) / 1000).toFixed(1)} s: ${server.url} (demo clock ${DEMO_NOW})`);
 
     if (args.command === 'serve') {
       console.log(`e2e: serving for ${args.serveSeconds} s; proxy port ${proxy.port}; temp ${root}`);
@@ -335,11 +294,11 @@ async function main(stop: AbortSignal) {
     }
 
     if (args.command === 'perf') {
-      await perf({ python: python!, root, serverUrl: server.url, client: args.client, databaseUrl: pg.url, authUrl: auth.url, internalSecret, proxyPort: proxy.port, cleanup, stop });
+      await perf({ python: python!, root, serverUrl: server.url, proxyPort: proxy.port, cleanup, stop });
       return;
     }
 
-    const outDir = join(OUT_DIR, args.client);
+    const outDir = join(OUT_DIR, 'run');
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });
     const browserTmp = join(root, 'tmp');
@@ -355,7 +314,6 @@ async function main(stop: AbortSignal) {
           '--proxy', String(proxy.port),
           '--out', outDir,
           '--demo-now', DEMO_NOW,
-          '--client', args.client,
           ...(args.only ? ['--only', args.only] : []),
         ],
         { env: pythonEnv(proxy.port, browserTmp), stdout: 'inherit', stderr: 'inherit' },
@@ -368,8 +326,6 @@ async function main(stop: AbortSignal) {
     let compareCode: number | null = null;
     if (browserCode === 0) {
       const compareArgs = args.update ? ['--update'] : [];
-      // The SolidJS client's deliberate differences from the React reference.
-      if (args.client === 'web') compareArgs.push('--allow', join(E2E_DIR, 'web-differences.json'));
       const compare = stopOnAbort(
         Bun.spawn(
           [python!, '-I', join(E2E_DIR, 'browser/compare.py'), '--reference', REFERENCE_DIR, '--actual', outDir, ...compareArgs],
