@@ -182,6 +182,8 @@ A source for HashiCorp Vault, 1Password or a cloud secret manager is a small fil
 2. Add it to `all` in `startKeySources` (`keys/registry.ts`), and say in `missing` what it needs when its settings are absent.
 3. Add it to the test that looks for keys in errors and logs (`keys/registry.spec.ts`).
 
+Keys in your own Cloudflare account were studied and not built: [what we measured](cloudflare.md#keys-in-your-own-cloudflare-account).
+
 This one reads accounts from a Vault KV v2 folder that belongs to one user:
 
 ```ts
