@@ -96,6 +96,12 @@ export interface MarketHandle {
    * stream can send the open candle before it: that one alone is not the chart.
    */
   historyPending: Accessor<boolean>;
+  /**
+   * Candles and trades only: why the history was refused, null while it is
+   * asked for or here. The refusal counts for the sign-in it was given to:
+   * after another one the history is asked for again.
+   */
+  historyError: Accessor<{ code: string; message: string } | null>;
   /** Volume per price level and bar, a copy made at most once per version; null before the first data. */
   footprint: Accessor<FootprintView | null>;
   /**
@@ -168,6 +174,7 @@ const NOT_FROM_IT: ReadonlySet<string> = new Set(['BAD_SYMBOL', 'NO_PROVIDER', '
 const FOOTPRINT_CONTRACT = '>=1.19.0';
 const FOOTPRINT_NEEDS = 'The footprint needs Profitmaker server 3.70.0 or later. Update the server to see it.';
 
+const reasonOf = (err: unknown) => ({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
 const hasTimeframe = (type: MarketKind) => type === 'candles' || type === 'footprint';
 
 /** Quick stream retries before polling starts (the stream's 1, 2 and 4 s). */
@@ -204,7 +211,10 @@ interface MarketEntry {
   poll: ReturnType<typeof setTimeout> | null;
   historyLoaded: boolean;
   /** The history was asked for and has no final answer yet; read with the version. */
-  historyPending: boolean;  dirty: boolean;
+  historyPending: boolean;
+  /** The final refusal of the history and the token it was asked with; read with the version. */
+  historyRefusal: { code: string; message: string; token: string | undefined } | null;
+  dirty: boolean;
   set: {
     version: (fn: (v: number) => number) => void;
     status: (v: EntryStatus) => void;
@@ -454,6 +464,11 @@ export function createDataClient(opts: DataClientOptions) {
       forgetStream(e);
       e.refusedBy = null; // another server, or the same one with other providers
       if (streamWanted()) subscribeOnStream(e);
+      else if (e.poll && e.get.error()?.code === 'UNAUTHORIZED') {
+        // Somebody signed in: ask now, not at the next turn of the poll.
+        stopPoll(e);
+        e.set.error(null);
+      }
     }
     if (!streamWanted()) startPollingAll(false);
   }
@@ -562,6 +577,7 @@ export function createDataClient(opts: DataClientOptions) {
     fetchOnce(e, true).then(
       () => {
         e.historyPending = false; // shown with the version the read has just marked
+        e.historyRefusal = null;
       },
       (err: unknown) => {
         e.historyLoaded = false;
@@ -578,9 +594,15 @@ export function createDataClient(opts: DataClientOptions) {
           return;
         }
         e.historyPending = false;
+        e.historyRefusal = { ...reasonOf(err), token: asked };
         touch(e);
       },
     );
+  }
+
+  /** The open socket took a renewed token: the topics stay, a history refused to the old token is asked for again. */
+  function onRenewed() {
+    for (const e of entries.values()) if (e.historyRefusal && e.get.status() !== 'polling') loadHistory(e);
   }
 
   function stopPoll(e: MarketEntry) {
@@ -596,11 +618,12 @@ export function createDataClient(opts: DataClientOptions) {
     const tick = async () => {
       if (!entries.has(e.key)) return;
       try {
-        await fetchOnce(e);
+        await fetchOnce(e, e.historyRefusal !== null);
         e.historyPending = false;
+        e.historyRefusal = null;
         e.set.error(null);
       } catch (err) {
-        e.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
+        e.set.error(reasonOf(err));
       }
       if (entries.has(e.key) && e.get.status() === 'polling') e.poll = setTimeout(() => void tick(), intervalOf(e.channel.type));
     };
@@ -714,6 +737,7 @@ export function createDataClient(opts: DataClientOptions) {
         poll: null,
         historyLoaded: false,
         historyPending: false,
+        historyRefusal: null,
         dirty: false,
         set: { version: setVersion, status: setStatus, provider: setProvider, transport: setTransport, isFallback: setIsFallback, error: setError },
         get: { version, status, provider, transport, isFallback, error },
@@ -768,7 +792,12 @@ export function createDataClient(opts: DataClientOptions) {
       },
       historyPending: () => {
         entry.get.version();
-        return entry.historyPending;
+        return entry.historyPending || (entry.historyRefusal !== null && entry.historyRefusal.token !== target.token());
+      },
+      historyError: () => {
+        entry.get.version();
+        const r = entry.historyRefusal;
+        return r && r.token === target.token() ? { code: r.code, message: r.message } : null;
       },
       footprint: () => {
         const v = entry.get.version();
@@ -856,6 +885,7 @@ export function createDataClient(opts: DataClientOptions) {
     start() {
       offs.push(
         stream.on('hello', onHello),
+        stream.onRenewed(onRenewed),
         stream.on('subscribed', onMessage),
         stream.on('book_snapshot', onMessage),
         stream.on('book_delta', onMessage),

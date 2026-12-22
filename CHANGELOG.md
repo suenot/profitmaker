@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-22
+
+Web client 1.21.1 (#354). The server is unchanged.
+
+### Fixed
+- **The chart no longer loads forever for a guest.** A server with sign-in gives the candle history only to signed-in users. The chart now says "Not signed in" and asks you to sign in, and it loads by itself once you do. A history refused for another reason shows that reason.
+- With the REST data source, the order book, trades, DOM ladder, scalper, heatmap and footprint ask a guest to sign in too. They showed "Access token required" over an empty widget. After the sign-in they load at once, not at the next poll.
+
 ## [4.1.0] - 2026-12-22
 
 Contract 1.23.0, types 0.29.0, server 0.33.0, web client 1.21.0 (#348).

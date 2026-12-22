@@ -4,8 +4,8 @@ import { nowUs } from '../../lib/time';
 import { Icon } from '../../ui/Icon';
 import { readColors, themeVersion } from '../chart/palette';
 import type { WidgetEnv } from '../env';
-import { useMarketHandle } from '../market';
-import { NoInstrument } from '../parts';
+import { shownMarket, useMarketHandle } from '../market';
+import { NoMarket } from '../parts';
 import { COLOR_SCALES, SAMPLE_OPTIONS, readHeatmapConfig, sampleLabel, type ColorScale, type HeatmapConfig, type SampleMs } from './config';
 import { drawHeatmap, rgbTriple, type HeatmapColors } from './draw';
 import { DEPTH_PER_SIDE, foldTrades, heatmapDecimals, pushSlice, sliceOf, type HeatmapSlice, type HeatmapTrade } from './history';
@@ -93,9 +93,10 @@ export default function Heatmap(props: WidgetEnv) {
   };
   const set = (patch: Partial<HeatmapConfig>) => props.setConfig(patch);
 
+  const drawnMarket = () => shownMarket(props, book()?.error() ?? tape()?.error());
   return (
     <div class="flex h-full flex-col" data-pm-heatmap="" data-pm-tape={own().length}>
-      <Show when={props.instrument()} fallback={<NoInstrument />}>
+      <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view the heatmap" />}>
         {(i) => (
           <>
             <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">

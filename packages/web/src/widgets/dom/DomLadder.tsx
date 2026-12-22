@@ -10,9 +10,9 @@ import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped, formatSize, sizeDecimals } from '../format';
-import { useMarketHandle } from '../market';
+import { shownMarket, useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep } from '../orderbook/book';
-import { NoInstrument, WidgetErrorLine } from '../parts';
+import { NoMarket, WidgetErrorLine } from '../parts';
 import { MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, readDomConfig } from './config';
 import { createTradeActions } from './actions';
 import { createPriceGrid } from './grid';
@@ -177,6 +177,7 @@ export default function DomLadder(props: WidgetEnv) {
     return cancelRow(side === 'buy' ? row.myBidIds : row.myAskIds, (c?.orders ?? []).map((o) => o.id));
   };
 
+  const drawnMarket = () => shownMarket(props, bookH()?.error());
   return (
     <div
       ref={(el) => (root = el)}
@@ -186,8 +187,8 @@ export default function DomLadder(props: WidgetEnv) {
       onMouseDown={keepFocus}
       data-pm-dom=""
     >
-      <Show when={bookH()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
-      <Show when={props.instrument()} fallback={<NoInstrument />}>
+      <Show when={drawnMarket() && bookH()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
+      <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view the order book" />}>
         {(inst) => (
           <>
             <div class="mb-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap">

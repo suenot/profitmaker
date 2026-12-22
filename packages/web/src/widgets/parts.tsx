@@ -1,6 +1,8 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { User } from 'lucide';
 import type { MarketHandle } from '../data/client';
+import { EmptyState } from '../ui/EmptyState';
 import type { MarketInstrument } from './env';
 import { transportLabel } from './market';
 
@@ -13,6 +15,15 @@ export function NoInstrument() {
         <div class="text-sm">Please select a trading instrument in the selector</div>
       </div>
     </div>
+  );
+}
+
+/** In place of a market widget's body: no instrument yet, or its data is given only after a sign-in (see shownMarket). */
+export function NoMarket(props: { instrument: MarketInstrument | null; signIn: string }) {
+  return (
+    <Show when={props.instrument} fallback={<NoInstrument />}>
+      <EmptyState icon={User} title="Not signed in" text={props.signIn} />
+    </Show>
   );
 }
 

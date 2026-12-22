@@ -25,6 +25,7 @@ export function fakeData() {
   let trades: Trade[] = [];
   let candles: Candle[] = [];
   let historyPending = false;
+  let historyError: { code: string; message: string } | null = null;
   let footprint: FootprintView | null = null;
   let error: { code: string; message: string } | null = null;
   let earlierCalls = 0;
@@ -60,6 +61,7 @@ export function fakeData() {
         tradePrecision: () => 'ms',
         candles: () => (version(), candles),
         historyPending: () => (version(), historyPending),
+        historyError: () => (version(), historyError),
         footprint: () => (version(), footprint),
         loadEarlier: () => {
           earlierCalls++;
@@ -129,6 +131,11 @@ export function fakeData() {
     setCandles(c: Candle[], pending = false) {
       candles = c;
       historyPending = pending;
+      setVersion((v) => v + 1);
+    },
+    /** The history of candles is refused, as to a guest; null once it is given. */
+    setHistoryError(e: { code: string; message: string } | null) {
+      historyError = e;
       setVersion((v) => v + 1);
     },
     setFootprint(f: FootprintView | null) {

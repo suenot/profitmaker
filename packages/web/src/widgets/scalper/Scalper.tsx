@@ -16,9 +16,9 @@ import { PrintWindow, buildLadder, priceAt, type LadderRow } from '../dom/ladder
 import type { WidgetEnv } from '../env';
 import { formatVolume } from '../footprint/aggregate';
 import { decimalsOf, formatGrouped, formatSize, sizeDecimals } from '../format';
-import { useMarketHandle } from '../market';
+import { shownMarket, useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep, stepDecimals } from '../orderbook/book';
-import { NoInstrument, WidgetErrorLine } from '../parts';
+import { NoMarket, WidgetErrorLine } from '../parts';
 import { CLUSTER_SECONDS, clusterLabel, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
 import { bookZoneAt, drawBook, ownCellText, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
 import { formatShort, clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
@@ -435,6 +435,7 @@ export default function Scalper(props: WidgetEnv) {
     }
   };
 
+  const drawnMarket = () => shownMarket(props, bookH()?.error());
   return (
     <div
       ref={(el) => (root = el)}
@@ -444,8 +445,8 @@ export default function Scalper(props: WidgetEnv) {
       onMouseDown={keepFocus}
       data-pm-scalper=""
     >
-      <Show when={bookH()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
-      <Show when={props.instrument()} fallback={<NoInstrument />}>
+      <Show when={drawnMarket() && bookH()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
+      <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view the order book" />}>
         {(inst) => (
           <>
             <Show when={cfg().showHeader}>

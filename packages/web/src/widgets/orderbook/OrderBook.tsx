@@ -3,8 +3,8 @@ import type { MarketInfo } from '@profitmaker/types/contract';
 import type { WidgetEnv } from '../env';
 import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped } from '../format';
 import { resolveLook, type WidgetLook } from '../look';
-import { useMarketHandle } from '../market';
-import { NoInstrument, WidgetErrorLine } from '../parts';
+import { shownMarket, useMarketHandle } from '../market';
+import { NoMarket, WidgetErrorLine } from '../parts';
 import { TICK_SAMPLE_LEVELS, bidShare, buildRows, decimalsTick, formatStep, levelsThatFit, readOrderBookConfig, stepDecimals, topOf, GROUP_MULTIPLIERS, type BookRow } from './book';
 import { DepthChart } from './DepthChart';
 
@@ -132,10 +132,11 @@ export default function OrderBook(props: WidgetEnv) {
   const rowH = () => look().rowHeight;
   const classic = () => look().book === 'classic';
 
+  const drawnMarket = () => shownMarket(props, handle()?.error());
   return (
     <div class="flex h-full w-full flex-col" data-pm-orderbook="">
-      <Show when={handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
-      <Show when={props.instrument()} fallback={<NoInstrument />}>
+      <Show when={drawnMarket() && handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
+      <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view the order book" />}>
         <Show
           when={rows()}
           fallback={
