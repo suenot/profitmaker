@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { instrumentSchema, timeframeSchema } from './common';
+import { FOOTPRINT_TIMEFRAMES, footprintTimeframeSchema, instrumentSchema, TIMEFRAMES, timeframeSchema } from './common';
 import { errorBodySchema } from './errors';
-import { candlesSchema, orderBookDeltaSchema, orderBookSchema, tickerSchema, tradesSchema } from './market';
+import { candlesSchema, footprintSchema, orderBookDeltaSchema, orderBookSchema, tickerSchema, tradesSchema } from './market';
 import { transportSchema } from './providers';
 
 /**
@@ -14,14 +14,27 @@ export const STREAM_TYPES = ['ticker', 'orderbook', 'trades', 'candles'] as cons
 export const streamTypeSchema = z.enum(STREAM_TYPES).meta({ id: 'StreamType' });
 export type StreamType = z.infer<typeof streamTypeSchema>;
 
+/** What a client can subscribe to: the types a provider streams, and what the server works out from them. */
+export const CHANNEL_TYPES = [...STREAM_TYPES, 'footprint'] as const;
+export const channelTypeSchema = z
+  .enum(CHANNEL_TYPES)
+  .meta({ id: 'ChannelType', description: 'Type of a stream channel. footprint (contract 1.19.0) is added up by the server from the trades.' });
+export type ChannelType = z.infer<typeof channelTypeSchema>;
+
+const isOneOf = (list: readonly string[], value: string | undefined): boolean => value !== undefined && list.includes(value);
+
 export const streamChannelSchema = instrumentSchema
   .extend({
-    type: streamTypeSchema,
-    timeframe: timeframeSchema.optional().describe('Required for candles.'),
+    type: channelTypeSchema,
+    timeframe: z.union([timeframeSchema, footprintTimeframeSchema]).optional().describe('Required for candles and footprint, each with its own list.'),
     provider: z.string().min(1).optional().describe('Pin a provider; omitted: the server picks and fails over.'),
   })
-  .refine((c) => c.type !== 'candles' || c.timeframe !== undefined, {
+  .refine((c) => c.type !== 'candles' || isOneOf(TIMEFRAMES, c.timeframe), {
     message: 'candles need a timeframe',
+    path: ['timeframe'],
+  })
+  .refine((c) => c.type !== 'footprint' || isOneOf(FOOTPRINT_TIMEFRAMES, c.timeframe), {
+    message: `footprint needs a timeframe: ${FOOTPRINT_TIMEFRAMES.join(', ')}`,
     path: ['timeframe'],
   })
   .meta({ id: 'StreamChannel' });
@@ -39,7 +52,7 @@ export function topicOf(channel: Pick<StreamChannel, 'exchange' | 'market' | 'sy
     channel.market,
     channel.symbol,
     channel.type,
-    channel.type === 'candles' ? (channel.timeframe ?? '') : '',
+    channel.type === 'candles' || channel.type === 'footprint' ? (channel.timeframe ?? '') : '',
   ].join(':');
 }
 
@@ -57,7 +70,7 @@ export const clientMessageSchema = z
       ),
     z.object({ op: z.literal('subscribe'), id: requestIdSchema, channel: streamChannelSchema }),
     z.object({ op: z.literal('unsubscribe'), topic: topicSchema }),
-    z.object({ op: z.literal('resync'), topic: topicSchema }).describe('Ask for a fresh order book snapshot after a seq gap.'),
+    z.object({ op: z.literal('resync'), topic: topicSchema }).describe('Ask for a fresh snapshot of an order book or a footprint after a seq gap.'),
     z.object({ op: z.literal('ping'), id: requestIdSchema.optional() }),
     z
       .object({
@@ -126,6 +139,17 @@ export const serverMessageSchema = z
       data: orderBookSchema,
     }),
     z.object({ op: z.literal('book_delta'), topic: topicSchema, data: orderBookDeltaSchema }),
+    z
+      .object({
+        op: z.literal('footprint'),
+        topic: topicSchema,
+        seq: z.number().int().nonnegative(),
+        snapshot: z.boolean().describe('true: replaces everything received before. false: the bars and levels that changed.'),
+        data: footprintSchema,
+      })
+      .describe(
+        'Bars of a footprint topic. Amounts are totals, not differences: put a changed level in place of the old one. seq grows by 1 per update; a gap means resync.',
+      ),
     z
       .object({
         op: z.literal('status'),

@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { instrumentSchema, sideSchema, timeframeSchema, exchangeIdSchema, marketSchema, symbolSchema } from './common';
+import {
+  instrumentSchema,
+  sideSchema,
+  timeframeSchema,
+  footprintTimeframeSchema,
+  exchangeIdSchema,
+  marketSchema,
+  symbolSchema,
+} from './common';
 import { tsPrecisionSchema, tsUsSchema } from './time';
 
 const price = z.number().describe('Price in the quote currency.');
@@ -97,6 +105,38 @@ export const candlesSchema = instrumentSchema
   })
   .meta({ id: 'Candles', description: 'OHLCV candles of one instrument.' });
 export type Candles = z.infer<typeof candlesSchema>;
+
+/** Most bars one footprint answer carries. */
+export const FOOTPRINT_MAX_BARS = 60;
+
+export const footprintLevelSchema = z
+  .tuple([price, amount, amount])
+  .meta({ id: 'FootprintLevel', description: '[price, bid, ask]: a price level, the amount sold into the bid there and the amount bought from the ask.' });
+export type FootprintLevel = z.infer<typeof footprintLevelSchema>;
+
+export const footprintBarSchema = z
+  .object({
+    ts_us: tsUsSchema.describe('Start of the bar.'),
+    open: price,
+    high: price,
+    low: price,
+    close: price,
+    trades: z.number().int().nonnegative().describe('Trades in the bar.'),
+    levels: z.array(footprintLevelSchema).describe('Levels that traded, in no order. An update of the stream carries only the changed ones.'),
+  })
+  .meta({ id: 'FootprintBar' });
+export type FootprintBar = z.infer<typeof footprintBarSchema>;
+
+export const footprintSchema = instrumentSchema
+  .extend({
+    timeframe: footprintTimeframeSchema,
+    ts_precision: tsPrecisionSchema,
+    price_step: z.number().positive().nullable().describe('Distance between the finest levels; null before the first trade.'),
+    since_us: tsUsSchema.nullable().describe('The server has collected the trades from this time on; null before the first one.'),
+    bars: z.array(footprintBarSchema).describe('Bars, oldest first. The last one may still be open; one without trades is missing.'),
+  })
+  .meta({ id: 'Footprint', description: 'Bid and ask volume per price level and bar, added up by the server from the public trades.' });
+export type Footprint = z.infer<typeof footprintSchema>;
 
 export const futuresStatsSectionSchema = z.enum(['ticker', 'funding_rate', 'open_interest']).meta({ id: 'FuturesStatsSection' });
 export type FuturesStatsSection = z.infer<typeof futuresStatsSectionSchema>;

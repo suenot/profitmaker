@@ -1,3 +1,4 @@
+import { CONTRACT_VERSION, topicOf } from '@profitmaker/types/contract';
 import type { Dashboard, ErrorCode, Group, StateChangedEvent, StreamClientMessage, StreamServerMessage, Widget } from '@profitmaker/types/contract';
 
 /**
@@ -30,6 +31,8 @@ export class FakeServer {
   auths: string[] = [];
   /** A server from before contract 1.18.0: a signed-in socket takes no second token. */
   oneSignIn = false;
+  /** The contract version it says hello with. */
+  contract: string = CONTRACT_VERSION;
   /** Commands get no answer (a socket that hangs). */
   mute = false;
   /** Commands whose answers wait for release() (the server has run them: an answer still on its way). */
@@ -209,7 +212,7 @@ export class FakeSocket {
     server.sockets.add(this);
     queueMicrotask(() => {
       this.readyState = 1;
-      this.deliver({ op: 'hello', server_version: 'test', contract_version: '1.2.0', connection_id: this.connectionId });
+      this.deliver({ op: 'hello', server_version: 'test', contract_version: this.server.contract, connection_id: this.connectionId });
     });
   }
   deliver(m: StreamServerMessage) {
@@ -257,7 +260,7 @@ export class FakeSocket {
       this.server.uiResults.push({ command_id: m.command_id, ok: m.ok, ...(m.error ? { error: m.error } : {}), ...(m.data === undefined ? {} : { data: m.data }) });
     } else if (m.op === 'subscribe') {
       const c = m.channel;
-      const topic = [c.provider ?? 'auto', c.exchange, c.market ?? 'spot', c.symbol, c.type, c.type === 'candles' ? (c.timeframe ?? '') : ''].join(':');
+      const topic = topicOf({ ...c, market: c.market ?? 'spot' });
       this.server.subscribes.push(topic);
       // As the hub does: one subscription to a topic a socket, and a refusal names the request.
       const code = this.topics.has(topic) ? 'CONFLICT' : c.provider ? this.server.refusals[c.provider] : undefined;

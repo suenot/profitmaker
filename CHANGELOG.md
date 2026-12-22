@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.70.0] - 2026-12-22
+
+Contract 1.19.0, types 0.25.0, server 0.29.0, SolidJS client 1.17.0, MCP 2.14.0, CLI 2.13.0 (#299).
+
+### Added
+- **Footprint keeps its bars through a reload.** The server now adds up the trades and keeps up to 60 bars of every length, from 5 seconds to 5 minutes, while the symbol is watched and for 5 minutes after. Before, a reload left one or two bars on a busy pair. The very first view of a symbol still starts from the recent trades the exchange lists; the line under the chart says since when the server has them.
+- The same bars for scripts and agents: `GET /api/v2/market/footprint`, the `footprint` topic of the stream ([how](docs/api-v2.md)), the MCP tool `market_footprint` and `profitmaker market footprint`.
+
+### Changed
+- **Footprint outlines fewer, more telling imbalances.** A cell next to an empty one used to count whatever its size, so on short BTC bars over a third of the cells were outlined. A cell must now hold at least 3 % of the bar's volume; change it with `min %` in the toolbar, 0 brings the old rule back.
+- Footprint in the SolidJS terminal needs this server version. With an older server the widget says to update it.
+
+### Fixed
+- Footprint found no imbalances on coins whose price step is coarser than the automatic row height, for example SOL and LINK on short bars. Rows now follow the price step of the exchange.
+- Footprint bars shorter than a minute show the seconds under them, where up to twelve in a row had the same time. Times, volumes and deltas no longer run into each other when there are many bars.
+- The price watch the server keeps for conditional orders is its own and never counts as a user's paid subscription, so it cannot be refused once ticker streams have a price.
+
 ## [3.69.0] - 2026-12-22
 
 Contract 1.18.0, server 0.28.1, SolidJS client 1.16.0 (#277, #325, #338).

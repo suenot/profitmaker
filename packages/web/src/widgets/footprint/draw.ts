@@ -24,6 +24,8 @@ export interface FootprintDrawOptions {
   candles: readonly FootprintCandle[];
   mode: 'numbers' | 'profile';
   imbalanceRatio: number;
+  /** Percent of the candle's volume a cell needs to count as an imbalance. */
+  imbalanceMinShare: number;
   showPOC: boolean;
   showDelta: boolean;
   step: number;
@@ -38,6 +40,12 @@ const ROW_HEIGHT = 16;
 const PRICE_GUTTER = 56;
 const AXIS_HEIGHT = 18;
 const DELTA_HEIGHT = 18;
+/** Long volumes are squeezed into their cell; in a cell narrower than this none is readable, and only the shading stays. */
+const MIN_VOLUME_WIDTH = 24;
+/** The same for a candle's delta. */
+const MIN_DELTA_WIDTH = 40;
+/** Room between two time labels. */
+const TIME_GAP = 8;
 
 export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOptions): void {
   const { width, height, candles, colors } = o;
@@ -58,11 +66,16 @@ export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOpt
     }
   const step = o.step;
   const rowCount = Math.max(1, Math.round((maxPrice - minPrice) / step) + 1);
-  const deltaH = o.showDelta ? DELTA_HEIGHT : 0;
+  const cw = Math.min(COL_WIDTH, (width - PRICE_GUTTER) / candles.length);
+  const showDelta = o.showDelta && cw >= MIN_DELTA_WIDTH;
+  const deltaH = showDelta ? DELTA_HEIGHT : 0;
   const plotHeight = height - AXIS_HEIGHT - deltaH;
   const rh = Math.min(ROW_HEIGHT, plotHeight / rowCount);
-  const cw = Math.min(COL_WIDTH, (width - PRICE_GUTTER) / candles.length);
   const half = (cw - 2) / 2;
+  // As many candles carry their time as have room for it, counted from the newest one whose label is not cut by the edge.
+  const timeWidth = ctx.measureText(o.time(candles[candles.length - 1]!.time_us)).width;
+  const timeEvery = Math.max(1, Math.ceil((timeWidth + TIME_GAP) / cw));
+  const lastTimed = candles.length - 1 - Math.max(0, Math.ceil((timeWidth / cw - 1) / 2));
   const rowY = (price: number) => Math.round((maxPrice - price) / step) * rh;
 
   // The busiest side of any level sets the cell shading.
@@ -79,8 +92,10 @@ export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOpt
     // Point of control: the level with the most volume in this candle.
     let pocPrice = candle.levels[0]?.price;
     let pocVol = -1;
+    let volume = 0;
     for (const l of candle.levels) {
       const t = l.bid + l.ask;
+      volume += t;
       if (t > pocVol) {
         pocVol = t;
         pocPrice = l.price;
@@ -92,12 +107,15 @@ export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOpt
     const byIndex = new Map<number, FootprintLevel>();
     for (const l of candle.levels) byIndex.set(index(l.price), l);
     // Buy imbalance against the bid one level down, sell imbalance against the ask one level up.
+    // Anything is many times nothing, so a cell also has to hold its share of the candle's volume.
+    const enough = (volume * o.imbalanceMinShare) / 100;
+    const outweighs = (mine: number, opposite: number) => mine >= enough && mine >= o.imbalanceRatio * Math.max(1e-9, opposite);
     const imbalances = (l: FootprintLevel) => {
       const below = byIndex.get(index(l.price) - 1);
       const above = byIndex.get(index(l.price) + 1);
       return {
-        buy: below ? l.ask >= o.imbalanceRatio * Math.max(1e-9, below.bid) : false,
-        sell: above ? l.bid >= o.imbalanceRatio * Math.max(1e-9, above.ask) : false,
+        buy: below ? outweighs(l.ask, below.bid) : false,
+        sell: above ? outweighs(l.bid, above.ask) : false,
       };
     };
 
@@ -147,12 +165,12 @@ export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOpt
           ctx.lineWidth = 1;
           ctx.strokeRect(askX + 0.5, y + 0.5, half - 1, rh - 2);
         }
-        if (rh >= 11) {
+        if (rh >= 11 && half >= MIN_VOLUME_WIDTH) {
           ctx.fillStyle = colors.muted;
           ctx.textAlign = 'center';
-          ctx.fillText(o.volume(l.bid), bidX + half / 2, y + rh / 2);
+          ctx.fillText(o.volume(l.bid), bidX + half / 2, y + rh / 2, half - 1);
           ctx.fillStyle = colors.text;
-          ctx.fillText(o.volume(l.ask), askX + half / 2, y + rh / 2);
+          ctx.fillText(o.volume(l.ask), askX + half / 2, y + rh / 2, half - 1);
         }
         if (o.showPOC && l.price === pocPrice) {
           ctx.strokeStyle = colors.accent;
@@ -175,7 +193,7 @@ export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOpt
       ctx.stroke();
     }
 
-    if (o.showDelta) {
+    if (showDelta) {
       let bidSum = 0;
       let askSum = 0;
       for (const l of candle.levels) {
@@ -185,12 +203,14 @@ export function drawFootprint(ctx: CanvasRenderingContext2D, o: FootprintDrawOpt
       const delta = askSum - bidSum;
       ctx.fillStyle = delta >= 0 ? up(0.95) : down(0.95);
       ctx.textAlign = 'center';
-      ctx.fillText(`${delta >= 0 ? '+' : ''}${o.volume(delta)}`, x0 + cw / 2, plotHeight + deltaH / 2);
+      ctx.fillText(`${delta >= 0 ? '+' : ''}${o.volume(delta)}`, x0 + cw / 2, plotHeight + deltaH / 2, cw - 2);
     }
 
-    ctx.fillStyle = colors.muted;
-    ctx.textAlign = 'center';
-    ctx.fillText(o.time(candle.time_us), x0 + cw / 2, height - AXIS_HEIGHT / 2);
+    if (ci <= lastTimed && (lastTimed - ci) % timeEvery === 0) {
+      ctx.fillStyle = colors.muted;
+      ctx.textAlign = 'center';
+      ctx.fillText(o.time(candle.time_us), x0 + cw / 2, height - AXIS_HEIGHT / 2);
+    }
   });
 
   // Price labels on the left.

@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.18.0",
+  "contract_version": "1.19.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3934,6 +3934,259 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          }
+        }
+      }
+    },
+    {
+      "name": "market.footprint",
+      "title": "Footprint",
+      "description": "Get bid and ask volume per price level of the last bars of a symbol, oldest first. The server adds them up from the public trades from the first request on, so the first answer covers the recent trades only and later ones reach further back.",
+      "access": "read",
+      "target": "server",
+      "destructive": false,
+      "operator": false,
+      "page_only": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+          },
+          "market": {
+            "default": "spot",
+            "$ref": "#/$defs/Market"
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "provider": {
+            "description": "Pin one provider (see providers.list); omitted: the server picks and fails over.",
+            "type": "string",
+            "minLength": 1
+          },
+          "timeframe": {
+            "default": "1m",
+            "$ref": "#/$defs/FootprintTimeframe"
+          },
+          "limit": {
+            "default": 12,
+            "description": "Bars.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol"
+        ],
+        "$defs": {
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "FootprintTimeframe": {
+            "type": "string",
+            "enum": [
+              "5s",
+              "15s",
+              "30s",
+              "1m",
+              "5m"
+            ],
+            "description": "Length of a footprint bar: s seconds, m minutes."
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": "#/$defs/Footprint",
+        "$defs": {
+          "Footprint": {
+            "type": "object",
+            "properties": {
+              "exchange": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+              },
+              "market": {
+                "$ref": "#/$defs/Market"
+              },
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "timeframe": {
+                "$ref": "#/$defs/FootprintTimeframe"
+              },
+              "ts_precision": {
+                "$ref": "#/$defs/TsPrecision"
+              },
+              "price_step": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Distance between the finest levels; null before the first trade."
+              },
+              "since_us": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TsUs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The server has collected the trades from this time on; null before the first one."
+              },
+              "bars": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FootprintBar"
+                },
+                "description": "Bars, oldest first. The last one may still be open; one without trades is missing."
+              }
+            },
+            "required": [
+              "exchange",
+              "market",
+              "symbol",
+              "timeframe",
+              "ts_precision",
+              "price_step",
+              "since_us",
+              "bars"
+            ],
+            "additionalProperties": false,
+            "description": "Bid and ask volume per price level and bar, added up by the server from the public trades."
+          },
+          "Market": {
+            "type": "string",
+            "enum": [
+              "spot",
+              "margin",
+              "futures"
+            ],
+            "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "FootprintTimeframe": {
+            "type": "string",
+            "enum": [
+              "5s",
+              "15s",
+              "30s",
+              "1m",
+              "5m"
+            ],
+            "description": "Length of a footprint bar: s seconds, m minutes."
+          },
+          "TsPrecision": {
+            "type": "string",
+            "enum": [
+              "ms",
+              "us"
+            ],
+            "description": "How precisely the source measured the time: ms (whole milliseconds) or us."
+          },
+          "TsUs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "FootprintBar": {
+            "type": "object",
+            "properties": {
+              "ts_us": {
+                "description": "Start of the bar.",
+                "$ref": "#/$defs/TsUs"
+              },
+              "open": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "high": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "low": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "close": {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              "trades": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Trades in the bar."
+              },
+              "levels": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FootprintLevel"
+                },
+                "description": "Levels that traded, in no order. An update of the stream carries only the changed ones."
+              }
+            },
+            "required": [
+              "ts_us",
+              "open",
+              "high",
+              "low",
+              "close",
+              "trades",
+              "levels"
+            ],
+            "additionalProperties": false
+          },
+          "FootprintLevel": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "description": "Price in the quote currency."
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "Amount in the base currency, or contracts for a derivative."
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "Amount in the base currency, or contracts for a derivative."
+              }
+            ],
+            "items": false,
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[price, bid, ask]: a price level, the amount sold into the bid there and the amount bought from the ask."
           }
         }
       }

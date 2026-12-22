@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.18.0",
+  "contract_version": "1.19.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountGrant.schema.json",
@@ -22,6 +22,7 @@
     "CanceledOrders.schema.json",
     "Candle.schema.json",
     "Candles.schema.json",
+    "ChannelType.schema.json",
     "CommandAccess.schema.json",
     "ConditionalKind.schema.json",
     "ConditionalOrder.schema.json",
@@ -37,6 +38,10 @@
     "ExchangeAccounts.schema.json",
     "Exchanges.schema.json",
     "Fee.schema.json",
+    "Footprint.schema.json",
+    "FootprintBar.schema.json",
+    "FootprintLevel.schema.json",
+    "FootprintTimeframe.schema.json",
     "FuturesStats.schema.json",
     "FuturesStatsSection.schema.json",
     "Group.schema.json",

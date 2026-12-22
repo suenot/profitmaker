@@ -164,7 +164,7 @@ export function TextField(props: {
  * typing and is saved, clamped by `read`, 300 ms after the last key (and at
  * once on blur or Enter), so each keystroke is not a server write.
  */
-export function InlineNumber(props: { label: string; value: number; read: (raw: string) => number; onCommit: (value: number) => void; class?: string }) {
+export function InlineNumber(props: { label: string; value: number; read: (raw: string) => number; onCommit: (value: number) => void; class?: string; title?: string }) {
   const [draft, setDraft] = createSignal<string | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const commit = () => {
@@ -180,7 +180,7 @@ export function InlineNumber(props: { label: string; value: number; read: (raw: 
     if (timer) commit();
   });
   return (
-    <label class="flex items-center gap-1 text-terminal-muted">
+    <label class="flex items-center gap-1 text-terminal-muted" title={props.title}>
       {props.label}
       <input
         value={draft() ?? String(props.value)}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "FootprintTimeframe.schema.json",
+  "type": "string",
+  "enum": [
+    "5s",
+    "15s",
+    "30s",
+    "1m",
+    "5m"
+  ],
+  "description": "Length of a footprint bar: s seconds, m minutes."
+}

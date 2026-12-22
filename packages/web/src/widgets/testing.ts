@@ -2,6 +2,7 @@
 import { createSignal } from 'solid-js';
 import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Ticker, Trade, Widget } from '@profitmaker/types/contract';
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
+import type { FootprintView } from '../data/structures';
 import type { Portfolio } from '../portfolio/service';
 import { createDeals, type Deals } from '../state/deals';
 import { createConnection } from '../state/connection';
@@ -23,6 +24,8 @@ export function fakeData() {
   let book: { bids: BookLevel[]; asks: BookLevel[] } | null = null;
   let trades: Trade[] = [];
   let candles: Candle[] = [];
+  let footprint: FootprintView | null = null;
+  let error: { code: string; message: string } | null = null;
   let earlierCalls = 0;
   let orders: Order[] = [];
   // Null until a test sets them, like an account entry before its first read.
@@ -44,17 +47,18 @@ export function fakeData() {
       return {
         key,
         version,
-        status: () => 'live',
+        status: () => (version(), error ? 'error' : 'live'),
         provider: () => 'demo',
         transport: () => 'push',
         isFallback: () => false,
-        error: () => null,
+        error: () => (version(), error),
         ticker: () => (version(), ticker),
         book: () => (version(), book ? { ...book, ts_us: 1, ts_precision: 'ms' } : null),
         bookRaw: () => book ?? { bids: [], asks: [] },
         trades: () => (version(), trades),
         tradePrecision: () => 'ms',
         candles: () => (version(), candles),
+        footprint: () => (version(), footprint),
         loadEarlier: () => {
           earlierCalls++;
           return Promise.resolve(0);
@@ -121,6 +125,15 @@ export function fakeData() {
     },
     setCandles(c: Candle[]) {
       candles = c;
+      setVersion((v) => v + 1);
+    },
+    setFootprint(f: FootprintView | null) {
+      footprint = f;
+      setVersion((v) => v + 1);
+    },
+    /** Market data is refused for good, as by a server that does not carry it. */
+    setError(e: { code: string; message: string } | null) {
+      error = e;
       setVersion((v) => v + 1);
     },
     earlierCalls: () => earlierCalls,

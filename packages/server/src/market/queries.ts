@@ -1,4 +1,4 @@
-import { asTsUs, type ExchangeAccount, type Market, type Timeframe } from '@profitmaker/types/contract';
+import { asTsUs, type ExchangeAccount, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requireUser';
@@ -8,6 +8,7 @@ import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
 import { heldSignIns } from '../services/heldSignIns';
 export { toExchangeAccount } from '../keys/authSource';
 import { ContractError } from './errors';
+import type { Footprints } from './footprints';
 import { marketRegistry } from './index';
 import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
 
@@ -31,6 +32,12 @@ const notFoundIfNull = <T>(value: T | null, what: string): T => {
   return value;
 };
 const since = (us: number | undefined) => (us === undefined ? undefined : asTsUs(us));
+
+/** The tapes of the stream hub, handed over at the start of the server. */
+let footprints: Pick<Footprints, 'read'> | null = null;
+export const setFootprints = (value: Pick<Footprints, 'read'> | null): void => {
+  footprints = value;
+};
 
 export const marketQueries = {
   async exchanges(): Promise<{ value: { exchanges: string[] }; provider?: string }> {
@@ -59,6 +66,12 @@ export const marketQueries = {
 
   candles: (q: InstrumentScope & { timeframe: Timeframe; since_us?: number; limit?: number }) =>
     marketRegistry.call({ ...q, dataType: 'candles' }, (p) => p.candles({ ...q, since_us: since(q.since_us) })),
+
+  async footprint(q: InstrumentScope & { timeframe: FootprintTimeframe; limit?: number }) {
+    if (!footprints) throw ContractError.of('NOT_SUPPORTED', 'this server keeps no footprints');
+    const { limit, ...channel } = q;
+    return footprints.read(channel, limit);
+  },
 
   async futuresStats(q: InstrumentScope) {
     const r = await marketRegistry.call({ ...q, dataType: 'futures_stats' }, async (p) => {

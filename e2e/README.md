@@ -108,7 +108,8 @@ already, while a change of which window covers which still fails.
 - Content that differs on purpose inside a shot carries
   `data-pm-differs="<id>"` (the chart canvas, drawn in the theme's colors:
   `chart-canvas`; the signed values of Futures Stats, in the price colors:
-  `price-colors`; the footprint canvas: `footprint-canvas`; an icon lucide 1.x
+  `price-colors`; the canvas, toolbar and last line of Footprint, whose bars come
+  from the server: `footprint-canvas`, `footprint-toolbar`, `footprint-footer`; an icon lucide 1.x
   redrew: `lucide-icon`; the AssetFeed key form, whose text says where the key is
   kept: `assetfeed-key`). Its box is painted over like a pending one, but only when
   `regions` in `e2e/web-differences.json` documents the id; an undocumented
@@ -117,7 +118,7 @@ already, while a change of which window covers which still fails.
   Chart, Order Book, Trades, Futures Stats, Footprint, Heatmap, AssetFeed
   Mentions, DOM Ladder, Scalper and Place Order are ported (Trades with a
   documented difference; the chart canvas, the signed values of Futures Stats,
-  the footprint canvas and the DOM Ladder, Scalper and Place Order bodies as
+  the footprint canvas, toolbar and last line and the DOM Ladder, Scalper and Place Order bodies as
   documented regions; the heatmap plot is live content, painted over as in
   React). The scenario picks an instrument for Place Order on both clients, as
   both show "No Trading Instrument Selected" without one. On the default dashboard the

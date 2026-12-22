@@ -60,7 +60,15 @@
     },
     {
       "id": "footprint-canvas",
-      "reason": "Parity fixes 24 and 25: the footprint prints volumes with the digits they carry (0.0026, -0.0012) where the React chart prints every volume with no decimals (0, -0), draws in the price colors of the terminal where React uses fixed green and red, and labels times in the terminal zone. Checked when the widget was ported (3.30.0): with the React numbers and colors it matched the React reference pixel for pixel (widgets/footprint.png). The canvas is painted over in both images; the toolbar and the footer line are compared."
+      "reason": "Parity fixes 24 and 25: the footprint prints volumes with the digits they carry (0.0026, -0.0012) where the React chart prints every volume with no decimals (0, -0), draws in the price colors of the terminal where React uses fixed green and red, and labels times in the terminal zone. Checked when the widget was ported (3.30.0): with the React numbers and colors it matched the React reference pixel for pixel (widgets/footprint.png). Since 3.70.0 the bars come from the server (parity fixes 109 to 112), so there can be more of them, and short bars show the seconds. The canvas is painted over in both images."
+    },
+    {
+      "id": "footprint-toolbar",
+      "reason": "Parity fix 110 (3.70.0): the footprint toolbar has one more setting, the smallest share of the bar's volume an imbalance must hold (min %), which moves the ones after it. The toolbar is painted over in both images."
+    },
+    {
+      "id": "footprint-footer",
+      "reason": "Parity fix 109 (3.70.0): the line under the footprint counts the bars the server keeps and says since when it has the trades, where the React widget counts the trades in the page. The line is painted over in both images."
     },
     {
       "id": "lucide-icon",

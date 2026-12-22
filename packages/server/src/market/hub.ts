@@ -6,10 +6,12 @@ import {
   type StreamServerMessage,
   type StreamType,
   type Ticker,
+  type Timeframe,
   type Transport,
 } from '@profitmaker/types/contract';
 import { BookState } from './book';
 import { allowsFailover, ContractError, countsAgainstHealth, toContractError } from './errors';
+import { Footprints, type FootprintChannel, type FootprintFollower, type FootprintsOptions } from './footprints';
 import type { MarketProvider, StreamRequest, StreamUpdate } from './provider';
 import type { MarketRegistry, ResolveRequest } from './registry';
 
@@ -31,12 +33,16 @@ const SEEN_TRADES = 5_000;
 const KEPT_CANDLES = 10;
 /** Candles asked for per poll: the open one and the one before it. */
 const POLLED_CANDLES = 2;
+/** Trades a footprint asks for to begin with: the most one read returns. */
+const RECENT_TRADES = 1_000;
 
 /** One connected client, as the hub needs it. */
 export interface HubClient {
   readonly id: string;
   /** Auth-service identity for metering paid streams; null or absent when signed out. */
   readonly billingUserId?: string | null;
+  /** A subscriber inside the server: nobody pays for what the server reads for itself. */
+  readonly internal?: boolean;
   send(message: StreamServerMessage): void;
   /** Receive what is published on the topic (Bun: ws.subscribe). */
   join(topic: string): void;
@@ -63,6 +69,7 @@ export interface HubOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   intervals?: Partial<Record<StreamType, number>>;
   maxTopicsPerClient?: number;
+  footprints?: Pick<FootprintsOptions, 'flushMs' | 'graceMs' | 'maxTapes' | 'firstTradesMs'>;
 }
 
 interface Subscriber {
@@ -73,6 +80,7 @@ interface Subscriber {
 interface Topic {
   key: string;
   channel: StreamChannel;
+  /** What is asked of a provider: the trades for a footprint. */
   req: StreamRequest;
   subscribers: Map<string, Subscriber>;
   /** Subscribers still waiting for their `subscribed` answer, with their request ids. */
@@ -87,6 +95,9 @@ interface Topic {
   ticker: Ticker | null;
   candles: Map<number, Candle>;
   seenTrades: Set<string>;
+  /** A footprint topic's place at the tape, and the number of its last message. */
+  footprint: FootprintFollower | null;
+  footprintSeq: number;
   /** Providers that do not carry this instrument: no use returning to them. */
   refused: Set<string>;
 }
@@ -105,10 +116,13 @@ interface Delivery {
   update: StreamUpdate;
 }
 
+/** The type a provider streams for a channel: a footprint is made of trades. */
+const sourceType = (channel: StreamChannel): StreamType => (channel.type === 'footprint' ? 'trades' : channel.type);
+
 const resolveRequest = (channel: StreamChannel): ResolveRequest => ({
   exchange: channel.exchange,
   market: channel.market,
-  dataType: channel.type,
+  dataType: sourceType(channel),
   provider: channel.provider,
   mode: 'stream',
 });
@@ -135,7 +149,9 @@ const sameCandle = (a: Candle, b: Candle) =>
  * leaves. Push providers stream, pull providers are polled. A failing source
  * fails over to the next provider the registry offers, then retries with a
  * growing pause; a topic on a stand-in returns to the better provider once
- * that one works again. Order books go out as a snapshot and numbered deltas.
+ * that one works again. Order books go out as a snapshot and numbered deltas. A
+ * footprint has no source of its own: it is added up from the trades topic of
+ * its instrument (see Footprints).
  */
 export class StreamHub {
   private topics = new Map<string, Topic>();
@@ -146,11 +162,24 @@ export class StreamHub {
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly intervals: Record<StreamType, number>;
   private readonly maxTopics: number;
+  readonly footprints: Footprints;
 
   constructor(private readonly options: HubOptions) {
     this.sleep = options.sleep ?? abortableSleep;
     this.intervals = { ...PULL_INTERVAL_MS, ...options.intervals };
     this.maxTopics = options.maxTopicsPerClient ?? MAX_TOPICS_PER_CLIENT;
+    this.footprints = new Footprints({
+      ...options.footprints,
+      watch: (channel, onMessage) => this.watch(channel, onMessage),
+      recentTrades: async (channel) => {
+        let transport: Transport = 'pull';
+        const answer = await options.registry.call({ ...channel, dataType: 'trades' }, (p) => {
+          transport = p.capabilities().data.trades?.stream ?? 'pull';
+          return p.trades({ ...channel, limit: RECENT_TRADES });
+        });
+        return { ...answer, transport };
+      },
+    });
   }
 
   stats(): { topics: number; clients: number } {
@@ -170,8 +199,8 @@ export class StreamHub {
       exchange: channel.exchange,
       market: channel.market,
       symbol: channel.symbol,
-      type: channel.type,
-      ...(channel.type === 'candles' && channel.timeframe ? { timeframe: channel.timeframe } : {}),
+      type: sourceType(channel),
+      ...(channel.type === 'candles' && channel.timeframe ? { timeframe: channel.timeframe as Timeframe } : {}),
     };
     try {
       const found = this.options.registry.candidates(resolveRequest(channel));
@@ -181,7 +210,7 @@ export class StreamHub {
     }
     let usage: UsageHandle | undefined;
     try {
-      usage = this.options.usage?.(client, channel);
+      usage = client.internal ? undefined : this.options.usage?.(client, channel);
     } catch (error) {
       return refuse(toContractError(error).body);
     }
@@ -206,6 +235,8 @@ export class StreamHub {
         ticker: null,
         candles: new Map(),
         seenTrades: new Set(),
+        footprint: null,
+        footprintSeq: 0,
         refused: new Set(),
       };
       this.topics.set(key, topic);
@@ -220,7 +251,9 @@ export class StreamHub {
       this.sendSubscribed(topic, client, id);
       this.sendLatest(topic, client);
     }
-    if (created) void this.run(topic);
+    if (!created) return;
+    if (channel.type === 'footprint') this.follow(topic);
+    else void this.run(topic);
   }
 
   unsubscribe(client: HubClient, key: string): void {
@@ -234,14 +267,16 @@ export class StreamHub {
   }
 
   /**
-   * A subscriber inside the server (the conditional-order engine): it gets the
-   * topic's messages as objects and shares the upstream source with the
-   * WebSocket clients of the same topic. The returned function leaves.
+   * A subscriber inside the server (the conditional-order engine, a
+   * footprint): it gets the topic's messages as objects and shares the
+   * upstream source with the WebSocket clients of the same topic. It is not
+   * metered. The returned function leaves.
    */
   watch(channel: StreamChannel, onMessage: (m: StreamServerMessage) => void): () => void {
     const id = `internal:${++this.internalSeq}`;
     const client: HubClient = {
       id,
+      internal: true,
       send: onMessage,
       join: (key) => {
         let m = this.taps.get(key);
@@ -258,15 +293,22 @@ export class StreamHub {
     return () => this.unsubscribe(client, topicOf(channel));
   }
 
-  /** A fresh order book snapshot for a client that saw a seq gap. */
+  /** A fresh order book or footprint for a client that saw a seq gap. */
   resync(client: HubClient, key: string): void {
     const topic = this.topics.get(key);
-    const book = topic?.book?.snapshot();
-    if (!topic || !topic.subscribers.has(client.id) || !topic.book || !book) {
-      client.send({ op: 'error', topic: key, error: ContractError.of('BAD_REQUEST', 'no order book on this topic yet').body, fatal: false });
-      return;
+    const mine = topic?.subscribers.has(client.id) ? topic : undefined;
+    const book = mine?.book?.snapshot();
+    const footprint = mine?.footprint?.snapshot();
+    if (mine?.book && book) client.send({ op: 'book_snapshot', topic: key, seq: mine.book.seq, data: book });
+    else if (mine && footprint) client.send({ op: 'footprint', topic: key, seq: mine.footprintSeq, snapshot: true, data: footprint });
+    else {
+      client.send({
+        op: 'error',
+        topic: key,
+        error: ContractError.of('BAD_REQUEST', 'no order book or footprint on this topic yet').body,
+        fatal: false,
+      });
     }
-    client.send({ op: 'book_snapshot', topic: key, seq: topic.book.seq, data: book });
   }
 
   /** The client disconnected: leave every topic without answering. */
@@ -281,6 +323,7 @@ export class StreamHub {
   /** Stop every source (server shutdown, tests). */
   close(): void {
     for (const topic of this.topics.values()) topic.abort.abort();
+    this.footprints.close();
     this.topics.clear();
     this.clientTopics.clear();
   }
@@ -318,6 +361,14 @@ export class StreamHub {
     }
   }
 
+  private answerWaiting(topic: Topic): void {
+    for (const [clientId, id] of topic.waiting) {
+      const sub = topic.subscribers.get(clientId);
+      if (sub) this.sendSubscribed(topic, sub.client, id);
+    }
+    topic.waiting.clear();
+  }
+
   private sendSubscribed(topic: Topic, client: HubClient, id: string): void {
     client.send({
       op: 'subscribed',
@@ -331,6 +382,11 @@ export class StreamHub {
 
   /** What a client joining a live topic needs at once. Trades start with the next print. */
   private sendLatest(topic: Topic, client: HubClient): void {
+    const footprint = topic.footprint?.snapshot();
+    if (footprint) {
+      client.send({ op: 'footprint', topic: topic.key, seq: topic.footprintSeq, snapshot: true, data: footprint });
+      return;
+    }
     const book = topic.book?.snapshot();
     if (topic.req.type === 'orderbook' && topic.book && book && !topic.bookStale) {
       client.send({ op: 'book_snapshot', topic: topic.key, seq: topic.book.seq, data: book });
@@ -358,6 +414,34 @@ export class StreamHub {
     if (topic.subscribers.size > 0) this.publish(topic, message);
     // A copy: remove() deletes from the map being walked.
     for (const id of Array.from(topic.subscribers.keys())) this.remove(topic, id);
+  }
+
+  /** Feed a footprint topic from the tape of its instrument, with the state of the trades behind it. */
+  private follow(topic: Topic): void {
+    try {
+      topic.footprint = this.footprints.follow(topic.channel as FootprintChannel, {
+        source: (provider, transport) => {
+          topic.provider = provider;
+          topic.transport = transport;
+          this.answerWaiting(topic);
+        },
+        update: (data, snapshot) => {
+          topic.footprintSeq += 1;
+          this.publish(topic, { op: 'footprint', topic: topic.key, seq: topic.footprintSeq, snapshot, data });
+        },
+        status: (message) => {
+          if (message.provider !== null) topic.provider = message.provider;
+          if (message.state === 'retrying') for (const sub of topic.subscribers.values()) sub.usage?.pause();
+          this.publish(topic, { ...message, topic: topic.key });
+        },
+        failed: (error) => this.fatal(topic, new ContractError(error)),
+      });
+    } catch (error) {
+      return this.fatal(topic, toContractError(error));
+    }
+    const leave = () => topic.footprint?.close();
+    if (topic.abort.signal.aborted) leave();
+    else topic.abort.signal.addEventListener('abort', leave, { once: true });
   }
 
   private async run(topic: Topic): Promise<void> {
@@ -546,11 +630,7 @@ export class StreamHub {
       topic.transport = transport;
       topic.retrying = false;
       topic.bookStale = true;
-      for (const [clientId, id] of topic.waiting) {
-        const sub = topic.subscribers.get(clientId);
-        if (sub) this.sendSubscribed(topic, sub.client, id);
-      }
-      topic.waiting.clear();
+      this.answerWaiting(topic);
       if (announce) this.publish(topic, { op: 'status', topic: topic.key, state: 'live', provider: provider.id });
     }
     topic.attempt = 0;

@@ -35,6 +35,7 @@ function setup(providers: MarketProvider[], extra: { usage?: (c: HubClient, ch: 
   const hub = new StreamHub({
     registry,
     sleep: sleep.sleep,
+    footprints: { flushMs: 0 },
     publish: (topic, text) => {
       for (const c of clients.values()) if (c.topics.has(topic)) c.got.push(JSON.parse(text));
     },
@@ -129,6 +130,75 @@ describe('StreamHub, push', () => {
     expect(a.got[0]).toMatchObject({ op: 'subscribed', transport: 'pull', interval_ms: 600_000 });
     expect(ops(a)).toContain('ticker');
     expect(sleep.waits()).toEqual([600_000]);
+  });
+});
+
+describe('StreamHub, footprint', () => {
+  const footprints = (c: { got: StreamServerMessage[] }) => c.got.flatMap((m) => (m.op === 'footprint' ? [m] : []));
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it('adds up the trades topic: snapshot, changes, late joiner, resync', async () => {
+    const src = manualStream();
+    const { hub, client } = setup([fakeProvider({ id: 'ccxt', stream: src.stream, fetchTrades: (req) => trades(req, ['a', 'b']) })]);
+    const a = client('a');
+    hub.subscribe(a, 'f', ch({ type: 'footprint', timeframe: '1m' }));
+    await settle();
+    expect(ops(a)).toEqual(['subscribed', 'footprint']);
+    expect(a.got[0]).toMatchObject({ id: 'f', provider: 'ccxt', transport: 'push', topic: expect.stringContaining('footprint:1m') });
+    expect(footprints(a)[0]).toMatchObject({ seq: 1, snapshot: true, data: { timeframe: '1m', bars: [{ trades: 2, levels: [[1, 0, 2]] }] } });
+
+    // The trades widget next to it reads the same source.
+    hub.subscribe(client('b'), 't', ch({ type: 'trades' }));
+    const live = trades(inst, ['c', 'd', 'e', 'g']);
+    src.push({ type: 'trades', data: { ...live, trades: live.trades.slice(2) } });
+    await settle();
+    expect(src.opened).toBe(1);
+    const late = client('late');
+    hub.subscribe(late, 'l', ch({ type: 'footprint', timeframe: '1m' }));
+    const seq = footprints(a).at(-1)!.seq;
+    expect(footprints(late)).toMatchObject([{ seq, snapshot: true, data: { bars: [{ trades: 4 }] } }]);
+    hub.resync(late, footprints(late)[0]!.topic);
+    expect(footprints(late)).toHaveLength(2);
+    hub.resync(late, 'nothing');
+    expect(late.got.at(-1)).toMatchObject({ op: 'error', fatal: false });
+    hub.close();
+    await tick();
+    expect(src.closed).toBe(1);
+  });
+
+  it('charges for the footprint, not for what the server reads for it', async () => {
+    const src = manualStream();
+    const asked: string[] = [];
+    const { hub, client } = setup([fakeProvider({ id: 'ccxt', stream: src.stream })], {
+      usage: (c, channel) => {
+        asked.push(`${c.id} ${channel.type}`);
+        return undefined;
+      },
+    });
+    hub.subscribe(client('a'), 'f', ch({ type: 'footprint', timeframe: '5s' }));
+    hub.watch(ch({ type: 'ticker' }), () => undefined);
+    await settle();
+    expect(asked).toEqual(['a footprint']);
+    hub.close();
+  });
+
+  it('ends with the trades behind it', async () => {
+    const src = manualStream();
+    const { hub, client } = setup([
+      fakeProvider({
+        id: 'ccxt',
+        stream: src.stream,
+        onFetch: () => {
+          throw ContractError.of('BAD_SYMBOL', 'not listed');
+        },
+      }),
+    ]);
+    const a = client('a');
+    hub.subscribe(a, 'f', ch({ type: 'footprint', timeframe: '1m' }));
+    src.push(ContractError.of('BAD_SYMBOL', 'not listed'));
+    await settle();
+    expect(a.got).toMatchObject([{ op: 'error', id: 'f', fatal: true, error: { code: 'BAD_SYMBOL' } }]);
+    expect(hub.stats()).toEqual({ topics: 0, clients: 0 });
   });
 });
 

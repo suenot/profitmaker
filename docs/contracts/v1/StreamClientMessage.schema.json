@@ -76,7 +76,7 @@
         "op",
         "topic"
       ],
-      "description": "Ask for a fresh order book snapshot after a seq gap."
+      "description": "Ask for a fresh snapshot of an order book or a footprint after a seq gap."
     },
     {
       "type": "object",

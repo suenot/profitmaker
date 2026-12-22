@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
-import type { Trade } from '@profitmaker/types/contract';
+import type { Footprint, FootprintBar, Trade } from '@profitmaker/types/contract';
 import { createStream } from '../server/stream';
 import { DEFAULT_FETCH, type FetchSettings } from '../state/connection';
 import { FakeServer } from '../test/fakeServer';
 import { createDataClient } from './client';
-import { BookSide, mergeCandles, TradeRing } from './structures';
+import { BookSide, FootprintBars, mergeCandles, TradeRing } from './structures';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 let stops: Array<() => void> = [];
@@ -18,6 +18,11 @@ const TS = 1_766_000_000_000_000;
 const inst = { exchange: 'binance', market: 'spot' as const, symbol: 'BTC/USDT' };
 const trade = (id: string, price = 100): Trade => ({ id, ts_us: (TS + Number(id.replace(/\D/g, '') || 0)) as never, price, amount: 1, side: 'buy' });
 
+const fpBar = (minute: number, levels: Array<[number, number, number]>, trades = levels.length): FootprintBar =>
+  ({ ts_us: TS + minute * 60_000_000, open: 100, high: 101, low: 100, close: 101, trades, levels }) as FootprintBar;
+const footprint = (bars: FootprintBar[], more: Partial<Footprint> = {}): Footprint =>
+  ({ ...inst, timeframe: '1m', ts_precision: 'ms', price_step: 1, since_us: TS, bars, ...more }) as Footprint;
+
 function restStub() {
   const calls: string[] = [];
   vi.stubGlobal('fetch', async (url: string) => {
@@ -28,6 +33,7 @@ function restStub() {
     if (u.pathname.endsWith('/trades')) return Response.json({ ...base, trades: [trade('r1'), trade('r2')] });
     if (u.pathname.endsWith('/orderbook')) return Response.json({ ...base, ts_us: TS, bids: [[99, 1]], asks: [[101, 2]] });
     if (u.pathname.endsWith('/ticker')) return Response.json({ ...base, ts_us: TS, bid: 99, ask: 101, last: 100 });
+    if (u.pathname.endsWith('/footprint')) return Response.json(footprint([fpBar(0, [[100, 1, 2]])]));
     if (u.pathname.endsWith('/balances')) return Response.json({ account_id: 'a1', exchange: 'binance', ts_us: TS, ts_precision: 'ms', balances: [{ asset: 'USDT', free: 10, used: 0, total: 10 }] });
     if (u.pathname.endsWith('/orders')) return Response.json({ account_id: 'a1', orders: [{ id: `o${calls.length}` }] });
     if (u.pathname.endsWith('/positions')) return Response.json({ account_id: 'a1', positions: [] });
@@ -92,6 +98,23 @@ describe('data structures', () => {
     mergeCandles(list, [c(3, 30), c(2, 2), c(4, 4)], 3);
     expect(list.map((x) => [x.ts_us, x.close])).toEqual([[2, 2], [3, 30], [4, 4]]);
   });
+
+  it('puts changed footprint levels in place of the old ones and keeps the newest bars', () => {
+    const f = new FootprintBars(2);
+    expect(f.snapshot()).toBeNull();
+    f.replace(footprint([fpBar(0, [[100, 1, 2], [101, 0, 1]])]));
+    const first = f.snapshot()!;
+    f.apply(footprint([fpBar(0, [[101, 0, 3], [102, 1, 0]], 5), fpBar(1, [[102, 0, 1]])]));
+    expect(f.snapshot()!.bars).toMatchObject([{ trades: 5, levels: [[100, 1, 2], [101, 0, 3], [102, 1, 0]] }, { levels: [[102, 0, 1]] }]);
+    expect(first.bars[0]!.levels).toEqual([[100, 1, 2], [101, 0, 1]]); // a copy handed out stays as it was
+    f.apply(footprint([fpBar(2, [[103, 1, 0]])], { since_us: (TS + 1) as never }));
+    expect(f.snapshot()!.bars.map((b) => (b.ts_us - TS) / 60_000_000)).toEqual([1, 2]);
+    expect(f.snapshot()!.since_us).toBe(TS + 1);
+    // The server moved to a coarser grid: nothing of the old one stays.
+    f.replace(footprint([fpBar(2, [[100, 1, 1]])], { price_step: 10 }));
+    expect(f.snapshot()).toMatchObject({ price_step: 10, bars: [{ levels: [[100, 1, 1]] }] });
+    expect(f.snapshot()!.bars).toHaveLength(1);
+  });
 });
 
 describe('data client', () => {
@@ -144,6 +167,74 @@ describe('data client', () => {
     await tick(5);
     runFrame();
     expect(h.book()).toMatchObject({ bids: [[90, 2]], asks: [[91, 1]] });
+    h.release();
+  });
+
+  it('keeps a footprint from its snapshot and updates, and resyncs after a gap', async () => {
+    const calls = restStub();
+    const { server, stream, data, runFrame, frames } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'footprint', timeframe: '15s' });
+    await tick(5);
+    const topic = server.subscribes[0]!;
+    expect(topic).toBe('auto:binance:spot:BTC/USDT:footprint:15s');
+    expect(h.footprint()).toBeNull();
+    server.push({ op: 'footprint', topic, seq: 1, snapshot: true, data: footprint([fpBar(0, [[100, 1, 0]])]) });
+    server.push({ op: 'footprint', topic, seq: 2, snapshot: false, data: footprint([fpBar(0, [[100, 1, 4]], 2), fpBar(1, [[101, 2, 0]])]) });
+    await tick(5);
+    expect(frames).toHaveLength(1);
+    runFrame();
+    expect(h.footprint()!.bars.map((b) => b.levels)).toEqual([[[100, 1, 4]], [[101, 2, 0]]]);
+    expect(h.footprint()).toBe(h.footprint()); // one copy per version
+
+    server.push({ op: 'footprint', topic, seq: 4, snapshot: false, data: footprint([fpBar(1, [[1, 1, 1]])]) });
+    server.push({ op: 'footprint', topic, seq: 5, snapshot: false, data: footprint([fpBar(1, [[2, 1, 1]])]) });
+    await tick(5);
+    expect(server.resyncs).toEqual([topic]);
+    server.push({ op: 'footprint', topic, seq: 5, snapshot: true, data: footprint([fpBar(1, [[101, 9, 9]])]) });
+    await tick(5);
+    runFrame();
+    expect(h.footprint()!.bars.map((b) => b.levels)).toEqual([[[101, 9, 9]]]);
+    // Nothing is read over REST: the server sends the bars it has kept.
+    expect(calls.filter((x) => x.startsWith('/api/v2/market/'))).toEqual([]);
+    h.release();
+  });
+
+  it('reads a footprint over REST when the settings say so', async () => {
+    const calls = restStub();
+    const { stream, data, runFrame } = setup({ method: 'rest' });
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'footprint', timeframe: '5m' });
+    await tick(10);
+    runFrame();
+    expect(calls[0]).toContain('/api/v2/market/footprint?');
+    expect(calls[0]).toContain('timeframe=5m');
+    expect(calls[0]).toContain('limit=60');
+    expect(h.footprint()!.bars).toHaveLength(1);
+    h.release();
+  });
+
+  it('says that the server is too old for a footprint, until it is updated', async () => {
+    restStub();
+    const { server, stream, data } = setup();
+    server.contract = '1.18.0';
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'footprint', timeframe: '1m' });
+    await tick(5);
+    flush();
+    expect(server.subscribes).toEqual([]);
+    expect(h.status()).toBe('error');
+    expect(h.error()).toMatchObject({ code: 'NOT_SUPPORTED', message: expect.stringContaining('Update the server') });
+    server.contract = '1.19.0';
+    server.dropAll();
+    await tick(60);
+    flush();
+    expect(server.subscribes).toEqual(['auto:binance:spot:BTC/USDT:footprint:1m']);
+    expect(h.status()).toBe('live');
+    expect(h.error()).toBeNull();
     h.release();
   });
 

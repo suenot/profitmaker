@@ -19,11 +19,18 @@
       "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
     },
     "type": {
-      "$ref": "StreamType.schema.json"
+      "$ref": "ChannelType.schema.json"
     },
     "timeframe": {
-      "description": "Required for candles.",
-      "$ref": "Timeframe.schema.json"
+      "description": "Required for candles and footprint, each with its own list.",
+      "anyOf": [
+        {
+          "$ref": "Timeframe.schema.json"
+        },
+        {
+          "$ref": "FootprintTimeframe.schema.json"
+        }
+      ]
     },
     "provider": {
       "description": "Pin a provider; omitted: the server picks and fails over.",

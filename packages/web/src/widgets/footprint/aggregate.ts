@@ -1,10 +1,10 @@
-import type { Trade } from '@profitmaker/types/contract';
+import type { FootprintBar } from '@profitmaker/types/contract';
 
 /**
- * Trade tape into footprint candles (React: footprintAggregator). A footprint
- * buckets trades twice: by time into candles and by price into levels, and the
- * aggressor side picks the column: a buy lifts the ask, so it counts as ask
- * volume. Times are µs.
+ * Footprint bars of the server into candles for the canvas (React:
+ * footprintAggregator, which built them from the trade tape in the page). The
+ * server adds trades up on a fine price grid; here the levels are put together
+ * into rows of a readable step. Times are µs.
  */
 
 export interface FootprintLevel {
@@ -35,20 +35,49 @@ export function niceStep(raw: number): number {
   return factor * base;
 }
 
-/** The price step that gives about `targetRows` rows across the traded range; 0 without trades. */
-export function autoPriceStep(trades: readonly Trade[], targetRows = 36): number {
+/** Rows the automatic step aims for across the bars on screen. */
+const TARGET_ROWS = 36;
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/** The largest 1, 2, 2.5 or 5 × 10^n that divides `units`: the step an exchange would quote in. */
+function niceDivisor(units: number): number {
+  let best = 1;
+  for (let base = 1; base <= units; base *= 10)
+    for (const m of [1, 2, 2.5, 5]) {
+      const s = m * base;
+      if (Number.isInteger(s) && s > best && units % s === 0) best = s;
+    }
+  return best;
+}
+
+/**
+ * The price step that gives about 36 rows across the bars; 0 without trades.
+ * It is a whole number of the server's levels (`levelStep`) and of the
+ * exchange's own price steps: rows finer than those stay empty between two
+ * prices that can trade, and a cell then has no diagonal neighbor to be
+ * compared with.
+ */
+export function autoPriceStep(bars: readonly FootprintBar[], levelStep: number | null): number {
+  if (!levelStep || !(levelStep > 0)) return 0;
   let min = Infinity;
   let max = -Infinity;
-  for (const t of trades) {
-    if (!Number.isFinite(t.price)) continue;
-    if (t.price < min) min = t.price;
-    if (t.price > max) max = t.price;
-  }
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return 0;
-  const range = max - min;
-  // One price for the whole tape: a step of 0.05% of it (React took at least 0.0005, which turned a sub-cent price into 0).
-  if (range <= 0) return max > 0 ? niceStep(max * 0.0005) : 1;
-  return niceStep(range / targetRows);
+  let common = 0;
+  for (const bar of bars)
+    for (const [price] of bar.levels) {
+      const at = Math.round(price / levelStep);
+      if (at < min) min = at;
+      if (at > max) max = at;
+      if (common !== 1) common = gcd(at, common);
+    }
+  if (min === Infinity) return 0;
+  // One price says nothing about the step it came from.
+  if (min === max) return levelStep;
+  const tick = niceDivisor(common);
+  let step = Math.max(1, niceStep((max - min) / TARGET_ROWS));
+  if (step <= tick) return tick * levelStep;
+  while (step % tick !== 0) step = niceStep(step * 1.01);
+  return step * levelStep;
 }
 
 /** Decimals of the price ladder for a step. */
@@ -59,35 +88,21 @@ export function stepDecimals(step: number): number {
   return Math.min(8, Math.max(2, Math.ceil(-Math.log10(step))));
 }
 
-/** The newest `maxCandles` candles of `timeframeUs` with levels `priceStep` apart. */
-export function buildFootprintCandles(trades: readonly Trade[], timeframeUs: number, priceStep: number, maxCandles: number): FootprintCandle[] {
-  if (!trades.length || !(priceStep > 0) || !(timeframeUs > 0)) return [];
-  const buckets = new Map<number, { levels: Map<number, FootprintLevel>; open: number; close: number; high: number; low: number }>();
-  const ordered = [...trades].sort((a, b) => a.ts_us - b.ts_us);
-  for (const t of ordered) {
-    if (!Number.isFinite(t.price) || !Number.isFinite(t.amount)) continue;
-    const time = Math.floor(t.ts_us / timeframeUs) * timeframeUs;
-    const price = Math.round(t.price / priceStep) * priceStep;
-    let bucket = buckets.get(time);
-    if (!bucket) {
-      bucket = { levels: new Map(), open: t.price, close: t.price, high: t.price, low: t.price };
-      buckets.set(time, bucket);
+/** The bars with their levels put together into rows `step` apart. */
+export function buildFootprintCandles(bars: readonly FootprintBar[], step: number): FootprintCandle[] {
+  if (!(step > 0)) return [];
+  return bars.map((bar) => {
+    const rows = new Map<number, FootprintLevel>();
+    for (const [price, bid, ask] of bar.levels) {
+      const at = Math.round(price / step);
+      const row = rows.get(at);
+      if (row) {
+        row.bid += bid;
+        row.ask += ask;
+      } else rows.set(at, { price: at * step, bid, ask });
     }
-    bucket.close = t.price;
-    bucket.high = Math.max(bucket.high, t.price);
-    bucket.low = Math.min(bucket.low, t.price);
-    let level = bucket.levels.get(price);
-    if (!level) {
-      level = { price, bid: 0, ask: 0 };
-      bucket.levels.set(price, level);
-    }
-    if (t.side === 'sell') level.bid += t.amount;
-    else level.ask += t.amount;
-  }
-  return [...buckets.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .slice(-maxCandles)
-    .map(([time_us, b]) => ({ time_us, open: b.open, close: b.close, high: b.high, low: b.low, levels: [...b.levels.values()].sort((x, y) => x.price - y.price) }));
+    return { time_us: bar.ts_us, open: bar.open, high: bar.high, low: bar.low, close: bar.close, levels: [...rows.values()].sort((a, b) => a.price - b.price) };
+  });
 }
 
 /**
