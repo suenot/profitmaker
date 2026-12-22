@@ -14,7 +14,6 @@ import { CLIENT_ID } from './server/http';
 import { createStream, streamUrlOf } from './server/stream';
 import { initState } from './state';
 import { createBus } from './sync/bus';
-import { legacyWidgetBackfill } from './state/legacy';
 import { assetFeedKeyOf } from './widgets/assetfeed/key';
 
 // Read the saved state before the first render: the page opens as it was left.
@@ -22,7 +21,7 @@ const app = await initState();
 // A local server (PROFITMAKER_MODE=local) gives this page its token: before any request uses one.
 await adoptLocalConfig();
 app.host.flushOnHide();
-if (app.legacy?.moved.length) console.info('[persist] moved the React client state to IndexedDB', app.legacy);
+if (app.legacy?.moved.length) console.info('[persist] moved the state of the old client to IndexedDB', app.legacy);
 
 // Sign-ins are read at once from localStorage, so a reload has its token before any request.
 const sessions = createSessions(safeStorage());
@@ -74,7 +73,6 @@ const bus = createBus({
   identity: identityOf,
   ownOrigins: () => [CLIENT_ID, stream.connectionId() ?? ''].filter(Boolean),
   notify: (title, message) => app.stores.notifications.add({ type: 'error', title, ...(message ? { message } : {}) }),
-  legacyPatches: () => legacyWidgetBackfill(safeStorage()),
 });
 bus.start();
 // The AssetFeed key is kept by the server, per user (#276).

@@ -1,6 +1,7 @@
 {
-  "name": "Profitmaker open source tradingterminal",
+  "name": "Profitmaker, the open-source trading terminal",
   "short_name": "Profitmaker",
+  "start_url": "/",
   "icons": [
     {
       "src": "/web-app-manifest-192x192.png",
@@ -15,7 +16,7 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#ffffff",
-  "background_color": "#ffffff",
+  "theme_color": "#181b20",
+  "background_color": "#181b20",
   "display": "standalone"
 }

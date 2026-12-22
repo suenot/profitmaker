@@ -6,6 +6,15 @@ import type { Prefs } from '../state/prefs';
 
 export const TERMINAL_THEMES: readonly CatalogTheme[] = THEMES;
 
+/** The theme for the script in index.html, which runs before IndexedDB can be read: without it the page flashes white. */
+function rememberLook(a: Appearance): void {
+  try {
+    localStorage.setItem('pm-look', JSON.stringify({ mode: a.mode, dark: a.darkTheme, light: a.lightTheme }));
+  } catch {
+    // no localStorage: the next page starts in the default theme
+  }
+}
+
 /**
  * The viewer's appearance from prefs, applied to <html> whenever it or the
  * system color scheme changes. Create once, in the app root.
@@ -30,6 +39,7 @@ export function createAppearance(prefs: Prefs) {
     () => ({ a: appearance(), dark: prefersDark() }),
     ({ a, dark }) => {
       applyAppearance(a, dark);
+      rememberLook(a);
     },
   );
   return {
