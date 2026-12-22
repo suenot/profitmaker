@@ -162,7 +162,7 @@ export function Terminal(props: {
         {(w) => <GroupMenu widget={w()} anchor={popover()!.anchor} groups={props.groups} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
       </Show>
       <Show when={popoverWidget('instrument')}>
-        {(w) => <InstrumentPicker widget={w()} group={props.groups.get(w().group_id)} anchor={popover()!.anchor} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
+        {(w) => <InstrumentPicker widget={w()} group={props.groups.of(w())} anchor={popover()!.anchor} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
       </Show>
       <Show when={menuAt()}>
         {(at) => <WidgetMenu x={at().x} y={at().y} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} />}

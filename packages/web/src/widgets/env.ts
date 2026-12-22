@@ -89,7 +89,7 @@ export function instrumentOf(g: Group | undefined): MarketInstrument | null {
  * renamed or recolored group does not resubscribe the widget.
  */
 export function createWidgetEnv(widget: () => Widget, deps: WidgetEnvDeps): WidgetEnv {
-  const group = () => deps.groups.get(widget().group_id ?? deps.groups.state.selected_group_id) ?? deps.groups.transparent();
+  const group = () => deps.groups.of(widget());
   const key = createMemo(() => {
     const i = instrumentOf(group());
     return i ? JSON.stringify([i.exchange, i.market, i.symbol]) : '';

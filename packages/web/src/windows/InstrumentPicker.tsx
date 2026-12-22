@@ -4,6 +4,7 @@ import { Search, X } from 'lucide';
 import type { ExchangeAccount, Group, Widget } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
+import { isTransparentGroup } from './frames';
 import {
   MARKETS,
   SYMBOLS_PER_MARKET,
@@ -62,8 +63,10 @@ export function resetInstrumentCatalogs(): void {
 /**
  * The instrument picker of a widget header (React: InstrumentHeaderControl's
  * popover): search over account, exchange, market and pair; the choice goes
- * to the widget's group. Arrow keys move the highlight, Enter picks it,
- * Escape closes.
+ * to the group the widget follows, which is the shared transparent one for a
+ * widget without a color. Arrow keys move the highlight, Enter picks it,
+ * Escape closes. It and the group menu lie above a maximized widget (z-index
+ * 10001, @profitmaker/wm-core).
  */
 export function InstrumentPicker(props: {
   widget: Widget;
@@ -131,10 +134,10 @@ export function InstrumentPicker(props: {
 
   return (
     <Portal>
-      <div class="fixed inset-0 z-[9998]" onClick={() => props.onClose()} onContextMenu={(e) => e.preventDefault()} />
+      <div class="fixed inset-0 z-[10004]" onClick={() => props.onClose()} onContextMenu={(e) => e.preventDefault()} />
       <div
         data-pm-instrument-menu=""
-        class="fixed z-[9999] w-[500px] rounded-md border border-terminal-border bg-terminal-widget shadow-lg"
+        class="fixed z-[10005] w-[500px] rounded-md border border-terminal-border bg-terminal-widget shadow-lg"
         style={{ left: `${props.anchor.left}px`, top: `${props.anchor.bottom + window.scrollY + 4}px` }}
       >
         <div class="p-3">
@@ -231,8 +234,8 @@ export function InstrumentPicker(props: {
             </div>
           </Show>
 
-          <Show when={!props.group}>
-            <div class="mt-3 border-t border-terminal-border pt-3 text-xs text-terminal-muted">💡 Select a group color first to save instrument settings</div>
+          <Show when={!props.widget.group_id || isTransparentGroup(props.group)}>
+            <div class="mt-3 border-t border-terminal-border pt-3 text-xs text-terminal-muted">Changes every widget without a group color. To choose for this one alone, give it a color first.</div>
           </Show>
         </div>
       </div>

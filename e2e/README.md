@@ -70,6 +70,7 @@ clock is real, as dock tokens and order proposals expire by it.
 | `context-menu` | The add-widget menu, its Diagnostics submenu, and the menu opened near the bottom-right corner. |
 | `widgets` | Every widget type of the add menu on demo data. A widget that asks for an instrument gets the paper one. |
 | `news` | Only with `--client web`: the News widget (feeds, links, paging, the feed kept after a reload) and the news marks on the chart in both engines, with their cards. |
+| `pick-instrument` | Only with `--client web`: a new user picks the instrument of Place Order, which has no group color, with the window maximized; the group menu opens over it too. |
 | `stop-sign-in` | Only with `--client web`: a stop kept by the server where keys need the user's sign-in. The form says so before the stop is set, and until when it can fire after. |
 | `agent` | Only with `bun run e2e -- agent`: Ctrl+\` opens the agent column, the agent reads what is on screen, one order proposal is confirmed and one rejected, the width and the session survive a reload, a closed column stays closed, an ended session starts again. |
 

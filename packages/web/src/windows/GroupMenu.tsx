@@ -31,10 +31,10 @@ export function GroupMenu(props: {
   };
   return (
     <Portal>
-      <div class="fixed inset-0 z-[9998]" onClick={() => props.onClose()} onContextMenu={(e) => e.preventDefault()} />
+      <div class="fixed inset-0 z-[10004]" onClick={() => props.onClose()} onContextMenu={(e) => e.preventDefault()} />
       <div
         data-pm-group-menu=""
-        class="fixed z-[9999] w-[500px] rounded-md border border-terminal-border bg-terminal-widget shadow-lg"
+        class="fixed z-[10005] w-[500px] rounded-md border border-terminal-border bg-terminal-widget shadow-lg"
         style={{ left: `${props.anchor.left}px`, top: `${props.anchor.bottom + window.scrollY + 4}px` }}
       >
         <div class="p-3">
