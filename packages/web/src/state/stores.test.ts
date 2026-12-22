@@ -117,6 +117,18 @@ describe('groups', () => {
     expect(groups.state.selected_group_id).toBe('t');
     expect(groups.transparent()?.id).toBe('t');
   });
+
+  it('gives a widget its own group, else the selected one, else the transparent one', () => {
+    const { groups } = setup();
+    groups.setAll([group('t', 'transparent'), group('red'), group('blue')]);
+    flush();
+    expect(groups.of({ group_id: 'red' })?.id).toBe('red');
+    expect(groups.of({ group_id: null })?.id).toBe('t');
+    expect(groups.of({ group_id: 'gone' })?.id).toBe('t');
+    groups.select('blue');
+    flush();
+    expect(groups.of({ group_id: null })?.id).toBe('blue');
+  });
 });
 
 describe('hotkeys', () => {

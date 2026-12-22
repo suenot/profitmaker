@@ -12,14 +12,14 @@ const message = (err: unknown) => {
 
 /**
  * Orders an agent proposed (orders.propose): one card each, on top of the
- * terminal, until the owner answers. Confirm places it on the server, exactly
+ * terminal and of a maximized widget, until the owner answers. Confirm places it on the server, exactly
  * once; Reject drops it. Another open page that answers first closes the card
  * here too. A card shows when it expires. While the agent column is open, the
  * cards are in it instead (agent/AgentColumn.tsx).
  */
 export function OrderProposals(props: { bus: Bus }) {
   return (
-    <div class="pointer-events-none fixed inset-x-0 top-14 z-[9000] flex flex-col items-center gap-2" data-pm-proposals="">
+    <div class="pointer-events-none fixed inset-x-0 top-14 z-[10006] flex flex-col items-center gap-2" data-pm-proposals="">
       <ProposalCards bus={props.bus} />
     </div>
   );

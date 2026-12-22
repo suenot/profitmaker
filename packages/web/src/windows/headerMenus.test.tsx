@@ -116,14 +116,25 @@ describe('instrument picker', () => {
     expect(log.filter((l) => l[0] === 'group').at(-1)).toEqual(['group', 'gR', { account: 'acc-1', exchange: 'binance', market: 'spot', trading_pair: 'BTC/USDT' }]);
   });
 
-  it('without a group it says so and saves nothing', async () => {
+  it('for a widget without a color it sets the shared group, and says which widgets follow', async () => {
+    const stores = createStores(createDocHost({ backend: memoryBackend() }));
+    stores.groups.setAll([group('gT', 'Transparent', 'transparent', { exchange: 'binance', market: 'spot', trading_pair: 'ETH/USDT' }), red]);
+    flush();
+    const plain = { ...widget, group_id: null };
     let closed = 0;
-    render(() => <InstrumentPicker widget={{ ...widget, group_id: null }} group={undefined} anchor={anchor} accounts={() => []} bus={fakeBus()} onClose={() => closed++} />);
+    render(() => <InstrumentPicker widget={plain} group={stores.groups.of(plain)} anchor={anchor} accounts={() => [paper]} bus={fakeBus()} onClose={() => closed++} />);
     await tick(10);
     flush();
-    expect(document.body.textContent).toContain('Select a group color first');
-    fireEvent.click(document.querySelector('[data-pm-instrument-row]')!);
-    expect(log.filter((l) => l[0] === 'group')).toEqual([]);
+    expect(document.body.textContent).toContain('Changes every widget without a group color');
+    fireEvent.click(document.querySelector('[data-pm-instrument-row="acc-1|binance|spot|BTC/USDT"]')!);
+    expect(log.filter((l) => l[0] === 'group')).toEqual([['group', 'gT', { account: 'acc-1', exchange: 'binance', market: 'spot', trading_pair: 'BTC/USDT' }]]);
     expect(closed).toBe(1);
+  });
+
+  it('for a widget in a color group it says nothing about the others', async () => {
+    render(() => <InstrumentPicker widget={widget} group={red} anchor={anchor} accounts={() => [paper]} bus={fakeBus()} onClose={() => undefined} />);
+    await tick(10);
+    flush();
+    expect(document.body.textContent).not.toContain('without a group color');
   });
 });

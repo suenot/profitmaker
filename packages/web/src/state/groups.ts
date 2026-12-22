@@ -41,6 +41,8 @@ export function createGroups(host: DocHost) {
     state,
     get: (id: string | null | undefined) => (id ? state.groups.find((g) => g.id === id) : undefined),
     transparent: () => transparentOf(state.groups),
+    /** The group a widget follows: its own, else the selected one, else the transparent one. */
+    of: (w: { group_id: string | null }) => state.groups.find((g) => g.id === (w.group_id ?? state.selected_group_id)) ?? transparentOf(state.groups),
     setAll(groups: Group[]) {
       doc.update((d) => {
         reconcile({ groups, selected_group_id: pickSelected(groups, d.selected_group_id) }, 'id')(d);

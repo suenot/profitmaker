@@ -403,8 +403,7 @@ export function createBus(deps: BusDeps) {
     const d = workspace.active();
     const shown = (d?.widgets ?? []).filter((w) => w.is_visible && !w.is_minimized);
     const front = shown.reduce<(typeof shown)[number] | undefined>((a, b) => (!a || (b.position.z_index ?? 0) > (a.position.z_index ?? 0) ? b : a), undefined);
-    // The same group the widget itself uses (widgets/env.ts).
-    const g = front ? (groups.get(front.group_id ?? groups.state.selected_group_id) ?? groups.transparent()) : undefined;
+    const g = front ? groups.of(front) : undefined;
     return {
       dashboard: d ? { id: d.id, title: d.title } : null,
       widget: front ? { id: front.id, type: front.type, title: front.user_title ?? front.default_title } : null,

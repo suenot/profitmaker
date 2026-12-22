@@ -865,14 +865,26 @@ def news(s: Scenario) -> None:
 
 
 @web_scenario
+def pick_instrument(s: Scenario) -> None:
+    """The instrument of a new user's Place Order, which has no group color, picked with the window maximized."""
+    form = s.widget('orderForm')
+    s.press('orderForm', 'maximize')
+    s.check('start', 'the form waits for an instrument', 1, form.locator('[data-pm-order-form="blocked"]').count())
+    s.select_instrument('orderForm', shot='picker')
+    form.locator('[data-pm-order-form="ready"]').wait_for()
+    # The group menu opens over the maximized window too.
+    menu = s.page.locator('[data-pm-group-menu]')
+    s.press('orderForm', 'group-selector')
+    menu.locator('[data-pm-group="Red"]').click()
+    menu.wait_for(state='detached')
+    form.locator('[data-pm-order-form="blocked"]').wait_for()
+
+
+@web_scenario
 def stop_sign_in(s: Scenario) -> None:
     """A stop kept by the server where keys come only on the user's sign-in: said before it is set, the time after."""
     page = s.page
     form = s.widget('orderForm')
-    menu = page.locator('[data-pm-group-menu]')
-    s.press('orderForm', 'group-selector')
-    menu.locator('[data-pm-group="Red"]').click()
-    menu.wait_for(state='detached')
     s.select_instrument('orderForm')
     note = form.locator('[data-pm-order-sign-in-note]')
     form.locator('[data-pm-order-form="ready"]').wait_for()
@@ -1013,6 +1025,23 @@ def agent(s: Scenario) -> None:
     proposal.get_by_role('button', name='Reject').click()
     terminal_says('proposal rejected')
     proposal.wait_for(state='detached')
+
+    # With the column closed a proposal is a card over the page, over a maximized window too.
+    tell('propose buy')
+    proposal.wait_for()
+    s.press('chart', 'maximize')
+    page.locator('[data-pm-agent-terminal] .xterm-helper-textarea').focus()
+    page.keyboard.press('Control+Backquote')
+    column.wait_for(state='detached')
+    card = page.locator('[data-pm-proposal]')
+    card.wait_for()
+    s.shot('card-over-window', need=1)
+    card.get_by_role('button', name='Reject').click()
+    card.wait_for(state='detached')
+    s.press('chart', 'maximize')
+    page.locator('[data-pm-toggle-agent]').click()
+    column.wait_for()
+    terminal_says('proposal rejected', 2)
 
     # Width: drag the edge, then find it again after a reload, with the session as it was left.
     edge = column.get_by_role('separator').bounding_box()

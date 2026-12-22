@@ -6,6 +6,15 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.64.1] - 2026-12-22
+
+SolidJS client 1.11.1 (#328).
+
+### Fixed
+- **Picking an account and a pair works in a widget without a group color.** The choice was dropped before, so on a new dashboard Place Order kept saying "No Trading Instrument Selected". Widgets without a color share one instrument, and the picker says so.
+- **The instrument picker and the group menu open over a maximized widget,** not behind it.
+- **An order your agent proposes shows over a maximized widget too,** so you do not miss that it waits for your answer.
+
 ## [3.64.0] - 2026-12-22
 
 Contract 1.15.0, server 0.24.0, SolidJS client 1.11.0, MCP 2.11.1, CLI 2.10.1 (#323).
