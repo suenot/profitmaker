@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { UsageMeter } from './usageMeter';
 
@@ -6,6 +6,7 @@ const meters: UsageMeter[] = [];
 
 afterEach(() => {
   for (const meter of meters.splice(0)) meter.stop();
+  vi.restoreAllMocks();
 });
 
 const jsonResponse = (body: unknown, status = 200): Response =>
@@ -125,6 +126,52 @@ describe('UsageMeter', () => {
 
     expect(meter.stats().pricing_version).toBe('unregistered');
     expect(meter.stats().registered_operations).toBe(0);
+  });
+
+  it('keeps the cached prices when a list is signed with another secret, and says so once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const list = (version: string, price: string) => ({
+      service: 'profitmaker',
+      version,
+      generated_at: '2026-12-22T00:00:00Z',
+      operations: [{
+        operation_code: 'terminal.market.trades_stream',
+        billing_model: 'active_subscription_time',
+        unit_type: 'weighted_second',
+        unit_price_mm: price,
+        price_version: version,
+      }],
+    });
+    let answer = () => jsonResponse(signedSnapshot(list('v1', '0.1')));
+    const meter = new UsageMeter({ enabled: true, internalSecret: 'test-secret', fetchFn: (async () => answer()) as unknown as typeof fetch });
+    meters.push(meter);
+    const price = () => meter.describe('terminal.market.trades_stream').unit_price_mm;
+
+    await meter.refreshPricing();
+    await meter.refreshPricing();
+    expect(meter.stats()).toMatchObject({ pricing_state: 'loaded', pricing_version: 'v1' });
+    expect(info).toHaveBeenCalledTimes(1);
+
+    answer = () => jsonResponse(signedSnapshot(list('v2', '0.2'), 'another-secret'));
+    await meter.refreshPricing();
+    await meter.refreshPricing();
+    await meter.refreshPricing();
+    expect(price()).toBe('0.1');
+    expect(meter.stats()).toMatchObject({ pricing_state: 'rejected', pricing_version: 'v1' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('price list v1 stays in use');
+
+    // Another trouble is another state, and a list that is accepted again is told once too.
+    answer = () => jsonResponse({}, 503);
+    await meter.refreshPricing();
+    await meter.refreshPricing();
+    expect(warn).toHaveBeenCalledTimes(2);
+    answer = () => jsonResponse(signedSnapshot(list('v2', '0.2')));
+    await meter.refreshPricing();
+    expect(price()).toBe('0.2');
+    expect(meter.stats()).toMatchObject({ pricing_state: 'loaded', pricing_version: 'v2' });
+    expect(info).toHaveBeenCalledTimes(2);
   });
 
   it('retains checkpoints in order after a rejected batch', async () => {

@@ -65,6 +65,9 @@ type StreamState = {
   checkpointSeq: number;
 };
 
+/** Where the price list stands: not asked yet, in use, refused because of its signature, or not received. */
+type PricingState = 'waiting' | 'loaded' | 'rejected' | 'unreachable';
+
 export type StreamUsageHandle = {
   publication(payloadBytes?: number): void;
   providerUsage(units: number): void;
@@ -108,6 +111,7 @@ export class UsageMeter {
   private flushing = false;
   private started = false;
   private snapshotVersion = 'unregistered';
+  private pricingState: PricingState = 'waiting';
   private droppedEvents = 0;
   private rejectedBatches = 0;
 
@@ -200,20 +204,39 @@ export class UsageMeter {
         headers: { 'X-Internal-Secret': this.internalSecret },
         signal: outboundTimeout(),
       });
-      if (!response.ok) return;
+      if (!response.ok) {
+        this.notePricing('unreachable', `the auth service answered ${response.status}`);
+        return;
+      }
       const envelope = await response.json() as PricingSnapshotEnvelope;
       if (!this.validPricingSignature(envelope)) {
-        console.warn('[usage-meter] rejected pricing snapshot with an invalid signature');
+        this.notePricing('rejected', 'its signature does not match AUTH_INTERNAL_SECRET');
         return;
       }
       const snapshot = envelope.payload;
-      if (!Array.isArray(snapshot.operations)) return;
+      if (!Array.isArray(snapshot.operations)) {
+        this.notePricing('rejected', 'it has no list of operations');
+        return;
+      }
       this.pricing.clear();
       for (const operation of snapshot.operations) this.pricing.set(operation.operation_code, operation);
       this.snapshotVersion = snapshot.version ? String(snapshot.version) : 'unregistered';
+      this.notePricing('loaded');
     } catch (error) {
-      console.warn('[usage-meter] pricing refresh failed; cached prices remain active', error);
+      this.notePricing('unreachable', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /** The list is asked for every minute: only a change of its state is logged, not every answer. */
+  private notePricing(state: PricingState, reason = ''): void {
+    if (state === this.pricingState) return;
+    this.pricingState = state;
+    if (state === 'loaded') {
+      console.log(`[usage-meter] price list ${this.snapshotVersion} loaded (${this.pricing.size} operations)`);
+      return;
+    }
+    const kept = this.pricing.size > 0 ? `price list ${this.snapshotVersion} stays in use` : 'every operation counts as free';
+    console.warn(`[usage-meter] price list ${state === 'rejected' ? 'rejected' : 'not received'}: ${reason}; ${kept}`);
   }
 
   async flush(): Promise<void> {
@@ -247,6 +270,7 @@ export class UsageMeter {
       buffered_events: this.queue.length,
       active_streams: this.streams.size,
       pricing_version: this.snapshotVersion,
+      pricing_state: this.pricingState,
       registered_operations: this.pricing.size,
       dropped_events: this.droppedEvents,
       rejected_batches: this.rejectedBatches,
