@@ -10,16 +10,16 @@ same variables with comments.
 |---|---|---|
 | `DATABASE_URL` | none | Postgres (`postgres://...`, hosted and self-hosted servers) or a SQLite file (`file:<path>`). Unset: `PROFITMAKER_MODE=local` uses SQLite at `$PROFITMAKER_HOME/data/profitmaker.sqlite`; any other mode stops the start. |
 | `PROFITMAKER_HOME` | `~/.profitmaker` | Where the local install keeps the owner's data; the SQLite file lives in its `data/` folder. |
-| `PORT` | `3001` | HTTP port. Socket.IO listens on `PORT + 1`. |
-| `LISTEN_HOST` | every interface | Address both ports listen on. Set `127.0.0.1` to keep the server off the network, for example behind a reverse proxy on the same host. |
+| `PORT` | `3001` | The port for the terminal, the API, the live stream and MCP. |
+| `LISTEN_HOST` | every interface | Address the server listens on. Set `127.0.0.1` to keep the server off the network, for example behind a reverse proxy on the same host. |
 | `API_TOKEN` | empty (off) | Static bearer token for scripts, agents and a self-hosted browser. It maps to the bootstrap user. Empty means token access is off, not that some default works. |
-| `ALLOWED_ORIGINS` | localhost dev origins | Comma-separated browser origins allowed to call the REST API and open Socket.IO from another origin. Set it to your terminal's public origin in production. Scripts, the CLI and MCP send no `Origin` and are not affected. |
+| `ALLOWED_ORIGINS` | localhost dev origins | Comma-separated browser origins allowed to call the API from another origin and to open the live stream. The stream checks it on the same origin too. Set it to your terminal's public origin in production. Scripts, the CLI and MCP send no `Origin` and are not affected. |
 | `ALLOW_REGISTRATION` | off | Set to `true` to let people create accounts on this server with an email and a password, in the terminal or at `POST /api/auth/register`. Every such account has full access, so on a server the internet can reach open it only to create yours. |
 | `STATIC_DIR` | `packages/web/dist` | Built client that the server serves next to the API. |
 | `MODULES_DIR` | `packages/server/.modules` | Where installed modules and `modules.json` live. |
 | `MODULES_ADMIN_TOKEN` | empty | Operator token for installing, updating and removing modules. The browser sends it from the **Operator token** field in the Module Store. With no token and no SSO admin, module management answers 503. |
 | `PROFITMAKER_DEV_MODULES` | empty | Absolute path to a module folder to load live in dev mode. See [Write your first module](guide-first-module.md). |
-| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market, invented headlines and signals, and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `providerId` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
+| `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market, invented headlines and signals, and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `provider` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
 | `PROFITMAKER_DEMO_NOW` | empty (real clock) | Freezes the demo clock at an ISO 8601 time with a zone (`2026-06-01T12:00:00Z`) or an integer count of microseconds, so every answer repeats. For tests and screenshots. |
 | `PROFITMAKER_DEMO_SEED` | `42` | Picks another invented market: an integer from 0 to 4294967295. A bad value in any `PROFITMAKER_DEMO_*` setting stops the start. |
 | `PROFITMAKER_REMOTE_PROVIDERS` | empty | Path of a JSON file with more market data providers: another server that answers contract v1, or [Stream](api-v2.md#stream). Read at start; a bad file stops the start. Demo mode ignores it. |

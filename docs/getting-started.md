@@ -51,7 +51,8 @@ only signed-in users get in.
 DATABASE_URL="$DATABASE_URL" API_TOKEN="$API_TOKEN" bun run server:dev
 ```
 
-The HTTP API listens on `http://localhost:3001`, Socket.IO on `:3002`. Check it:
+The server listens on `http://localhost:3001`, the API and the live stream alike.
+Check it:
 
 ```bash
 curl http://localhost:3001/health
@@ -106,17 +107,16 @@ DATABASE_URL=... API_TOKEN=... bun run server
 
 In production the server also serves the built client from `STATIC_DIR`
 (default `packages/web/dist`), so the browser and the API share one origin.
-Set `ALLOWED_ORIGINS` to that origin, because Socket.IO on `PORT + 1` is always
-a different origin. A client served from another host (a separate static site,
-for example) needs its origin in `ALLOWED_ORIGINS` too, or the browser blocks
-its API calls. All settings are in [Configuration](configuration.md).
+Set `ALLOWED_ORIGINS` to that origin: the live stream checks it even on the same
+host. A client served from another host (a separate static site, for example)
+needs its origin there too, or the browser blocks its API calls. All settings are in [Configuration](configuration.md).
 
 ## Tests and checks
 
 ```bash
 bun run test        # all packages
 bun run typecheck
-bun run lint        # client
+bun run lint
 ```
 
 ## Repo layout
@@ -124,12 +124,14 @@ bun run lint        # client
 ```
 profitmaker/
 ├── packages/
-│   ├── types/    shared TypeScript types and Zod schemas
-│   ├── sdk/      @profitmaker/module-sdk, the module SDK
-│   ├── server/   Bun + Elysia API, Socket.IO, CCXT, module host
-│   ├── client/   React + Vite terminal
-│   ├── mcp/      MCP server for AI agents
-│   └── cli/      the profitmaker command
+│   ├── web/            the terminal (SolidJS 2 + Vite)
+│   ├── server/         Bun + Elysia API, live stream, ccxt, module host
+│   ├── types/          the contract: Zod schemas and TypeScript types
+│   ├── wm-core/        the rules of the widget windows
+│   ├── sdk/            @profitmaker/module-sdk, the module SDK
+│   ├── demo-exchange/  the invented exchange of demo mode
+│   ├── mcp/            MCP server for AI agents
+│   └── cli/            the profitmaker command
 ├── templates/    module template used by `profitmaker module scaffold`
 ├── modules/      your own modules live here
 └── docs/         this documentation

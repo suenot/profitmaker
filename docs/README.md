@@ -14,7 +14,7 @@ These files are also published at
 |---|---|
 | [Introduction](introduction.md) | What it is, hosted vs self-hosted, how the pieces fit |
 | [Hosted quickstart](hosted-quickstart.md) | Sign in at terminal.marketmaker.cc and connect an exchange |
-| [Self-host from source](getting-started.md) | Bun, PostgreSQL, server and client on your machine |
+| [Self-host from source](getting-started.md) | Bun, a database, the server and the web client on your machine |
 | [Run with Docker](docker.md) | One compose file, plus a reverse proxy for a domain |
 
 ## Concepts
@@ -23,9 +23,11 @@ These files are also published at
 |---|---|
 | [Architecture](architecture.md) | Workspaces, data flow, tech stack |
 | [Widgets](widgets.md) | Widget types, groups, building new widgets |
-| [Data providers](data-providers.md) | CCXT on the server, provider registry, WebSocket vs REST |
-| [State management](state-management.md) | Zustand stores, persistence, server sync |
-| [Remote control](remote-control.md) | How agents and scripts drive the open UI |
+| [Data providers](data-providers.md) | CCXT on the server, provider registry, demo mode |
+| [State management](state-management.md) | Documents in the browser, live sync with the server |
+| [Storage](storage.md) | PostgreSQL or SQLite, and how the schema changes |
+| [Conditional orders](conditional-orders.md) | Stop orders the server keeps and places |
+| [Remote control](remote-control.md) | How agents and scripts drive the open terminal |
 
 ## Guides
 
@@ -43,7 +45,8 @@ These files are also published at
 | [MCP tools](mcp.md) | Every tool with its parameters |
 | [CLI](cli.md) | The `profitmaker` command |
 | [Modules and SDK](modules.md) | Manifest, backend context, widget API, publishing |
-| [Server API](server-api.md) | REST endpoints and Socket.IO events |
+| [API v2](api-v2.md) | Market and account queries, the stream, commands |
+| [Server API](server-api.md) | Sign-in, health, runtime and module routes |
 | [Configuration](configuration.md) | Every environment variable |
 
 ## More

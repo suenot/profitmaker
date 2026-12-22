@@ -31,15 +31,15 @@ grid, can be grouped so that one instrument change retargets a whole group, and
 each user keeps their own layouts. Nothing about the default layout is special.
 
 **AI-native.** Everything you can do with the mouse, an agent can do too. The
-server exposes one command registry three ways: a REST API, a `profitmaker`
+server exposes one command catalog three ways: an HTTP API, a `profitmaker`
 CLI, and an MCP server. An agent can create a dashboard, place
 and bind widgets, read market data and install modules, and the open browser
 updates live while it works. See [Drive the terminal with an AI agent](guide-ai-agent.md).
 
 **A platform for your own code.** A module is an npm package with a frontend
-(React widgets) and a backend (routes, background jobs, storage, a Socket.IO
-channel, shared CCXT access). Built-in widgets are modules too, so yours sit
-next to them as equals. See [Write your first module](guide-first-module.md).
+(widgets in SolidJS or plain JavaScript) and a backend (routes, background jobs,
+storage, data providers, shared ccxt access). Its widgets sit in the add menu
+next to the built-in ones. See [Write your first module](guide-first-module.md).
 
 **Source available.** The code is on [GitHub](https://github.com/suenot/profitmaker)
 under the MIT license with the Commons Clause: use it, change it, run it for
@@ -51,12 +51,12 @@ yourself, but do not sell it as a product or service.
 Browser (SolidJS + Vite)        Agents and scripts
   widgets, dashboards             MCP server, CLI, curl
         │                                │
-        └──── REST + Socket.IO ──────────┘
+        └──── HTTP + WebSocket ──────────┘
                      │
           Profitmaker server (Bun + Elysia)
-          auth · dashboards · modules · CCXT
+          auth · dashboards · modules · ccxt
                      │
-        PostgreSQL        100+ exchanges via CCXT
+   PostgreSQL or SQLite   100+ exchanges via ccxt
 ```
 
 The browser holds no exchange logic of its own: all market data and trading go

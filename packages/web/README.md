@@ -1,10 +1,9 @@
 # @profitmaker/web
 
-The Profitmaker terminal on SolidJS 2. Since 3.50.0 it is what
-terminal.marketmaker.cc serves (Vercel builds it, `vercel.json`). The React
-client (`packages/client`) stays one release for rollback and goes in 4.0. The
-port was tracked in #196; its records are in `docs/port-solid/` (parity
-table, performance, stack).
+The Profitmaker terminal, a SolidJS 2 app. terminal.marketmaker.cc serves it
+(Vercel builds it, `vercel.json`). It replaced a React client in 3.50.0; the
+records of that port are in `docs/port-solid/` (parity table, performance,
+stack).
 
 ```sh
 bun run dev        # http://localhost:5173, talks to the server at VITE_SERVER_URL or localhost:3001
@@ -23,13 +22,13 @@ imports contract types only (`import type`), so zod is not in its bundle.
 
 ## Shell
 
-`src/app/App.tsx` puts it together: the server gate (`shell/BackendGate.tsx`), the top bar with dashboard tabs, notifications, the appearance menu and the sign-in chip (`shell/TabNavigation.tsx`), the work area with the widget windows, the collapsed strip, the add-widget menu and the status bar (`shell/Terminal.tsx`), and two panels that load on first open (appearance, notification history). Widget bodies come with the widgets themselves (Phase 4); until then a window shows the widget's name.
+`src/app/App.tsx` puts it together: the server gate (`shell/BackendGate.tsx`), the top bar with dashboard tabs, notifications, the appearance menu and the sign-in chip (`shell/TabNavigation.tsx`), the work area with the widget windows, the collapsed strip, the add-widget menu and the status bar (`shell/Terminal.tsx`), and two panels that load on first open (appearance, notification history). A widget's body loads with its first window.
 
-A browser with no saved dashboards or groups starts with the React client's defaults (`src/state/defaults.ts`): the "Main Dashboard" with Balance, Place Order, Chart and Transaction History, the transparent group with a public instrument and seven color groups. An empty server gets them once (live sync, below).
+A browser with no saved dashboards or groups starts with the defaults of `src/state/defaults.ts`: the "Main Dashboard" with Balance, Place Order, Chart and Transaction History, the transparent group with a public instrument and seven color groups. An empty server gets them once (live sync, below).
 
 ## Windows
 
-`src/windows/WidgetFrame.tsx` is the window of a widget (the React client's `WidgetSimple`). The rules are `@profitmaker/wm-core`'s, the same package the React client uses; `src/windows/frames.ts` adapts the contract's widget to it.
+`src/windows/WidgetFrame.tsx` is the window of a widget. The rules (snap, limits, layers) are `@profitmaker/wm-core`'s; `src/windows/frames.ts` adapts the contract's widget to it.
 
 - Drag by the header (not while maximized or collapsed), resize from eight handles, snap at 8 px to the work area and to the other widgets that are not collapsed, stay inside the work area.
 - Collapse into the strip at the bottom (`windows/CollapsedZone.tsx`; a chip expands its widget), maximize over the window (local, z-index 10001) and restore.
@@ -39,23 +38,23 @@ A browser with no saved dashboards or groups starts with the React client's defa
 - Each body has its own error boundary; a type no build provides shows a placeholder with a remove button.
 - The settings button opens the settings drawer (`widgets/SettingsDrawer.tsx`, loaded on the first open).
 
-Speed: `src/windows/pointer.ts` follows the pointer from its pointerdown (moves read on the window, the pointer captured on its first move, at most one update per animation frame). During a drag only the frame's `transform` changes; during a resize its rect. The store, and through the bus the server, get the frame once, when the pointer goes up, and the body does not re-render. The backdrop blur is off while a window moves. `bun run e2e -- perf` measures it against the React client (`docs/port-solid/perf.md`).
+Speed: `src/windows/pointer.ts` follows the pointer from its pointerdown (moves read on the window, the pointer captured on its first move, at most one update per animation frame). During a drag only the frame's `transform` changes; during a resize its rect. The store, and through the bus the server, get the frame once, when the pointer goes up, and the body does not re-render. The backdrop blur is off while a window moves. `bun run e2e -- perf` measures it and fails when a move writes to the DOM outside the window (`docs/port-solid/perf.md`).
 
 Themes come from the themes catalog (themes.marketmaker.cc, kind `terminal`): `vite/themesPlugin.ts` reads it at build time and bundles the terminal themes, so the page paints without a request to another origin and works offline in the local install. `src/styles.css` maps the catalog variables to the Tailwind tokens (`terminal-*`, `brand`), and the viewer's choices (accent, price colors, corners, font, size, texture) are data attributes on `<html>`.
 
 ## Widgets
 
-`src/widgets/catalog.ts` lists the built-in types (the add menu, the Module Store); `src/widgets/registry.ts` holds the ported ones. A ported widget has a body, optionally a settings panel and header buttons; body and settings load on first use, one build chunk each. A type that is not ported yet draws a placeholder marked `data-pm-pending` (Phase 4 ports the rest).
+`src/widgets/catalog.ts` lists the built-in types (the add menu, the Module Store); `src/widgets/registry.ts` says how each is drawn. A widget has a body, optionally a settings panel and header buttons; body and settings load on first use, one build chunk each. A saved widget of a type this build does not have draws a placeholder with a remove button. A test keeps the two lists equal.
 
 - A body gets a `WidgetEnv` (`widgets/env.ts`): the widget, its group (its own, else the selected one, else the transparent one), the group's instrument (a memo that changes only when exchange, market or pair do), the theme's look, the DataClient, the bus, the prefs, `setConfig`, the shared trading hotkeys and `notify` (a notice in the terminal's notifications). `widgets/account.ts` gives a body an account handle (own orders, positions, fills) the way `widgets/market.ts` gives a market one.
 - Settings live in the widget's `config` (contract `Widget.config`), so they are saved on the server and reach other tabs and MCP (`set_widget_settings`) like any widget change. Each widget reads its config field by field over its defaults (`widgets/config.ts`); an unknown or foreign value falls back to the default.
 - `useMarketHandle` (`widgets/market.ts`) takes a DataClient handle for the instrument and releases it when the instrument changes or the widget closes.
-- The look of books and tapes (classic rows, depth bars or ladder; soft tint, coloured text or tinted rows; row height) comes from the terminal theme (`terminal.style` of the catalog); a widget can override it in its Style settings. The classic look keeps the React colors and follows the price colors setting.
+- The look of books and tapes (classic rows, depth bars or ladder; soft tint, coloured text or tinted rows; row height) comes from the terminal theme (`terminal.style` of the catalog); a widget can override it in its Style settings. The classic look follows the price colors setting.
 
-Ported (3.27.0 to 3.31.0):
+The widgets, with the release each came in or changed:
 
 - **Order Book** (`widgets/orderbook`, redone in 3.46.0): asks above, bids below, meeting at one middle line with the mid price and the spread in price and bps; the levels fill the window, so the best prices are always in view; depth bars in every style; a bid/ask split bar under the book. The tick and lot come from `market.info` (read off the prices' decimals when missing), the price grouping is in steps of the tick, and a click on a level fills the price in the group's Place Order (`state/picks.ts`). A depth chart view in SVG; the Book/Depth switch in the header. Rows are positional, so a new book updates them in place.
-- **Chart** (`widgets/chart`, 3.28.0): candles with volume on NightVision (the default, as in React) or TradingView Lightweight Charts, chosen in the settings; each engine is its own build chunk, loaded on first use. Timeframe in the corner, indicators (SMA 20, EMA 50, Bollinger 20/2, RSI 14, MACD 12/26/9; `widgets/chart/indicators.ts`), colors from the theme and the price colors setting, the time axis in the terminal's zone. Scrolling to the oldest candle asks the DataClient for an older page. Timeframe, engine and indicators live in the widget config.
+- **Chart** (`widgets/chart`, 3.28.0): candles with volume on NightVision (the default) or TradingView Lightweight Charts, chosen in the settings; each engine is its own build chunk, loaded on first use. Timeframe in the corner, indicators (SMA 20, EMA 50, Bollinger 20/2, RSI 14, MACD 12/26/9; `widgets/chart/indicators.ts`), colors from the theme and the price colors setting, the time axis in the terminal's zone. Scrolling to the oldest candle asks the DataClient for an older page. Timeframe, engine and indicators live in the widget config.
   - Since 3.63.0 the News switch in its settings marks headlines about the pair's coin at the candle they were published in (`chart/NewsMarks.tsx`). `chart/MarksLayer.tsx` draws marks of any kind over both engines: it joins the ones that would overlap (`chart/marks.ts`) and opens a card on hover, focus or a click. An engine only tells where its candles are (`exposeProjection` in `chart/engine.ts`).
   - Since 3.66.0 the Signals switch marks the days a rule on the pair's US ticker was confirmed or cancelled, at the candle of the US close (`chart/SignalMarks.tsx`), in a row of its own next to the news marks. The switch is there only for a pair with such a ticker, on a server with signals.
 - **News** (`widgets/news`, 3.63.0): headlines about the coin of the group's pair, or one of four general feeds (crypto media, business press, regulators, central banks), each a link to its source, through the `news.search` command once a minute (`news/feed.ts`, shared with the marks on the chart); older pages load on scroll. The feed picked lives in the widget config.
@@ -71,7 +70,7 @@ Ported (3.27.0 to 3.31.0):
   - The book and the clusters write volumes compact (2.2K, `formatShort`; a setting), and your own orders keep every digit.
   - The best bid and best ask price cells take the side's color. The spread in % shows in the gap and in the status line.
   - Up to four size presets sit next to the quantity.
-- **Place Order** (`widgets/orderform`, 3.36.0): a market or limit order for the group's own account and instrument through `trading/orders.ts`. The trading rules come from `market.info` (`orderform/model.ts`): where the exchange reports steps, the amount goes out floored onto the lot grid, a buy price down and a sell price up onto the tick grid (`trading/orderMath.ts`, integer math), and the minimums, the price limits and the funds are checked on the values as they will be sent, per side. A venue with significant-digit precision reports no steps; its values go out as typed and ccxt rounds them on the server. A field shows its error once it was edited, Buy and Sell show them all. A spot order the free balance cannot cover is refused (derivatives margin is the exchange's to check); beside the fields are the order value, a fee at an assumed 0.1%, the holdings and the largest buy, and a click on the last two puts them into the amount. Post only and reduce only per order, a time in force for limit orders (GTC, IOC or FOK, 3.39.0; post only stays GTC), an optional confirmation step, one submit at a time with its own idempotency key; the exchange's answer stays above Buy and Sell. A new instrument in the group clears the amount and price and says so. The defaults live in the widget config (`orderform/config.ts`), moved from the React `order-form-widget-store` on the first start.
+- **Place Order** (`widgets/orderform`, 3.36.0): a market or limit order for the group's own account and instrument through `trading/orders.ts`. The trading rules come from `market.info` (`orderform/model.ts`): where the exchange reports steps, the amount goes out floored onto the lot grid, a buy price down and a sell price up onto the tick grid (`trading/orderMath.ts`, integer math), and the minimums, the price limits and the funds are checked on the values as they will be sent, per side. A venue with significant-digit precision reports no steps; its values go out as typed and ccxt rounds them on the server. A field shows its error once it was edited, Buy and Sell show them all. A spot order the free balance cannot cover is refused (derivatives margin is the exchange's to check); beside the fields are the order value, a fee at an assumed 0.1%, the holdings and the largest buy, and a click on the last two puts them into the amount. Post only and reduce only per order, a time in force for limit orders (GTC, IOC or FOK, 3.39.0; post only stays GTC), an optional confirmation step, one submit at a time with its own idempotency key; the exchange's answer stays above Buy and Sell. A new instrument in the group clears the amount and price and says so. The defaults live in the widget config (`orderform/config.ts`), moved from `order-form-widget-store` of a version before 4.0 on the first start.
   - Since 3.55.0 (`orderform/protection.ts`), a market order can carry a take profit and a stop loss, fixed or trailing, each a percent from the entry or a price (for a trailing stop, the distance behind the best price). The form shows where each lands for a buy and a sell at the current price. Once the entry fills, they become conditional orders on the server for what filled: the opposite side, reduce-only on derivatives, one OCO group.
   - The Stop type keeps a market order on the server until the price reaches its level.
   - The pair's active conditional orders are listed with Cancel and update live (`bus.conditionals`).
@@ -94,7 +93,7 @@ Ported (3.27.0 to 3.31.0):
 
 ## Live sync
 
-`src/server/stream.ts` keeps one WebSocket to `/api/v2/stream`; `src/sync/bus.ts` (the React client's SyncBridge) makes the page a live mirror of the user's state on the server:
+`src/server/stream.ts` keeps one WebSocket to `/api/v2/stream`; `src/sync/bus.ts` makes the page a live mirror of the user's state on the server:
 
 - When the stream signs in, the page loads dashboards, groups and settings; the server wins. An empty server gets the local workspace once.
 - A change made here is applied to the store at once and sent as a catalog command (over the stream, else HTTP). Commands to one item go in order, and an item created here takes the server's id when the create is answered. Widget frames are sent in one batch after a short pause; until the server confirms a frame, answers and events about that widget keep the frame on screen.
@@ -102,7 +101,7 @@ Ported (3.27.0 to 3.31.0):
 - `ui:command` (an agent driving the page through MCP) is carried out and answered with `ui:result`.
 - The socket comes back after 1, 2 and 4 s, then every 60 s. A token the server refused is not tried again until it changes; a new token opens a new socket.
 
-Sign-ins (`src/session`) are the React client's: several identities, one active, in localStorage `profitmaker.sso.sessions`, refreshed at start from the shared ecosystem cookie (auth.marketmaker.cc) and renewed from 80% of a token's life while the page is open (`renew.ts`, 3.68.0): one tab asks for all of them, only the cookie's identity is renewed, and the stream takes the new token on its open connection. When the sign-in is over, the chip says "Sign in again" and a notice says what stopped (`signInNotice.ts`).
+Sign-ins (`src/session`): several identities, one active, in localStorage `profitmaker.sso.sessions`, refreshed at start from the shared ecosystem cookie (auth.marketmaker.cc) and renewed from 80% of a token's life while the page is open (`renew.ts`, 3.68.0): one tab asks for all of them, only the cookie's identity is renewed, and the stream takes the new token on its open connection. When the sign-in is over, the chip says "Sign in again" and a notice says what stopped (`signInNotice.ts`).
 
 A self-hosted server can sign people in itself (3.71.0): when `/api/runtime` has `email_sign_in`, the chip opens a form for an email and a password (`shell/EmailSignIn.tsx`), with "Create an account" while the server lets people register. That session belongs to one server and is kept apart from the others (`session/email.ts`, localStorage `pm-email-session`). After a sign-in on the page nothing reloads: the stream takes the token and refused market history is asked for again.
 
@@ -139,7 +138,7 @@ before the server answers.
 |---|---|
 | `workspace` | dashboards with their widgets (contract shape), the tab on screen |
 | `groups` | instrument groups, the selected group |
-| `deals` | deals kept in this browser (version 2: fills with µs times; version 1, the React shape, moves on load) |
+| `deals` | deals kept in this browser (version 2: fills with µs times; version 1, of a release before 4.0, moves on load) |
 | `connection` | server URL and how market data is fetched; never the token |
 | `hotkeys` | trading hotkeys of the Scalper and DOM Ladder |
 | `notifications` | the notification history, newest first, at most 100 |
@@ -156,12 +155,13 @@ before the server answers.
   write sees the old value, the next draft sees the new one. Store actions
   therefore check and change inside the draft.
 - Credentials stay out of IndexedDB: the API token is in localStorage
-  (`profitmaker.apiToken`), as in the React client.
+  (`profitmaker.apiToken`).
 
-On the first start the page moves the React client's localStorage state into
-these documents once (`src/state/legacy.ts`) and leaves the old keys for one
-release, so a rollback finds them. The React per-widget settings (chart
-indicators, order forms, trading data, balances) also reach widgets that
-already live on the server. After the first load of a signed-in user, the bus
-adds the keys that the server config lacks, once per user (`legacy.backfill.v1:<user>`).
+Before 4.0 the state lived in localStorage. On its first start in such a browser
+the page moves it into these documents once and, when IndexedDB has it, deletes
+the old keys (`src/state/legacy.ts`). Without IndexedDB (a private window, for
+example) the old keys stay. The old per-widget settings (chart indicators, order
+forms, trading data, balances) also reach widgets that already live on the
+server: after the first load of a signed-in user, the bus adds the keys that the
+server config lacks, once per user (`legacy.backfill.v1:<user>`).
 `docs/port-solid/parity.md` lists every key and where it went.

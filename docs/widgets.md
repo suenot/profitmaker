@@ -1,333 +1,180 @@
 # Widgets
 
-## Overview
+A widget is a window on a dashboard: a chart, an order book, an order form, a table of balances. This page lists the
+widgets of the terminal, says what each of them does with your data, and shows how to add one.
 
-Widgets are the building blocks of the trading terminal. Each dashboard contains a collection of widgets that can be freely positioned, resized, minimized, and grouped.
+To add a widget to a dashboard, right-click the empty area and pick one from the menu.
 
-## Widget Types
+## Widget types
 
-Widgets are resolved at runtime through the **WidgetRegistry**
-(`src/modules/registry.ts`), keyed by a `type` string. Built-ins are registered
-in `src/modules/builtinWidgets.tsx`; modules register theirs at load time. The
-`type` is a free-form string (`WidgetSchema.type` = `z.string().min(1)`); the
-former enum is kept as `BUILTIN_WIDGET_TYPES` for reference.
+The built-in types are listed in `packages/web/src/widgets/catalog.ts`. The category decides the section of the add menu.
 
-Every data widget renders **live exchange data**, never mock or placeholder
-fixtures. Public market data (chart, order book, trades) streams through the
-data-provider layer; private widgets (balances, trading data, deals, transaction
-history, portfolio, order form) resolve per account via the central-accounts
-`{ accountId }` flow (`want: 'read'` for reads, `'trade'` for orders) — the
-server attaches the vault keys before calling CCXT, so the browser never holds
-secrets. Each private widget gates on `acc => !!acc.id` (any listed account, own
-or shared-with-read) rather than client-side key presence.
+| Type | Title | Category | Shows |
+|------|-------|----------|-------|
+| `chart` | Chart | public | Live candles with volume, indicators, drawings, news and signal marks |
+| `orderbook` | Order Book | public | Live book with depth and spread |
+| `trades` | Trades | public | Live tape |
+| `footprint` | Footprint | public | Clusters: bid and ask volume per price, imbalances, point of control |
+| `heatmap` | Heatmap | public | Order book depth over time with trades on top |
+| `futuresStats` | Futures Stats | public | Funding, open interest, mark and index price of the pair's perpetual |
+| `news` | News | public | Headlines about the pair's coin and the wider market |
+| `signals` | Signals | public | Daily rules on US stocks and indexes (only when the server has a signal source) |
+| `assetfeedMentions` | AssetFeed Mentions | public | How often the coin is talked about and how bullish the talk is |
+| `userBalances` | User Balances | private | Balances of your accounts, as a table or a pie |
+| `userTradingData` | User Trading Data | private | Your trades, positions and open orders |
+| `orderForm` | Place Order | private | Buy and sell orders |
+| `dom` | DOM Ladder | private | Price ladder with click-to-trade and hotkeys |
+| `scalper` | Scalper | private | Clusters, bubbles, the book and the tape on one price axis |
+| `leverages` | Leverages | private | Leverage per pair, set one by one or in bulk |
+| `transfer` | Transfer | private | Moves funds between the wallets of one exchange account |
+| `deals` | Deals | private | Deals built from your fills |
+| `portfolio` | Balance | system | Allocation across accounts |
+| `transactionHistory` | Transaction History | system | Deposits, withdrawals, transfers and fees by day |
+| `dataProviderSettings`, `dataProviderSetup`, `dataProviderDebug` | Data Provider … | diagnostics | How the page gets its data, and the raw state of its subscriptions |
+| `exchanges`, `markets`, `pairs` | … Diagnostic | diagnostics | What the server knows about exchanges, markets and pairs |
+| `system.moduleStore` | Module Store | system | Installs and switches modules and built-in widgets |
+| `system.docs` | API & Agents | system | How to drive the terminal over HTTP, the CLI and MCP |
 
-`category` controls where a widget appears: `public` → Public Data menu,
-`private` → Private Data menu, `diagnostics` → Diagnostics submenu, `module`
-widgets → Modules. `system` widgets are registered (renderable from saved
-dashboards) but not offered in the add-widget menu.
+Two more names appear only in saved layouts: `custom` (an old name of Balance) and `orderBook` (an old spelling of
+`orderbook`). A module adds types of the form `<moduleId>.<widgetName>`; see [Modules](modules.md).
 
-Built-in types:
+The server and the MCP tools take the list from `packages/types/src/widgetTypes.ts`. A test
+(`packages/web/src/widgets/catalog.test.ts`) keeps it equal to the catalog of the client.
 
-| Type | Component | Category | Description |
-|------|-----------|----------|-------------|
-| `chart` | `Chart.tsx` | public | Live OHLCV candlestick chart (Night Vision or TradingView Lightweight Charts), with news and signal marks on request |
-| `news` | `widgets/news/News.tsx` (SolidJS client) | public | Headlines about the coin of the selected group, or about the market, each with a link to its source |
-| `signals` | `widgets/signals/Signals.tsx` (SolidJS client) | public | Where daily trading rules on US stocks and indexes stand after the last US close. Offered only where the server has signals |
-| `orderbook` | `OrderBookWidget.tsx` | public | Live order book (bid/ask depth, spread) |
-| `trades` | `TradesWidget.tsx` | public | Live trade feed (filtering, aggregated mode) |
-| `footprint` | `FootprintWidget.tsx` | public | Cluster chart: bid/ask volume per price, imbalances, POC. In the SolidJS terminal the server keeps the bars, so a reload shows them at once |
-| `heatmap` | `HeatmapWidget.tsx` | public | Order-book depth over time, with trades on top |
-| `assetfeedMentions` | `AssetFeedMentionsWidget.tsx` | public | How often the selected coin is talked about and how bullish the talk is ([AssetFeed](https://assetfeed.com/api) API key) |
-| `futuresStats` | `FuturesStatsWidget.tsx` | public | Funding rate and countdown, open interest, mark/index price and basis of the pair's perpetual |
-| `userBalances` | `UserBalancesWidget.tsx` | private | Real balances across all accounts, table or pie view (Recharts), USD-valued |
-| `dom` | `DomLadderWidget.tsx` | private | Price ladder with click-to-trade and scalper hotkeys |
-| `scalper` | `ScalperWidget.tsx` | private | Cluster + bubbles + DOM on one shared price axis, with click-trading |
-| `userTradingData` | `UserTradingDataWidget.tsx` | private | Tabs: trades, positions, open orders (real, per account) |
-| `leverages` | `LeveragesWidget.tsx` | private | Leverage per pair on one account (swap/futures), with single and bulk set |
-| `transfer` | `TransferWidget.tsx` | private | Move funds between the wallets of one exchange account (spot, funding, futures, margin) |
-| `deals` | `DealsWidget.tsx` | private | Deal tracking aggregated from real trade history |
-| `orderForm` | `OrderForm.tsx` | private | Place buy/sell orders — live ticker + real balance |
-| `dataProviderSettings` | `DataProviderSettingsWidget.tsx` | diagnostics | Configure data providers |
-| `dataProviderSetup` | `DataProviderSetupWidget.tsx` | diagnostics | Initial provider setup wizard |
-| `portfolio` | `Portfolio.tsx` | system | Cross-account allocation overview (USD-valued) |
-| `transactionHistory` | `TransactionHistory.tsx` | system | Real exchange ledger, grouped by date |
-| `custom` | `Portfolio.tsx` | system | Legacy alias, rendered as Portfolio |
-| `system.moduleStore` | `ModuleStoreWidget` | system | Browse / install / enable modules |
-| `system.docs` | `DocsWidget` | system | In-app API / CLI / MCP reference |
+## Trading widgets
 
-Dev-only diagnostic widgets (registered only when `import.meta.env.DEV`) expose
-raw provider/exchange internals: `exchanges`, `markets`, `pairs`, and
-`dataProviderDebug`.
+Market data arrives over the stream of the server (`/api/v2/stream`), with REST polling while the stream is down.
+Account data goes through the commands of the server, which holds the keys; a widget names only the account. Orders,
+transfers and leverage need an account with the right to trade.
 
-## Trading Widgets in Detail
+- **Chart, Order Book, Trades.** Public data of the group's instrument. The chart draws with NightVision or TradingView
+  Lightweight Charts (Settings, Engine).
 
-All of the widgets below render **live exchange data**. Reads route through the
-data-provider store; private reads (balances, trades, orders, positions, ledger)
-go via the central-accounts `{ accountId }` flow.
+- **Place Order.** Market and limit orders for the account and instrument of the group. A market order can carry a take
+  profit and a stop loss, which the server keeps as [conditional orders](conditional-orders.md). Amounts and prices are put on the exchange's lot and tick grid before sending: the amount down, a buy price
+  down, a sell price up. Settings hold the defaults of a new order (post only, reduce only) and a confirmation step. A
+  click on a price in the Order Book of the same group fills the price field.
 
-- **Chart / Order Book / Trades** (`Chart.tsx`, `OrderBookWidget.tsx`,
-  `TradesWidget.tsx`) — public market data. Each carries a group selector and
-  uses a transparent group, so picking exchange / market / pair flows to linked
-  widgets. Streams over WebSocket (CCXT Pro) with REST fallback.
+- **DOM Ladder.** A fixed price grid with the book, your orders and recent prints per row. A click on a bid cell places
+  a limit buy at that row, on an ask cell a limit sell; a click on your own size cancels those orders. Conditional orders
+  that the server keeps (take profit, stop loss, trailing stop, stop) show as a tag on the row where they fire.
 
-- **User Balances** (`UserBalancesWidget.tsx`) — real balances across every
-  account, both `trading` and `funding` wallets, fetched with
-  `initializeBalanceData(accountId, walletType)`. Filter / sort, hide-small-amounts,
-  USD valuation (stablecoins 1:1, otherwise `CURRENCY/USDT` ticker bid), a total
-  portfolio line, and a table-or-pie view (`UserBalancesPieChart`, Recharts).
-  Header refresh button clears then re-fetches.
+- **Scalper.** Several views of one instrument on one shared price axis, so a price sits at the same height in all of
+  them. Clusters, bubbles and the book are on by default; tick candles and the tape are off. The keys 1 to 5 toggle the
+  panes, a pane moves when you drag its header and resizes by the divider next to it. The wheel pans, Shift and the wheel
+  set the row height, Ctrl and the wheel set the price step. Trading works as in the DOM Ladder.
 
-- **User Trading Data** (`UserTradingDataWidget.tsx`) — three tabs backed by real
-  per-account calls: **Trades** (`UserTradesTab` → `fetchMyTrades`), **Positions**
-  (`UserPositionsTab` → `fetchPositions`), **Orders** (`UserOrdersTab` →
-  `fetchOpenOrders`). An account selector (all / one) drives every tab; the header
-  refresh button re-fetches the active tab via an imperative handle. Long lists are
-  virtualized.
+- **Hotkeys** of the DOM Ladder and the Scalper, while the widget has focus: T buys at market, Y sells at market, D
+  flattens the position, Space cancels all orders, Escape does both, R changes the follow mode, Shift snaps to the
+  price. They are kept in this browser and can be changed in the settings of either widget.
 
-- **Leverages** (`LeveragesWidget.tsx`) — leverage settings for one account's
-  derivative pairs. Two sources kept apart: `leverageMarkets(accountId, marketType)`
-  gives every pair plus the cap the exchange publishes (from market metadata, so
-  it is immediate and complete), while `fetchLeverages(accountId, symbols?)` gives
-  what the account actually has set. Only some exchanges answer for everything at
-  once: bybit has no batch call, and the no-symbol fallback (open positions) says
-  nothing about the pairs an account is flat on. So the table is virtualized and
-  reads leverage for the rows on screen as you scroll or filter (debounced, one
-  request per visible batch, each symbol asked at most once per reload); "Load
-  all" walks whatever is left in chunks of 50 with progress. Per-symbol reads run
-  5-at-a-time server side, which is what keeps a 50-pair chunk from being 50
-  round-trips end to end, and results are cached there for 5 minutes per account
-  (invalidated per pair on write), so reopening the widget does not re-read the
-  whole exchange. The reload button passes `refresh` and bypasses that cache.
-  Writing goes through `setLeverages(accountId, symbols,
-  target)` in chunks of 20: per-row set, "set all shown to X", and "set all to
-  max" (each pair's own published maximum). Bulk runs are confirmed in a dialog
-  first and report per-symbol failures — an open position makes the exchange
-  refuse the change. A donut summarizes how many pairs sit in each leverage
-  bucket (1x, 2-5x, 6-10x, 11-20x, 21-50x, 50x+).
+- **User Balances.** Every balance of your accounts, one row per coin, wallet and account, with free, locked and total
+  amounts and the value in USD.
 
-- **Transfer** (`TransferWidget.tsx`, helpers in `transfer.ts`) — moves funds
-  between the wallets of one exchange account. The wallet list comes from the
-  server (`POST /api/exchange/transferAccounts`, public): ccxt's
-  `accountsByType` with aliases folded into one entry per wallet (binance:
-  Spot, Funding, USD-margined futures, Coin-margined futures, Cross margin,
-  Options; okx: Trading, Funding; bybit: Unified trading, Funding, ...). An
-  exchange without `has.transfer` or with fewer than two wallets shows
-  "Transfers not available". Balances of both sides come from
-  `/transferBalances` (`want: 'read'`); the asset list shows what the source
-  wallet holds, stablecoins first; Max fills the free balance and an amount
-  above it disables the button. Every transfer is confirmed in a dialog, then
-  sent to `/transfer` (`want: 'trade'`). The server checks the request before
-  ccxt sees it: known wallet names, different source and target, amount above
-  zero; the currency is upper-cased. On success the widget shows the
-  exchange's transfer id and status and reloads both balances.
+- **User Trading Data.** Trades, positions and open orders of one account or all of them.
 
-- **Scalper** (`ScalperWidget.tsx`, helpers under `widgets/scalper/`) — the
-  scalper.marketmaker panel, ported from `scalper-iced` (Unlicense). Several
-  views of one instrument share a single price axis (`scalper/priceAxis.ts`), so
-  a price sits at the same height in all of them: cluster chart, bubbles and the
-  DOM ladder are on by default, the tick chart and tape are a click or Ctrl+2/5
-  away. Panes are reorderable by dragging their header chip and resizable by the
-  dividers between them (`scalper/panelLayout.ts`).
+- **Leverages.** Every derivatives pair of an account with the range the exchange publishes. The leverage that is set now
+  is read for the pairs on screen, in chunks of 50, because some exchanges answer only pair by pair. Set one pair, or all
+  shown pairs to a number or to the maximum of each. A bulk run is confirmed first, goes in chunks of 20 with progress and
+  a Stop button, and reports the pairs the exchange refused.
 
-  The Rust app read `{orderbook, clusters, ticks}` from a Go aggregator; here the
-  same three shapes are built in the browser from the terminal's own order-book
-  and trade streams (`scalper/scalperFeed.ts`) — tick candles group a fixed
-  number of prints rather than a fixed duration, and clusters are restated from
-  the footprint aggregator so the aggressor rule has one implementation.
+- **Transfer.** Moves funds between the wallets of one exchange account, for example spot, funding and futures. The server
+  names the wallets; an exchange without transfers says so. Every transfer is confirmed first, and the widget then shows
+  the transfer id and reads both balances again.
 
-  On the axis: wheel pans, Shift+wheel zooms, Ctrl+wheel walks the grouping
-  ladder, `r` toggles follow (auto/locked/manual), Shift re-centres. Trading
-  mirrors the DOM ladder — clicking a ladder row places a limit order there,
-  `t`/`y` buy/sell at market, `d` flattens, Space cancels everything, Escape does
-  both. All of it needs an account on the widget's group; without one the panes
-  still render, the buttons do not.
+- **Deals.** A deal is a set of fills with its value bought and sold, fees and P&L, all computed from the fills. Import
+  makes a deal of each round trip of a symbol: the position leaves zero and comes back. Deals are kept in this browser.
 
-  The bottom bar (`scalper/panes/BottomPanes.tsx`) ports the Rust panel's three
-  sections — position, order entry, session P&L. In `scalper-iced` all three read
-  from stubs because it had no private feed; here they are backed by the account
-  being polled, and P&L is computed from its own fills since local midnight
-  (`scalper/scalperPnl.ts`: average-cost, sign-aware, flips realize only the
-  closing part, symbols kept apart).
+- **Balance.** The allocation of all accounts by asset, as a donut and a table whose rows open into the accounts and
+  wallets. Balances carry no purchase price, so the widget shows no P&L.
 
-  Every pane, every bottom section, the header strip and both aggregation knobs
-  are switchable from the widget's settings drawer, which writes to the same
-  per-widget store (`store/scalperWidgetStore.ts`) the widget reads — so the
-  header chips and the settings switches are two views of one state.
+- **Transaction History.** Balance movements of every account, newest first, grouped by day, with a search. Read when the
+  widget opens and on refresh, never polled.
 
-- **Deals** (`DealsWidget.tsx`) — deal tracking built from real trade history.
-  "Sync from account" pulls `fetchMyTrades` for each account and aggregates trades
-  into deals (grouped by symbol) in the persisted `dealsStore`; the per-deal "Add
-  Trades" picker (`MyTradesWidget`, also `fetchMyTrades`-backed) is the other live
-  entry point. P&L is computed in deal details, not faked at the source.
+## The window
 
-- **Order Form** (`OrderForm.tsx`) — places real orders. Reads the instrument from
-  the selected group (account / exchange / market / pair), subscribes to the live
-  **ticker** for the last price, and loads the real account **balance** to drive
-  available / holdings / max-amount and cost estimation. Market / limit / stop
-  order types, optional stop-loss & take-profit, persisted defaults (order type,
-  TIF, post/reduce-only), and an optional confirm-before-submit gate. Submit calls
-  `placeOrder` (trade write via the `accountId` flow).
+Every widget sits in the same window, `packages/web/src/windows/WidgetFrame.tsx`:
 
-- **Transaction History** (`TransactionHistory.tsx`) — real account ledger via
-  `fetchLedger(accountId)` (deposits / withdrawals / transfers / trades / fees),
-  merged across accounts, grouped by date (Today / Yesterday / full date), with
-  in/out direction coloring and a client-side search. Empty when the account has
-  no ledger movements.
+- drag by the header, resize by any edge or corner; frames snap to each other and to the edges of the work area;
+- collapse, maximize and close with the buttons in the header;
+- rename with a double click on the title;
+- choose the group with the colored button, and the instrument with the search button next to it;
+- open the settings with the gear, on widgets that have them.
 
-- **Portfolio** (`Portfolio.tsx`) — cross-account allocation. Loads every
-  account's balances, values them in USD (stablecoin 1:1, else `CURRENCY/USDT`
-  ticker bid), and shows total value, Assets / Accounts KPIs, an allocation
-  **donut** (one slice per asset, color-matched to the per-asset table below it),
-  and a per-asset breakdown with allocation bars. No cost basis is available from
-  balances, so P&L columns are intentionally omitted rather than faked.
+The rules (snap distance, smallest size, bounds, slots of collapsed windows, order of windows) are in
+`packages/wm-core`; see its README. During a drag only the `transform` of the window changes. The new frame is saved
+once, when the pointer goes up.
 
-## Widget Container: WidgetSimple
+A widget that throws shows its error inside its own window with a retry button. The others keep working.
 
-Every widget is wrapped in `WidgetSimple` (`src/components/WidgetSimple.tsx`), which provides:
+## Groups
 
-- **Drag** -- click and drag the title bar
-- **Resize** -- 8 resize handles (edges + corners)
-- **Minimize** -- collapses to a small bar at the bottom
-- **Maximize** -- fills the viewport, restores on second click
-- **Title editing** -- double-click the title to rename
-- **Close** -- removes the widget from the dashboard
-- **Settings** -- gear icon, opens widget-specific settings panel
-- **Group selector** -- colored circle showing the widget's group
-- **Z-index** -- click brings widget to front
+A group shares an account, an exchange, a market and a pair between widgets. Pick BTC/USDT on Binance in one widget and
+every widget of the group follows. The colored button in the header shows the group. A widget without a
+group of its own follows the selected group, or the transparent one, which is the default.
 
-The exact rules (8 px snapping, 250 x 150 minimum size, bounds, collapse slots,
-z-order) live in `packages/wm-core`; see its README.
+## Adding a built-in widget
 
-### Props
+A widget for your own use or for the community is better as a [module](modules.md): it needs no change in the core. The
+steps below are for widgets that ship with the terminal.
 
-```typescript
-interface WidgetSimpleProps {
-  id: string;
-  title: string;
-  defaultTitle: string;
-  userTitle?: string;
-  children: ReactNode;          // The actual widget content
-  position: { x: number; y: number };
-  size: { width: number; height: number };
-  zIndex: number;
-  isActive: boolean;
-  groupId?: string;
-  widgetType: string;
-  showGroupSelector?: boolean;
-  headerActions?: ReactNode;    // Extra buttons in the title bar
-  onRemove: () => void;
-}
-```
+1. **Write the body** in `packages/web/src/widgets/<name>/`. It is a SolidJS 2 component that gets a `WidgetEnv`
+   (`packages/web/src/widgets/env.ts`):
 
-## Widget Grouping
+   ```tsx
+   import { Show, createMemo } from 'solid-js';
+   import type { WidgetEnv } from '../env';
+   import { formatPrice } from '../format';
+   import { useMarketHandle } from '../market';
 
-Widgets can be assigned to groups via the `groupStore`. A group shares context (exchange, market, trading pair, account) across all its widgets. This means selecting "BTC/USDT on Binance" in one group member automatically updates all others.
+   /** The last traded price of the group's pair. */
+   export default function LastPrice(props: WidgetEnv) {
+     const trades = useMarketHandle(props.data, () => props.instrument(), 'trades');
+     const last = createMemo(() => trades()?.trades().at(-1));
+     return (
+       <div class="h-full overflow-auto p-4">
+         <Show when={last()} fallback={<p class="text-terminal-muted">Waiting for the first trade…</p>}>
+           {(t) => <p class="text-lg tabular-nums">{formatPrice(t().price)}</p>}
+         </Show>
+       </div>
+     );
+   }
+   ```
 
-Groups are identified by a color indicator on each widget's title bar.
+2. **List it** in `packages/web/src/widgets/catalog.ts`: type, title, description, icon (a named import from `lucide`),
+   category and default size. Set `needsTransparentGroup` for a widget that shows an instrument, and `hasSettings` if it
+   has a settings panel.
+3. **Connect the code** in `packages/web/src/widgets/registry.ts` with `lazy(() => import(…))`, so the widget is a build
+   chunk of its own and loads on first use.
+4. **Tell the server** by adding the type to `packages/types/src/widgetTypes.ts`. Agents can then add the widget too.
+   `catalog.test.ts` fails until the lists agree.
+5. **Test it** with the helpers of `packages/web/src/widgets/testing.ts`, and add it to an E2E scenario if it draws
+   something new ([e2e/README.md](../e2e/README.md)).
 
-## How to Create a New Widget
+What a body gets from `WidgetEnv`:
 
-> For community or full-stack widgets, build a **module** instead of editing the
-> core — see [Modules](modules.md). The steps below are for built-in widgets that
-> ship with the terminal.
+| Field | What it is |
+|-------|------------|
+| `widget()`, `setConfig(patch)` | The saved widget, and a change to its own settings (`config`), which the server stores |
+| `group()`, `instrument()` | The group it follows and the instrument, `null` until the group names exchange, market and pair |
+| `data` | Market data. Use it through `useMarketHandle` |
+| `bus` | Commands and queries of the server, and changes to the workspace |
+| `portfolio`, `deals` | Your accounts with their balances, and your deals |
+| `prefs`, `hotkeys`, `look()` | The time zone and other preferences, trading hotkeys, and the look that the theme gives books and tapes |
+| `notify(…)` | A toast that also stays in the list of notifications |
+| `picks` | Prices picked in one widget for the others of its group |
+| `system` | The connection, the runtime of the server and its modules |
 
-### 1. Create the component
+Rules that keep widgets fast and predictable:
 
-Create `src/components/widgets/MyNewWidget.tsx`:
-
-```tsx
-import React from 'react';
-
-const MyNewWidget: React.FC = () => {
-  return (
-    <div className="p-4 h-full overflow-auto">
-      <h3 className="text-sm font-medium text-terminal-text">My Widget</h3>
-      {/* Widget content */}
-    </div>
-  );
-};
-
-export default MyNewWidget;
-```
-
-### 2. Register it in the WidgetRegistry
-
-In `src/modules/builtinWidgets.tsx`, import your component and add a
-`WidgetDefinition` to `BUILTIN_DEFINITIONS`:
-
-```tsx
-import MyNewWidget from '@/components/widgets/MyNewWidget';
-
-// inside BUILTIN_DEFINITIONS:
-{
-  type: 'myNewWidget',
-  title: 'My Widget',
-  icon: 'PieChart',                 // a lucide name in resolveIcon's map
-  category: 'public',               // 'public' | 'private' | 'diagnostics' | 'system'
-  defaultSize: { width: 500, height: 400 },
-  Component: adaptComponent(MyNewWidget), // adapter maps WidgetProps -> {widgetId, selectedGroupId}
-  // Settings: adaptSettings(MyNewWidgetSettings),  // optional gear panel
-},
-```
-
-That's the only wiring needed. `category` decides the add-widget menu section
-(`public` → Public Data, `private` → Private Data, `diagnostics` → Diagnostics
-submenu, `module` widgets → Modules; `system` widgets are registered but not in
-the menu). `TradingTerminal`, `WidgetMenu`, `WidgetSettingsManager` and
-`WidgetSimple` all read the registry — there is no separate component map, enum,
-or menu list to update.
-
-If your widget needs a new icon, add it to the curated map in
-`src/modules/resolveIcon.tsx` (don't import lucide's full `icons` barrel — it
-bloats the bundle).
-
-### 3. Use market data (optional)
-
-If your widget needs market data, use the data provider store:
-
-```typescript
-import { useDataProviderStore } from '@/store/dataProviderStore';
-
-const MyNewWidget: React.FC = () => {
-  const subscribe = useDataProviderStore(s => s.subscribe);
-  const unsubscribe = useDataProviderStore(s => s.unsubscribe);
-  const getTrades = useDataProviderStore(s => s.getTrades);
-
-  useEffect(() => {
-    const widgetId = 'my-widget-123';
-    subscribe(widgetId, 'binance', 'BTC/USDT', 'trades', undefined, 'spot');
-
-    return () => {
-      unsubscribe(widgetId, 'binance', 'BTC/USDT', 'trades', undefined, 'spot');
-    };
-  }, []);
-
-  const trades = getTrades('binance', 'BTC/USDT', 'spot');
-  // render trades...
-};
-```
-
-## Widget-Specific Stores
-
-Some complex widgets have their own dedicated Zustand stores:
-
-| Store | File | Purpose |
-|-------|------|---------|
-| `chartWidgetStore` | `store/chartWidgetStore.ts` | Chart settings per widget instance |
-| `orderBookWidgetStore` | `store/orderBookWidgetStore.ts` | Order book display settings |
-| `tradesWidgetStore` | `store/tradesWidgetStore.ts` | Trades feed settings |
-| `userBalancesWidgetStore` | `store/userBalancesWidgetStore.ts` | Balance display preferences |
-| `userTradingDataWidgetStore` | `store/userTradingDataWidgetStore.ts` | Trading data tab state |
-| `placeOrderStore` | `store/placeOrderStore.ts` | Order form live state (form data, validation, estimate) |
-| `orderFormWidgetStore` | `store/orderFormWidgetStore.ts` | Persisted Order Form defaults (order type, TIF, post/reduce-only, confirm) |
-| `dealsStore` | `store/dealsStore.ts` | Persisted deals, aggregated from real trades |
-
-## Performance Notes
-
-- Widgets with large data sets (trades, orderbook) use **TanStack Virtual** for virtualized scrolling
-- Pre-calculate row heights for the virtualizer to avoid layout thrashing
-- Use Zustand selectors (`useStore(s => s.field)`) to avoid re-rendering on unrelated state changes
-- Subscription deduplication ensures multiple widgets watching the same stream share a single connection
+- **Settings are data from outside.** Read `config` field by field with a default for each, as the `config.ts` files next
+  to the widgets do. An old layout or an agent can put anything there.
+- **One subscription per key.** `useMarketHandle` shares a subscription between widgets on the same instrument and
+  releases it when the instrument changes or the widget closes. Do not open sockets of your own.
+- **Long lists are virtual.** The tape and the diagnostics lists keep only the visible rows in the page.
+- **Charts and grids draw on a canvas.** Read the data in an effect and draw once per frame.
+- **No account, no trade.** A widget that trades uses the account and instrument of its own group and says what is missing.
+  It never falls back to another account.
 
 ## AssetFeed Mentions widget
 
@@ -369,8 +216,7 @@ with its date.
   funding.
 - **Gaps.** A part the exchange does not offer through ccxt says "Not offered by <exchange>"; a part that failed this
   time says "Failed to load, retrying". A pair with no derivatives market shows the server's reason.
-- **Calls.** `POST /api/exchange/futuresStats` (`{ config, symbol }`, public, no keys) every 15 seconds. The server
-  reads ticker, funding rate and open interest in parallel with ccxt. When the funding answer has no interval, the
+- **Calls.** The `market.futuresStats` command (public, no keys) every 15 seconds. The server reads ticker, funding rate and open interest in parallel with ccxt. When the funding answer has no interval, the
   server asks `fetchFundingInterval` or measures the gap between the two latest settlements in the funding history,
   and keeps the result for 6 hours. Times in the answer are integer microseconds (`nextFundingUs`, `expiryUs`,
   `asOfUs`).
@@ -378,7 +224,7 @@ with its date.
 ## News widget and news marks
 
 `news` lists headlines, newest first, with the time, the site and the coins each one names. A click opens the article
-in a new tab. The widget is part of the SolidJS client.
+in a new tab.
 
 - **Feeds.** The first tab follows the coin of the group's pair (`BTC/USDT` and `BTC/USDT:USDT` are both `BTC`,
   `1000PEPE/USDT` is `PEPE`). The others are kinds of source: Crypto, Business, Regulators and Central banks. The
@@ -400,7 +246,7 @@ in a new tab. The widget is part of the SolidJS client.
 ## Signals widget and signal marks
 
 `signals` shows where daily trading rules on US stocks and indexes stand. The rules read closed trading days, so the
-list changes once a day, after the US close. The widget is part of the SolidJS client.
+list changes once a day, after the US close.
 
 - **States.** Confirmed, Waiting for confirmation, Getting close and Cancelled, in this order, the latest change first.
   Rules with nothing to say now are folded under a line at the end of the list. Each rule has the day its present state

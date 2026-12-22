@@ -1,8 +1,8 @@
 # Parity list for the SolidJS 2 port
 
-Issue #209, part of the port tracked in #196. Reference: the React client (`packages/client`) at v3.15.0.
+Issue #209, part of the port tracked in #196. Reference: the React client (`packages/client`) at v3.15.0. The port is finished: 4.0.0 removed the React client, and this list stays as the record of what was kept and what changed. "Both clients" in a row means both were checked by the same E2E scenario at the time; since 4.0.0 the scenarios run against the SolidJS client only.
 
-Every row is something the Solid client (`packages/web`) must do the same way, or a deliberate difference with its own CHANGELOG line. A phase that ports a row changes its status in the same PR.
+Every row is something the SolidJS client (`packages/web`) does the same way, or a deliberate difference with its own CHANGELOG line.
 
 Status values:
 
@@ -94,7 +94,7 @@ Group selector: the header shows the group picker. Settings: the widget has its 
 | Place Order | Default order type; time in force; confirm before submit; post only; reduce only | Changed (3.36.0): the order type the form opens on, post only, reduce only and confirm before sending, kept in the widget config and moved from `order-form-widget-store` on the first start; no time in force, which the contract does not carry yet (fix 59); E2E `settings/orderForm.png` in `e2e/web-differences.json` |
 | DOM Ladder | Hotkeys editor (shared, below). Wheel pans, Shift+wheel changes the row height, Ctrl+wheel changes the price step | Solid (3.33.0); quantity, step and row height kept in the widget config (fix 43) |
 | Scalper | Panes layout and the bottom bar; header strip; cluster candle timeframe (1s, 5s, 15s, 30s, 1m); prints per tick candle; tape volume filter; order size; hotkeys editor (shared, below). The digit keys 1 to 5 toggle a pane | Solid (3.35.0); everything kept in the widget config (fix 53); the bottom bar has Position and P&L, order entry is in the toolbar only (fix 58) |
-| Balance (portfolio) | Placeholder only | Changed (3.37.0): a threshold under which assets are hidden from the table, kept in the widget config (fix 69); E2E `settings/portfolio.png` in `e2e/web-differences.json` |
+| Balance (portfolio) | Placeholder only | Changed (3.37.0): a threshold under which assets are hidden from the table, kept in the widget config (fix 69); E2E `settings/portfolio.png` |
 | Data Provider Settings | Fetching method; REST intervals for trades, candles, the order book and balances; active subscriptions | Changed (3.44.0): the connection document `fetch` |
 
 ## Terminal settings

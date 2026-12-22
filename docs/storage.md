@@ -1,7 +1,7 @@
 # Storage
 
-The server keeps users, sessions, dashboards, widgets, groups, data providers
-and settings in one of two databases:
+The server keeps users, sessions, dashboards, widgets, groups, settings, exchange
+keys (encrypted) and conditional orders in one of two databases:
 
 | Where it runs | Database | How it is chosen |
 |---|---|---|

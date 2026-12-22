@@ -9,35 +9,22 @@ current. If you hit something that is not here, open an issue on
 - **Check open orders after a timeout.** If placing an order times out, the
   order may still have reached the exchange. Look at open orders before you
   place it again.
-- **Amount rounding on some exchanges.** A few exchanges in CCXT describe
-  precision as a number of significant digits, not as a step size (Bitfinex is
-  one). On those, the order form may round the amount wrong. Check the amount
-  in the confirmation before you send.
-- **Self-hosted exchange keys are not saved.** Without MarketMaker sign-in,
-  keys are sent with each request and kept in memory for that call only. You
-  enter them again after a restart. An encrypted store for self-hosted keys is
-  on the [roadmap](roadmap.md).
+- **Amount rounding on some exchanges.** A few exchanges describe precision as a
+  number of significant digits, not as a step size (Bitfinex is one). The order
+  form then shows no lot size and allows up to 8 decimals, and the exchange may
+  round the amount further. Check the amount in the open orders after you send.
 
 ## Dashboards
 
-- **A broken widget can reset a layout.** If one widget in a saved dashboard
-  has data the terminal cannot read, the terminal may fall back to the default
-  layout instead of skipping that widget. Export layouts you care about.
-- **Duplicating a dashboard is local.** A duplicated dashboard is not written
-  to the server until you change it.
-- **No offline queue.** Changes made while the server is unreachable are not
-  replayed later.
+- **No offline queue.** Changes made while the server is unreachable stay in the
+  page and are not sent later. When the connection is back, the page loads the
+  server's state.
 
 ## Agents and remote control
 
 - `ui_*` MCP tools need a browser tab open on the same server and user.
-- Orders cannot be placed through the control channel.
-- Module widget settings can only be partly set from outside.
-- Settings and provider changes arrive over the socket as events only.
-- Installing modules from an agent on a self-hosted server without SSO needs
-  the operator token, which the CLI and MCP do not send yet. Use the Module
-  Store widget with the **Operator token** field, or the REST API with the
-  `x-modules-admin-token` header.
+- An agent token cannot place orders. The agent proposes an order, and you confirm
+  it in the terminal.
 
 Details: [Remote control](remote-control.md).
 
