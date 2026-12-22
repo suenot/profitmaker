@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.3.1] - 2026-12-22
+
+Server 0.34.1 (#360). The web client and the contract are unchanged.
+
+### Fixed
+
+- **A missing or refused token on `/api/v2` answers with an error code.** The reply was a plain string, `{"error":"Access token required"}`; now it is the documented error body with `UNAUTHORIZED` (401) or `FORBIDDEN` (403). The statuses are the same, and other `/api` routes keep the plain string. A client that read `error` on `/api/v2` as text should read `error.message`.
+
 ## [4.3.0] - 2026-12-22
 
 Server 0.34.0 (#356). The web client and the contract are unchanged.

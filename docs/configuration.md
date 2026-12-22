@@ -131,5 +131,6 @@ A local install knows two more: the page token (`profitmaker open`), which
 trades, and agent tokens, which work through commands and `/mcp` only and never
 trade. See [security.md](security.md#local-mode-3580).
 
-No token gives `401 Access token required`. A token that matches none of
-these gives `403 Invalid token`.
+No token gives 401 `Access token required`. A token that matches none of
+these gives 403 `Invalid token`. On `/api/v2` both come as the usual error body,
+with the codes `UNAUTHORIZED` and `FORBIDDEN` (see [api-v2.md](api-v2.md)).

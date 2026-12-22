@@ -25,6 +25,7 @@ vi.mock('../services/apiToken', () => ({
 
 vi.mock('../db', () => ({ repos: {} }));
 
+const { apiErrorSchema } = await import('@profitmaker/types/contract');
 const { authGate } = await import('./authGate');
 const { initPageToken } = await import('../local');
 const { peekRequestIdentity } = await import('../modules/requestIdentity');
@@ -60,7 +61,7 @@ describe('rejections', () => {
   it('returns 401 when no bearer token is presented', async () => {
     const { result, set, request } = await gate('/api/v2/runtime');
     expect(set.status).toBe(401);
-    expect(result).toEqual({ error: 'Access token required' });
+    expect(apiErrorSchema.parse(result).error).toMatchObject({ code: 'UNAUTHORIZED', message: 'Access token required', retryable: false });
     expect(peekRequestIdentity(request)).toBeUndefined();
   });
 
@@ -69,8 +70,17 @@ describe('rejections', () => {
       authorization: 'Bearer nope',
     });
     expect(set.status).toBe(403);
-    expect(result).toEqual({ error: 'Invalid token' });
+    expect(apiErrorSchema.parse(result).error).toMatchObject({ code: 'FORBIDDEN', message: 'Invalid token', retryable: false });
     expect(peekRequestIdentity(request)).toBeUndefined();
+  });
+
+  it('answers a plain string outside /api/v2', async () => {
+    const none = await gate('/api/modules');
+    expect(none.set.status).toBe(401);
+    expect(none.result).toEqual({ error: 'Access token required' });
+    const bad = await gate('/api/modules', { authorization: 'Bearer nope' });
+    expect(bad.set.status).toBe(403);
+    expect(bad.result).toEqual({ error: 'Invalid token' });
   });
 });
 
