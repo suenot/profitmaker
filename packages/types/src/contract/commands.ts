@@ -628,7 +628,7 @@ export const COMMANDS = {
   'accounts.list': spec({
     name: 'accounts.list',
     title: 'Exchange accounts',
-    description: "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install, and those the server keeps for the caller): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
+    description: "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain and KeyBook ones on a local install, and those the server keeps for the caller): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
     input: empty,
     output: exchangeAccountsSchema,
     access: 'read',
@@ -637,7 +637,7 @@ export const COMMANDS = {
   'accounts.sources': spec({
     name: 'accounts.sources',
     title: 'Where exchange keys can live',
-    description: 'The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install; env: accounts the operator set on the server, read only; db: the database of the server), whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.',
+    description: 'The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install; keybook: the KeyBook vault of its owner, read only; env: accounts the operator set on the server, read only; db: the database of the server), whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.',
     input: empty,
     output: z.object({ sources: z.array(z.object({ id: z.string(), label: z.string(), writable: z.boolean(), shareable: z.boolean().optional().describe('Its accounts can be shared with other users (1.12.0).') })) }).meta({ id: 'KeySources' }),
     access: 'read',

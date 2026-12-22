@@ -69,12 +69,14 @@ master key: [key-sources.md](key-sources.md).
 
 | Variable | Default | What it does |
 |---|---|---|
-| `KEY_SOURCES` | empty (every source that has its settings) | The sources to use, for example `db,env`: `auth`, `keychain`, `env`, `db`. A name the server does not know, or a source without its settings, stops the start. |
+| `KEY_SOURCES` | empty (every source that has its settings) | The sources to use, for example `db,env`: `auth`, `keychain`, `keybook`, `env`, `db`. A name the server does not know, or a source without its settings, stops the start. |
 | `KEYS_MASTER_KEY` | empty (no accounts in the database) | 32 random bytes in hex or base64, for example from `openssl rand -hex 32`. Lets users keep exchange accounts in the server's database, encrypted with it. Keep a copy apart from the database backups. |
 | `KEYS_MASTER_KEY_PREVIOUS` | empty | The master key before this one, while the saved accounts move to the new one (`keys:rotate`). |
 | `EXCHANGE_ACCOUNTS_FILE` | empty | Path of a JSON file with exchange accounts, mode 600. |
 | `EXCHANGE__<LABEL>__API_KEY`, `__SECRET`, `__EXCHANGE`, `__PASSWORD`, `__OWNER`, `__READ_ONLY` | empty | One exchange account per `<LABEL>`. It only reads until `__READ_ONLY` is `false`. |
 | `EXCHANGE_ACCOUNTS_OWNER` | empty | The email of the user who has the accounts of the two rows above, where an account names nobody. That user must exist before the start. |
+| `KEYBOOK_FOLDER` | empty (KeyBook is not used) | Local mode only: the folder of [KeyBook](key-sources.md#keybook) that holds exchange accounts, for example `profitmaker`. |
+| `KEYBOOK_BIN` | empty (looked for in `PATH` and in the installed app) | The full path of the `keybook` program. |
 
 ## Single sign-on (MarketMaker accounts)
 

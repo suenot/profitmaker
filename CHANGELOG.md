@@ -6,6 +6,20 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.72.0] - 2026-12-22
+
+Contract 1.21.0, types 0.27.0, server 0.31.0, SolidJS client 1.19.0, MCP 2.14.2, CLI 2.13.2 (#343).
+
+### Added
+- **Keep exchange keys in KeyBook.** On your own computer the terminal can take the keys from your [KeyBook](https://github.com/suenot/keybook-core) vault, so no key is stored in Profitmaker. KeyBook asks you, with a fingerprint or a password, before it gives a key. Set `KEYBOOK_FOLDER` to the vault folder with your exchange entries ([step by step](docs/key-sources.md#keybook)).
+- Keys you confirmed stay in the memory of the server for 15 minutes after the last use and 8 hours at most, so an order does not wait for a new question each time. If you say no, reads do not ask again for 5 minutes, while a new order asks at once.
+- **Exchange accounts** says which key source did not answer, such as a locked vault, and offers to try again. Balances and orders of its accounts load as soon as it answers.
+- `accounts.list` marks accounts whose keys need a person (`attended`) and names the sources that did not answer (`unavailable`).
+
+### Changed
+- Accounts from KeyBook use only the stops the exchange keeps. The server cannot ask for a key while you are away, so it refuses to keep a stop, a take profit or a trailing stop for them, and the order form says so before you send the order.
+- When the agent in the terminal needs an account from KeyBook, the question in KeyBook says that the agent asks. The `API_TOKEN` cannot use these accounts.
+
 ## [3.71.0] - 2026-12-22
 
 Contract 1.20.0, types 0.26.0, server 0.30.0, SolidJS client 1.18.0, MCP 2.14.1, CLI 2.13.1 (#190, #341).

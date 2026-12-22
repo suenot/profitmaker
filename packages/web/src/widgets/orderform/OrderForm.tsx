@@ -12,7 +12,7 @@ import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
-import { KIND_LABEL, SIGN_IN_NOTE, cancelConditionals, conditionalLabel, conditionalsOf, needsOwnerSignIn, untilSignInEnds } from '../../trading/conditionals';
+import { KIND_LABEL, SIGN_IN_NOTE, cancelConditionals, conditionalLabel, conditionalsOf, isAttended, needsOwnerSignIn, untilSignInEnds } from '../../trading/conditionals';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
 
 /** Statuses with which the exchange answers an order it did not take. */
@@ -139,10 +139,20 @@ export default function OrderForm(props: WidgetEnv) {
   );
   const protecting = () => type() === 'market' && (tpOn() || slOn());
   // Who keeps a stop or protection: the exchange where it can (market.info, contract 1.9.0), else the server.
-  // A trailing stop is always the server's.
+  // A trailing stop is always the server's. The server keeps nothing for an account whose keys its owner confirms.
   const keepOn = (): Keeper => cfg().keepOn;
-  const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && slMode() !== 'trailing');
-  const onExchange = () => keepOn() === 'exchange' && exchangeCan();
+  const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && !(slOn() && slMode() === 'trailing'));
+  const attended = () => isAttended(props.bus.accounts(), target()?.account_id);
+  const onExchange = () => exchangeCan() && (attended() || keepOn() === 'exchange');
+  /** Why nobody can keep the stop or protection in the form, or null. Said in the form, and checked before anything goes out. */
+  const nobodyKeeps = () => {
+    if (!rules() || !attended() || exchangeCan()) return null;
+    if (type() === 'stop') return ATTENDED_NOTE.stop;
+    if (!protecting()) return null;
+    return rules()!.nativeAttached ? ATTENDED_NOTE.trailing : ATTENDED_NOTE.protection;
+  };
+  /** The account is not in the list yet, so nobody knows whether the server can keep an order for it. */
+  const accountUnknown = () => !props.bus.accounts().some((a) => a.id === target()?.account_id) && props.bus.accountsUnavailable()?.length !== 0;
   const needsSignIn = () => needsOwnerSignIn(props.system.runtime()?.features, () => props.bus.accounts(), target()?.account_id);
   /** The levels a buy and a sell would get at the live price, for the form to show. */
   const levelsAt = (side: Side) => {
@@ -298,6 +308,9 @@ export default function OrderForm(props: WidgetEnv) {
     setTouched({ amount: true, price: true, all: true });
     const d = draft();
     if (errors().length > 0 || check(side)?.level === 'block') return;
+    // An entry must not go out alone when its protection would be refused after it.
+    const unkept = nobodyKeeps() ?? (protecting() && !onExchange() && accountUnknown() ? ACCOUNT_UNKNOWN : null);
+    if (unkept) return setOutcome({ ok: false, title: 'Not sent', detail: unkept });
     const p = prepare(side, modelDraft(), r, live());
     if ('error' in p) return setOutcome({ ok: false, title: 'Not sent', detail: p.error.replace('limit price', 'stop price') });
     if (d.type === 'stop') {
@@ -642,11 +655,11 @@ export default function OrderForm(props: WidgetEnv) {
                 fallback={
                   <Show when={type() === 'stop'}>
                     <div class="space-y-1 text-xs text-terminal-muted" data-pm-order-stop-note="">
-                      <KeepOn can={exchangeCan()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} />
-                      <p>
-                        {onExchange()
+                      <KeepOn can={exchangeCan() && !attended()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} />
+                      <p class={nobodyKeeps() ? 'text-terminal-text' : ''}>
+                        {nobodyKeeps() ?? (onExchange()
                           ? 'The exchange keeps the stop and places it at market when the price reaches it, also while our server is down.'
-                          : 'The server keeps a stop and places it at market when the price reaches it, on any exchange and while the terminal is closed.'}
+                          : 'The server keeps a stop and places it at market when the price reaches it, on any exchange and while the terminal is closed.')}
                       </p>
                       <SignInNote on={!onExchange() && needsSignIn()} />
                     </div>
@@ -681,11 +694,11 @@ export default function OrderForm(props: WidgetEnv) {
                     distance={slMode() === 'trailing'}
                   />
                   <Show when={tpOn() || slOn()}>
-                    <KeepOn can={exchangeCan()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} trailing={slOn() && slMode() === 'trailing' && !!r().nativeAttached} />
-                    <p class="text-terminal-muted">
-                      {onExchange()
+                    <KeepOn can={exchangeCan() && !attended()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} trailing={!attended() && slOn() && slMode() === 'trailing' && !!r().nativeAttached} />
+                    <p class={nobodyKeeps() ? 'text-terminal-text' : 'text-terminal-muted'}>
+                      {nobodyKeeps() ?? (onExchange()
                         ? 'Attached to the order by the exchange at these levels: it fires also while our server is down.'
-                        : 'Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.'}
+                        : 'Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.')}
                     </p>
                     <SignInNote on={!onExchange() && needsSignIn()} />
                   </Show>
@@ -973,6 +986,15 @@ function LevelRow(props: {
     </div>
   );
 }
+
+/** Said for an account whose keys its owner confirms, where the exchange cannot keep the order either. */
+const ATTENDED_NOTE = {
+  stop: "This account's keys need your confirmation, so the server cannot place a stop while you are away, and this exchange does not keep one here. Use another account for the stop.",
+  protection:
+    "This account's keys need your confirmation, so the server cannot place a take profit or stop loss while you are away, and this exchange does not attach them here. Use another account, or send the order without them.",
+  trailing: "Only the server can follow the price for a trailing stop, and this account's keys need your confirmation. Choose a fixed stop loss.",
+};
+const ACCOUNT_UNKNOWN = 'Your exchange accounts have not loaded, so it is not known whether the server can keep a take profit or stop loss for this one. Try again in a moment.';
 
 /** Where the server needs the owner's sign-in to place what it keeps, said before the order is set. */
 function SignInNote(props: { on: boolean }) {

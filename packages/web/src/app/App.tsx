@@ -2,6 +2,7 @@ import { createEffect, createMemo, Errored, Loading, Show, createSignal, lazy, o
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import { APP_VERSION } from '../lib/version';
+import { refreshRecovered } from '../account/recovered';
 import { createPortfolio } from '../portfolio/service';
 import { needsReload, needsSignIn } from '../server/runtime';
 import type { Stream } from '../server/stream';
@@ -133,6 +134,7 @@ export function App(props: AppProps) {
   const owner = () => props.stream.userId() ?? stores.userSettings.ownerAtStart(props.identity());
   const offWidgets = () => stores.userSettings.builtinOff(owner());
   // The user's portfolio across exchange accounts: the Balance widget and the footer share it.
+  refreshRecovered(props.bus, props.data);
   const portfolio = createPortfolio({ bus: props.bus, owner: props.identity, signedIn: () => signedIn() || !needsSignIn(runtime()) });
   // Server modules (SDK 2): loaded once the user is known, again when the user hides or shows one.
   const modulesOff = () => stores.userSettings.modulesOff(owner());

@@ -21,6 +21,8 @@ export class FakeServer {
   seq = 0;
   /** The exchange accounts accounts.list returns. */
   accounts: Array<Record<string, unknown>> = [];
+  /** Key sources that did not give their accounts. */
+  accountsUnavailable: Array<Record<string, unknown>> = [];
   /** Every command the server ran: [origin, name]. */
   log: Array<[string, string]> = [];
   uiResults: Array<{ command_id: string; ok: boolean; error?: string; data?: unknown }> = [];
@@ -161,7 +163,7 @@ export class FakeServer {
       case 'settings.list':
         return { settings: this.settings };
       case 'accounts.list':
-        return { accounts: this.accounts };
+        return { accounts: this.accounts, ...(this.accountsUnavailable.length > 0 ? { unavailable: this.accountsUnavailable } : {}) };
       case 'settings.set':
         this.settings[String(input.key)] = input.value;
         this.emit({ domain: 'settings', action: 'updated', id: String(input.key), data: { key: input.key, value: input.value }, origin });

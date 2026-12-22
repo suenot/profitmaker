@@ -11,7 +11,7 @@ import { assetFeedKey, assetFeedMentions, removeAssetFeedKey, setAssetFeedKey } 
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
 import { repos } from '../db';
 import { accountRequestForOwner, NEEDS_OWN_SIGN_IN, ownerOf } from '../market/queries';
-import { accountGrants, createAccount, keySourcesFor, removeAccount, revokeAccount, shareAccount, updateAccount } from '../keys/registry';
+import { accountGrants, createAccount, isAttended, keySourcesFor, removeAccount, revokeAccount, shareAccount, updateAccount } from '../keys/registry';
 import { KeyError, ownerKey, type KeyOwner } from '../keys/types';
 import { emitStateChanged } from '../services/stateEvents';
 import { conditionalEngine, toConditionalOrder } from '../services/conditional';
@@ -312,6 +312,9 @@ export const handlers: CommandHandlers = {
   'conditional.create': async (ctx, i) => {
     const owner = await ownerOf(ctx.request);
     if (!owner) throw ContractError.of('UNAUTHORIZED', NEEDS_OWN_SIGN_IN);
+    if (isAttended(i.account_id)) {
+      throw ContractError.of('NOT_SUPPORTED', 'KeyBook asks you before it gives the keys of this account, so the server cannot place an order with them later. Use a stop or take profit that the exchange keeps');
+    }
     if ((await repos.conditional.countActive(ctx.userId)) >= MAX_ACTIVE_CONDITIONAL) {
       throw ContractError.of('CONFLICT', `at most ${MAX_ACTIVE_CONDITIONAL} active conditional orders; cancel some first`);
     }

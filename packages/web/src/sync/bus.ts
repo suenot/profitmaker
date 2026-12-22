@@ -41,6 +41,8 @@ import { readChartConfig } from '../widgets/chart/config';
  * - `ui:command` (an agent driving the page) is carried out and answered.
  */
 
+export type UnavailableAccounts = NonNullable<CommandOutput<'accounts.list'>['unavailable']>;
+
 export interface BusDeps {
   stream: Stream;
   stores: Stores;
@@ -78,6 +80,7 @@ export function createBus(deps: BusDeps) {
   const [accounts, setAccounts] = createSignal<readonly ExchangeAccount[]>([]);
   /** The identity (`deps.identity`) the accounts were loaded for: a list that arrives after a switch belongs to the old one. */
   const [accountsOwner, setAccountsOwner] = createSignal<string | null>(null);
+  const [accountsUnavailable, setAccountsUnavailable] = createSignal<UnavailableAccounts | null>(null);
   // Account-list reads in flight: only the newest one's answer is applied.
   let accountsRead = 0;
   let buffered: StateChangedEvent[] = [];
@@ -277,6 +280,7 @@ export function createBus(deps: BusDeps) {
             // A later read (after an account was added or removed) wins over this one.
             if (seq !== accountsRead) return;
             setAccounts(r.accounts);
+            setAccountsUnavailable(r.unavailable ?? []);
             setAccountsOwner(owner);
           })
           .catch((err: unknown) => console.warn('[bus] could not load the exchange accounts', err));
@@ -749,6 +753,8 @@ export function createBus(deps: BusDeps) {
     synced,
     accounts,
     accountsOwner,
+    /** The key sources that did not give their accounts, such as a locked vault (contract 1.21.0); null until the accounts were read. */
+    accountsUnavailable,
     /** Reads the exchange accounts again: after one was added or removed (accounts.create, accounts.remove). Only the latest read is applied. */
     reloadAccounts: async () => {
       const owner = deps.identity?.(stream.ready() ? stream.authToken() : target.token()) ?? null;
@@ -756,6 +762,7 @@ export function createBus(deps: BusDeps) {
       const r = await exec('accounts.list', {});
       if (seq !== accountsRead) return;
       setAccounts(r.accounts);
+      setAccountsUnavailable(r.unavailable ?? []);
       setAccountsOwner(owner);
     },
     /** Puts an account the server just added or changed into the list at once; a changed one keeps its place. */

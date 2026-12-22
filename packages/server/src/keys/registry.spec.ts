@@ -9,10 +9,12 @@ import type { ExchangeAccount } from '@profitmaker/types/contract';
 import type { Repositories, UserRow } from '../db/repositories';
 import { clearCredentialCache } from '../services/authAccounts';
 import { createKeyAudit, type KeyUse } from './audit';
+import { KeybookRefused, type Keybook } from './keybookClient';
 import { memorySecretStore } from './keychainSource';
 import {
   createAccount,
   forgetKeys,
+  isAttended,
   keySourcesFor,
   listAccounts,
   needsSsoSignIn,
@@ -37,17 +39,21 @@ const ENV = { EXCHANGE__BOT__API_KEY: API_KEY, EXCHANGE__BOT__SECRET: SECRET, EX
 let store: ReturnType<typeof memoryCredentials>;
 let lines: KeyUse[];
 let now: number;
+let owner: { userId: string; ssoUserId: null } | null;
+let keybook: Keybook | null;
 const start = (env: Record<string, string>) => {
   const user = { id: 'u1', ssoUserId: 'sso-1' } as UserRow;
   const users = {
     findByEmail: async (email: string) => (email === 'me@example.com' ? user : null),
     findBySsoUserId: async (id: string) => (id === 'sso-1' ? user : null),
   } as unknown as Repositories['users'];
-  return startKeySources(env, { repos: { credentials: store, users }, installOwner: async () => null, audit: createKeyAudit((l) => lines.push(l), () => now) });
+  return startKeySources(env, { repos: { credentials: store, users }, installOwner: async () => owner, keybook: () => keybook, audit: createKeyAudit((l) => lines.push(l), () => now) });
 };
 const ids = (owner: KeyOwner) => keySourcesFor(owner).map((s) => s.id);
 
 beforeEach(() => {
+  owner = null;
+  keybook = null;
   store = memoryCredentials();
   lines = [];
   now = 1_000_000;
@@ -82,21 +88,55 @@ describe('KEY_SOURCES', () => {
   });
 
   it.each([
-    ['an unknown name', { KEY_SOURCES: 'auth, vault' }, /no key source "vault".*auth, keychain, env, db/],
+    ['an unknown name', { KEY_SOURCES: 'auth, vault' }, /no key source "vault".*auth, keychain, keybook, env, db/],
     ['db without its key', { KEY_SOURCES: 'db' }, /db needs KEYS_MASTER_KEY/],
     ['env without accounts', { KEY_SOURCES: 'env' }, /env needs accounts/],
     ['keychain on a server', { KEY_SOURCES: 'keychain' }, /keychain needs a local install/],
+    ['KeyBook on a server', { KEYBOOK_FOLDER: 'profitmaker' }, /KEYBOOK_FOLDER: keybook needs a local install/],
     ['a bad master key, whatever is used', { KEY_SOURCES: 'auth', KEYS_MASTER_KEY: SECRET }, /KEYS_MASTER_KEY/],
     ['accounts of an email nobody has', { ...ENV, EXCHANGE_ACCOUNTS_OWNER: 'who@example.com' }, /nobody on this server/],
   ])('stops the start on %s', async (_what, env, message) => {
     await expect(start(env)).rejects.toThrow(message);
   });
 
+  it('uses KeyBook on a local install that names its folder there', async () => {
+    owner = { userId: 'u1', ssoUserId: null };
+    await start({});
+    expect(ids(me)).toEqual([]);
+    await expect(start({ KEY_SOURCES: 'keybook' })).rejects.toThrow(/keybook needs KEYBOOK_FOLDER/);
+    await expect(start({ KEYBOOK_FOLDER: 'profitmaker' })).rejects.toThrow(/KEYBOOK_FOLDER: keybook needs the KeyBook app.*KEYBOOK_BIN/);
+    // Another source was asked for: KeyBook is not looked for at all.
+    await start({ KEYBOOK_FOLDER: 'profitmaker', KEY_SOURCES: 'db', KEYS_MASTER_KEY: MASTER });
+    expect(ids(me)).toEqual(['db']);
+    keybook = { find: async () => [], secret: async () => SECRET };
+    await start({ KEYBOOK_FOLDER: ' /profitmaker/ ' });
+    expect(keySourcesFor(me)).toEqual([{ id: 'keybook', label: 'KeyBook', writable: false }]);
+    expect(ids(sso)).toEqual(['auth']);
+  });
+
+  it('lists the other accounts while KeyBook is locked, and names it', async () => {
+    owner = { userId: 'u1', ssoUserId: null };
+    const entry = { id: 'e1', name: 'Main', folder: 'profitmaker/okx', username: API_KEY, hasPassword: true, hasNotes: true };
+    let open = false;
+    keybook = { find: async () => (open ? [entry] : Promise.reject(new KeybookRefused('locked'))), secret: async () => SECRET };
+    const env = { ...ENV, EXCHANGE_ACCOUNTS_OWNER: '', KEYBOOK_FOLDER: 'profitmaker' };
+    await start(env);
+    const shut = await listAccounts(me);
+    expect(shut.accounts.map((a) => a.id)).toEqual(['env:bot']);
+    expect(shut.unavailable).toEqual([{ source: 'keybook', label: 'KeyBook', message: expect.stringContaining('locked') }]);
+    open = true;
+    await start(env);
+    const all = await listAccounts(me);
+    expect(all.accounts.map((a) => [a.id, a.attended])).toEqual([['keybook:e1', true], ['env:bot', undefined]]);
+    expect(all).not.toHaveProperty('unavailable');
+    expect([isAttended('keybook:e1'), isAttended('env:bot'), isAttended('central-1')]).toEqual([true, false, false]);
+  });
+
   it('does not take the id of a source that is off for a central account', async () => {
     await start({});
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    for (const id of ['db:00000000-0000-4000-8000-000000000001', 'env:bot', 'keychain:x']) {
+    for (const id of ['db:00000000-0000-4000-8000-000000000001', 'env:bot', 'keychain:x', 'keybook:x']) {
       expect(needsSsoSignIn(id)).toBe(false);
       await expect(resolveKeys(sso, id, 'trade')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     }
@@ -164,6 +204,20 @@ describe('keys never leave a source but through resolve', () => {
         setKeychainStoreForTests({ get: fail, set: fail, delete: fail });
       },
     },
+    keybook: {
+      owner: me,
+      env: { KEYBOOK_FOLDER: 'profitmaker' },
+      prepare: () => {
+        owner = { userId: 'u1', ssoUserId: null };
+        const entry = { id: 'e1', name: 'Main', folder: 'profitmaker/okx', username: API_KEY, hasPassword: true, hasNotes: true };
+        const give = async (_id: string, field: string) => (field === 'notes' ? `passphrase: ${PHRASE}` : SECRET);
+        keybook = Object.assign(keybook ?? {}, { find: async () => [entry], secret: give });
+      },
+      broken: () => {
+        const fail = async () => Promise.reject(new KeybookRefused(SECRETS.join(' ')));
+        Object.assign(keybook!, { secret: fail });
+      },
+    },
     env: { owner: me, env: ENV, broken: () => undefined },
     db: {
       owner: me,
@@ -206,7 +260,7 @@ describe('keys never leave a source but through resolve', () => {
     };
 
     const made = (await ask(() => createAccount(owner, id, { exchange: 'okx', label: 'Main', apiKey: API_KEY, secret: SECRET, password: PHRASE, readOnly: false }))) as ExchangeAccount | null;
-    const account = made?.id ?? 'env:bot';
+    const account = made?.id ?? (id === 'keybook' ? 'keybook:e1' : 'env:bot');
     broken();
     await everything(account);
     prepare?.();

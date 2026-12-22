@@ -8,10 +8,34 @@
       "items": {
         "$ref": "ExchangeAccount.schema.json"
       }
+    },
+    "unavailable": {
+      "description": "Key sources whose accounts could not be read now, such as a locked KeyBook; absent when all were (1.21.0).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "description": "What to do about it, for the user."
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "message"
+        ]
+      }
     }
   },
   "required": [
     "accounts"
   ],
-  "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install, and those this server keeps for the caller."
+  "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain and KeyBook ones on a local install, and those this server keeps for the caller."
 }

@@ -117,6 +117,23 @@ describe('command bus', () => {
     expect(bus.accountsOwner()).toBe('sso:A');
   });
 
+  it('says which key source did not give its accounts, until it does', async () => {
+    const locked = { source: 'keybook', label: 'KeyBook', message: 'KeyBook is locked' };
+    const { bus, server, start } = await setup((s) => {
+      seedWorkspace(s);
+      s.accountsUnavailable.push(locked);
+    });
+    expect(bus.accountsUnavailable()).toBeNull();
+    await start();
+    await tick(20);
+    flush();
+    expect(bus.accountsUnavailable()).toEqual([locked]);
+    server.accountsUnavailable = [];
+    await bus.reloadAccounts();
+    flush();
+    expect(bus.accountsUnavailable()).toEqual([]);
+  });
+
   it('puts a changed account in its place in the list, a new one at the end', async () => {
     const { bus, start } = await setup((s) => {
       seedWorkspace(s);

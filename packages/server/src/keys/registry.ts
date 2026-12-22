@@ -1,12 +1,15 @@
-import type { AccountGrant, ExchangeAccount } from '@profitmaker/types/contract';
+import type { AccountGrant, ExchangeAccount, ExchangeAccounts } from '@profitmaker/types/contract';
 import type { Repositories } from '../db/repositories';
 import { authSource } from './authSource';
 import { isDemoMode } from '../providers/demoMode';
 import { createKeyAudit, type KeyAudit } from './audit';
 import { createDbSource } from './dbSource';
 import { bindEnvAccounts, createEnvSource, readEnvAccounts, type EnvAccountOwner } from './envSource';
+import { findKeybook, openKeybook, type Keybook } from './keybookClient';
+import { createKeybookSource } from './keybookSource';
 import { bunSecretStore, createKeychainSource, memorySecretStore, type SecretStore } from './keychainSource';
 import { masterKeys, type MasterKeys } from './masterKeys';
+import { needsPassphrase } from './passphrase';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type KeyOwner, type KeySource, type NewKeyAccount } from './types';
 
 /**
@@ -14,6 +17,7 @@ import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type 
  *
  *   auth      MarketMaker accounts, for an SSO sign-in
  *   keychain  the OS keychain of a local install
+ *   keybook   the owner's KeyBook vault, on a local install: a person confirms each release
  *   env       accounts the operator set on the server, read only
  *   db        this server's own database, sealed with KEYS_MASTER_KEY
  *
@@ -40,7 +44,7 @@ export function setKeychainStoreForTests(store: SecretStore | null | undefined):
 
 export const keychainSource = createKeychainSource(() => localKeychainStore());
 
-// Until startKeySources gives them something to serve, env and db accept nobody:
+// Until startKeySources gives them something to serve, keybook, env and db accept nobody:
 // their prefixes are known all the same, so no such id is taken for an auth account.
 const unconfigured = () => Promise.reject(new KeyError('NOT_SUPPORTED', 'this server keeps no exchange accounts in its database'));
 const noDatabase = createDbSource(
@@ -48,7 +52,9 @@ const noDatabase = createDbSource(
   () => null,
   unconfigured,
 );
-const UNSTARTED: readonly KeySource[] = [authSource, keychainSource, createEnvSource([]), noDatabase];
+const closed = () => Promise.reject(new Error('KeyBook is not used here'));
+const noKeybook = createKeybookSource({ keybook: { find: closed, secret: closed }, folder: 'profitmaker', userId: '', needsPassphrase });
+const UNSTARTED: readonly KeySource[] = [authSource, keychainSource, noKeybook, createEnvSource([]), noDatabase];
 
 /** Every source this server knows, and the ones it uses, in their order. */
 let known = UNSTARTED;
@@ -60,7 +66,14 @@ export interface KeySourceDeps {
   /** The owner of a local install; null on a shared server. */
   installOwner(): Promise<EnvAccountOwner | null>;
   audit?: KeyAudit;
+  /** KeyBook on this computer; null when it is not installed. */
+  keybook?: (env: Record<string, string | undefined>) => Keybook | null;
 }
+
+const installedKeybook = (env: Record<string, string | undefined>): Keybook | null => {
+  const bin = findKeybook(env);
+  return bin ? openKeybook(bin, { env }) : null;
+};
 
 /**
  * Read the settings of the key sources, once, before the server listens.
@@ -80,9 +93,12 @@ export async function startKeySources(env: Record<string, string | undefined>, d
       return user ? { userId: user.id, ssoUserId: user.ssoUserId } : null;
     },
   });
+  const vault = uses('keybook') ? await keybookSettings(env, deps) : null;
+  if (typeof vault === 'string' && env.KEYBOOK_FOLDER?.trim() && !isDemoMode()) throw new Error(`KEYBOOK_FOLDER: keybook ${vault}`);
   const all: readonly KeySource[] = [
     authSource,
     keychainSource,
+    vault && typeof vault === 'object' ? createKeybookSource({ ...vault, needsPassphrase }) : noKeybook,
     createEnvSource(accounts),
     createDbSource(
       deps.repos.credentials,
@@ -94,6 +110,7 @@ export async function startKeySources(env: Record<string, string | undefined>, d
   const missing: Record<string, string | null> = {
     auth: null,
     keychain: localKeychainStore() ? null : 'needs a local install (PROFITMAKER_MODE=local) on a system with a keychain',
+    keybook: typeof vault === 'string' ? vault : null,
     env: accounts.length ? null : 'needs accounts in EXCHANGE_ACCOUNTS_FILE or EXCHANGE__<LABEL>__* variables',
     db: masters ? null : 'needs KEYS_MASTER_KEY (openssl rand -hex 32)',
   };
@@ -106,6 +123,18 @@ export async function startKeySources(env: Record<string, string | undefined>, d
   known = all;
   enabled = use.length ? use : all;
   audit = deps.audit ?? createKeyAudit();
+}
+
+/** What the KeyBook source needs, or the words for what is missing. */
+async function keybookSettings(env: Record<string, string | undefined>, deps: KeySourceDeps): Promise<{ keybook: Keybook; folder: string; userId: string } | string> {
+  const owner = await deps.installOwner();
+  if (!owner) return 'needs a local install (PROFITMAKER_MODE=local)';
+  if (isDemoMode()) return 'is not used in demo mode';
+  const folder = (env.KEYBOOK_FOLDER ?? '').trim().replace(/^\/+|\/+$/g, '');
+  if (!folder) return 'needs KEYBOOK_FOLDER, the folder in KeyBook that holds your exchange accounts';
+  const keybook = (deps.keybook ?? installedKeybook)(env);
+  if (!keybook) return 'needs the KeyBook app; if it is installed, set KEYBOOK_BIN to the full path of its keybook program';
+  return { keybook, folder, userId: owner.userId };
 }
 
 /** Tests: back to the sources of a server with no settings, or to these ones. */
@@ -138,6 +167,9 @@ export function canonicalAccountId(accountId: string): string {
 /** Whether the keys of this account can only be had with its owner's SSO sign-in. */
 export const needsSsoSignIn = (accountId: string): boolean => sourceOf(accountId).source.id === 'auth';
 
+/** Whether a person confirms each use of this account's keys, so that nothing may count on them later. */
+export const isAttended = (accountId: string): boolean => sourceOf(accountId).source.attended === true;
+
 /** The keys of one account for its owner. Throws KeyError. The only way to them: each use leaves a line in the audit. */
 export async function resolveKeys(owner: KeyOwner, accountId: string, want: KeyAccess): Promise<ExchangeKeys> {
   const { source, localId } = sourceOf(accountId);
@@ -159,11 +191,25 @@ export function forgetKeys(accountId: string): void {
   source.forget?.(localId);
 }
 
-/** Every account of the owner, from each source that takes it (metadata only). */
-export async function listAccounts(owner: KeyOwner): Promise<ExchangeAccount[]> {
-  const out: ExchangeAccount[] = [];
-  for (const s of enabled) if (s.accepts(owner)) out.push(...(await s.list(owner)));
-  return out;
+/**
+ * Every account of the owner, from each source that takes it (metadata only).
+ * A source that waits for a person may be locked: it is named in `unavailable`
+ * and does not take the accounts of the others with it.
+ */
+export async function listAccounts(owner: KeyOwner): Promise<ExchangeAccounts> {
+  const accounts: ExchangeAccount[] = [];
+  const unavailable: NonNullable<ExchangeAccounts['unavailable']> = [];
+  for (const s of enabled) {
+    if (!s.accepts(owner)) continue;
+    try {
+      const own = await s.list(owner);
+      accounts.push(...(s.attended ? own.map((a) => ({ ...a, attended: true })) : own));
+    } catch (error) {
+      if (!s.attended || !(error instanceof KeyError)) throw error;
+      unavailable.push({ source: s.id, label: s.label, message: error.message });
+    }
+  }
+  return { accounts, ...(unavailable.length ? { unavailable } : {}) };
 }
 
 /** The sources this owner has, whether accounts can be added to them here, and shared with others. */

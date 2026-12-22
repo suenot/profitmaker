@@ -7,6 +7,7 @@ The terminal never keeps exchange keys itself. They live in a **key source**, an
 | [`db`](#db) | the database of the server, encrypted | users of this server | yes | any server with `KEYS_MASTER_KEY` |
 | [`env`](#env) | the settings of the server or a file next to them | the user the operator names | no | any server |
 | [`keychain`](#keychain) | the keychain of the computer | the owner of a local install | yes | a local install |
+| [`keybook`](#keybook) | the [KeyBook](https://keybook.marketmaker.cc) vault; it asks before it gives a key | the owner of a local install | no, in KeyBook | a local install with KeyBook on macOS |
 | [`auth`](#auth) | the MarketMaker account | whoever signs in with it | yes | servers with MarketMaker sign-in |
 
 A source is on as soon as it has what it needs. To allow only some of them, name them in `KEY_SOURCES`:
@@ -21,7 +22,7 @@ The rules are the same for every source:
 
 - Keys go one way, from the source to the exchange. They are never sent back to a page, and never appear in a log, an error text, an answer to an agent or a module.
 - An account that is read only does not trade. The server checks this, not the page.
-- The server keeps the keys of an account in memory for up to 60 seconds after a use, and drops them when the account is changed or removed. Keys from its settings (`env`) stay in memory while it runs.
+- The server keeps the keys of an account in memory for up to 60 seconds after a use, and drops them when the account is changed or removed. Keys from its settings (`env`) stay in memory while it runs, and keys from [`keybook`](#keybook) for a working session, so that KeyBook does not ask all the time.
 - Each use leaves a line in the log of the server, see [Audit](#audit).
 
 The threat model of each source is in [security.md](security.md#key-sources).
@@ -126,6 +127,39 @@ Anything wrong in the settings stops the start. The message names the account an
 
 On a [local install](../README.md#run-it-on-your-mac) keys go to the keychain of the computer: Keychain on macOS, Secret Service (libsecret) on Linux, Credential Manager on Windows. Nothing needs to be set. Details: [security.md](security.md#local-mode-3580).
 
+## keybook
+
+[KeyBook](https://keybook.marketmaker.cc) is a password manager whose vault opens with your fingerprint. With this source your exchange keys stay in it. The server of a [local install](../README.md#run-it-on-your-mac) asks KeyBook for them, and KeyBook asks you: Touch ID, with the name of the account and what the keys are for.
+
+1. In KeyBook, make an entry for each account:
+
+   | In the entry | What goes there |
+   |---|---|
+   | Folder | `profitmaker/<exchange>`, where the exchange is its [ccxt](https://github.com/ccxt/ccxt) id: `profitmaker/binance`. For an account that must not trade, `profitmaker/<exchange>/read-only`. |
+   | Name | The name of the account in the terminal |
+   | User name | The API key |
+   | Password | The secret of the API key |
+   | Notes | `passphrase: ...` on a line of its own, on exchanges that have one (OKX, KuCoin, Bitget) |
+
+2. Name the first part of the folder in the settings of the server, `~/.profitmaker/state/env`. This also turns the source on:
+
+   ```bash
+   KEYBOOK_FOLDER=profitmaker
+   ```
+
+3. Restart the server with `profitmaker down` and `profitmaker up`, and open the terminal. The accounts are in the list. To change one, change its entry in KeyBook.
+
+| Variable | What it does |
+|---|---|
+| `KEYBOOK_FOLDER` | The folder of KeyBook with exchange accounts. Turns the source on. The server never asks for the secret of an entry outside it. |
+| `KEYBOOK_BIN` | The full path of the `keybook` program. Without it the server looks in `PATH` and in the installed app. |
+
+**When KeyBook asks.** Once before the terminal first reads balances and orders of an account, and once more before the first order on it. Exchanges with a passphrase take one question more each time. After that the server keeps the keys in memory until nobody has used them for 15 minutes, and for 8 hours at most. If you say no, reads do not ask again for 5 minutes, while a new order asks at once. After three refusals in a row KeyBook itself does not ask anybody for 5 minutes. If KeyBook itself is locked with a password, it opens its own window first. In the protection modes `auto` and `custom` KeyBook may remember a yes and not ask again ([how often it asks](https://github.com/suenot/keybook-core#how-often-it-asks)).
+
+**When a change in KeyBook shows.** The server reads the list of entries again when the terminal loads or the accounts panel opens. A deleted entry, or one with another API key, stops working from then on. To take the keys from a running server at once, restart it.
+
+**What does not work with these accounts.** The server keeps no take profit, stop loss, trailing stop or trigger order for them: such an order fires when nobody may be there to confirm the keys. Protection that the exchange itself keeps works as usual, and the order form uses it for these accounts by itself.
+
 ## auth
 
 People who sign in with a MarketMaker account keep their exchange accounts there. They see them on every server with this sign-in, and can share one with another user, to read or to trade. The server needs `AUTH_INTERNAL_SECRET`, or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET` ([configuration.md](configuration.md#single-sign-on-marketmaker-accounts)).
@@ -144,7 +178,7 @@ Each time the server takes the keys of an account it writes one JSON line to its
 
 A source for HashiCorp Vault, 1Password or a cloud secret manager is a small file in the server. It runs inside the server and sees keys, so it is part of the server's code, not a module: [modules](modules.md) never get keys.
 
-1. Write `packages/server/src/keys/<id>Source.ts` with an object of the type `KeySource` (`keys/types.ts`). `accepts`, `writable`, `list` and `resolve` are required. Add `create`, `update` and `remove` if the terminal may change accounts there.
+1. Write `packages/server/src/keys/<id>Source.ts` with an object of the type `KeySource` (`keys/types.ts`). `accepts`, `writable`, `list` and `resolve` are required. Add `create`, `update` and `remove` if the terminal may change accounts there, and `attended: true` if a person confirms each release of the keys: the server then keeps no orders for its accounts that would fire later.
 2. Add it to `all` in `startKeySources` (`keys/registry.ts`), and say in `missing` what it needs when its settings are absent.
 3. Add it to the test that looks for keys in errors and logs (`keys/registry.spec.ts`).
 
