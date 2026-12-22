@@ -1,9 +1,10 @@
-import { For, Loading, Show, createMemo, createSignal, lazy, onCleanup } from 'solid-js';
-import { Clock, RefreshCw } from 'lucide';
+import { For, Loading, Match, Show, Switch, createMemo, createSignal, lazy, onCleanup } from 'solid-js';
+import { Clock, RefreshCw, User } from 'lucide';
 import type { Timeframe } from '@profitmaker/types/contract';
+import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
-import { useMarketHandle } from '../market';
+import { signInNeeded, useMarketHandle } from '../market';
 import { NoInstrument } from '../parts';
 import { CHART_TIMEFRAMES, readChartConfig, type ChartEngine } from './config';
 import type { ChartEngineProps, Projection, ReadView } from './engine';
@@ -50,13 +51,18 @@ export default function Chart(props: WidgetEnv) {
   }, { equals: (a: Mount | undefined, b: Mount | undefined) => a?.key === b?.key });
   // What covers the chart while it has no candles. The stream's open candle can
   // come before the history: alone it draws nothing, so the chart still loads.
-  const cover = createMemo((): { kind: 'loading' } | { kind: 'error'; message: string } | null => {
+  // A server with sign-in streams that candle to a guest too, but not the
+  // history: the few candles since the page opened are not the chart either.
+  const cover = createMemo((): { kind: 'loading' | 'signIn' } | { kind: 'error'; message: string } | null => {
     const h = handle();
     if (!h) return null;
+    const refused = h.historyError();
+    const err = h.error();
+    if (signInNeeded(props, refused) || signInNeeded(props, err)) return { kind: 'signIn' };
     const count = h.candles().length;
     if (count > 1 || (count === 1 && !h.historyPending())) return null;
-    const err = h.error();
-    return h.status() === 'error' && err ? { kind: 'error', message: err.message } : { kind: 'loading' };
+    const why = (h.status() === 'error' || h.status() === 'polling' ? err : null) ?? refused;
+    return why ? { kind: 'error', message: why.message } : { kind: 'loading' };
   });
   // What this chart shows, for an agent that asks what is on screen (ui.getFocus).
   let view: ReadView | null = null;
@@ -119,23 +125,27 @@ export default function Chart(props: WidgetEnv) {
           </Show>
           <Show when={cover()}>
             {(c) => (
-              <div class="absolute inset-0 flex items-center justify-center bg-terminal-bg/80" data-pm-part="chart-cover">
-                <Show
-                  when={c().kind === 'error' ? (c() as { message: string }) : null}
-                  fallback={
+              <div
+                class={['absolute inset-0 flex items-center justify-center', c().kind === 'signIn' ? 'bg-terminal-bg' : 'bg-terminal-bg/80']}
+                data-pm-part="chart-cover"
+              >
+                <Switch>
+                  <Match when={c().kind === 'signIn'}>
+                    <EmptyState icon={User} title="Not signed in" text="Sign in to view the chart" />
+                  </Match>
+                  <Match when={c().kind === 'loading'}>
                     <div class="flex items-center gap-2 text-terminal-muted">
                       <Icon icon={RefreshCw} class="h-4 w-4 animate-spin" />
                       Loading chart data...
                     </div>
-                  }
-                >
-                  {(e) => (
+                  </Match>
+                  <Match when={c().kind === 'error'}>
                     <div class="text-center text-red-400" role="alert">
                       <div class="font-medium">Chart Error</div>
-                      <div class="text-sm">{e().message}</div>
+                      <div class="text-sm">{(c() as { message: string }).message}</div>
                     </div>
-                  )}
-                </Show>
+                  </Match>
+                </Switch>
               </div>
             )}
           </Show>

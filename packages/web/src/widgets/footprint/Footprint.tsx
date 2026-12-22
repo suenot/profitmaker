@@ -5,8 +5,8 @@ import { formatClock, formatHourMinute } from '../../lib/time';
 import { Icon } from '../../ui/Icon';
 import { readColors, rgbOf, themeVersion } from '../chart/palette';
 import type { WidgetEnv } from '../env';
-import { useMarketHandle } from '../market';
-import { InlineNumber, NoInstrument } from '../parts';
+import { shownMarket, useMarketHandle } from '../market';
+import { InlineNumber, NoMarket } from '../parts';
 import { autoPriceStep, buildFootprintCandles, formatVolume, stepDecimals, type FootprintCandle } from './aggregate';
 import { FOOTPRINT_DEFAULTS, STEP_MULTIPLIERS, readFootprintConfig, type FootprintConfig } from './config';
 import { drawFootprint, type FootprintColors } from './draw';
@@ -66,9 +66,10 @@ export default function Footprint(props: WidgetEnv) {
   };
   const set = (patch: Partial<FootprintConfig>) => props.setConfig(patch);
 
+  const drawnMarket = () => shownMarket(props, handle()?.error());
   return (
     <div class="flex h-full flex-col" data-pm-footprint="">
-      <Show when={props.instrument()} fallback={<NoInstrument />}>
+      <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view the footprint" />}>
         {(i) => (
           <>
             <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">

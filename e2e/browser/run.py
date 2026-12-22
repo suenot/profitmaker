@@ -47,6 +47,9 @@ VIEWPORT = {'width': 1600, 'height': 1000}
 USER_COOKIE = 'pm_e2e_user'
 # Paints over [data-pm-volatile] content (live feeds, the server address) in screenshots.
 MASK_COLOR = '#FF00FF'
+# The versions in the bottom bar are as wide as their digits ("4.1.1" is narrower
+# than "4.1.0"): one width for every release, so the painted box keeps its size.
+SHOT_STYLE = '[data-testid="app-version"] { flex: none; width: 184px; overflow: hidden; white-space: nowrap; }'
 
 # The paper account of the auth stub (e2e/lib/authStub.ts) on the demo provider.
 PAPER_ROW = '00000000-0000-4000-8000-0000000000a1|binance|spot|BTC/USDT'
@@ -378,7 +381,7 @@ class Scenario:
             self.park()
         self.page.wait_for_timeout(250)
         options = {'animations': 'disabled', 'caret': 'hide', 'scale': 'css',
-                   'mask': [self.page.locator('[data-pm-volatile]')], 'mask_color': MASK_COLOR}
+                   'mask': [self.page.locator('[data-pm-volatile]')], 'mask_color': MASK_COLOR, 'style': SHOT_STYLE}
         started = time.monotonic()
         prev, last, same, frames = None, None, 0, 0
         while True:

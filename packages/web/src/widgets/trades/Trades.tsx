@@ -8,8 +8,8 @@ import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
 import { formatCompact, formatGrouped, formatSize, sourceDecimals } from '../format';
 import { resolveLook, type WidgetLook } from '../look';
-import { useMarketHandle } from '../market';
-import { NoInstrument, WidgetErrorLine } from '../parts';
+import { shownMarket, useMarketHandle } from '../market';
+import { NoMarket, WidgetErrorLine } from '../parts';
 import { playTradeBlip } from './blip';
 import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeStats, tradeFilter } from './view';
 
@@ -70,10 +70,11 @@ export default function Trades(props: WidgetEnv) {
     formatClock(t.ts_us, { tz: props.prefs.state.tz, precision: handle()?.tradePrecision(mergedSource.get(t) ?? t) ?? 'ms', unit: props.prefs.state.time_unit });
   const stats = createMemo(() => tapeStats(rows()));
 
+  const drawnMarket = () => shownMarket(props, handle()?.error());
   return (
     <div class="flex h-full w-full flex-col" data-pm-trades="">
-      <Show when={handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
-      <Show when={props.instrument()} fallback={<NoInstrument />}>
+      <Show when={drawnMarket() && handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
+      <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view trades" />}>
         <div class="min-h-0 flex-1 overflow-hidden">
           <Tape
             trades={rows()}

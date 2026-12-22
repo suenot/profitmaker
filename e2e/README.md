@@ -108,7 +108,7 @@ away.
 - The cookie banner is accepted before the page loads.
 - A scenario starts once every chart on the page has drawn its candles.
 - A screenshot is taken once three frames in a row, 350 ms apart, are identical: after the fonts load, with animations off and the mouse resting on an empty spot. A screenshot that still changes after 15 s fails its scenario.
-- Content that changes by itself carries `data-pm-volatile` in the client and is painted magenta in every screenshot: `live` for live feeds (the heatmap canvas and its footer), `env` for values of the run or the release (the server address in the Docs widget, the address and versions in Data Provider Setup, the versions in the bottom bar).
+- Content that changes by itself carries `data-pm-volatile` in the client and is painted magenta in every screenshot: `live` for live feeds (the heatmap canvas and its footer), `env` for values of the run or the release (the server address in the Docs widget, the address and versions in Data Provider Setup, the versions in the bottom bar, which also get one width for every release).
 
 ## Selectors
 

@@ -53,13 +53,16 @@ function setup(fetch: Partial<FetchSettings> = {}, token: () => string | undefin
     fetchSettings: () => settings,
     frame: (fn) => void frames.push(fn),
   });
+  let renewed = () => undefined as void;
+  const onRenewed = stream.onRenewed;
+  stream.onRenewed = (fn) => ((renewed = fn), onRenewed(fn));
   data.start();
   stops.push(() => { data.stop(); stream.stop(); });
   const runFrame = () => {
     for (const f of frames.splice(0)) f();
     flush();
   };
-  return { server, stream, data, settings, runFrame, frames };
+  return { server, stream, data, settings, runFrame, frames, renewed: () => renewed() };
 }
 
 describe('data structures', () => {
@@ -287,6 +290,108 @@ describe('data client', () => {
     expect(c.historyPending()).toBe(false);
     c.release();
     warn.mockRestore();
+  });
+
+  it('says why the history was refused until another sign-in asks for it again', async () => {
+    restStub();
+    const answers = globalThis.fetch;
+    let token: string | undefined;
+    vi.stubGlobal('fetch', async (url: string) => (token === undefined ? Response.json({ error: 'Access token required' }, { status: 401 }) : answers(url)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { server, stream, data, runFrame } = setup({}, () => token);
+    stream.start();
+    await tick(10);
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    await tick(10);
+    runFrame();
+    // A guest: the stream is open, the history is not.
+    expect(c.status()).toBe('live');
+    expect(c.error()).toBeNull();
+    expect(c.historyError()).toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(c.historyPending()).toBe(false);
+    // Signed in: the refusal was for the guest, the read is made again on the new connection.
+    token = 'good';
+    expect(c.historyError()).toBeNull();
+    expect(c.historyPending()).toBe(true);
+    server.dropAll();
+    await tick(60);
+    runFrame();
+    expect(c.candles()).toHaveLength(1);
+    expect(c.historyPending()).toBe(false);
+    expect(c.historyError()).toBeNull();
+    c.release();
+    warn.mockRestore();
+  });
+
+  it('asks for a refused history again when the open socket takes a renewed token', async () => {
+    const calls = restStub();
+    const answers = globalThis.fetch;
+    let token = 'ended';
+    vi.stubGlobal('fetch', async (url: string) => (token === 'ended' ? Response.json({ error: { code: 'UNAUTHORIZED', message: 'no', retryable: false } }, { status: 401 }) : answers(url)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { stream, data, runFrame, renewed } = setup({}, () => token);
+    stream.start();
+    await tick(10);
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    await tick(10);
+    runFrame();
+    expect(c.historyError()).toMatchObject({ code: 'UNAUTHORIZED' });
+    token = 'good';
+    renewed();
+    await tick(10);
+    runFrame();
+    expect(calls.filter((x) => x.startsWith('/api/v2/market/candles'))).toHaveLength(1);
+    expect(c.candles()).toHaveLength(1);
+    c.release();
+    warn.mockRestore();
+  });
+
+  it('reads the whole history once a poll that was refused is allowed', async () => {
+    const calls = restStub();
+    const answers = globalThis.fetch;
+    let token: string | undefined;
+    vi.stubGlobal('fetch', async (url: string) => (token === undefined ? Response.json({ error: 'Access token required' }, { status: 401 }) : answers(url)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { stream, data, runFrame, settings } = setup({ method: 'rest' }, () => token);
+    settings.rest_intervals_ms.candles = 20;
+    stream.start();
+    await tick(10);
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    await tick(10);
+    runFrame();
+    expect(c.status()).toBe('polling');
+    expect(c.error()).toMatchObject({ code: 'UNAUTHORIZED' });
+    token = 'good';
+    await tick(50);
+    runFrame();
+    expect(c.error()).toBeNull();
+    expect(c.historyError()).toBeNull();
+    expect(c.candles()).toHaveLength(1);
+    expect(calls.find((x) => x.startsWith('/api/v2/market/candles'))).toContain('limit=500');
+    c.release();
+    warn.mockRestore();
+  });
+
+  it('polls at once after a sign-in what was refused before it', async () => {
+    restStub();
+    const answers = globalThis.fetch;
+    let token: string | undefined;
+    vi.stubGlobal('fetch', async (url: string) => (token === undefined ? Response.json({ error: 'Access token required' }, { status: 401 }) : answers(url)));
+    const { server, stream, data, runFrame, settings } = setup({ method: 'rest' }, () => token);
+    settings.rest_intervals_ms.trades = 60_000;
+    stream.start();
+    await tick(10);
+    const t = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    runFrame();
+    expect(t.error()).toMatchObject({ code: 'UNAUTHORIZED' });
+    token = 'good';
+    server.dropAll();
+    await tick(60);
+    runFrame();
+    expect(t.error()).toBeNull();
+    expect(t.trades()).toHaveLength(2);
+    t.release();
   });
 
   it('asks for history again where it failed: on the next connection, and soon after a passing failure', async () => {
