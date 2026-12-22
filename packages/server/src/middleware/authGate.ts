@@ -1,3 +1,4 @@
+import { errorBody, HTTP_STATUS_BY_ERROR, type ErrorBody } from '@profitmaker/types/contract';
 import { validateSession } from '../services/auth';
 import { matchesApiToken } from '../services/apiToken';
 import { isPageToken } from '../local';
@@ -6,6 +7,8 @@ import { isAgentHostKey } from '../services/agentHost';
 import { agentGrantOf } from '../services/agentTokens';
 import { recordRequestIdentity } from '../modules/requestIdentity';
 import { isInternalRequest } from './internalRequest';
+
+type Refusal = { error: string | ErrorBody };
 
 /**
  * The root auth gate, registered as `onBeforeHandle` in src/index.ts (BEFORE
@@ -18,6 +21,9 @@ import { isInternalRequest } from './internalRequest';
  * ever see. The SSO path also records the JWT's verified roles; they are
  * host-internal (used by privileged routes) and never forwarded to modules.
  * API_TOKEN callers are services, not users: nothing is recorded.
+ *
+ * A refusal on /api/v2 is the contract error body, as its routes answer; the
+ * other routes keep a plain string.
  *
  * On a local install an agent session's token reaches commands only (what it
  * may run is decided there), and the agent host's key only asks for such
@@ -33,8 +39,12 @@ export async function authGate({
 }: {
   request: Request;
   set: { status?: number | string };
-}): Promise<{ error: string } | undefined> {
+}): Promise<Refusal | undefined> {
   const pathname = new URL(request.url).pathname;
+  const refuse = (code: 'UNAUTHORIZED' | 'FORBIDDEN', message: string): Refusal => {
+    set.status = HTTP_STATUS_BY_ERROR[code];
+    return { error: pathname.startsWith('/api/v2/') ? errorBody(code, message) : message };
+  };
 
   // Skip auth for health, auth routes, and static files
   if (pathname === '/health' || pathname === '/api/runtime' || pathname.startsWith('/api/auth')) return;
@@ -43,10 +53,7 @@ export async function authGate({
   const authHeader = request.headers.get('authorization');
   const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
 
-  if (!token) {
-    set.status = 401;
-    return { error: 'Access token required' };
-  }
+  if (!token) return refuse('UNAUTHORIZED', 'Access token required');
 
   // Allow server-to-server API_TOKEN (no-op when none is configured), and a local install's page token
   if (matchesApiToken(token) || isPageToken(token)) return;
@@ -55,8 +62,7 @@ export async function authGate({
   if (agentGrantOf(token)) {
     const commands = pathname === '/api/v2/commands' || pathname.startsWith('/api/v2/commands/');
     if (commands || pathname === '/api/v2/agent/tokens/self' || isInternalRequest(request)) return;
-    set.status = 403;
-    return { error: 'An agent token works through /api/v2/commands and /mcp only' };
+    return refuse('FORBIDDEN', 'An agent token works through /api/v2/commands and /mcp only');
   }
   // The local agent host's key opens one route.
   if (pathname === '/api/v2/agent/tokens' && isAgentHostKey(token)) return;
@@ -85,6 +91,5 @@ export async function authGate({
     return;
   }
 
-  set.status = 403;
-  return { error: 'Invalid token' };
+  return refuse('FORBIDDEN', 'Invalid token');
 }
