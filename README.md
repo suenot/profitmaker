@@ -62,7 +62,7 @@ AI agents drive the terminal over **MCP**, and humans/scripts over a
 | Backend | **Bun + Elysia** (HTTP API v1 and v2) + the v2 stream (Bun WebSocket); Socket.IO for the React client until 4.0 |
 | Database | **PostgreSQL** via Drizzle ORM |
 | Auth | Local sessions (bcrypt) **or** ecosystem SSO via `auth.marketmaker.cc` (RS256 JWT, verified through public JWKS) |
-| Exchange keys | **SSO/central accounts:** kept server-side in the `auth.marketmaker.cc` vault (AES-256-GCM) — the browser never holds secrets. **Self-host:** passed inline per request, held in memory for the call (not persisted) |
+| Exchange keys | Kept on the server's side, never in the browser. **MarketMaker account:** the `auth.marketmaker.cc` vault (AES-256-GCM). **Self-host:** your server's database (AES-256-GCM) or its settings. **Local install:** the OS keychain ([key sources](docs/key-sources.md)) |
 | Testing | Vitest + JSDOM; E2E in headless Camoufox against the React reference screenshots |
 | Monorepo | Bun workspaces (4 packages) |
 
@@ -103,11 +103,11 @@ All widgets render **live data** — the demo/placeholder ("not ready") widgets 
 - **KuCoin Broker Pro** (hosted only) -- KuCoin trades routed through the hosted terminal are attributed to the MarketMaker broker for rebate; self-host installs are unaffected (no-op unless broker env vars are set)
 
 ### Security & Accounts
-- **Authentication** -- local register/login (bcrypt, 30-day sessions in PostgreSQL), **or** ecosystem **single sign-on** via `auth.marketmaker.cc` (RS256 JWT verified through the public JWKS — no shared secret in this repo).
+- **Authentication** -- email and password on your own server (bcrypt, 30-day sessions), **or** ecosystem **single sign-on** via `auth.marketmaker.cc` (RS256 JWT verified through the public JWKS — no shared secret in this repo).
 - **Central accounts (SSO mode)** -- exchange API keys live **server-side** in the `auth.marketmaker.cc` vault (AES-256-GCM). The terminal sends only `{ accountId, want: 'read' | 'trade' }` + the user's JWT; the backend fetches decrypted keys server-to-server. **The browser never holds secrets.**
 - **Multiple simultaneous logins** -- hold several ecosystem identities at once and quick-switch the active one.
 - **Per-account access levels** -- accounts can be shared read-only; trade operations on a read-grant are rejected server-side (403).
-- **Self-host mode** -- without SSO, exchange keys are passed inline per request and held in memory for the call only (never persisted). Legacy browser-stored keys are migrated into the vault and purged; a persistent encrypted self-host store is on the roadmap.
+- **Self-host mode** -- accounts with an email and a password that exist only on your server, and a choice of where it keeps exchange keys: its database, encrypted with your master key, or a file next to it. The log tells who used which account and for what. How to set it up: [key sources](docs/key-sources.md).
 - **Dual server auth** -- `API_TOKEN` for server-to-server + the user's JWT/session for browser calls (every `/api/*` requires a bearer token).
 
 ## Run it on your Mac
@@ -132,7 +132,9 @@ The page takes its token from the local server by itself. `profitmaker doctor` c
 |----------|---------|-------------|
 | `DATABASE_URL` | -- | Postgres (`postgres://...`, hosted and self-hosted servers) or a SQLite file (`file:<path>`). Unset: `PROFITMAKER_MODE=local` uses SQLite at `$PROFITMAKER_HOME/data/profitmaker.sqlite`; any other mode stops the start. |
 | `PORT` | `3001` | API server port |
-| `API_TOKEN` | `your-secret-token` | Server-to-server auth token |
+| `API_TOKEN` | -- | Access token for scripts, agents and a first look at the terminal. Empty: only signed-in users get in |
+| `KEYS_MASTER_KEY` | -- | `openssl rand -hex 32`. Lets users keep exchange accounts in the server's database, encrypted |
+| `ALLOW_REGISTRATION` | off | `true` lets people create accounts on this server. Open it to create yours, then close it |
 
 ### Install & Run
 
@@ -211,6 +213,7 @@ users
 │   └── widgets           (position, config, per-dashboard)
 ├── groups                (instrument linking)
 ├── data_providers        (ccxt-server provider configs)
+├── exchange_credentials  (exchange accounts kept here, keys encrypted)
 ├── user_settings         (key-value: theme, activeDashboardId, etc.)
 └── widget_settings       (per-widget, per-user configs)
 ```

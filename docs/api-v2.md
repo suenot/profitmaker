@@ -17,11 +17,11 @@ for the React client until the cutover.
   "version": "3.20.0",
   "contract": { "version": "1.2.0", "major": 1 },
   "demo": false,
-  "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true, "news": true, "signals": true, "conditional_needs_sign_in": false }
+  "features": { "agent_dock": false, "local_files": false, "keychain": false, "sso": true, "stream_v2": true, "news": true, "signals": true, "conditional_needs_sign_in": false, "email_sign_in": false, "email_sign_up": false }
 }
 ```
 
-`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload. `agent_dock` is true on a local install while its agent host runs. `news` (contract 1.14.0) is true when the server has a news source. `signals` (contract 1.16.0) is true when it has a source of trading signals; whether a user may see them is known only from the answer to `signals.list`. `conditional_needs_sign_in` (contract 1.15.0) is true when conditional orders fire only while the server holds a valid sign-in of their owner ([conditional orders](conditional-orders.md#sign-in)).
+`mode` comes from `PROFITMAKER_MODE`: `local` (installed on the owner's machine), `cloud` (the hosted terminal) or `selfhost` (the default). A client whose contract major differs from the server's asks for a reload. `agent_dock` is true on a local install while its agent host runs. `news` (contract 1.14.0) is true when the server has a news source. `signals` (contract 1.16.0) is true when it has a source of trading signals; whether a user may see them is known only from the answer to `signals.list`. `conditional_needs_sign_in` (contract 1.15.0) is true when conditional orders fire only while the server holds a valid sign-in of their owner ([conditional orders](conditional-orders.md#sign-in)). `email_sign_in` and `email_sign_up` (contract 1.20.0) are true on a self-hosted server that signs users in with an email and a password (`POST /api/auth/login`), and lets anyone create such an account (`POST /api/auth/register`).
 
 ## Agent host (local install, contract 1.11.0)
 
@@ -31,7 +31,7 @@ for the React client until the cutover.
 | `POST /api/v2/agent/tokens` | the key in `agent/host.json` | Takes `{ access: "read" \| "write", accounts, ttl_s? }` and answers a token for one agent session. |
 | `DELETE /api/v2/agent/tokens/self` | the agent token | Ends that token. |
 
-An agent token works on `/api/v2/commands` and `/mcp` only and never has trade access. The rules are in [security.md](security.md#key-sources-and-local-mode-3580).
+An agent token works on `/api/v2/commands` and `/mcp` only and never has trade access. The rules are in [security.md](security.md#local-mode-3580).
 
 ## HTTP
 
@@ -51,7 +51,7 @@ Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures
 | `GET /api/v2/market/candles` | `Candles`, oldest first | `timeframe` (`1m` default), `since_us`, `limit` |
 | `GET /api/v2/market/footprint` | `Footprint`: volume sold into the bid and bought from the ask per price level, bar by bar, oldest first (contract 1.19.0) | `timeframe` (`5s`, `15s`, `30s`, `1m` default, `5m`), `limit` (the newest bars, up to 60; all there are by default) |
 | `GET /api/v2/market/futures-stats` | `FuturesStats`; 404 when the pair has no derivatives market | |
-| `GET /api/v2/account/list` | `ExchangeAccounts`: the caller's own and shared central accounts, metadata only; empty without an SSO sign-in. Accounts are changed through the `accounts.*` commands (contract 1.12.0) | |
+| `GET /api/v2/account/list` | `ExchangeAccounts`: the caller's exchange accounts from every [key source](key-sources.md) of the server, metadata only; `source` says which one. Empty for an `API_TOKEN`. Accounts are changed through the `accounts.*` commands (contract 1.12.0) | |
 | `GET /api/v2/account/balances` | `Balances` of one wallet: `wallet` as the exchange names it (`spot`, `funding`, `future`, `swap`...), else the wallet of `market` | `account_id`, `wallet` |
 | `GET /api/v2/account/orders` | `Orders` | `account_id`, `symbol`, `status` (`open` or `all`), `since_us`, `limit` |
 | `GET /api/v2/account/positions` | `Positions` | `account_id`, `symbols` (comma-separated) |
@@ -62,7 +62,7 @@ Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures
 | `GET /api/v2/account/transfer-balances` | `TransferBalances`: free amounts of one transfer wallet | `account_id`, `wallet` |
 | `GET /api/v2/account/ledger` | `Ledger`: balance movements (deposits, withdrawals, transfers, trades, fees, funding), oldest first; empty when the exchange reports none (contract 1.5.0) | `account_id`, `wallet`, `currency`, `since_us`, `limit` |
 
-Account routes need an SSO sign-in: the server fetches the keys of `account_id` from the central accounts service for the caller, with read access. Keys never reach the browser.
+Account routes need the sign-in of a user: SSO, or an account of this server. The server takes the keys of `account_id` from its [key source](key-sources.md) for the caller, with read access. Keys never reach the browser.
 
 ## Stream
 
@@ -107,7 +107,7 @@ Every action a page, an agent or a script can take is a command of the catalog i
 - `POST /api/v2/commands/:name` runs one: the body is the input, the answer is the output. Errors are the usual `{ error }` with a code; `NO_UI_CLIENT` (503) when a `ui` command finds no open page.
 - On the stream, `{op:"command", id, name, input}` runs one for a signed-in socket and answers `{op:"command:result", id, ok, result | error}`. The `state:changed` events it causes carry the socket's `connection_id` (from `hello`) as `origin`.
 
-State commands run the v1 routes in-process, so their checks and events stay in one place; their answers are contract objects (snake_case, `*_ts_us`). The [MCP server](mcp.md) and the [CLI](cli.md) are built from the same catalog. Every signed-in caller has `read` and `write`. `trade` (`orders.place`, `orders.cancel`, `orders.cancelAll`, contract 1.4.0; `orders.place` takes a `time_in_force` of `GTC`, `IOC` or `FOK` since 1.5.0) goes with an SSO token (so do `account.setLeverage` and `account.transfer`, contract 1.6.0), the sign-in of a terminal page: an `API_TOKEN` or a local session cannot trade, and the MCP server does not list trade tools. Instead an agent calls `orders.propose` (contract 1.7.0). The open page shows the order with the agent's note. The owner's Confirm (`orders.confirmProposal`, trade access) places it exactly once, and Reject (`orders.rejectProposal`) drops it. A proposal lives in the server's memory for 10 minutes; once settled it cannot change. For an order the server fetches the account keys with trade access, so a read-only account or share is refused (`FORBIDDEN`), and it sends the order to one provider only: an order is never retried on another provider, where a timeout that hid a success would repeat it. `orders.cancelAll` cancels the open orders of a symbol one by one and reports the ones the exchange refused.
+State commands run the v1 routes in-process, so their checks and events stay in one place; their answers are contract objects (snake_case, `*_ts_us`). The [MCP server](mcp.md) and the [CLI](cli.md) are built from the same catalog. Every signed-in caller has `read` and `write`. `trade` (`orders.place`, `orders.cancel`, `orders.cancelAll`, contract 1.4.0; `orders.place` takes a `time_in_force` of `GTC`, `IOC` or `FOK` since 1.5.0) goes with the sign-in of a user in the terminal page (so do `account.setLeverage` and `account.transfer`, contract 1.6.0): an SSO token, the page token of a local install or, since 1.20.0, a session of an account on this server. An `API_TOKEN` or an agent token cannot trade, and the MCP server does not list trade tools. Instead an agent calls `orders.propose` (contract 1.7.0). The open page shows the order with the agent's note. The owner's Confirm (`orders.confirmProposal`, trade access) places it exactly once, and Reject (`orders.rejectProposal`) drops it. A proposal lives in the server's memory for 10 minutes; once settled it cannot change. For an order the server fetches the account keys with trade access, so a read-only account or share is refused (`FORBIDDEN`), and it sends the order to one provider only: an order is never retried on another provider, where a timeout that hid a success would repeat it. `orders.cancelAll` cancels the open orders of a symbol one by one and reports the ones the exchange refused.
 
 ## Providers
 

@@ -33,6 +33,8 @@ services:
       DATABASE_URL: postgres://profitmaker:${POSTGRES_PASSWORD}@db:5432/profitmaker
       API_TOKEN: ${API_TOKEN}
       ALLOWED_ORIGINS: http://localhost:3001
+      KEYS_MASTER_KEY: ${KEYS_MASTER_KEY:-}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-}
     ports:
       - "3001:3001"   # terminal and REST API
       - "3002:3002"   # Socket.IO (live data)
@@ -47,6 +49,8 @@ And a `.env` beside it:
 ```bash
 POSTGRES_PASSWORD=change-me
 API_TOKEN=paste-the-output-of-openssl-rand-hex-32
+# encrypts the exchange keys kept in the database; keep a copy apart from its backups
+KEYS_MASTER_KEY=paste-another-output-of-openssl-rand-hex-32
 ```
 
 ## Start it
@@ -58,7 +62,19 @@ docker compose logs -f profitmaker
 ```
 
 Open `http://localhost:3001`. The yellow banner asks for the access token:
-click **Enter token** and paste your `API_TOKEN`.
+click **Enter token** and paste your `API_TOKEN`. The token opens the market and
+the layout. To see balances and trade, create an account.
+
+## Create your account and add an exchange
+
+1. Add `ALLOW_REGISTRATION=true` to `.env` and run `docker compose up -d`.
+2. In the terminal choose **Sign in**, then **Create an account**.
+3. Remove the line and run `docker compose up -d` again, so that nobody else can.
+4. Press **Exchange accounts** next to your name, then **Add account**. The keys go
+   to the database of your server, encrypted.
+
+Other places for the keys, such as a file, and how to change the master key:
+[key-sources.md](key-sources.md).
 
 ## Demo mode
 
@@ -74,14 +90,13 @@ curl -s http://localhost:3001/health
 
 The answer must contain `"demo":true`.
 
-Demo mode alone does not give the terminal paper trading. The terminal trades
-through central accounts (`accountId`): the server needs an SSO sign-in and
-fetches the account's keys from the auth service, so without
-`AUTH_INTERNAL_SECRET` (or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET`)
-those requests answer 503. Without the auth service,
-trade on paper through the REST API with inline keys: any non-empty
-`config.apiKey` and `config.secret` (`demo`/`demo`) open a paper account of
-their own.
+To trade on paper in the terminal a demo server needs a place for accounts.
+With `KEYS_MASTER_KEY` set, sign in with an email and add an account with any
+key and secret (`demo`/`demo`); [key-sources.md](key-sources.md) has the steps.
+Central accounts of a MarketMaker sign-in need `AUTH_INTERNAL_SECRET` (or
+`EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET`), and answer 503 without it.
+Through the REST API any non-empty `config.apiKey` and `config.secret` open a
+paper account of their own.
 
 Roll a demo server back only to 3.14.0 or later, or stop it. Earlier releases
 have no demo mode: they ignore `PROFITMAKER_DEMO` and the terminal's mode

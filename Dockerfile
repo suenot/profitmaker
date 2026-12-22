@@ -22,8 +22,9 @@ RUN bun install --frozen-lockfile
 # Copy all source
 COPY . .
 
-# Build frontend (output goes to packages/client/dist/)
-RUN bun run build
+# Build the terminal. The server serves packages/web/dist unless STATIC_DIR says
+# otherwise; an image without it would answer 404 instead of the terminal.
+RUN bun run build && test -f packages/web/dist/index.html
 
 # --- Production stage ---
 FROM oven/bun:1.4.5-slim
@@ -40,7 +41,6 @@ RUN mkdir -p /app/packages/server/.modules && chown -R bun:bun /app/packages/ser
 # Server serves built frontend + API
 ENV NODE_ENV=production
 ENV PORT=3001
-ENV STATIC_DIR=/app/packages/client/dist
 EXPOSE 3001
 
 USER bun

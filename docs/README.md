@@ -50,7 +50,8 @@ These files are also published at
 
 | Page | What it covers |
 |---|---|
-| [Security](security.md) | Where keys live, auth paths, credential tiers |
+| [Key sources](key-sources.md) | Where exchange keys are kept, and how to set that up on your server |
+| [Security](security.md) | Threat model, auth paths, credential tiers |
 | [Known issues](known-issues.md) | What does not work yet |
 | [FAQ](faq.md) | Short answers |
 | [Roadmap](roadmap.md) | What comes next |

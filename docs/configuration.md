@@ -14,8 +14,8 @@ same variables with comments.
 | `LISTEN_HOST` | every interface | Address both ports listen on. Set `127.0.0.1` to keep the server off the network, for example behind a reverse proxy on the same host. |
 | `API_TOKEN` | empty (off) | Static bearer token for scripts, agents and a self-hosted browser. It maps to the bootstrap user. Empty means token access is off, not that some default works. |
 | `ALLOWED_ORIGINS` | localhost dev origins | Comma-separated browser origins allowed to call the REST API and open Socket.IO from another origin. Set it to your terminal's public origin in production. Scripts, the CLI and MCP send no `Origin` and are not affected. |
-| `ALLOW_REGISTRATION` | off | Set to `1` to allow sign-up at `POST /api/auth/register`. Every local account has full access, so keep it off on a server the internet can reach. |
-| `STATIC_DIR` | `packages/client/dist` | Built client that the server serves next to the API. |
+| `ALLOW_REGISTRATION` | off | Set to `true` to let people create accounts on this server with an email and a password, in the terminal or at `POST /api/auth/register`. Every such account has full access, so on a server the internet can reach open it only to create yours. |
+| `STATIC_DIR` | `packages/web/dist` | Built client that the server serves next to the API. |
 | `MODULES_DIR` | `packages/server/.modules` | Where installed modules and `modules.json` live. |
 | `MODULES_ADMIN_TOKEN` | empty | Operator token for installing, updating and removing modules. The browser sends it from the **Operator token** field in the Module Store. With no token and no SSO admin, module management answers 503. |
 | `PROFITMAKER_DEV_MODULES` | empty | Absolute path to a module folder to load live in dev mode. See [Write your first module](guide-first-module.md). |
@@ -61,6 +61,20 @@ A user can give the server a key of a data service, so that the server asks the 
 | Variable | Default | What it does |
 |---|---|---|
 | `USER_SECRETS_KEY` | empty (kept in memory) | 32 random bytes in hex or base64, for example from `openssl rand -hex 32`. Any other value stops the start. Keep a copy apart from the database backups: with another value the saved keys no longer open, and users enter them again. |
+
+## Exchange keys
+
+Where the server keeps the exchange keys of its users. What each place is good for, the full format and how to change the
+master key: [key-sources.md](key-sources.md).
+
+| Variable | Default | What it does |
+|---|---|---|
+| `KEY_SOURCES` | empty (every source that has its settings) | The sources to use, for example `db,env`: `auth`, `keychain`, `env`, `db`. A name the server does not know, or a source without its settings, stops the start. |
+| `KEYS_MASTER_KEY` | empty (no accounts in the database) | 32 random bytes in hex or base64, for example from `openssl rand -hex 32`. Lets users keep exchange accounts in the server's database, encrypted with it. Keep a copy apart from the database backups. |
+| `KEYS_MASTER_KEY_PREVIOUS` | empty | The master key before this one, while the saved accounts move to the new one (`keys:rotate`). |
+| `EXCHANGE_ACCOUNTS_FILE` | empty | Path of a JSON file with exchange accounts, mode 600. |
+| `EXCHANGE__<LABEL>__API_KEY`, `__SECRET`, `__EXCHANGE`, `__PASSWORD`, `__OWNER`, `__READ_ONLY` | empty | One exchange account per `<LABEL>`. It only reads until `__READ_ONLY` is `false`. |
+| `EXCHANGE_ACCOUNTS_OWNER` | empty | The email of the user who has the accounts of the two rows above, where an account names nobody. That user must exist before the start. |
 
 ## Single sign-on (MarketMaker accounts)
 
@@ -113,7 +127,7 @@ saved in the provider settings, the token typed into the **Enter token** form
 
 A local install knows two more: the page token (`profitmaker open`), which
 trades, and agent tokens, which work through commands and `/mcp` only and never
-trade. See [security.md](security.md#key-sources-and-local-mode-3580).
+trade. See [security.md](security.md#local-mode-3580).
 
 No token gives `401 Access token required`. A token that matches none of
 these gives `403 Invalid token`.

@@ -65,7 +65,7 @@ In a second terminal:
 bun run dev
 ```
 
-Open `http://localhost:8080`.
+Open `http://localhost:5173`.
 
 The first time, the server rejects the browser because it has no token yet. A
 yellow banner says so. Click **Enter token**, paste your `API_TOKEN`, save. The
@@ -80,15 +80,32 @@ VITE_API_TOKEN="$API_TOKEN" bun run dev
 Do this only for a terminal that you alone use. Anything in `VITE_*` ends up in
 the JavaScript that the browser downloads.
 
-## 6. Production build
+## 6. Create your account and add an exchange
+
+The access token opens the market and the layout. Exchange accounts belong to a
+user, so create one on your server. Stop the server and start it with two more
+settings:
 
 ```bash
-bun run build                       # builds packages/client/dist
+openssl rand -hex 32                      # save the output: every start needs the same key
+export KEYS_MASTER_KEY=the-saved-output   # encrypts the exchange keys in the database
+ALLOW_REGISTRATION=true DATABASE_URL="$DATABASE_URL" API_TOKEN="$API_TOKEN" bun run server:dev
+```
+
+In the terminal choose **Sign in**, then **Create an account**. Then press
+**Exchange accounts** next to your name and **Add account**. From the next start
+on leave `ALLOW_REGISTRATION` out: every account on the server has full access.
+More: [Key sources](key-sources.md).
+
+## 7. Production build
+
+```bash
+bun run build                       # builds packages/web/dist
 DATABASE_URL=... API_TOKEN=... bun run server
 ```
 
 In production the server also serves the built client from `STATIC_DIR`
-(default `packages/client/dist`), so the browser and the API share one origin.
+(default `packages/web/dist`), so the browser and the API share one origin.
 Set `ALLOWED_ORIGINS` to that origin, because Socket.IO on `PORT + 1` is always
 a different origin. A client served from another host (a separate static site,
 for example) needs its origin in `ALLOWED_ORIGINS` too, or the browser blocks

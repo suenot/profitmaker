@@ -6,6 +6,26 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.71.0] - 2026-12-22
+
+Contract 1.20.0, types 0.26.0, server 0.30.0, SolidJS client 1.18.0, MCP 2.14.1, CLI 2.13.1 (#190, #341).
+
+### Added
+- **Trade on your own server without a MarketMaker account.** A self-hosted server now signs people in with an email and a password, in the terminal, and keeps their exchange accounts itself. Set `KEYS_MASTER_KEY`, open `ALLOW_REGISTRATION` while you create your account, then add exchanges under **Exchange accounts** ([step by step](docs/key-sources.md)).
+- **Choose where exchange keys are kept.** The database of your server, encrypted with your master key; its settings or a JSON file next to them; the keychain of your computer; or the MarketMaker account. One server can use several, and each account shows its place. `KEY_SOURCES` limits the choice.
+- Accounts from the server settings only read until you set `read_only` to false for them, and belong to the one user you name.
+- `bun run keys:rotate` moves the saved accounts to a new master key.
+- The server log tells who used the keys of which account and for what, never the keys: a line for each use for trading, and at most one a minute for reading.
+- A guide to writing your own key source, with a complete example for HashiCorp Vault.
+
+### Changed
+- Sign-in on the page takes effect at once. Live data and charts that were refused before it load without a reload.
+- Account tools for agents and scripts work with the token of any user who has exchange accounts, not only with a MarketMaker sign-in. The `API_TOKEN` still has no accounts and cannot trade.
+
+### Fixed
+- The Docker image serves the terminal again. Since 3.50.0 it answered 404 at `/`, because the server looked for the page in the folder of the old client (#341).
+- The guides name the right port of the development page (5173) and the folder of the built client.
+
 ## [3.70.0] - 2026-12-22
 
 Contract 1.19.0, types 0.25.0, server 0.29.0, SolidJS client 1.17.0, MCP 2.14.0, CLI 2.13.0 (#299).
