@@ -76,6 +76,10 @@ export function needsOwnerSignIn(
   return features?.conditional_needs_sign_in === true && (accounts().find((a) => a.id === accountId)?.source ?? 'auth') === 'auth';
 }
 
+/** An account whose keys its owner confirms (contract 1.21.0): the server cannot place anything for it later. */
+export const isAttended = (accounts: readonly { id: string; attended?: boolean | undefined }[], accountId: string | undefined): boolean =>
+  accounts.find((a) => a.id === accountId)?.attended === true;
+
 /** " until your sign-in ends on Dec 23, 2026 at 10:05", or nothing where the server needs no sign-in for this order. */
 export function untilSignInEnds(o: Pick<ConditionalOrder, 'sign_in_until_ts_us'>, tz: string): string {
   const until = o.sign_in_until_ts_us;

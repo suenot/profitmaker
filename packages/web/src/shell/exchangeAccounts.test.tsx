@@ -13,6 +13,7 @@ const tick = async () => {
 const KEYCHAIN = { id: 'keychain', label: 'This computer', writable: true };
 const DB = { id: 'db', label: "This server's database", writable: true };
 const ENV = { id: 'env', label: "This server's settings", writable: false };
+const KEYBOOK = { id: 'keybook', label: 'KeyBook', writable: false };
 const HOSTED = { id: 'auth', label: 'MarketMaker account', writable: true, shareable: true };
 
 const cloud = (over: Partial<ExchangeAccount> = {}): ExchangeAccount => ({
@@ -37,6 +38,8 @@ interface Options {
   identity?: string | null;
   owner?: string | null;
   grants?: AccountGrant[];
+  /** Sources that did not give their accounts. */
+  unavailable?: { source: string; label: string; message: string }[];
   answers?: Record<string, (input: Record<string, unknown>) => unknown>;
 }
 
@@ -47,6 +50,7 @@ function setup(o: Options = {}) {
   const [owner, setOwner] = createSignal<string | null>(o.owner === undefined ? identity() : o.owner);
   const [session, setSession] = createSignal<AccountSession | undefined>(o.session && { state: o.session, here: o.here === true, signIn: vi.fn() });
   const [open, setOpen] = createSignal(true);
+  const [unavailable, setUnavailable] = createSignal(o.unavailable ?? []);
   const answers: NonNullable<Options['answers']> = {
     'accounts.sources': () => ({ sources: o.sources ?? [KEYCHAIN] }),
     'accounts.create': (i) => ({ id: i.source === 'keychain' ? 'keychain:n1' : 'n1', exchange: i.exchange, label: i.label ?? null, read_only: i.read_only === true, access_level: null, shared: false, ...(i.source === 'keychain' ? { source: 'keychain' } : { key_suffix: 'n3w1' }) }),
@@ -74,6 +78,7 @@ function setup(o: Options = {}) {
   const bus = {
     accounts,
     accountsOwner: owner,
+    accountsUnavailable: unavailable,
     query,
     reloadAccounts: vi.fn(async () => undefined),
     upsertAccount: vi.fn((a: ExchangeAccount) => setAccounts((l) => (l.some((x) => x.id === a.id) ? l.map((x) => (x.id === a.id ? a : x)) : [...l, a]))),
@@ -84,7 +89,7 @@ function setup(o: Options = {}) {
   flush();
   /** The commands that change something, without the reads of the panel. */
   const sent = () => query.mock.calls.filter(([name]) => name !== 'accounts.sources' && name !== 'accounts.grants');
-  return { query, bus, sent, onNewKeys, setAccounts, setIdentity, setOwner, setSession, setOpen, session };
+  return { query, bus, sent, onNewKeys, setAccounts, setUnavailable, setIdentity, setOwner, setSession, setOpen, session };
 }
 
 const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
@@ -157,6 +162,38 @@ describe('Exchange accounts of a self-hosted server', () => {
     expect(document.querySelector('[data-pm-add-account]')).toBeNull();
     expect(screen.queryByText(/has no place to keep exchange keys/)).toBeNull();
     expect(document.querySelector('[data-pm-accounts-from-settings] a')!.getAttribute('href')).toContain('docs/key-sources.md');
+  });
+
+  it('names a locked KeyBook next to the other accounts, and asks it again', async () => {
+    const locked = { source: 'keybook', label: 'KeyBook', message: 'KeyBook is locked. Unlock it to use its accounts' };
+    const { bus, setUnavailable, setAccounts } = setup({ sources: [KEYCHAIN, KEYBOOK], accounts: [cloud({ id: 'keychain:1', source: 'keychain' })], unavailable: [locked] });
+    await tick();
+    expect(row('keychain:1')).toBeTruthy();
+    const said = document.querySelector('[data-pm-accounts-unavailable="keybook"]')!;
+    expect(said.textContent).toContain('KeyBook is locked');
+    const before = bus.reloadAccounts.mock.calls.length;
+    press(said.querySelector('button')!);
+    expect(bus.reloadAccounts.mock.calls.length).toBe(before + 1);
+    setUnavailable([]);
+    setAccounts((l) => [...l, cloud({ id: 'keybook:e1', source: 'keybook', attended: true })]);
+    await tick();
+    expect(document.querySelector('[data-pm-accounts-unavailable]')).toBeNull();
+    expect(row('keybook:e1')!.textContent).toContain('KeyBook');
+    expect(row('keybook:e1')!.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('says how accounts get into KeyBook, and does not call an unread vault empty', async () => {
+    setup({ sources: [KEYBOOK], unavailable: [{ source: 'keybook', label: 'KeyBook', message: 'KeyBook is locked' }] });
+    await tick();
+    expect(document.querySelector('[data-pm-accounts-from-keybook] a')!.getAttribute('href')).toContain('docs/key-sources.md#keybook');
+    expect(screen.queryByText(/has no place to keep exchange keys/)).toBeNull();
+    expect(screen.queryByText('No accounts yet.')).toBeNull();
+    cleanup();
+
+    setup({ sources: [KEYCHAIN, KEYBOOK] });
+    await tick();
+    expect(screen.getByText(/^The keys you add stay in/)).toBeTruthy();
+    expect(screen.getByText('No accounts yet.')).toBeTruthy();
   });
 
   it('asks for the sign-in of this server, not a MarketMaker one', async () => {

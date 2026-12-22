@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.20.0",
+  "contract_version": "1.21.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -5173,7 +5173,7 @@
     {
       "name": "accounts.list",
       "title": "Exchange accounts",
-      "description": "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain ones on a local install, and those the server keeps for the caller): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
+      "description": "List the caller's exchange accounts (own and shared with an SSO sign-in, keychain and KeyBook ones on a local install, and those the server keeps for the caller): id, exchange, name, read-only, access. Never key material. Empty for a caller with none of them. Use an id as account_id of the account.* commands and as a group's account.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -5196,13 +5196,38 @@
                 "items": {
                   "$ref": "#/$defs/ExchangeAccount"
                 }
+              },
+              "unavailable": {
+                "description": "Key sources whose accounts could not be read now, such as a locked KeyBook; absent when all were (1.21.0).",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to do about it, for the user."
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "label",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
               "accounts"
             ],
             "additionalProperties": false,
-            "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain ones on a local install, and those this server keeps for the caller."
+            "description": "The caller's exchange accounts: central ones (own and shared) with an SSO sign-in, keychain and KeyBook ones on a local install, and those this server keeps for the caller."
           },
           "ExchangeAccount": {
             "type": "object",
@@ -5210,7 +5235,7 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5249,7 +5274,7 @@
                 "description": "Another user shared the account with the caller."
               },
               "source": {
-                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only) or db (the database of the server) (1.20.0).",
+                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only), db (the database of the server) (1.20.0) or keybook (the KeyBook vault of the owner of a local install) (1.21.0).",
                 "type": "string"
               },
               "key_suffix": {
@@ -5264,6 +5289,10 @@
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
+              },
+              "attended": {
+                "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5289,7 +5318,7 @@
     {
       "name": "accounts.sources",
       "title": "Where exchange keys can live",
-      "description": "The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install; env: accounts the operator set on the server, read only; db: the database of the server), whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.",
+      "description": "The key sources this server has for the caller (auth: MarketMaker accounts with an SSO sign-in; keychain: the OS keychain of a local install; keybook: the KeyBook vault of its owner, read only; env: accounts the operator set on the server, read only; db: the database of the server), whether accounts can be added to them from the terminal, and whether its accounts can be shared with other users.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -5409,7 +5438,7 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5448,7 +5477,7 @@
                 "description": "Another user shared the account with the caller."
               },
               "source": {
-                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only) or db (the database of the server) (1.20.0).",
+                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only), db (the database of the server) (1.20.0) or keybook (the KeyBook vault of the owner of a local install) (1.21.0).",
                 "type": "string"
               },
               "key_suffix": {
@@ -5463,6 +5492,10 @@
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
+              },
+              "attended": {
+                "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5572,7 +5605,7 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -5611,7 +5644,7 @@
                 "description": "Another user shared the account with the caller."
               },
               "source": {
-                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only) or db (the database of the server) (1.20.0).",
+                "description": "Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only), db (the database of the server) (1.20.0) or keybook (the KeyBook vault of the owner of a local install) (1.21.0).",
                 "type": "string"
               },
               "key_suffix": {
@@ -5626,6 +5659,10 @@
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
+              },
+              "attended": {
+                "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5984,7 +6021,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -6161,7 +6198,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "orders": {
                 "type": "array",
@@ -6472,7 +6509,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "positions": {
                 "type": "array",
@@ -6713,7 +6750,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "trades": {
                 "type": "array",
@@ -6958,7 +6995,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7188,7 +7225,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7325,7 +7362,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7471,7 +7508,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "exchange": {
                 "type": "string",
@@ -7583,7 +7620,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "wallet": {
                 "type": "string",
@@ -10470,7 +10507,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "results": {
                 "type": "array",
@@ -10603,7 +10640,7 @@
               "account_id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0)."
+                "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
               },
               "transfer": {
                 "$ref": "#/$defs/Transfer"

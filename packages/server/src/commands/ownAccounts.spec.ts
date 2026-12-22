@@ -103,4 +103,21 @@ describe('accounts this server keeps, for a person signed in by email', () => {
     expect((await accountRequestFor('local:user-ann', { account_id: id, exchange: 'binance', market: 'spot' }, 'trade')).accountId).toBe(id);
     await expect(run('conditional.create', input, 'api-token')).rejects.toMatchObject(FORBIDDEN);
   });
+
+  it('keeps no order for an account whose keys a person confirms, and does not ask for them', async () => {
+    const secret = vi.fn(async () => 'own-paper-secret-1');
+    const entry = { id: 'e1', name: 'Main', folder: 'profitmaker/binance', username: 'own-paper-key-1', hasPassword: true, hasNotes: false };
+    await startKeySources(
+      { KEYBOOK_FOLDER: 'profitmaker' },
+      { repos: { credentials: memoryCredentials(), users: {} as never }, installOwner: async () => ({ userId: 'user-ann', ssoUserId: null }), keybook: () => ({ find: async () => [entry], secret }) },
+    );
+    expect(await run('accounts.list', {}, 'ann')).toMatchObject({ accounts: [{ id: 'keybook:e1', attended: true }] });
+    const before = rows.size;
+    const input = { account_id: 'keybook:e1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.01, kind: 'stop_loss', when: 'below', trigger_price: 900, order_type: 'market', reduce_only: false };
+    await expect(run('conditional.create', input, 'ann')).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+    expect(rows.size).toBe(before);
+    expect(secret).not.toHaveBeenCalled();
+    expect(await run('orders.place', { ...order, account_id: 'keybook:e1' }, 'ann')).toMatchObject({ symbol: 'BTC/USDT', status: 'open' });
+    expect(secret).toHaveBeenCalledExactlyOnceWith('e1', 'password', 'trade on binance, Main');
+  });
 });

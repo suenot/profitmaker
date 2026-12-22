@@ -15,7 +15,7 @@ const SPOT: MarketInfo = {
 };
 const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; source?: string } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; source?: string; attended?: boolean; accounts?: 'loading' } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -32,7 +32,7 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
     throw new Error(name);
   });
   const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
-  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => [{ id: 'a1', source: opts.source }] } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
+  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => (opts.accounts ? [] : [{ id: 'a1', source: opts.source, attended: opts.attended }]), accountsUnavailable: () => (opts.accounts ? null : []) } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
   if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true } }) as never };
   render(() => <OrderForm {...env} />);
   f.setTicker({ last: 100 });
@@ -282,7 +282,7 @@ describe('Place Order body', () => {
   it('withdraws a confirmation when a switch or the account changes', async () => {
     const f = fakeData();
     const query = vi.fn(async (name: string) => (name === 'market.info' ? SPOT : { id: 'n1', status: 'open', filled: 0, amount: 0.1 }));
-    const { env } = envFor('orderForm', { confirm: true, defaultType: 'limit' }, f.data, { bus: { query, conditionals: () => [] } as never, group: { account: 'a1' } });
+    const { env } = envFor('orderForm', { confirm: true, defaultType: 'limit' }, f.data, { bus: { query, conditionals: () => [], accounts: () => [], accountsUnavailable: () => [] } as never, group: { account: 'a1' } });
     const [account, setAccount] = createSignal('a1');
     render(() => <OrderForm {...env} group={() => ({ ...env.group()!, account: account() })} />);
     f.setTicker({ last: 100 });
@@ -319,7 +319,7 @@ describe('Place Order body', () => {
   it('clears the entry and says so when the group moves to another instrument', async () => {
     const f = fakeData();
     const query = vi.fn(async (name: string, input: Record<string, unknown>) => (name === 'market.info' ? { ...SPOT, symbol: input.symbol, base: String(input.symbol).split('/')[0] } : null));
-    const { env } = envFor('orderForm', {}, f.data, { bus: { query, conditionals: () => [] } as never, group: { account: 'a1' } });
+    const { env } = envFor('orderForm', {}, f.data, { bus: { query, conditionals: () => [], accounts: () => [], accountsUnavailable: () => [] } as never, group: { account: 'a1' } });
     const [pair, setPair] = createSignal('BTC/USDT');
     render(() => {
       const instrument = createMemo(() => ({ exchange: 'binance', market: 'spot' as never, symbol: pair() }));
@@ -502,6 +502,90 @@ describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
     expect(placed(query)).toEqual([expect.objectContaining({ side: 'buy', type: 'market', amount: 0.1, take_profit: { trigger_price: 105 }, stop_loss: { trigger_price: 98 } })]);
     expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
     expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('kept by the exchange');
+  });
+
+  describe('for an account whose keys its owner confirms (contract 1.21.0)', () => {
+    const note = (what: 'stop-note' | 'protection') => document.querySelector(`[data-pm-order-${what}]`)!.textContent;
+    const outcome = () => document.querySelector('[data-pm-order-outcome]')?.textContent;
+    const protect = (percent: 'Take profit' | 'Stop loss') => {
+      const at = percent === 'Take profit' ? 0 : 1;
+      fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[at]!);
+      flush();
+      fireEvent.input(screen.getByLabelText(`${percent} percent`), { target: { value: '2' } });
+      flush();
+    };
+    const buy = async () => {
+      fireEvent.click(side('buy'));
+      await tick();
+      await tick();
+      flush();
+    };
+
+    it('gives the stop to the exchange, without a choice', async () => {
+      const { query } = setup({ info: NATIVE, attended: true, config: { keepOn: 'server' } });
+      await tick();
+      fireEvent.click(screen.getByText('Stop'));
+      flush();
+      expect(document.querySelector('[data-pm-order-keeper]')).toBeNull();
+      expect(note('stop-note')).toContain('The exchange keeps the stop');
+      type('105', 'price');
+      type('0.1');
+      await buy();
+      expect(placed(query)).toEqual([expect.objectContaining({ trigger_price: 105, trigger_when: 'above' })]);
+      expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
+    });
+
+    it('sends nothing when nobody can keep the stop or the protection, and says what to do', async () => {
+      const { query } = setup({ attended: true });
+      await tick();
+      type('0.1');
+      protect('Take profit');
+      expect(note('protection')).toContain('need your confirmation');
+      await buy();
+      expect(outcome()).toContain('Not sent');
+      expect(outcome()).toContain('send the order without them');
+      fireEvent.click(screen.getByText('Stop'));
+      flush();
+      expect(note('stop-note')).toContain('Use another account for the stop');
+      type('105', 'price');
+      await buy();
+      expect(outcome()).toContain('Not sent');
+      expect(query.mock.calls.filter(([n]) => n !== 'market.info')).toEqual([]);
+    });
+
+    it('takes a fixed stop loss, not a trailing one', async () => {
+      const { query } = setup({ info: NATIVE, attended: true });
+      await tick();
+      type('0.1');
+      protect('Stop loss');
+      fireEvent.click(screen.getByText('Trailing'));
+      flush();
+      fireEvent.input(screen.getByLabelText('Trailing stop percent'), { target: { value: '2' } });
+      flush();
+      expect(note('protection')).toContain('Choose a fixed stop loss');
+      await buy();
+      expect(placed(query)).toEqual([]);
+      fireEvent.click(screen.getByText('Fixed'));
+      flush();
+      fireEvent.input(screen.getByLabelText('Stop loss percent'), { target: { value: '2' } });
+      flush();
+      await buy();
+      expect(placed(query)).toEqual([expect.objectContaining({ stop_loss: { trigger_price: 98 } })]);
+    });
+
+    it('waits for the list of accounts before an entry with protection; a plain order does not', async () => {
+      const { query } = setup({ accounts: 'loading' });
+      await tick();
+      type('0.1');
+      protect('Take profit');
+      await buy();
+      expect(outcome()).toContain('have not loaded');
+      expect(placed(query)).toEqual([]);
+      fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[0]!);
+      flush();
+      await buy();
+      expect(placed(query)).toHaveLength(1);
+    });
   });
 
   it('shows no choice where the exchange keeps none', async () => {

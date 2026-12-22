@@ -1,4 +1,4 @@
-import { asTsUs, type ExchangeAccount, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
+import { asTsUs, type ExchangeAccounts, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
 import { getLocalSessionFromRequest, getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requireUser';
@@ -161,11 +161,11 @@ const scope = (q: AccountScope, dataType: 'balances' | 'orders' | 'positions' | 
 
 export const accountQueries = {
   /** The caller's accounts from every key source it has (metadata only); empty for an API token. */
-  async list(request: Request): Promise<{ value: { accounts: ExchangeAccount[] } }> {
+  async list(request: Request): Promise<{ value: ExchangeAccounts }> {
     const owner = await ownerOf(request);
     if (!owner) return { value: { accounts: [] } };
     try {
-      return { value: { accounts: await listAccounts(owner) } };
+      return { value: await listAccounts(owner) };
     } catch (error) {
       if (error instanceof KeyError) throw ContractError.of(error.code, error.message);
       throw error;

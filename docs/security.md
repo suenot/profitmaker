@@ -199,7 +199,7 @@ API v2 takes exchange keys from a key source
 **What holds for all of them.** Everything that needs keys goes through one
 function, `resolveKeys`. It checks that the caller has this source, asks the source
 for `read` or `trade`, and writes the audit line. A source refuses `trade` on a
-read-only account. Keys are cached in memory for at most 60 s. No command, error,
+read-only account. Keys are cached in memory for at most 60 s (`env` and `keybook` differ, see below). No command, error,
 log line or metric carries them: a test makes every source fail with keys in the
 failure and looks for them in all that comes out (`keys/registry.spec.ts`). Modules
 and agent sessions get results, never keys. The API token has no exchange accounts
@@ -213,6 +213,7 @@ and does not trade.
 | `db` | AES-256-GCM in the server's database, under `KEYS_MASTER_KEY` | Whoever has both the database and the server's environment | An operator of the server, or someone who takes over its process |
 | `env` | Plain text in the environment or in a file with mode 600 | The user the server runs as, root, and whoever can see the container's settings | Any copy of that file or of the settings, backups included |
 | `keychain` | The OS keychain | Programs of the owner of the computer, as the keychain allows | A program that runs as the owner, see [Local Mode](#local-mode-3580) |
+| `keybook` | The owner's KeyBook vault | A program the owner confirmed in KeyBook, one entry at a time | A yes the owner gives without reading the question; the memory of the server while it keeps the keys |
 
 - **`db`.** Each write has a random nonce. The user, the account id, the exchange
   and the read-only flag are bound to the encrypted text, so someone who can write to
@@ -227,6 +228,16 @@ and does not trade.
   only until its settings say `read_only: false`. Its owner is looked up by email
   once, at the start, and must exist by then: otherwise whoever registered that email
   first would get the account.
+- **`keybook`.** The server runs `keybook mcp`, KeyBook's own interface for programs, and
+  talks to it over its standard input and output: no port and no password of the vault.
+  The program gets only the environment it needs, not the server's tokens. The server
+  asks for entries of one folder (`KEYBOOK_FOLDER`), names the account and the purpose in
+  each question, and never repeats what KeyBook says in an error. Keys stay in memory
+  longer than the 60 s of the other sources, up to 15 minutes after the last use and
+  8 hours in all, because an open terminal reads every few seconds. KeyBook asks for
+  reading and for trading separately. A question that comes from an agent session says
+  so, and a yes to the owner does not open trading to agents: their
+  [policy](#local-mode-3580) still decides.
 - **On the way.** The page sends keys only over https, to a loopback server or to its
   own origin.
 

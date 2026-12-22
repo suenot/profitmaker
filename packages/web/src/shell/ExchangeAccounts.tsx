@@ -24,15 +24,15 @@ export interface AccountSession {
 /** A label of the server inside a sentence: "This computer's keychain" as "this computer's keychain". */
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** Where an account's keys are, in a word or two for its row. */
-const PLACE: Record<string, string> = { keychain: 'keychain', db: 'server database', env: 'server settings', auth: 'MarketMaker account' };
-const HOW_TO_ENV = 'https://github.com/suenot/profitmaker/blob/master/docs/key-sources.md#env';
+const PLACE: Record<string, string> = { keychain: 'keychain', keybook: 'KeyBook', db: 'server database', env: 'server settings', auth: 'MarketMaker account' };
+const HOW_TO = 'https://github.com/suenot/profitmaker/blob/master/docs/key-sources.md';
 const logo = (exchange: string) => `https://logos.marketmaker.cc/exchange-logos/sm/${exchange}.webp`;
 
 /**
  * The user's exchange accounts, in the key sources the server has for them
- * (accounts.sources): this computer's keychain on a local install, the
- * MarketMaker account with a sign-in, the database or the settings of a
- * self-hosted server. Accounts are added, edited, removed
+ * (accounts.sources): this computer's keychain or the owner's KeyBook vault on
+ * a local install, the MarketMaker account with a sign-in, the database or the
+ * settings of a self-hosted server. Accounts are added, edited, removed
  * and, where the source can, shared here. Keys are typed into plain inputs,
  * sent to the server once and cleared; the page never gets them back.
  */
@@ -102,9 +102,12 @@ export default function ExchangeAccounts(props: {
   /** Whether the list in hand is this identity's; until then nothing is said about it. */
   const known = () => props.bus.accountsOwner() === props.identity();
   const accounts = () => (known() ? props.bus.accounts() : []);
+  /** Places that did not give their accounts, such as a locked vault: the rest of the list stands. */
+  const unavailable = () => (known() ? (props.bus.accountsUnavailable() ?? []) : []);
   /** Where a new account can be kept. */
   const targets = () => sources()?.filter((s) => s.writable) ?? [];
   const fromSettings = () => sources()?.some((s) => s.id === 'env') === true;
+  const fromKeybook = () => sources()?.some((s) => s.id === 'keybook') === true;
   const sourceOf = (a: ExchangeAccount) => (a.shared ? undefined : sources()?.find((s) => s.id === (a.source ?? 'auth') && s.writable));
   /** The place in an account's row: always when it is not the MarketMaker account, and that one too when there is a choice. */
   const placeOf = (a: ExchangeAccount) => {
@@ -113,9 +116,11 @@ export default function ExchangeAccounts(props: {
   };
   const description = () => {
     const places = targets();
+    // Accounts of the settings and of KeyBook are in the list too, and their keys are elsewhere.
+    const keys = fromSettings() || fromKeybook() ? 'The keys you add' : 'Their keys';
     if (places.length > 1) return 'You choose where the keys of each account are kept. Only the server uses them.';
-    if (places[0]?.id === 'keychain') return `Their keys stay in ${lowerFirst(places[0].label)} and are used only by the local server.`;
-    if (places[0]?.id === 'db') return `${fromSettings() ? 'The keys you add' : 'Their keys'} are kept encrypted in the database of this server and are used only by the server.`;
+    if (places[0]?.id === 'keychain') return `${keys} stay in ${lowerFirst(places[0].label)} and are used only by the local server.`;
+    if (places[0]?.id === 'db') return `${keys} are kept encrypted in the database of this server and are used only by the server.`;
     return props.session && !props.session.here ? 'Their keys are kept encrypted in your MarketMaker account and are used only by the server.' : undefined;
   };
   /** Applies a server answer, unless the page has moved on to another identity since this was called. */
@@ -138,7 +143,7 @@ export default function ExchangeAccounts(props: {
       <Show when={(session()?.state ?? 'in') === 'in'} fallback={<SignIn session={session()!} />}>
         <div class="space-y-4 p-4 text-sm" data-pm-exchange-accounts="">
           <div class="space-y-1">
-            <Show when={accounts().length > 0} fallback={<p class="text-terminal-muted">{known() ? 'No accounts yet.' : stale() ? 'Your accounts are not here yet.' : 'Reading your accounts…'}</p>}>
+            <Show when={accounts().length > 0} fallback={<p class="text-terminal-muted">{known() ? (unavailable().length > 0 ? 'No accounts to show.' : 'No accounts yet.') : stale() ? 'Your accounts are not here yet.' : 'Reading your accounts…'}</p>}>
               <For each={accounts()} keyed={(a) => a.id}>
                 {(a) => (
                   <AccountRow
@@ -167,6 +172,16 @@ export default function ExchangeAccounts(props: {
                 )}
               </For>
             </Show>
+            <For each={unavailable()} keyed={(u) => u.source}>
+              {(u) => (
+                <p class="text-xs text-terminal-text" role="status" data-pm-accounts-unavailable={u().source}>
+                  {u().message}.{' '}
+                  <button type="button" class="underline underline-offset-2" onClick={() => void refresh()}>
+                    Try again
+                  </button>
+                </p>
+              )}
+            </For>
             <Show when={stale()}>{(s) => <p class="text-xs text-terminal-muted">{s()}</p>}</Show>
           </div>
 
@@ -182,11 +197,11 @@ export default function ExchangeAccounts(props: {
               )}
             </Match>
             <Match when={sources() && targets().length === 0}>
-              <Show when={!fromSettings()}>
+              <Show when={!fromSettings() && !fromKeybook()}>
                 <p class="text-xs text-terminal-muted">This server has no place to keep exchange keys, so accounts cannot be added here.</p>
               </Show>
             </Match>
-            <Match when={targets().length > 0 && (adding() || (known() && accounts().length === 0))}>
+            <Match when={targets().length > 0 && (adding() || (known() && accounts().length === 0 && unavailable().length === 0))}>
               {/* A field in use keeps the form open when the list arrives late. */}
               <div onFocusIn={() => setAdding(true)}>
                 <AddAccount
@@ -217,10 +232,18 @@ export default function ExchangeAccounts(props: {
               </button>
             </Match>
           </Switch>
+          <Show when={fromKeybook()}>
+            <p class="text-xs text-terminal-muted" data-pm-accounts-from-keybook="">
+              Add accounts in KeyBook and they appear here. KeyBook asks you before it gives their keys.{' '}
+              <a class="underline underline-offset-2 hover:text-terminal-text" href={`${HOW_TO}#keybook`} target="_blank" rel="noreferrer">
+                How to add one
+              </a>
+            </p>
+          </Show>
           <Show when={fromSettings()}>
             <p class="text-xs text-terminal-muted" data-pm-accounts-from-settings="">
               Whoever runs this server can also add accounts in its settings.{' '}
-              <a class="underline underline-offset-2 hover:text-terminal-text" href={HOW_TO_ENV} target="_blank" rel="noreferrer">
+              <a class="underline underline-offset-2 hover:text-terminal-text" href={`${HOW_TO}#env`} target="_blank" rel="noreferrer">
                 How to add one
               </a>
             </p>

@@ -46,6 +46,8 @@ export interface KeySource {
   /** The id prefix of its accounts (`<id>:<account>`); `auth` also takes bare ids. */
   id: string;
   label: string;
+  /** A person confirms each release of its keys: nothing that acts later on its own may count on them (conditional.create). */
+  attended?: boolean;
   /** Whether this owner's accounts can live here. */
   accepts(owner: KeyOwner): boolean;
   /** Whether accounts can be added, edited and removed from the terminal. */

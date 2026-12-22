@@ -62,7 +62,7 @@ AI agents drive the terminal over **MCP**, and humans/scripts over a
 | Backend | **Bun + Elysia** (HTTP API v1 and v2) + the v2 stream (Bun WebSocket); Socket.IO for the React client until 4.0 |
 | Database | **PostgreSQL** via Drizzle ORM |
 | Auth | Local sessions (bcrypt) **or** ecosystem SSO via `auth.marketmaker.cc` (RS256 JWT, verified through public JWKS) |
-| Exchange keys | Kept on the server's side, never in the browser. **MarketMaker account:** the `auth.marketmaker.cc` vault (AES-256-GCM). **Self-host:** your server's database (AES-256-GCM) or its settings. **Local install:** the OS keychain ([key sources](docs/key-sources.md)) |
+| Exchange keys | Kept on the server's side, never in the browser. **MarketMaker account:** the `auth.marketmaker.cc` vault (AES-256-GCM). **Self-host:** your server's database (AES-256-GCM) or its settings. **Local install:** the OS keychain, or your KeyBook vault, which asks you before it gives a key ([key sources](docs/key-sources.md)) |
 | Testing | Vitest + JSDOM; E2E in headless Camoufox against the React reference screenshots |
 | Monorepo | Bun workspaces (4 packages) |
 

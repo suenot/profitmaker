@@ -33,6 +33,8 @@ Where exchange keys come from a separate key service (`EXCHANGE_KEYS_URL`), it g
 - `features.conditional_needs_sign_in` in `GET /api/runtime` is true on such a server. Place Order says so before an order is set, and names the time after it is.
 - An order kept by the exchange (below) does not depend on this.
 
+The server keeps no orders for an account whose keys a person confirms each time (`attended: true` in `accounts.list`, contract 1.21.0; today the accounts of the [`keybook`](key-sources.md#keybook) source). `conditional.create` answers `NOT_SUPPORTED`. In Place Order, protection of such an account is always kept by the exchange, and the form says so when the exchange cannot keep it.
+
 ## In the terminal
 
 - **Place Order:**
