@@ -3,9 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 /**
  * Unit tests for authAccounts.ts — fully mocked, no network.
  *
- * authAccounts captures AUTH_INTERNAL_SECRET / AUTH_INTERNAL_URL / AUTH_URL at
- * MODULE LOAD time, so each test sets the env then dynamically imports a fresh
- * copy of the module (vi.resetModules) to exercise the intended configuration.
+ * Each test sets the env, then dynamically imports a fresh copy of the module
+ * (vi.resetModules): AUTH_URL is read at module load, the key service and its
+ * secret on each call.
  * global fetch is stubbed per-test; secrets used here are dummy literals.
  */
 
@@ -312,6 +312,118 @@ describe('credential cache hygiene', () => {
     expect(fetchMock).toHaveBeenCalledTimes(501);
     await fetchCredentials({ ssoUserId: 'u1', credentialId: 'cred-0', want: 'trade' });
     expect(fetchMock).toHaveBeenCalledTimes(502);
+  });
+});
+
+describe('a key service that gives keys on the user\'s sign-in (EXCHANGE_KEYS_URL)', () => {
+  const KEYS_ENV = { ...SECRET_ENV, EXCHANGE_KEYS_URL: 'https://keys.test/', EXCHANGE_KEYS_SECRET: 'unit-test-key-service-secret' };
+  const okBody = { api_key: 'K', api_secret: 'S', access_level: 'trade', read_only: false };
+  const ask = { ssoUserId: 'u1', credentialId: 'cred-1', want: 'trade' as const, userToken: 'jwt-of-u1' };
+
+  afterEach(() => {
+    delete process.env.EXCHANGE_KEYS_URL;
+    delete process.env.EXCHANGE_KEYS_SECRET;
+  });
+
+  it('sends the user\'s token to the present service too, which needs none', async () => {
+    const { fetchCredentials, keysNeedSignIn } = await importFresh(SECRET_ENV);
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => makeResponse({ status: 200, body: okBody }));
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchCredentials(ask);
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({ credential_id: 'cred-1', requester_user_id: 'u1', want: 'trade', user_token: 'jwt-of-u1' });
+    expect(keysNeedSignIn()).toBe(false);
+    await fetchCredentials({ ...ask, credentialId: 'cred-2', userToken: undefined });
+    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)).not.toHaveProperty('user_token');
+  });
+
+  it('asks the key service with its own secret, on a connection of its own', async () => {
+    const { fetchCredentials, keysNeedSignIn } = await importFresh(KEYS_ENV);
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => makeResponse({ status: 200, body: okBody }));
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchCredentials(ask);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://keys.test/api/v1/internal/exchange-credentials');
+    expect((init!.headers as Record<string, string>)['X-Internal-Secret']).toBe('unit-test-key-service-secret');
+    expect(init).toMatchObject({ keepalive: false });
+    expect(keysNeedSignIn()).toBe(true);
+  });
+
+  it('never sends the auth service\'s secret to the key service', async () => {
+    const { fetchCredentials } = await importFresh({ ...KEYS_ENV, EXCHANGE_KEYS_SECRET: undefined });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fetchCredentials(ask)).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('asks for a sign-in without calling when there is no token, but gives keys it still has', async () => {
+    const { fetchCredentials } = await importFresh(KEYS_ENV);
+    const fetchMock = vi.fn(async () => makeResponse({ status: 200, body: okBody }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fetchCredentials({ ...ask, userToken: undefined })).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await fetchCredentials(ask);
+    expect(await fetchCredentials({ ...ask, userToken: undefined })).toMatchObject({ apiKey: 'K' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [403, 'user token invalid', 401],
+    [403, 'client address not allowed', 503],
+    [403, 'no access to these credentials', 403],
+    [401, 'invalid internal secret', 503],
+    [410, 'moved', 503],
+    [429, 'rate limited', 429],
+    [503, 'access journal unavailable', 503],
+  ])('answers its %i "%s" with %i', async (status, error, expected) => {
+    const { fetchCredentials } = await importFresh(KEYS_ENV);
+    vi.stubGlobal('fetch', vi.fn(async () => makeResponse({ status, body: { error } })));
+    await expect(fetchCredentials(ask)).rejects.toMatchObject({ status: expected });
+  });
+
+  it('keeps no sign-in the key service refused', async () => {
+    const { fetchCredentials, holdSignIn } = await importFresh(KEYS_ENV);
+    const { heldSignIns } = await import('./heldSignIns');
+    const { UnsecuredJWT } = await import('jose');
+    const token = new UnsecuredJWT({}).setSubject('u1').setExpirationTime('1h').encode();
+    const release = holdSignIn('u1');
+    heldSignIns.offer('u1', token);
+    expect(heldSignIns.token('u1')).toBe(token);
+    vi.stubGlobal('fetch', vi.fn(async () => makeResponse({ status: 403, body: { error: 'user token invalid' } })));
+    await fetchCredentials({ ...ask, userToken: token }).catch(() => undefined);
+    expect(heldSignIns.token('u1')).toBeUndefined();
+    release();
+    expect(heldSignIns.size()).toBe(0);
+  });
+
+  it('holds nobody\'s sign-in while keys come without one', async () => {
+    const { holdSignIn } = await importFresh(SECRET_ENV);
+    const { heldSignIns } = await import('./heldSignIns');
+    holdSignIn('u1');
+    expect(heldSignIns.size()).toBe(0);
+  });
+
+  it('asks once for simultaneous requests of one sign-in', async () => {
+    const { fetchCredentials } = await importFresh(KEYS_ENV);
+    const fetchMock = vi.fn(async () => makeResponse({ status: 200, body: okBody }));
+    vi.stubGlobal('fetch', fetchMock);
+    const both = await Promise.all([fetchCredentials(ask), fetchCredentials(ask)]);
+    expect(both.map((c) => c.apiKey)).toEqual(['K', 'K']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes neither the token nor a secret to the log or an error', async () => {
+    const { fetchCredentials } = await importFresh(KEYS_ENV);
+    const lines: unknown[][] = [];
+    for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...args) => void lines.push(args));
+    const said: string[] = [];
+    const answers = [403, 401, 429, 500].map((status) => async () => makeResponse({ status, body: { error: 'user token invalid jwt-of-u1' } }));
+    for (const respond of [...answers, async () => Promise.reject(new TypeError('failed: jwt-of-u1 unit-test-key-service-secret'))]) {
+      vi.stubGlobal('fetch', vi.fn(respond));
+      await fetchCredentials(ask).catch((e: Error) => said.push(e.message));
+    }
+    expect(said).toHaveLength(5);
+    expect(JSON.stringify([lines, said])).not.toMatch(/jwt-of-u1|key-service-secret/);
   });
 });
 

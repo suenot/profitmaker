@@ -6,6 +6,24 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [3.64.0] - 2026-12-22
+
+Contract 1.15.0, server 0.24.0, SolidJS client 1.11.0, MCP 2.11.1, CLI 2.10.1 (#323).
+
+### Added
+- **Exchange keys can live in a service of their own.** Set `EXCHANGE_KEYS_URL` and `EXCHANGE_KEYS_SECRET`, and the server takes stored keys from there. Without them nothing changes: the keys come from the auth service.
+- **Where that service asks for your sign-in, the terminal says until when an order kept by our server can fire.** Place Order warns before you set a stop, a take profit or a stop loss, and names the date and time after. If the price is reached without a valid sign-in, no order is sent and the order says why.
+- `sign_in_until_ts_us` on a conditional order and `features.conditional_needs_sign_in` in `/api/runtime` tell the same to agents and other clients.
+
+### Changed
+- **The server asks for exchange keys with your own session token.** The service that keeps them can check that you are signed in, instead of trusting our server's word.
+- Widgets of one page that ask for the same account at the same moment share one request for its keys.
+- The server keeps your sign-in, in memory only, while you have an active order it watches or an open page. That keeps private streams running after your token is renewed.
+
+### Fixed
+- An error text from the key service that repeats a secret or a token no longer reaches the page.
+- Too many key requests answer "Try again in a minute" instead of a generic failure.
+
 ## [3.63.0] - 2026-12-22
 
 Contract 1.14.0, server 0.23.0, SolidJS client 1.10.0, MCP 2.11.0, CLI 2.10.0 (#312).

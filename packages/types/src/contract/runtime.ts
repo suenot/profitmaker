@@ -24,6 +24,7 @@ export const runtimeInfoSchema = z
       sso: z.boolean().describe('Sign-in through auth.marketmaker.cc.'),
       stream_v2: z.boolean().describe('WebSocket /api/v2/stream is served.'),
       news: z.boolean().optional().describe('Headlines are available: the news.* commands answer.'),
+      conditional_needs_sign_in: z.boolean().optional().describe("Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order)."),
     }),
   })
   .meta({ id: 'RuntimeInfo', description: 'Answer of GET /api/runtime.' });

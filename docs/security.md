@@ -103,19 +103,39 @@ The server (`packages/server/src/routes/exchange.ts`,
 
 1. Verifies the SSO context from the bearer JWT
    (`getSsoContextFromRequest`). No JWT → 401.
-2. Calls the auth **internal** endpoint
+2. Calls the **internal** endpoint
    `POST /api/v1/internal/exchange-credentials` with the server-only header
-   `X-Internal-Secret` (env `AUTH_INTERNAL_SECRET`) to fetch the decrypted keys
-   for `{ accountId, want }`
-   (`packages/server/src/services/authAccounts.ts`, `fetchCredentials`).
+   `X-Internal-Secret` to fetch the decrypted keys for `{ accountId, want }`
+   (`packages/server/src/services/authAccounts.ts`, `fetchCredentials`). The
+   body carries the user's own session token (`user_token`), so the keys are
+   given on the user's sign-in and not on the server's word alone. The endpoint
+   is the auth service's (secret `AUTH_INTERNAL_SECRET`), or that of a separate
+   key service when `EXCHANGE_KEYS_URL` is set (secret `EXCHANGE_KEYS_SECRET`).
 3. Attaches the keys to the CCXT config in-process and makes the exchange call.
 
-**The browser never holds exchange secrets, and never sees `AUTH_INTERNAL_SECRET`.**
+**The browser never holds exchange secrets, and never sees either server secret.**
 Resolved keys are cached in server memory only, for ≤60s, keyed by
 `(ssoUserId|credentialId|want)`; they are never persisted and never logged.
+Neither is the session token, and an error text that repeats it or a secret is
+replaced before it reaches the page.
 
-If `AUTH_INTERNAL_SECRET` is unset, the `accountId` flow returns 503 but the rest
-of the server still boots.
+If the secret is unset, the `accountId` flow returns 503 but the rest of the
+server still boots.
+
+### Sign-ins held for work with no request
+
+With a separate key service, a conditional order that fires while the terminal is
+closed and a private stream that reconnects need the owner's session token when no
+request brings one. The server then keeps the newest token of that user
+(`packages/server/src/services/heldSignIns.ts`):
+
+- only while the user has an active conditional order or an open page;
+- in memory only, never in the database, a log or an error text;
+- until it expires, the key service refuses it, or the last such work ends.
+
+A restart of the server loses the held tokens until the owner opens the terminal
+again. A session token opens the owner's account across the ecosystem, which is
+why it is not stored on disk.
 
 ### Per-account access levels
 
@@ -322,8 +342,10 @@ misused.
   behind TLS.
 - **Server compromise** — the terminal server briefly holds plaintext keys in
   memory while a call is in flight (both modes); protect the host.
-- **`AUTH_INTERNAL_SECRET` / `API_TOKEN` leakage** — these are server-to-server
-  secrets; keep them out of the browser, logs, and the repo.
+- **`AUTH_INTERNAL_SECRET` / `EXCHANGE_KEYS_SECRET` / `API_TOKEN` leakage** —
+  these are server-to-server secrets; keep them out of the browser, logs, and the
+  repo. `EXCHANGE_KEYS_SECRET` alone gives no keys: the key service also asks for
+  the user's session token.
 - **XSS / malicious browser extensions** — could read the SSO JWT from
   localStorage and act as the user (but cannot read exchange secrets, which are
   never in the browser in SSO mode).
@@ -332,5 +354,5 @@ misused.
 
 1. Bind API keys to your IP on the exchange and prefer read-only where possible.
 2. Run the server behind TLS; set a strong `API_TOKEN`.
-3. Keep `AUTH_INTERNAL_SECRET` and `API_TOKEN` server-side only — never `VITE_`.
+3. Keep `AUTH_INTERNAL_SECRET`, `EXCHANGE_KEYS_SECRET` and `API_TOKEN` server-side only — never `VITE_`.
 4. Rotate exchange API keys regularly.

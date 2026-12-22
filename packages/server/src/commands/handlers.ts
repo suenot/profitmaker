@@ -13,6 +13,7 @@ import { accountGrants, createAccount, keySourcesFor, removeAccount, revokeAccou
 import { KeyError, ownerKey, type KeyOwner } from '../keys/types';
 import { emitStateChanged } from '../services/stateEvents';
 import { conditionalEngine, toConditionalOrder } from '../services/conditional';
+import { heldSignIns } from '../services/heldSignIns';
 import { internalJson, type CallerHeaders } from './internal';
 import { fromPosition, toDashboard, toGroup, toWidget } from './mappers';
 
@@ -347,6 +348,8 @@ export const handlers: CommandHandlers = {
       throw ContractError.of('CONFLICT', 'another order of its group was already placed');
     }
     conditionalEngine()?.add(row);
+    // This request's token was checked before the order was there to hold it for.
+    if (owner.kind === 'sso' && owner.bearer) heldSignIns.offer(owner.ssoUserId, owner.bearer);
     const value = toConditionalOrder(row);
     emitStateChanged({ userId: ctx.userId, domain: 'conditional_order', action: 'created', id: row.id, data: value });
     return { value };

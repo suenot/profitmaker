@@ -154,6 +154,19 @@
           "type": "null"
         }
       ]
+    },
+    "sign_in_until_ts_us": {
+      "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

@@ -74,28 +74,32 @@ const NOT_OWN = 'No such account among your own ones.';
 const readsWithTradeKey = new Map<string, number>();
 const READS_WITH_TRADE_MS = 60_000;
 
-async function keysOf(ssoUserId: string, credentialId: string, want: KeyAccess): Promise<ExchangeKeys> {
-  const c = await fetchCredentials({ ssoUserId, credentialId, want });
+type SsoOwner = Extract<KeyOwner, { kind: 'sso' }>;
+const refused = (error: unknown) => error instanceof AuthAccountsError && error.status === 403;
+
+async function keysOf(owner: SsoOwner, credentialId: string, want: KeyAccess): Promise<ExchangeKeys> {
+  const c = await fetchCredentials({ ssoUserId: owner.ssoUserId, credentialId, want, ...(owner.bearer ? { userToken: owner.bearer } : {}) });
   return { apiKey: c.apiKey, secret: c.secret, ...(c.password ? { password: c.password } : {}) };
 }
 
-async function keysForReading(ssoUserId: string, credentialId: string): Promise<ExchangeKeys> {
-  const key = `${ssoUserId}|${credentialId}`;
+async function keysForReading(owner: SsoOwner, credentialId: string): Promise<ExchangeKeys> {
+  const key = `${owner.ssoUserId}|${credentialId}`;
   const now = Date.now();
   for (const [k, until] of readsWithTradeKey) if (until <= now) readsWithTradeKey.delete(k);
   if (readsWithTradeKey.has(key)) {
     try {
-      return await keysOf(ssoUserId, credentialId, 'trade');
-    } catch {
+      return await keysOf(owner, credentialId, 'trade');
+    } catch (error) {
+      if (!refused(error)) throw error; // A bad sign-in or a busy service: another call would end the same.
       readsWithTradeKey.delete(key); // The access changed: ask for reading again.
     }
   }
   try {
-    return await keysOf(ssoUserId, credentialId, 'read');
+    return await keysOf(owner, credentialId, 'read');
   } catch (error) {
-    if (!(error instanceof AuthAccountsError) || error.status !== 403) throw error;
+    if (!refused(error)) throw error;
     // Without trade access this is refused as well, and the first refusal says why.
-    const keys = await keysOf(ssoUserId, credentialId, 'trade').catch(() => null);
+    const keys = await keysOf(owner, credentialId, 'trade').catch(() => null);
     if (!keys) throw error;
     readsWithTradeKey.set(key, now + READS_WITH_TRADE_MS);
     return keys;
@@ -104,8 +108,8 @@ async function keysForReading(ssoUserId: string, credentialId: string): Promise<
 
 /**
  * auth.marketmaker.cc: central accounts of an SSO identity. The keys come
- * server-to-server and are cached for 60 s (services/authAccounts.ts);
- * accounts are added, edited and shared there on the user's own sign-in.
+ * server-to-server with the user's own token as proof, and are cached for 60 s
+ * (services/authAccounts.ts); accounts are added, edited and shared there on the user's own sign-in.
  */
 export const authSource: KeySource = {
   id: 'auth',
@@ -124,7 +128,7 @@ export const authSource: KeySource = {
   async resolve(owner: KeyOwner, localId: string, want: KeyAccess) {
     if (owner.kind !== 'sso') throw new KeyError('FORBIDDEN', 'MarketMaker accounts need an SSO sign-in');
     try {
-      return await (want === 'read' ? keysForReading(owner.ssoUserId, localId) : keysOf(owner.ssoUserId, localId, want));
+      return await (want === 'read' ? keysForReading(owner, localId) : keysOf(owner, localId, want));
     } catch (error) {
       if (error instanceof AuthAccountsError) throw new KeyError(codeOf(error.status), error.message);
       throw new KeyError('UPSTREAM_UNAVAILABLE', 'failed to resolve account credentials');

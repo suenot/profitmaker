@@ -1,5 +1,8 @@
 import type { ConditionalOrder } from '@profitmaker/types/contract';
 import type { ConditionalRow, Repositories } from '../db/repositories';
+import { ownerFromKey } from '../keys/types';
+import { keysNeedSignIn } from './authAccounts';
+import { heldSignIns } from './heldSignIns';
 
 /**
  * The conditional-order engine: take profit, stop loss, trailing stop and
@@ -13,6 +16,11 @@ import type { ConditionalRow, Repositories } from '../db/repositories';
  * oco_group. Active orders are loaded again at start, so a restart loses none;
  * a trailing stop's best price is saved at most every few seconds, and each
  * save reaches the owner's pages, which draw the level from it.
+ *
+ * Where the key service gives keys only on the owner's sign-in
+ * (EXCHANGE_KEYS_URL), the server holds that sign-in while an order waits: an
+ * order whose owner stayed away past its end fails with that reason, and
+ * sign_in_until_ts_us tells the pages when that is.
  */
 
 export interface PriceWatch {
@@ -26,6 +34,8 @@ export interface EngineDeps {
   place(row: ConditionalRow): Promise<{ id: string }>;
   /** Tells the owner's pages about a change. */
   notify(row: ConditionalRow): void;
+  /** An order starts waiting: keep what placing it will need; the returned function lets go of it. */
+  hold?(row: ConditionalRow): () => void;
   now?: () => number;
   log?: (message: string) => void;
 }
@@ -57,6 +67,7 @@ export class ConditionalEngine {
   private topics = new Map<string, { stop: () => void; rows: Map<string, ConditionalRow> }>();
   private firing = new Set<string>();
   private peakWritten = new Map<string, number>();
+  private holds = new Map<string, () => void>();
   private readonly now: () => number;
 
   constructor(private readonly deps: EngineDeps) {
@@ -88,6 +99,12 @@ export class ConditionalEngine {
       this.topics.set(key, t);
     }
     t.rows.set(row.id, row);
+    if (this.deps.hold && !this.holds.has(row.id)) this.holds.set(row.id, this.deps.hold(row));
+  }
+
+  private watching(id: string): boolean {
+    for (const t of this.topics.values()) if (t.rows.has(id)) return true;
+    return false;
   }
 
   /** Stops watching an order (canceled, or fired elsewhere). */
@@ -99,14 +116,22 @@ export class ConditionalEngine {
         t.stop();
         this.topics.delete(key);
       }
-      return;
+      break;
     }
+    // A firing order is still to be placed: fire() lets go after that.
+    if (!this.firing.has(id)) this.letGo(id);
+  }
+
+  private letGo(id: string): void {
+    this.holds.get(id)?.();
+    this.holds.delete(id);
   }
 
   /** Stops every watch (shutdown, tests). */
   stop(): void {
     for (const t of this.topics.values()) t.stop();
     this.topics.clear();
+    for (const id of Array.from(this.holds.keys())) this.letGo(id);
   }
 
   private onPrice(key: string, price: number): void {
@@ -162,11 +187,19 @@ export class ConditionalEngine {
       }
     } finally {
       this.firing.delete(row.id);
+      if (!this.watching(row.id)) this.letGo(row.id);
     }
   }
 }
 
 const us = (d: Date | null) => (d ? d.getTime() * 1000 : null);
+
+/** Until when the server can place a waiting order on its owner's sign-in; null where it needs none. */
+function signInUntilUs(r: ConditionalRow): number | null {
+  if (r.status !== 'active' || !keysNeedSignIn()) return null;
+  const owner = ownerFromKey(r.ssoUserId);
+  return owner.kind === 'sso' ? (heldSignIns.untilMs(owner.ssoUserId) ?? 0) * 1000 : null;
+}
 
 /** A row as the contract shows it. */
 export function toConditionalOrder(r: ConditionalRow): ConditionalOrder {
@@ -194,6 +227,7 @@ export function toConditionalOrder(r: ConditionalRow): ConditionalOrder {
     created_ts_us: us(r.createdAt)!,
     updated_ts_us: us(r.updatedAt)!,
     fired_ts_us: us(r.firedAt),
+    sign_in_until_ts_us: signInUntilUs(r),
   };
 }
 

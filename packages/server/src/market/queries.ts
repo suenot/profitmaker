@@ -5,6 +5,7 @@ import { getSsoContextFromRequest, isLocalPageRequest } from '../middleware/requ
 import { agentGrantOfRequest } from '../services/agentTokens';
 import { canonicalAccountId, listAccounts, resolveKeys } from '../keys/registry';
 import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
+import { heldSignIns } from '../services/heldSignIns';
 export { toExchangeAccount } from '../keys/authSource';
 import { ContractError } from './errors';
 import { marketRegistry } from './index';
@@ -98,10 +99,25 @@ async function accountRequest(request: Request, q: AccountScope, want: 'read' | 
   return accountRequestForOwner(owner, q, want);
 }
 
-/** The account's keys for a stored owner (conditional orders firing with no request): an SSO id, or local:<userId>. */
-export function accountRequestFor(ownerKeyValue: string, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
-  return accountRequestForOwner(ownerFromKey(ownerKeyValue), q, want);
+/**
+ * The account's keys for a stored owner (conditional orders firing with no
+ * request): an SSO id, or local:<userId>. An SSO owner's keys come on the
+ * sign-in the server still holds (services/heldSignIns.ts).
+ */
+export async function accountRequestFor(ownerKeyValue: string, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
+  const owner = ownerFromKey(ownerKeyValue);
+  if (owner.kind !== 'sso') return accountRequestForOwner(owner, q, want);
+  const bearer = heldSignIns.token(owner.ssoUserId);
+  try {
+    return await accountRequestForOwner(bearer ? { ...owner, bearer } : owner, q, want);
+  } catch (error) {
+    // The owner reads this when they are back: say what happened and what to do.
+    if (error instanceof ContractError && error.body.code === 'UNAUTHORIZED') throw ContractError.of('UNAUTHORIZED', NO_SIGN_IN);
+    throw error;
+  }
 }
+/** Their sign-in ended, or the server restarted and they have not been here since. */
+const NO_SIGN_IN = 'When the price was reached, the server had no valid sign-in of yours, so no order was sent. Set it again if you still want it.';
 
 /** The account's keys from its key source, as a provider config. Key material never reaches an error text. */
 export async function accountRequestForOwner(owner: KeyOwner, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {

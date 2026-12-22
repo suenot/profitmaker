@@ -207,7 +207,8 @@ Browser (no secrets)                profitmaker server            auth.marketmak
   (`fetchCredentials` → `POST /api/v1/internal/exchange-credentials` with the
   `X-Internal-Secret` server secret) is the only place plaintext keys exist in
   the process; resolved creds are cached in memory for ≤60s, never persisted or
-  logged. The USER plane (`proxyMeExchanges`) forwards account-management calls
+  logged. The call carries the user's session token as proof, and goes to a
+  separate key service when `EXCHANGE_KEYS_URL` is set. The USER plane (`proxyMeExchanges`) forwards account-management calls
   (`/api/accounts/*` → auth `/api/v1/me/exchanges*`) using the caller's own JWT,
   keeping the terminal a single API origin.
 - **Access enforcement.** Trading endpoints force `want='trade'`; a read-only

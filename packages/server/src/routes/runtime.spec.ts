@@ -16,4 +16,11 @@ describe('GET /api/runtime', () => {
     expect(runtimeInfo({}).features.news).toBe(false);
     expect(runtimeInfo({ NEWS_WAREHOUSE_URL: 'http://news:8799' }).features.news).toBe(true);
   });
+
+  it('says when orders the server keeps end with the sign-in: keys on a sign-in only, and not on the own machine', () => {
+    const keys = { EXCHANGE_KEYS_URL: 'https://keys.test' };
+    expect(runtimeInfo({ PROFITMAKER_MODE: 'cloud' }).features.conditional_needs_sign_in).toBe(false);
+    expect(runtimeInfo({ PROFITMAKER_MODE: 'cloud', ...keys }).features.conditional_needs_sign_in).toBe(true);
+    expect(runtimeInfo({ PROFITMAKER_MODE: 'local', ...keys }).features.conditional_needs_sign_in).toBe(false);
+  });
 });

@@ -12,7 +12,7 @@ import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
-import { KIND_LABEL, cancelConditionals, conditionalLabel, conditionalsOf } from '../../trading/conditionals';
+import { KIND_LABEL, SIGN_IN_NOTE, cancelConditionals, conditionalLabel, conditionalsOf, untilSignInEnds } from '../../trading/conditionals';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
 
 /** Statuses with which the exchange answers an order it did not take. */
@@ -143,6 +143,7 @@ export default function OrderForm(props: WidgetEnv) {
   const keepOn = (): Keeper => cfg().keepOn;
   const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && slMode() !== 'trailing');
   const onExchange = () => keepOn() === 'exchange' && exchangeCan();
+  const needsSignIn = () => props.system.runtime()?.features.conditional_needs_sign_in === true;
   /** The levels a buy and a sell would get at the live price, for the form to show. */
   const levelsAt = (side: Side) => {
     const r = rules();
@@ -383,17 +384,18 @@ export default function OrderForm(props: WidgetEnv) {
     if ('error' in plan) return { ok: false, text: `Take profit and stop loss not set: ${plan.error}` };
     const where = { account_id: input.account_id, exchange: input.exchange, ...(input.market ? { market: input.market } : {}), symbol: input.symbol };
     const done: string[] = [];
+    let until = '';
     const describe = (o: ProtectionOrder) =>
       o.kind === 'trailing_stop' ? `trailing stop ${o.trail_percent !== undefined ? `${o.trail_percent}%` : showPrice(o.trail_amount!)}` : `${KIND_LABEL[o.kind].toLowerCase()} at ${showPrice(o.trigger_price!)}`;
     for (const o of plan.orders) {
       try {
-        await props.bus.query('conditional.create', { ...where, ...o });
+        until = untilSignInEnds(await props.bus.query('conditional.create', { ...where, ...o }), props.prefs.state.tz);
         done.push(describe(o));
       } catch (err) {
         return { ok: false, text: `${done.length ? `${done.join(' and ')} set; ` : ''}${describe(o)} not set: ${message(err)}` };
       }
     }
-    return { ok: true, text: `${done.join(' and ')} kept by the server` };
+    return { ok: true, text: `${done.join(' and ')} kept by the server${until}` };
   }
 
   async function sendStop(input: CommandInput<'conditional.create'>, summary: string) {
@@ -405,8 +407,8 @@ export default function OrderForm(props: WidgetEnv) {
     setPending(null);
     setOutcome(null);
     try {
-      await props.bus.query('conditional.create', input);
-      setOutcome({ ok: true, title: 'Stop kept by the server', detail: `${summary}. It fires while the terminal is closed too.` });
+      const until = untilSignInEnds(await props.bus.query('conditional.create', input), props.prefs.state.tz);
+      setOutcome({ ok: true, title: 'Stop kept by the server', detail: `${summary}. It fires while the terminal is closed too${until && `,${until}`}.` });
       if ([amountText(), priceText()].join('|') === entry) clearEntry();
     } catch (err) {
       setOutcome({ ok: false, title: 'Stop not kept', detail: message(err) });
@@ -646,6 +648,7 @@ export default function OrderForm(props: WidgetEnv) {
                           ? 'The exchange keeps the stop and places it at market when the price reaches it, also while our server is down.'
                           : 'The server keeps a stop and places it at market when the price reaches it, on any exchange and while the terminal is closed.'}
                       </p>
+                      <SignInNote on={!onExchange() && needsSignIn()} />
                     </div>
                   </Show>
                 }
@@ -684,6 +687,7 @@ export default function OrderForm(props: WidgetEnv) {
                         ? 'Attached to the order by the exchange at these levels: it fires also while our server is down.'
                         : 'Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.'}
                     </p>
+                    <SignInNote on={!onExchange() && needsSignIn()} />
                   </Show>
                 </div>
               </Show>
@@ -967,6 +971,17 @@ function LevelRow(props: {
         </Show>
       </Show>
     </div>
+  );
+}
+
+/** Where the server needs the owner's sign-in to place what it keeps, said before the order is set. */
+function SignInNote(props: { on: boolean }) {
+  return (
+    <Show when={props.on}>
+      <p class="text-terminal-text" data-pm-order-sign-in-note="">
+        {SIGN_IN_NOTE}
+      </p>
+    </Show>
   );
 }
 

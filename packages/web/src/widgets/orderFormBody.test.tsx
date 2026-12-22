@@ -15,7 +15,7 @@ const SPOT: MarketInfo = {
 };
 const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -28,11 +28,12 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
       const status = opts.status ?? 'closed';
       return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), average: 100, ...input };
     }
-    if (name === 'conditional.create') return { id: `c${query.mock.calls.length}`, status: 'active', ...input };
+    if (name === 'conditional.create') return { id: `c${query.mock.calls.length}`, status: 'active', sign_in_until_ts_us: opts.signInUntilUs ?? null, ...input };
     throw new Error(name);
   });
   const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
   const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [] } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
+  if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true } }) as never };
   render(() => <OrderForm {...env} />);
   f.setTicker({ last: 100 });
   f.setBalances([
@@ -395,6 +396,44 @@ describe('stop orders and take profit / stop loss (kept by the server)', () => {
     expect(typeof created[0]!.oco_group === 'string' && (created[0]!.oco_group as string).length > 0).toBe(true);
     expect(created[0]!.oco_group).toBe(created[1]!.oco_group);
     expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('Take profit at 105.00 and stop loss at 98.00 kept by the server');
+  });
+
+  it('says that a stop needs the sign-in before it is set, and until when it is kept after', async () => {
+    setup({ signInUntilUs: Date.UTC(2026, 11, 23, 10, 5) * 1000 });
+    await tick();
+    expect(document.querySelector('[data-pm-order-sign-in-note]')).toBeNull();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(document.querySelector('[data-pm-order-sign-in-note]')!.textContent).toBe('It needs your sign-in. If that has ended, or our server has restarted since you last opened the terminal, the order fails when the price is reached.');
+    fireEvent.input(field('price'), { target: { value: '105' } });
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    flush();
+    fireEvent.click(document.querySelector('[data-pm-order-side="buy"]')!);
+    await tick();
+    flush();
+    expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('It fires while the terminal is closed too, until your sign-in ends on Dec 23, 2026 at 10:05.');
+  });
+
+  it('says the same of a take profit kept by the server, and nothing where no sign-in is needed', async () => {
+    setup({ signInUntilUs: Date.UTC(2026, 11, 23, 10, 5) * 1000 });
+    await tick();
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[0]!);
+    flush();
+    expect(document.querySelector('[data-pm-order-sign-in-note]')).toBeTruthy();
+    fireEvent.input(screen.getByLabelText('Take profit percent'), { target: { value: '5' } });
+    flush();
+    fireEvent.click(document.querySelector('[data-pm-order-side="buy"]')!);
+    await tick();
+    await tick();
+    flush();
+    expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('Take profit at 105.00 kept by the server until your sign-in ends on Dec 23, 2026 at 10:05');
+    cleanup();
+    setup();
+    await tick();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(document.querySelector('[data-pm-order-sign-in-note]')).toBeNull();
   });
 
   it('refuses a take profit on the losing side before anything is sent', async () => {

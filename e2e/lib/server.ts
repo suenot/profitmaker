@@ -29,6 +29,8 @@ export interface ServerOptions extends LaunchOptions {
   databaseUrl: string;
   authUrl: string;
   internalSecret: string;
+  /** Set: the server takes exchange keys from the separate key service, which the auth stub also stands in for. */
+  keyServiceSecret?: string;
 }
 
 export interface LocalServerOptions extends LaunchOptions {
@@ -58,6 +60,7 @@ export const startServer = (opts: ServerOptions): Promise<RunningServer> =>
     AUTH_URL: opts.authUrl,
     AUTH_INTERNAL_URL: opts.authUrl,
     AUTH_INTERNAL_SECRET: opts.internalSecret,
+    ...(opts.keyServiceSecret ? { EXCHANGE_KEYS_URL: opts.authUrl, EXCHANGE_KEYS_SECRET: opts.keyServiceSecret } : {}),
   });
 
 /** The real clock: dock tokens and order proposals expire by it. */

@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { repos } from '../db';
 import { hashPassword } from './auth';
+import { heldSignIns } from './heldSignIns';
 
 /**
  * SSO verification against the MarketMaker ecosystem auth service
@@ -20,10 +21,10 @@ const JWKS_URL = new URL(`${AUTH_URL}/.well-known/jwks.json`);
 // this service in its roles/services claim.
 const REQUIRED_SERVICE = process.env.AUTH_REQUIRED_SERVICE || '';
 
-// The auth service does not currently set an `iss` claim (its JWTs are shared
-// across the whole ecosystem). If it ever does, set AUTH_VERIFY_ISSUER=1 to bind
-// tokens to AUTH_URL as well.
+// Optional issuer check (off by default). The auth service names itself in `iss`
+// by its bare host (auth.marketmaker.cc); its full address is accepted as well.
 const VERIFY_ISSUER = process.env.AUTH_VERIFY_ISSUER === '1';
+const ISSUERS = [new URL(AUTH_URL).host, AUTH_URL];
 
 // Optional audience binding. The auth service currently mints ecosystem-wide
 // tokens, so this stays off unless the operator sets AUTH_AUDIENCE. Once set, a
@@ -110,9 +111,8 @@ export async function verifySsoToken(token: string): Promise<SsoClaims | null> {
       // PIN the algorithm: only accept RS256 (the JWKS keys' alg). Without this
       // a token could assert a different alg and bypass the intended check.
       algorithms: ['RS256'],
-      // Bind to the issuer only if the auth service starts setting `iss` and the
-      // operator opts in — it currently issues ecosystem-wide tokens with no iss.
-      ...(VERIFY_ISSUER ? { issuer: AUTH_URL } : {}),
+      // Bind to the issuer only when the operator opts in.
+      ...(VERIFY_ISSUER ? { issuer: ISSUERS } : {}),
       // Same opt-in shape for `aud`: bind the token to this service when the
       // operator has configured an audience.
       ...(AUDIENCE ? { audience: AUDIENCE } : {}),
@@ -120,6 +120,8 @@ export async function verifySsoToken(token: string): Promise<SsoClaims | null> {
     const claims = extractClaims(payload);
     if (!claims) return null;
     if (REQUIRED_SERVICE && !claims.roles[REQUIRED_SERVICE]) return null;
+    // Work this user left with the server goes on with their newest sign-in.
+    heldSignIns.offer(claims.userId, token);
     return claims;
   } catch {
     return null;

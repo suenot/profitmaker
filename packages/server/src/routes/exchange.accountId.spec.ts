@@ -115,7 +115,7 @@ describe('createOrder — accountId path (trade enforcement)', () => {
     expect(status).toBe(200);
     expect(json).toMatchObject({ success: true, data: { id: 'order-1' } });
     // want is forced to 'trade' for createOrder regardless of body.
-    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'trade' });
+    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'trade', userToken: 'JWT' });
     // The provider got the FETCHED keys, not the inline one.
     expect(lastConfig?.apiKey).toBe('FETCHED_KEY');
     expect(lastConfig?.secret).toBe('FETCHED_SEC');
@@ -189,7 +189,7 @@ describe('cancelOrder — accountId path forces want=trade', () => {
       config: { exchangeId: 'bingx' }, accountId: 'cred-1', orderId: 'order-1', symbol: 'BTC/USDT:USDT',
     });
     expect(status).toBe(200);
-    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'trade' });
+    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'trade', userToken: 'JWT' });
     expect(cancelOrderMock).toHaveBeenCalledOnce();
   });
 });
@@ -204,7 +204,7 @@ describe('fetchBalance — accountId path uses want=read', () => {
     });
     expect(status).toBe(200);
     expect(json).toMatchObject({ success: true });
-    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read' });
+    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read', userToken: 'JWT' });
     expect(fetchBalanceMock).toHaveBeenCalledOnce();
   });
 
@@ -217,7 +217,7 @@ describe('fetchBalance — accountId path uses want=read', () => {
     });
     expect(status).toBe(200);
     // want defaults to 'read' on a read endpoint when omitted.
-    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read' });
+    expect(fetchCredsMock).toHaveBeenCalledWith({ ssoUserId: 'sso-user-1', credentialId: 'cred-1', want: 'read', userToken: 'JWT' });
   });
 });
 

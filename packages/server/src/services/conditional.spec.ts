@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { UnsecuredJWT } from 'jose';
 import type { ConditionalRow } from '../db/repositories';
-import { ConditionalEngine, evaluate, trailingLevel, type EngineDeps } from './conditional';
+import { ConditionalEngine, evaluate, toConditionalOrder, trailingLevel, type EngineDeps } from './conditional';
+import { heldSignIns } from './heldSignIns';
 
 let seq = 0;
 const row = (over: Partial<ConditionalRow> = {}): ConditionalRow => ({
@@ -33,7 +35,7 @@ const row = (over: Partial<ConditionalRow> = {}): ConditionalRow => ({
 });
 
 /** In-memory repositories and price feeds. */
-function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) => ({ id: `o-${r.id}` })) {
+function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) => ({ id: `o-${r.id}` }), hold?: EngineDeps['hold']) {
   const db = new Map(rows.map((r) => [r.id, { ...r }]));
   const feeds = new Map<string, (price: number) => void>();
   const stops: string[] = [];
@@ -82,6 +84,7 @@ function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) 
     },
     place: vi.fn(place),
     notify: (r) => notified.push(`${r.id}:${r.status}`),
+    ...(hold ? { hold } : {}),
   };
   const engine = new ConditionalEngine(deps);
   const tick = async (price: number, key = 'binance|spot|BTC/USDT') => {
@@ -177,5 +180,70 @@ describe('ConditionalEngine', () => {
     expect(h.deps.place).not.toHaveBeenCalled();
     await h.tick(100.9);
     expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what placing an order later needs (the owner\'s sign-in)', () => {
+  const holder = () => {
+    const held = new Set<string>();
+    return {
+      held,
+      hold: (r: ConditionalRow) => {
+        held.add(r.id);
+        return () => void held.delete(r.id);
+      },
+    };
+  };
+
+  it('is held from the start of an order until it was placed', async () => {
+    const k = holder();
+    const sl = row();
+    let whilePlacing = false;
+    const h = harness([sl], async (r) => {
+      whilePlacing = k.held.has(r.id);
+      return { id: 'o1' };
+    }, k.hold);
+    await h.engine.start();
+    expect(k.held.has(sl.id)).toBe(true);
+    await h.tick(89);
+    expect(whilePlacing).toBe(true);
+    expect(k.held.size).toBe(0);
+  });
+
+  it('is let go when the order fails, is canceled, or the engine stops', async () => {
+    const k = holder();
+    const [a, b, c, d] = [row(), row({ triggerPrice: 50 }), row({ triggerPrice: 50 }), row()];
+    const h = harness([a, b, c, d], async () => Promise.reject(new Error('no')), k.hold);
+    await h.engine.start();
+    h.db.get(d.id)!.status = 'canceled';
+    await h.tick(89);
+    expect(Array.from(k.held)).toEqual([b.id, c.id]);
+    h.engine.remove(b.id);
+    expect(Array.from(k.held)).toEqual([c.id]);
+    h.engine.stop();
+    expect(k.held.size).toBe(0);
+  });
+});
+
+describe('sign_in_until_ts_us of an order', () => {
+  afterEach(() => {
+    delete process.env.EXCHANGE_KEYS_URL;
+  });
+
+  it('is null while keys come without a sign-in, and for accounts of this server', () => {
+    expect(toConditionalOrder(row()).sign_in_until_ts_us).toBeNull();
+    process.env.EXCHANGE_KEYS_URL = 'https://keys.test';
+    expect(toConditionalOrder(row({ ssoUserId: 'local:u1' })).sign_in_until_ts_us).toBeNull();
+    expect(toConditionalOrder(row({ status: 'placed' })).sign_in_until_ts_us).toBeNull();
+  });
+
+  it('names the end of the held sign-in, or 0 when there is none', () => {
+    process.env.EXCHANGE_KEYS_URL = 'https://keys.test';
+    expect(toConditionalOrder(row()).sign_in_until_ts_us).toBe(0);
+    const until = Math.floor(Date.now() / 1000) + 3600;
+    const release = heldSignIns.hold('sso-u1');
+    heldSignIns.offer('sso-u1', new UnsecuredJWT({}).setSubject('sso-u1').setExpirationTime(until).encode());
+    expect(toConditionalOrder(row()).sign_in_until_ts_us).toBe(until * 1_000_000);
+    release();
   });
 });

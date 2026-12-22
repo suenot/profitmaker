@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { outboundTimeout } from './outboundFetch';
+import { OWN_CONNECTION, outboundTimeout } from './outboundFetch';
 
 type BillingModel = 'free' | 'per_operation' | 'active_subscription_time' | 'provider_units';
 
@@ -196,6 +196,7 @@ export class UsageMeter {
     if (!this.enabled || !this.internalSecret) return;
     try {
       const response = await this.fetchFn(`${this.authServiceUrl}/api/v1/internal/pricing/snapshot/profitmaker`, {
+        ...OWN_CONNECTION,
         headers: { 'X-Internal-Secret': this.internalSecret },
         signal: outboundTimeout(),
       });
@@ -221,6 +222,7 @@ export class UsageMeter {
     const events = this.queue.splice(0, 1_000);
     try {
       const response = await this.fetchFn(`${this.authServiceUrl}/api/v1/internal/usage/events:batch`, {
+        ...OWN_CONNECTION,
         method: 'POST',
         // A hung ingest would hold `flushing` true and stop every later flush.
         signal: outboundTimeout(),
