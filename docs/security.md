@@ -172,6 +172,24 @@ page's state, in browser storage or in a log. The page gets back metadata: the
 last characters of the API key, whether there is a read-only key pair, the date
 and, for the owner, the people the account is shared with.
 
+### Keys left by an old version
+
+The first versions of the terminal kept exchange keys in `localStorage`, in clear
+text (`user-store`). A browser last used with such a version still holds them. The
+terminal looks for them at every start (`packages/web/src/state/oldKeys.ts`) and
+shows one notice that names the accounts, never the keys:
+
+- **Import** sends each account to a key source of the server with
+  `accounts.create`, the only place the keys go. It needs a sign-in where the
+  server does. The keys of an account leave the browser only after the server has
+  confirmed it; one that failed stays, with the reason.
+- **Delete** removes them from the browser without sending them.
+
+Accounts locked with the master password of the old version cannot be imported:
+add them by hand, then delete them. When no account is left, `user-store`,
+`encryption-salt` and `encryption-hash` are deleted. Keys that lay in a browser
+unprotected are best replaced at the exchange, also after an import.
+
 ## Key Sources
 
 API v2 takes exchange keys from a key source
@@ -352,7 +370,8 @@ misused.
 ### Mitigations
 
 - **No exchange keys in the browser** — they live in a key source of the server;
-  the page only names the account.
+  the page only names the account. [Keys left by an old
+  version](#keys-left-by-an-old-version) are offered for import or deletion.
 - **Every endpoint authenticated** — `/api/*` requires a bearer token (`API_TOKEN`,
   local session, or SSO JWT via public JWKS). Only sign-in and `/api/runtime`, which
   says how the server runs, answer without one.

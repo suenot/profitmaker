@@ -24,6 +24,7 @@ import { NotificationToasts } from '../shell/Notifications';
 const AppearanceSettings = lazy(() => import('../shell/AppearanceSettings'));
 const NotificationHistory = lazy(() => import('../shell/NotificationHistory'));
 const ExchangeAccounts = lazy(() => import('../shell/ExchangeAccounts'));
+const OldKeysNotice = lazy(() => import('../shell/OldKeysNotice'));
 const AgentColumn = lazy(() => import('../agent/AgentColumn'));
 import { TabNavigation } from '../shell/TabNavigation';
 import { isToggleChord } from '../agent/keys';
@@ -216,6 +217,14 @@ export function App(props: AppProps) {
           }
         />
         <RightClickHint prefs={stores.prefs} />
+        {/* Exchange keys an old version left in this browser. After the server has said how it signs people in. */}
+        <Show when={runtime() && props.app.oldKeys}>
+          {(storage) => (
+            <Loading>
+              <OldKeysNotice storage={storage()} bus={props.bus} notifications={stores.notifications} session={accountSession()} identity={props.identity} />
+            </Loading>
+          )}
+        </Show>
         {/* A local install has no site whose visits are counted. */}
         <Show when={runtime()?.mode !== 'local'}>
           <CookieNotice prefs={stores.prefs} />

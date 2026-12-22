@@ -19,7 +19,8 @@ on your own machine, or let an agent work with it on your server. See
 Hosted: in the MarketMaker vault. Self-hosted: in the database of your server,
 encrypted, or in its settings, as you choose. Installed on your computer: in its
 keychain. The server takes them only to sign a request, and the browser never gets
-them back. See [Key sources](key-sources.md) and [Security](security.md).
+them back. If an old version left keys in your browser, the terminal offers to
+import or delete them. See [Key sources](key-sources.md) and [Security](security.md#keys-left-by-an-old-version).
 
 ## Which exchanges work?
 
