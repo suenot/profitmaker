@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DistanceStep.schema.json",
+  "type": "object",
+  "properties": {
+    "after_us": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2592000000000,
+      "description": "How long after the order was created this distance comes into force, in microseconds; 0 in the first step."
+    },
+    "percent": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 999,
+      "description": "The distance in percent: from entry_price for a take profit and a stop loss, from the best price for a trailing stop."
+    }
+  },
+  "required": [
+    "after_us",
+    "percent"
+  ],
+  "description": "One distance of an order whose distance changes with time. It is in force until the next step starts; the last one until the order ends. Since contract 1.25.0."
+}

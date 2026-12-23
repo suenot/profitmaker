@@ -43,6 +43,13 @@
       "when": 1798019842517,
       "tag": "0005_standing_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798021737719,
+      "tag": "0006_distance_steps",
+      "breakpoints": true
     }
   ]
 }

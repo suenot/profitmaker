@@ -19,7 +19,7 @@ const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', 
 
 const DAY_US = 86_400_000_000;
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; accounts?: 'loading' } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; accounts?: 'loading'; byTime?: boolean } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -41,6 +41,7 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
   const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
   const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => (opts.accounts ? [] : [{ id: 'a1', source: opts.source, attended: opts.attended }]), accountsUnavailable: () => (opts.accounts ? null : []) } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
   if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true }, ...(opts.longestDays === undefined ? {} : { limits: { conditional_without_sign_in_us: opts.longestDays * DAY_US } }) }) as never };
+  if (opts.byTime) env.system = { ...env.system, runtime: () => ({ features: { conditional_steps: true } }) as never };
   render(() => <OrderForm {...env} />);
   f.setTicker({ last: 100 });
   f.setBalances([
@@ -590,6 +591,66 @@ describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
     expect(placed(query)).toEqual([expect.objectContaining({ side: 'buy', type: 'market', amount: 0.1, take_profit: { trigger_price: 105 }, stop_loss: { trigger_price: 98 } })]);
     expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
     expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('kept by the exchange');
+  });
+
+  describe('a stop loss by time (contract 1.25.0)', () => {
+    const byTime = () => screen.queryByRole('button', { name: 'Stop loss by time' });
+    const send = async () => {
+      fireEvent.click(side('buy'));
+      for (let i = 0; i < 4; i++) await tick();
+      flush();
+      return document.querySelector('[data-pm-order-outcome]')!.textContent;
+    };
+    const open = async (opts: Parameters<typeof setup>[0]) => {
+      const s = setup(opts);
+      await tick();
+      type('0.1');
+      fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[1]!);
+      flush();
+      return s;
+    };
+
+    it('is offered only by a server that keeps one', async () => {
+      await open({});
+      expect(byTime()).toBeNull();
+    });
+
+    it('sends the steps with the entry the order filled at, and remembers them', async () => {
+      const { query, writes } = await open({ byTime: true });
+      fireEvent.click(byTime()!);
+      flush();
+      expect(screen.queryByLabelText('Stop loss percent')).toBeNull();
+      fireEvent.input(screen.getByLabelText('Stop loss step 2 percent'), { target: { value: '3' } });
+      flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove step 3 of the stop loss' }));
+      flush();
+      expect(document.querySelector('[data-pm-order-level="Stop loss"]')!.textContent).toContain('buy now → 90.00, later 97.00');
+      const said = await send();
+      const steps = [{ after_us: 0, percent: 10 }, { after_us: 30_000_000, percent: 3 }];
+      expect(query.mock.calls.filter(([n]) => n === 'conditional.create').map(([, i]) => i)).toEqual([expect.objectContaining({ side: 'sell', amount: 0.1, kind: 'stop_loss', entry_price: 100, steps })]);
+      expect(said).toContain('Stop loss by time (10%, 3% after 30s) kept by the server');
+      expect(writes.at(-1)).toMatchObject({ slSteps: steps });
+    });
+
+    it('stays with the server where the exchange could keep a fixed one', async () => {
+      const { query } = await open({ byTime: true, info: NATIVE, config: { keepOn: 'exchange' } });
+      fireEvent.click(byTime()!);
+      flush();
+      expect(document.querySelector('[data-pm-order-protection]')!.textContent).toContain('A distance that changes with time is kept by the server.');
+      await send();
+      expect(placed(query)[0]).not.toHaveProperty('stop_loss');
+      expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(true);
+    });
+
+    it('sends nothing with steps that make no sense', async () => {
+      const { query } = await open({ byTime: true });
+      fireEvent.click(byTime()!);
+      flush();
+      fireEvent.input(screen.getByLabelText('Stop loss step 2 until'), { target: { value: '10s' } });
+      flush();
+      expect(await send()).toContain('Stop loss: each step must last longer than the one before it');
+      expect(placed(query)).toEqual([]);
+    });
   });
 
   describe('for an account whose keys its owner confirms (contract 1.21.0)', () => {

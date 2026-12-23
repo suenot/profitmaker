@@ -939,6 +939,53 @@ def stop_sign_in(s: Scenario) -> None:
     s.shot('protection-set', target=form, need=1)
 
 
+@checked_scenario
+def timed_distance(s: Scenario) -> None:
+    """A stop loss whose distance changes with time: set in steps, kept and moved by the server alone, remembered for the next order."""
+    page = s.page
+    form = s.widget('orderForm')
+    s.select_instrument('orderForm')
+    form.locator('[data-pm-order-form="ready"]').wait_for()
+    form.get_by_role('switch', name='Stop loss').click()
+    form.get_by_role('button', name='Stop loss by time').click()
+    rows = form.locator('[data-pm-order-steps]')
+    s.check('form', 'steps offered first', '3', rows.get_attribute('data-pm-order-steps'))
+    form.get_by_role('button', name='Add a step to the stop loss').click()
+    s.check('form', 'the new step starts twice as late', '2m', form.get_by_label('Stop loss step 3 until').input_value())
+    s.shot('steps', target=form, need=1)
+    form.get_by_role('button', name='Remove step 4 of the stop loss').click()
+    form.get_by_label('Stop loss step 1 until').fill('10m')
+    form.get_by_label('Stop loss step 2 until').fill('1h')
+    form.locator('[data-pm-order-field="amount"]').fill('0.01')
+    form.locator('[data-pm-order-side="buy"]').click()
+    done = form.locator('[data-pm-order-outcome="ok"]')
+    done.wait_for()
+    s.check('set', 'names the steps', True, 'Stop loss by time (10%, 2% after 10m, 0.5% after 1h) kept by the server' in done.inner_text())
+    kept = form.locator('[data-pm-conditional]')
+    kept.first.wait_for()
+    s.check('set', 'the kept order names them too', True, '(10%, 2% after 10m, 0.5% after 1h)' in kept.first.inner_text())
+    s.shot('set', target=form, need=1)
+
+    # The price stands still on the demo clock, just below what a buy pays. A distance that closes to
+    # almost nothing after three seconds puts the stop above it: the step alone fires the order.
+    form.get_by_role('button', name='Remove step 3 of the stop loss').click()
+    form.get_by_label('Stop loss step 1 until').fill('3s')
+    form.get_by_label('Stop loss step 2 percent').fill('0.000001')
+    form.locator('[data-pm-order-field="amount"]').fill('0.02')
+    form.locator('[data-pm-order-side="buy"]').click()
+    page.wait_for_function("() => document.querySelectorAll('[data-pm-conditional]').length === 2")
+    page.wait_for_function("() => document.querySelectorAll('[data-pm-conditional]').length === 1", timeout=30000)
+    s.shot('fired', target=form, need=1)
+
+    # The server saves the widget with a delay.
+    page.wait_for_timeout(1500)
+    page.reload(wait_until='load')
+    form.locator('[data-pm-order-form="ready"]').wait_for()
+    form.get_by_role('switch', name='Stop loss').click()
+    form.get_by_role('button', name='Stop loss by time').click()
+    s.check('reload', 'remembers the steps', '3s', form.get_by_label('Stop loss step 1 until').input_value())
+
+
 PERF_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}
 
 

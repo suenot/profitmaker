@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { CircleAlert, CircleCheck, Minus, Plus, RotateCw, TriangleAlert, X } from 'lucide';
-import type { CommandInput, Market, OrderStatus } from '@profitmaker/types/contract';
+import { CircleAlert, CircleCheck, Clock, Minus, Plus, RotateCw, TriangleAlert, X } from 'lucide';
+import { MAX_DISTANCE_STEPS, type CommandInput, type DistanceStep, type Market, type OrderStatus } from '@profitmaker/types/contract';
 import { ASSUMED_TAKER_FEE, clientOrderId, decimalPlaces, formatDecimal, isDecimalDraft, isStep, parseDecimalDraft, roundToStep } from '../../trading/orderMath';
 import { outcomeUnknown } from '../../server/unknownOutcome';
 import { placeOrder, tradeTarget } from '../../trading/orders';
@@ -14,6 +14,7 @@ import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
 import { KIND_LABEL, SIGN_IN_NOTE, allowedDays, cancelConditionals, conditionalLabel, conditionalsOf, daysWithoutSignIn, firesUntil, isAttended, needsOwnerSignIn, withoutSignIn, withoutSignInNote } from '../../trading/conditionals';
+import { readSteps, stepDrafts, stepsText, withStep, type StepDraft } from '../../trading/steps';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
 
 /** The protection of an entry as it was sent, with the days it may fire without a sign-in. */
@@ -135,17 +136,24 @@ export default function OrderForm(props: WidgetEnv) {
   const [slMode, setSlMode] = createSignal<StopMode>('fixed');
   const [slUnit, setSlUnit] = createSignal<LevelUnit>('percent');
   const [slText, setSlText] = createSignal('');
+  // By time: the distance changes in steps after the fill (contract 1.25.0). The rows start from the steps last sent.
+  const canTime = () => props.system.runtime()?.features?.conditional_steps === true;
+  const [tpTimed, setTpTimed] = createSignal(false);
+  const [slTimed, setSlTimed] = createSignal(false);
+  const [tpRows, setTpRows] = createSignal<StepDraft[]>(() => stepDrafts(cfg().tpSteps));
+  const [slRows, setSlRows] = createSignal<StepDraft[]>(() => stepDrafts(cfg().slSteps));
+  const timed = () => canTime() && ((tpOn() && tpTimed()) || (slOn() && slTimed()));
   const protection = createMemo(
     (): ProtectionDraft => ({
-      tp: { on: tpOn(), unit: tpUnit(), value: parseDecimalDraft(tpText()) },
-      sl: { on: slOn(), mode: slMode(), unit: slUnit(), value: parseDecimalDraft(slText()) },
+      tp: { on: tpOn(), unit: tpUnit(), value: parseDecimalDraft(tpText()), ...(canTime() && tpTimed() ? { steps: tpRows() } : {}) },
+      sl: { on: slOn(), mode: slMode(), unit: slUnit(), value: parseDecimalDraft(slText()), ...(canTime() && slTimed() ? { steps: slRows() } : {}) },
     }),
   );
   const protecting = () => type() === 'market' && (tpOn() || slOn());
   // Who keeps a stop or protection: the exchange where it can (market.info, contract 1.9.0), else the server.
-  // A trailing stop is always the server's. The server keeps nothing for an account whose keys its owner confirms.
+  // A trailing stop and a distance by time are always the server's. The server keeps nothing for an account whose keys its owner confirms.
   const keepOn = (): Keeper => cfg().keepOn;
-  const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && !(slOn() && slMode() === 'trailing'));
+  const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && !(slOn() && slMode() === 'trailing') && !timed());
   const attended = () => isAttended(props.bus.accounts(), target()?.account_id);
   const onExchange = () => exchangeCan() && (attended() || keepOn() === 'exchange');
   /** Why nobody can keep the stop or protection in the form, or null. Said in the form, and checked before anything goes out. */
@@ -153,7 +161,8 @@ export default function OrderForm(props: WidgetEnv) {
     if (!rules() || !attended() || exchangeCan()) return null;
     if (type() === 'stop') return ATTENDED_NOTE.stop;
     if (!protecting()) return null;
-    return rules()!.nativeAttached ? ATTENDED_NOTE.trailing : ATTENDED_NOTE.protection;
+    if (!rules()!.nativeAttached) return ATTENDED_NOTE.protection;
+    return timed() ? ATTENDED_NOTE.timed : ATTENDED_NOTE.trailing;
   };
   /** The account is not in the list yet, so nobody knows whether the server can keep an order for it. */
   const accountUnknown = () => !props.bus.accounts().some((a) => a.id === target()?.account_id) && props.bus.accountsUnavailable()?.length !== 0;
@@ -162,6 +171,17 @@ export default function OrderForm(props: WidgetEnv) {
   const signInTerms = createMemo(() => daysWithoutSignIn(props.system.runtime()?.limits?.conditional_without_sign_in_us));
   const signInDays = () => (!onExchange() && needsSignIn() ? allowedDays(signInTerms(), cfg().withoutSignInDays) : 0);
   const signInPart = () => <SignInTerm on={!onExchange() && needsSignIn() && !nobodyKeeps()} terms={signInTerms()} days={signInDays()} onDays={(d) => props.setConfig({ withoutSignInDays: d })} />;
+  /** Remembers the steps an entry is sent with, for the next one. */
+  const keepSteps = () => {
+    const sent = (rows: readonly StepDraft[], saved: DistanceStep[]) => {
+      const steps = readSteps(rows);
+      return 'error' in steps || stepsText(steps) === stepsText(saved) ? null : steps;
+    };
+    const { tp, sl } = protection();
+    const tpSteps = tp.on && tp.steps ? sent(tp.steps, cfg().tpSteps) : null;
+    const slSteps = sl.on && sl.steps ? sent(sl.steps, cfg().slSteps) : null;
+    if (tpSteps || slSteps) props.setConfig({ ...(tpSteps ? { tpSteps } : {}), ...(slSteps ? { slSteps } : {}) });
+  };
   /** The levels a buy and a sell would get at the live price, for the form to show. */
   const levelsAt = (side: Side) => {
     const r = rules();
@@ -362,6 +382,7 @@ export default function OrderForm(props: WidgetEnv) {
       const at = live();
       const plan = at === null ? { error: 'Waiting for a live price to set the take profit and stop loss' } : protectionPlan(side, p.amount, at, protection(), r, 'check');
       if ('error' in plan) return setOutcome({ ok: false, title: 'Not sent', detail: plan.error });
+      keepSteps();
       // Kept by the exchange: attached to the entry at the levels the live price gives now.
       if (onExchange()) {
         const level = (kind: string) => plan.orders.find((o) => o.kind === kind)?.trigger_price;
@@ -389,7 +410,7 @@ export default function OrderForm(props: WidgetEnv) {
     const fullSummary = native
       ? `${summary}, with ${[input.take_profit && `a take profit at ${showPrice(input.take_profit.trigger_price)}`, input.stop_loss && `a stop loss at ${showPrice(input.stop_loss.trigger_price)}`].filter(Boolean).join(' and ')} kept by the exchange`
       : guard
-        ? `${summary}, with ${[guard.tp.on && 'a take profit', guard.sl.on && (guard.sl.mode === 'trailing' ? 'a trailing stop' : 'a stop loss')].filter(Boolean).join(' and ')}`
+        ? `${summary}, with ${[guard.tp.on && `a take profit${byTime(guard.tp.steps)}`, guard.sl.on && `${guard.sl.mode === 'trailing' ? 'a trailing stop' : 'a stop loss'}${byTime(guard.sl.steps)}`].filter(Boolean).join(' and ')}`
         : summary;
     if (cfg().confirm) {
       setOutcome(null);
@@ -421,7 +442,7 @@ export default function OrderForm(props: WidgetEnv) {
       }
     };
     const describe = (o: ProtectionOrder) =>
-      o.kind === 'trailing_stop' ? `trailing stop ${o.trail_percent !== undefined ? `${o.trail_percent}%` : showPrice(o.trail_amount!)}` : `${KIND_LABEL[o.kind].toLowerCase()} at ${showPrice(o.trigger_price!)}`;
+      o.steps ? `${KIND_LABEL[o.kind].toLowerCase()} by time (${stepsText(o.steps)})` : o.kind === 'trailing_stop' ? `trailing stop ${o.trail_percent !== undefined ? `${o.trail_percent}%` : showPrice(o.trail_amount!)}` : `${KIND_LABEL[o.kind].toLowerCase()} at ${showPrice(o.trigger_price!)}`;
     for (const o of plan.orders) {
       try {
         until = firesUntil(await keep(o), props.prefs.state.tz);
@@ -697,8 +718,10 @@ export default function OrderForm(props: WidgetEnv) {
                     onUnit={setTpUnit}
                     text={tpText()}
                     onText={setTpText}
+                    time={canTime() ? { on: tpTimed(), onOn: setTpTimed, rows: tpRows(), onRows: setTpRows } : undefined}
                     quote={r().quote}
                     at={(side) => levelsAt(side)?.tpPrice ?? null}
+                    last={(side) => levelsAt(side)?.tpLast ?? null}
                     show={showPrice}
                   />
                   <LevelRow
@@ -709,14 +732,21 @@ export default function OrderForm(props: WidgetEnv) {
                     onUnit={setSlUnit}
                     text={slText()}
                     onText={setSlText}
+                    time={canTime() ? { on: slTimed(), onOn: setSlTimed, rows: slRows(), onRows: setSlRows } : undefined}
                     quote={r().quote}
                     at={(side) => levelsAt(side)?.slPrice ?? null}
+                    last={(side) => levelsAt(side)?.slLast ?? null}
                     show={showPrice}
                     mode={{ value: slMode(), onChange: setSlMode }}
                     distance={slMode() === 'trailing'}
                   />
                   <Show when={tpOn() || slOn()}>
-                    <KeepOn can={exchangeCan() && !attended()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} trailing={!attended() && slOn() && slMode() === 'trailing' && !!r().nativeAttached} />
+                    <KeepOn can={exchangeCan() && !attended()} value={keepOn()} onChange={(k) => props.setConfig({ keepOn: k })} why={attended() || !r().nativeAttached ? undefined : timed() && cfg().keepOn === 'exchange' ? 'A distance that changes with time is kept by the server.' : slOn() && slMode() === 'trailing' ? 'A trailing stop is kept by the server.' : undefined} />
+                    <Show when={timed()}>
+                      <p class="text-terminal-muted" data-pm-order-time-note="">
+                        The time counts from the entry. If a step starts and the price is already past its level, the position closes at once.
+                      </p>
+                    </Show>
                     <p class={nobodyKeeps() ? 'text-terminal-text' : 'text-terminal-muted'}>
                       {nobodyKeeps() ?? (onExchange()
                         ? 'Attached to the order by the exchange at these levels: it fires also while our server is down.'
@@ -944,13 +974,36 @@ function LevelRow(props: {
   mode?: { value: StopMode; onChange: (m: StopMode) => void };
   /** A trailing stop: a value in quote is the distance behind the best price, not a level. */
   distance?: boolean;
+  /** Where the last step puts the level, for a distance by time. */
+  last: (side: Side) => number | null;
+  /** The distance by time in place of the value; left out where the server cannot keep one. */
+  time?: { on: boolean; onOn: (on: boolean) => void; rows: readonly StepDraft[]; onRows: (rows: StepDraft[]) => void } | undefined;
 }): JSX.Element {
   const unitLabel = () => (props.unit === 'percent' ? '%' : props.quote);
+  const landing = (side: Side) => {
+    const [first, last] = [props.at(side), props.last(side)];
+    return first === null ? '—' : `${props.show(first)}${last === null ? '' : `, later ${props.show(last)}`}`;
+  };
   return (
     <div class="space-y-1" data-pm-order-level={props.label}>
-      <div class="flex items-center gap-2 text-terminal-text">
+      <div class="flex flex-wrap items-center gap-1.5 text-terminal-text">
         <Switch label={props.label} checked={props.on} onChange={props.onOn} />
-        <span class="flex-1">{props.label}</span>
+        <span class="flex-1 whitespace-nowrap">{props.label}</span>
+        <Show when={props.on ? props.time : undefined}>
+          {(t) => (
+            <button
+              type="button"
+              aria-pressed={t().on ? 'true' : 'false'}
+              aria-label={`${props.label} by time`}
+              title="A distance that changes with time after the entry"
+              class={['flex items-center gap-1 rounded border border-terminal-border px-1.5 py-0.5', t().on ? 'bg-terminal-accent text-terminal-text' : 'text-terminal-muted hover:text-terminal-text']}
+              onClick={() => t().onOn(!t().on)}
+            >
+              <Icon icon={Clock} size={12} />
+              By time
+            </button>
+          )}
+        </Show>
         <Show when={props.mode}>
           {(m) => (
             <div class="flex overflow-hidden rounded border border-terminal-border" role="group" aria-label="Stop kind">
@@ -971,37 +1024,40 @@ function LevelRow(props: {
         </Show>
       </div>
       <Show when={props.on}>
-        <div class="flex items-stretch overflow-hidden rounded-md border border-terminal-border bg-terminal-accent/30">
-          <input
-            type="text"
-            inputmode="decimal"
-            autocomplete="off"
-            aria-label={`${props.label} ${props.unit === 'percent' ? 'percent' : props.distance ? 'distance' : 'price'}`}
-            class="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-terminal-text outline-none placeholder:text-terminal-muted"
-            placeholder={props.unit === 'percent' ? 'e.g. 2' : props.distance ? 'Distance behind the best price' : 'Price'}
-            value={props.text}
-            onInput={(e) => {
-              const v = e.currentTarget.value;
-              if (isDecimalDraft(v)) props.onText(v);
-              else e.currentTarget.value = props.text;
-            }}
-          />
-          <button
-            type="button"
-            title="Switch between a percent from the entry and a price"
-            class="border-l border-terminal-border px-2 text-terminal-muted hover:bg-terminal-accent/40"
-            onClick={() => {
-              props.onUnit(props.unit === 'percent' ? 'price' : 'percent');
-              props.onText('');
-            }}
-          >
-            {unitLabel()}
-          </button>
-        </div>
+        <Show when={props.time?.on ? props.time : undefined}>{(t) => <StepRows label={props.label} rows={t().rows} onRows={t().onRows} />}</Show>
+        <Show when={!props.time?.on}>
+          <div class="flex items-stretch overflow-hidden rounded-md border border-terminal-border bg-terminal-accent/30">
+            <input
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              aria-label={`${props.label} ${props.unit === 'percent' ? 'percent' : props.distance ? 'distance' : 'price'}`}
+              class="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-terminal-text outline-none placeholder:text-terminal-muted"
+              placeholder={props.unit === 'percent' ? 'e.g. 2' : props.distance ? 'Distance behind the best price' : 'Price'}
+              value={props.text}
+              onInput={(e) => {
+                const v = e.currentTarget.value;
+                if (isDecimalDraft(v)) props.onText(v);
+                else e.currentTarget.value = props.text;
+              }}
+            />
+            <button
+              type="button"
+              title="Switch between a percent from the entry and a price"
+              class="border-l border-terminal-border px-2 text-terminal-muted hover:bg-terminal-accent/40"
+              onClick={() => {
+                props.onUnit(props.unit === 'percent' ? 'price' : 'percent');
+                props.onText('');
+              }}
+            >
+              {unitLabel()}
+            </button>
+          </div>
+        </Show>
         <Show when={props.at('buy') !== null || props.at('sell') !== null}>
-          <div class="flex justify-between font-mono text-[11px] text-terminal-muted">
-            <span>buy now → {props.at('buy') !== null ? props.show(props.at('buy')!) : '—'}</span>
-            <span>sell now → {props.at('sell') !== null ? props.show(props.at('sell')!) : '—'}</span>
+          <div class={['flex justify-between font-mono text-[11px] text-terminal-muted', { 'flex-col': props.time?.on === true }]}>
+            <span>buy now → {landing('buy')}</span>
+            <span>sell now → {landing('sell')}</span>
           </div>
         </Show>
       </Show>
@@ -1009,11 +1065,72 @@ function LevelRow(props: {
   );
 }
 
+/** The steps of a distance by time: a percent and until when it lasts; the last one lasts until the order ends. */
+function StepRows(props: { label: string; rows: readonly StepDraft[]; onRows: (rows: StepDraft[]) => void }): JSX.Element {
+  const set = (at: number, patch: Partial<StepDraft>) => props.onRows(props.rows.map((r, i) => (i === at ? { ...r, ...patch } : r)));
+  const box = 'rounded-md border border-terminal-border bg-terminal-accent/30 py-1 text-terminal-text outline-none focus-visible:ring-2 focus-visible:ring-brand/50';
+  return (
+    <div class="space-y-1" data-pm-order-steps={props.rows.length}>
+      <For each={props.rows} keyed={false}>
+        {(row, i) => (
+          <div class="flex items-center gap-1.5 text-terminal-muted">
+            <input
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              aria-label={`${props.label} step ${i + 1} percent`}
+              class={[box, 'w-14 px-2 text-right']}
+              value={row().percent}
+              onInput={(e) => {
+                const v = e.currentTarget.value;
+                if (isDecimalDraft(v)) set(i, { percent: v });
+                else e.currentTarget.value = row().percent;
+              }}
+            />
+            <span>%</span>
+            <Show when={i < props.rows.length - 1} fallback={<span class="flex-1">{props.rows.length > 1 ? 'after that' : 'all the time'}</span>}>
+              <span>until</span>
+              <input
+                type="text"
+                autocomplete="off"
+                aria-label={`${props.label} step ${i + 1} until`}
+                title="Time after the entry: 30s, 5m, 1m 30s, 2h, 1d. A plain number is seconds."
+                placeholder="30s"
+                class={[box, 'min-w-0 flex-1 px-2']}
+                value={row().until}
+                onInput={(e) => set(i, { until: e.currentTarget.value })}
+              />
+            </Show>
+            <Show when={props.rows.length > 1}>
+              <button type="button" aria-label={`Remove step ${i + 1} of the ${props.label.toLowerCase()}`} class="rounded p-0.5 hover:text-terminal-text" onClick={() => props.onRows(props.rows.filter((_, at) => at !== i))}>
+                <Icon icon={X} size={12} />
+              </button>
+            </Show>
+          </div>
+        )}
+      </For>
+      <Show when={props.rows.length < MAX_DISTANCE_STEPS}>
+        <button type="button" aria-label={`Add a step to the ${props.label.toLowerCase()}`} class="flex items-center gap-1 text-terminal-muted hover:text-terminal-text" onClick={() => props.onRows(withStep(props.rows))}>
+          <Icon icon={Plus} size={12} />
+          Add a step
+        </button>
+      </Show>
+    </div>
+  );
+}
+
+/** " by time (10%, 2% after 30s)" for a summary; nothing for a level that stays. */
+function byTime(rows: readonly StepDraft[] | undefined): string {
+  const steps = rows && readSteps(rows);
+  return steps && !('error' in steps) ? ` by time (${stepsText(steps)})` : '';
+}
+
 /** Said for an account whose keys its owner confirms, where the exchange cannot keep the order either. */
 const ATTENDED_NOTE = {
   stop: "This account's keys need your confirmation, so the server cannot place a stop while you are away, and this exchange does not keep one here. Use another account for the stop.",
   protection:
     "This account's keys need your confirmation, so the server cannot place a take profit or stop loss while you are away, and this exchange does not attach them here. Use another account, or send the order without them.",
+  timed: "Only the server can change a distance with time, and this account's keys need your confirmation. Turn off By time, or use another account.",
   trailing: "Only the server can follow the price for a trailing stop, and this account's keys need your confirmation. Choose a fixed stop loss.",
 };
 const ACCOUNT_UNKNOWN = 'Your exchange accounts have not loaded, so it is not known whether the server can keep a take profit or stop loss for this one. Try again in a moment.';
@@ -1047,9 +1164,9 @@ function SignInTerm(props: { on: boolean; terms: readonly number[]; days: number
  * server (any exchange, trailing stops, fires after our check) or the exchange
  * (fires while our server is down). Hidden where the exchange cannot.
  */
-function KeepOn(props: { can: boolean; value: Keeper; onChange: (k: Keeper) => void; trailing?: boolean }) {
+function KeepOn(props: { can: boolean; value: Keeper; onChange: (k: Keeper) => void; why?: string | undefined }) {
   return (
-    <Show when={props.can} fallback={<Show when={props.trailing}><p class="text-terminal-muted">A trailing stop is kept by the server.</p></Show>}>
+    <Show when={props.can} fallback={<Show when={props.why}><p class="text-terminal-muted">{props.why}</p></Show>}>
       <div class="flex items-center gap-2" data-pm-order-keeper={props.value}>
         <span class="text-terminal-muted">Kept by</span>
         <div class="flex-1">

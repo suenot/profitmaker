@@ -53,7 +53,7 @@
           "type": "null"
         }
       ],
-      "description": "Fixed level; null for a trailing stop."
+      "description": "Fixed level; null for a trailing stop. With steps: the level now, changed when a step starts."
     },
     "trail_percent": {
       "anyOf": [
@@ -64,7 +64,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Trailing stop: the distance behind the best price in percent. With steps: the distance now, changed when a step starts."
     },
     "trail_amount": {
       "anyOf": [
@@ -175,6 +176,32 @@
           "type": "integer",
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "steps": {
+      "description": "How the distance changes with time, counted from created_ts_us; null: it does not. Since contract 1.25.0.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "DistanceStep.schema.json"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "entry_price": {
+      "description": "With the steps of a take profit or a stop loss: the price their distances are counted from. Since contract 1.25.0.",
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         {
           "type": "null"

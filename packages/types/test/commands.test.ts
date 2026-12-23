@@ -92,3 +92,27 @@ describe('command catalog', () => {
     expect(out.dashboards).toEqual([]);
   });
 });
+
+describe('conditional.create with steps', () => {
+  const base = { account_id: 'a', exchange: 'binance', symbol: 'BTC/USDT', side: 'sell', amount: 1, kind: 'stop_loss' };
+  const steps = [{ after_us: 0, percent: 10 }, { after_us: 30_000_000, percent: 2 }, { after_us: 60_000_000, percent: 0.5 }];
+  const problem = (over: Record<string, unknown>) => COMMANDS['conditional.create'].input.safeParse({ ...base, entry_price: 100, steps, ...over }).error?.issues[0]?.message;
+
+  test('takes a stop loss, a take profit and a trailing stop', () => {
+    expect(problem({})).toBeUndefined();
+    expect(problem({ kind: 'take_profit', side: 'buy' })).toBeUndefined();
+    expect(problem({ kind: 'trailing_stop', entry_price: undefined })).toBeUndefined();
+  });
+
+  test('refuses steps that say nothing clear', () => {
+    expect(problem({ steps: steps.slice(1) })).toMatch(/after_us 0/);
+    expect(problem({ steps: [steps[0], steps[2], steps[1]] })).toMatch(/later than/);
+    expect(problem({ steps: [] })).toBeDefined();
+    expect(problem({ entry_price: undefined })).toMatch(/entry_price/);
+    expect(problem({ trigger_price: 90, when: 'below' })).toMatch(/take the place/);
+    expect(problem({ kind: 'trigger' })).toMatch(/no entry/);
+    expect(problem({ kind: 'trailing_stop', steps: [{ after_us: 0, percent: 60 }] })).toMatch(/50%/);
+    expect(problem({ steps: [{ after_us: 0, percent: 100 }] })).toMatch(/under 100%/);
+    expect(problem({ order_type: 'limit', limit_price: 90 })).toMatch(/market/);
+  });
+});

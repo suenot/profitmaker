@@ -24,7 +24,7 @@ vi.mock('../db', () => ({
     conditional: {
       countActive: async () => 0,
       create: async (r: Partial<ConditionalRow>) => {
-        const row = { ...r, id: `c${rows.size + 1}`, status: 'active', orderId: null, message: null, createdAt: new Date(0), updatedAt: new Date(0), firedAt: null } as ConditionalRow;
+        const row = { ...r, id: `c${rows.size + 1}`, status: 'active', orderId: null, message: null, createdAt: new Date(), updatedAt: new Date(0), firedAt: null } as ConditionalRow;
         rows.set(row.id, row);
         return row;
       },
@@ -91,5 +91,22 @@ describe('a conditional order on a sign-in', () => {
       body: { code: 'UNAUTHORIZED', message: 'When the price was reached, the server had no valid sign-in of yours, so no order was sent. Set it again if you still want it.' },
     });
     expect(asked).toEqual([]);
+  });
+});
+
+describe('conditional.create with steps', () => {
+  const { when: _when, trigger_price: _price, ...base } = stop;
+  const steps = [{ after_us: 0, percent: 10 }, { after_us: 30_000_000, percent: 2 }];
+
+  it('starts a stop loss at its first distance from the entry, on the side it closes', async () => {
+    const r = await runCommand('conditional.create', { ...base, steps, entry_price: 100 }, request());
+    expect(r).toMatchObject({ value: { when: 'below', trigger_price: 90, trail_percent: null, entry_price: 100, steps } });
+    const short = await runCommand('conditional.create', { ...base, side: 'buy', steps, entry_price: 100 }, request());
+    expect(short).toMatchObject({ value: { when: 'above', trigger_price: 110 } });
+  });
+
+  it('starts a trailing stop at its first distance', async () => {
+    const r = await runCommand('conditional.create', { ...base, kind: 'trailing_stop', steps }, request());
+    expect(r).toMatchObject({ value: { when: 'below', trigger_price: null, trail_percent: 10, entry_price: null, steps } });
   });
 });

@@ -28,6 +28,7 @@ export const runtimeInfoSchema = z
       news: z.boolean().optional().describe('Headlines are available: the news.* commands answer.'),
       signals: z.boolean().optional().describe('Trading signals are available to a signed-in user who may see them: signals.list answers.'),
       conditional_needs_sign_in: z.boolean().optional().describe("Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order), or for as long as an order was allowed to work without it."),
+      conditional_steps: z.boolean().optional().describe('conditional.create takes steps: a distance that changes with time (1.25.0).'),
     }),
     limits: z
       .object({

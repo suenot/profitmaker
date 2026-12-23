@@ -1,3 +1,4 @@
+import type { DistanceStep } from '@profitmaker/types/contract';
 import { index, integer, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 /**
@@ -138,6 +139,8 @@ export const conditionalOrders = sqliteTable(
     message: text('message'),
     grantId: text('grant_id'),
     grantUntilUs: integer('grant_until_us'),
+    steps: text('steps', { mode: 'json' }).$type<DistanceStep[]>(),
+    entryPrice: real('entry_price'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
     firedAt: integer('fired_at', { mode: 'timestamp_ms' }),

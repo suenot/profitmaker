@@ -30,6 +30,8 @@ const row = (over: Partial<ConditionalRow> = {}): ConditionalRow => ({
   message: null,
   grantId: null,
   grantUntilUs: null,
+  steps: null,
+  entryPrice: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
   firedAt: null,
@@ -37,7 +39,7 @@ const row = (over: Partial<ConditionalRow> = {}): ConditionalRow => ({
 });
 
 /** In-memory repositories and price feeds. */
-function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) => ({ id: `o-${r.id}` }), hold?: EngineDeps['hold']) {
+function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) => ({ id: `o-${r.id}` }), hold?: EngineDeps['hold'], now?: () => number) {
   const db = new Map(rows.map((r) => [r.id, { ...r }]));
   const feeds = new Map<string, (price: number) => void>();
   const stops: string[] = [];
@@ -45,7 +47,7 @@ function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) 
   const updates: Array<[string, unknown]> = [];
   let clock = 0;
   const deps: EngineDeps = {
-    now: () => clock,
+    now: now ?? (() => clock),
     repos: {
       create: vi.fn(),
       listActive: async () => Array.from(db.values()).filter((r) => r.status === 'active').map((r) => ({ ...r })),
@@ -184,6 +186,130 @@ describe('ConditionalEngine', () => {
     expect(h.deps.place).not.toHaveBeenCalled();
     await h.tick(100.9);
     expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+});
+
+const STEPS = [
+  { after_us: 0, percent: 10 },
+  { after_us: 30_000_000, percent: 2 },
+  { after_us: 60_000_000, percent: 0.5 },
+];
+
+describe('a distance that changes with time', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** The engine's clock and its timers run together. */
+  const timed = (rows: ConditionalRow[], startMs = 0) => {
+    vi.useFakeTimers({ now: startMs });
+    const h = harness(rows, undefined, undefined, () => Date.now());
+    return { ...h, wait: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  };
+  const stopLoss = (over: Partial<ConditionalRow> = {}) => row({ steps: STEPS, entryPrice: 100, triggerPrice: 90, ...over });
+
+  it('a stop loss survives a 3% drop at second 10 and fires by itself at second 30', async () => {
+    const sl = stopLoss();
+    const h = timed([sl]);
+    await h.engine.start();
+    await h.wait(10_000);
+    await h.tick(97);
+    await h.wait(19_999);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.wait(1);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+    expect(h.db.get(sl.id)).toMatchObject({ status: 'placed', triggerPrice: 98 });
+  });
+
+  it('writes and tells each new level, and the last one stays', async () => {
+    const sl = stopLoss();
+    const h = timed([sl]);
+    await h.engine.start();
+    await h.tick(100);
+    await h.wait(30_000);
+    await h.wait(30_000);
+    await h.wait(3_600_000);
+    expect(h.updates).toEqual([
+      [sl.id, { triggerPrice: 98 }],
+      [sl.id, { triggerPrice: 99.5 }],
+    ]);
+    expect(h.notified).toEqual([sl.id + ':active', sl.id + ':active']);
+    expect(vi.getTimerCount()).toBe(0);
+    await h.tick(99.6);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.tick(99.5);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('a server started again between two steps goes on with the one in force', async () => {
+    const h = timed([stopLoss()], 45_000);
+    await h.engine.start();
+    expect(h.updates).toEqual([[expect.any(String), { triggerPrice: 98 }]]);
+    await h.tick(98.5);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.wait(15_000);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('a price that comes before a late timer meets the step of the clock', async () => {
+    const h = timed([stopLoss()]);
+    await h.engine.start();
+    vi.setSystemTime(31_000); // The timer has not run yet.
+    await h.tick(97);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire on an old price: it waits for the next one', async () => {
+    const h = timed([stopLoss({ steps: [STEPS[0]!, { after_us: 120_000_000, percent: 2 }] })]);
+    await h.engine.start();
+    await h.tick(97);
+    await h.wait(120_000);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.tick(97);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('a take profit of a short comes closer to the entry from below', async () => {
+    const tp = stopLoss({ kind: 'take_profit', side: 'buy', when: 'below', triggerPrice: 90 });
+    const h = timed([tp]);
+    await h.engine.start();
+    await h.tick(98.1);
+    await h.wait(30_000);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    expect(h.db.get(tp.id)?.triggerPrice).toBe(98);
+    await h.tick(97.9);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('a trailing stop keeps its best price and trails closer', async () => {
+    const ts = row({ kind: 'trailing_stop', triggerPrice: null, trailPercent: 10, steps: STEPS });
+    const h = timed([ts]);
+    await h.engine.start();
+    await h.tick(200);
+    await h.tick(193);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.wait(30_000);
+    expect(h.updates).toContainEqual([ts.id, { trailPercent: 2, peakPrice: 200 }]);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('a canceled order and a stopped engine wait for no step', async () => {
+    const [a, b] = [stopLoss(), stopLoss()];
+    const h = timed([a, b]);
+    await h.engine.start();
+    expect(vi.getTimerCount()).toBe(2);
+    h.engine.remove(a.id);
+    expect(vi.getTimerCount()).toBe(1);
+    h.engine.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('waits for a far step in parts a timer can hold', async () => {
+    const day = 86_400_000;
+    const h = timed([stopLoss({ steps: [STEPS[0]!, { after_us: 28 * day * 1000, percent: 2 }] })]);
+    await h.engine.start();
+    await h.wait(27 * day);
+    expect(h.updates).toEqual([]);
+    await h.wait(day);
+    expect(h.updates).toHaveLength(1);
   });
 });
 

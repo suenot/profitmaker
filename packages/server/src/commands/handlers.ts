@@ -8,7 +8,7 @@ import { claim, createProposal, getProposal, onProposalSettled, settle, view, wa
 import { newsSources, searchNews } from '../services/news';
 import { listSignals } from '../services/signals';
 import { assetFeedKey, assetFeedMentions, removeAssetFeedKey, setAssetFeedKey } from '../services/assetfeed';
-import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
+import { MAX_ACTIVE_CONDITIONAL, closesWhen, levelAtDistance } from '@profitmaker/types/contract';
 import { repos, type WidgetPatch } from '../db';
 import { accountRequestForOwner, NEEDS_OWN_SIGN_IN, ownerOf } from '../market/queries';
 import { accountGrants, createAccount, isAttended, keySourcesFor, removeAccount, revokeAccount, revokeStanding, shareAccount, updateAccount } from '../keys/registry';
@@ -302,6 +302,9 @@ export const handlers: CommandHandlers = {
     await accountRequestForOwner(owner, i, 'trade');
     // Leave to place it with the owner signed out, when they asked for that: refused, there is no order.
     const grant = await grantForOrder(owner, i.account_id, i.without_sign_in_us);
+    // With steps the row starts at the first distance; the engine moves it on (services/conditional.ts).
+    const first = i.steps?.[0]?.percent;
+    const fromEntry = first !== undefined && (i.kind === 'take_profit' || i.kind === 'stop_loss') ? { when: closesWhen(i.kind, i.side), level: levelAtDistance(i.kind, i.side, i.entry_price!, first) } : null;
     const order: Parameters<typeof repos.conditional.create>[0] = {
       userId: ctx.userId,
       ssoUserId: ownerKey(owner),
@@ -313,9 +316,9 @@ export const handlers: CommandHandlers = {
       amount: i.amount,
       kind: i.kind,
       // A trailing stop's direction follows its side: a sell trails below the best price.
-      when: i.kind === 'trailing_stop' ? (i.side === 'sell' ? 'below' : 'above') : i.when!,
-      triggerPrice: i.kind === 'trailing_stop' ? null : (i.trigger_price ?? null),
-      trailPercent: i.kind === 'trailing_stop' ? (i.trail_percent ?? null) : null,
+      when: i.kind === 'trailing_stop' ? (i.side === 'sell' ? 'below' : 'above') : (fromEntry?.when ?? i.when!),
+      triggerPrice: i.kind === 'trailing_stop' ? null : (fromEntry?.level ?? i.trigger_price ?? null),
+      trailPercent: i.kind === 'trailing_stop' ? (first ?? i.trail_percent ?? null) : null,
       trailAmount: i.kind === 'trailing_stop' ? (i.trail_amount ?? null) : null,
       peakPrice: null,
       orderType: i.order_type,
@@ -324,6 +327,8 @@ export const handlers: CommandHandlers = {
       ocoGroup: i.oco_group ?? null,
       grantId: grant?.id ?? null,
       grantUntilUs: grant?.untilUs ?? null,
+      steps: i.steps ?? null,
+      entryPrice: fromEntry ? i.entry_price! : null,
     };
     const row = await repos.conditional.create(order).catch(async (error: unknown) => {
       // No order, so no permission either.

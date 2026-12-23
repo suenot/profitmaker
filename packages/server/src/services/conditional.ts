@@ -1,5 +1,5 @@
-import type { ConditionalOrder } from '@profitmaker/types/contract';
-import type { ConditionalRow, Repositories } from '../db/repositories';
+import { levelAtDistance, stepAt, type ConditionalOrder } from '@profitmaker/types/contract';
+import type { ConditionalPatch, ConditionalRow, Repositories } from '../db/repositories';
 import { needsSsoSignIn } from '../keys/registry';
 import { ownerFromKey } from '../keys/types';
 import { keysNeedSignIn } from './authAccounts';
@@ -17,6 +17,12 @@ import { heldSignIns } from './heldSignIns';
  * oco_group. Active orders are loaded again at start, so a restart loses none;
  * a trailing stop's best price is saved at most every few seconds, and each
  * save reaches the owner's pages, which draw the level from it.
+ *
+ * An order with steps changes its distance with time (contract 1.25.0). The step
+ * in force follows from the clock and the order's creation time, so a restart
+ * between two steps changes nothing. When a step starts, the new level is saved
+ * and sent to the pages, and the last price is checked against it at once: the
+ * order can fire without a price change.
  *
  * Where the key service gives keys only on the owner's sign-in
  * (EXCHANGE_KEYS_URL), the server holds that sign-in while an order waits: an
@@ -48,6 +54,11 @@ export interface EngineDeps {
 /** A trailing stop's best price is written at most this often. */
 const PEAK_WRITE_MS = 5_000;
 
+/** A step checks the last price again only when that is this fresh; with an older one it waits for the next price. */
+const FRESH_PRICE_MS = 60_000;
+/** The longest a timer can wait; a step further away is waited for in parts. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 const topicOf = (r: Pick<ConditionalRow, 'exchange' | 'market' | 'symbol'>) => `${r.exchange}|${r.market}|${r.symbol}`;
 
 /** The level a row fires at for this best price; null for a fixed trigger. */
@@ -68,8 +79,34 @@ export function evaluate(r: ConditionalRow, price: number): { fire: boolean; pea
   return { fire: r.when === 'above' ? price >= t : price <= t, peak: r.peakPrice };
 }
 
+const elapsedUs = (r: Pick<ConditionalRow, 'createdAt'>, nowMs: number) => (nowMs - r.createdAt.getTime()) * 1000;
+
+/** What the steps of a row change in it at this moment; null when it has none, or holds the distance in force already. */
+export function stepPatch(r: ConditionalRow, nowMs: number): Pick<ConditionalPatch, 'triggerPrice' | 'trailPercent'> | null {
+  if (!r.steps?.length) return null;
+  const { percent } = r.steps[stepAt(r.steps, elapsedUs(r, nowMs))]!;
+  if (r.kind === 'trailing_stop') return percent === r.trailPercent ? null : { trailPercent: percent };
+  if (r.entryPrice === null) return null;
+  const level = levelAtDistance(r.kind as 'take_profit' | 'stop_loss', r.side as 'buy' | 'sell', r.entryPrice, percent);
+  return level === r.triggerPrice ? null : { triggerPrice: level };
+}
+
+/** When the next step of a row starts, in milliseconds; null when none is left. */
+export function nextStepMs(r: ConditionalRow, nowMs: number): number | null {
+  const next = r.steps?.[stepAt(r.steps, elapsedUs(r, nowMs)) + 1];
+  return next ? r.createdAt.getTime() + Math.ceil(next.after_us / 1000) : null;
+}
+
+interface Topic {
+  stop: () => void;
+  rows: Map<string, ConditionalRow>;
+  /** The last price heard, and when. */
+  last: { price: number; at: number } | null;
+}
+
 export class ConditionalEngine {
-  private topics = new Map<string, { stop: () => void; rows: Map<string, ConditionalRow> }>();
+  private topics = new Map<string, Topic>();
+  private steps = new Map<string, ReturnType<typeof setTimeout>>();
   private firing = new Set<string>();
   private peakWritten = new Map<string, number>();
   private holds = new Map<string, () => void>();
@@ -100,10 +137,12 @@ export class ConditionalEngine {
     if (!t) {
       const rows = new Map<string, ConditionalRow>();
       const stop = this.deps.watch({ exchange: row.exchange, market: row.market, symbol: row.symbol }, (price) => this.onPrice(key, price));
-      t = { stop, rows };
+      t = { stop, rows, last: null };
       this.topics.set(key, t);
     }
     t.rows.set(row.id, row);
+    this.applyStep(row);
+    this.awaitStep(row);
     if (this.deps.hold && needsSsoSignIn(row.accountId) && !this.holds.has(row.id)) this.holds.set(row.id, this.deps.hold(row));
   }
 
@@ -117,6 +156,7 @@ export class ConditionalEngine {
     for (const [key, t] of this.topics) {
       if (!t.rows.delete(id)) continue;
       this.peakWritten.delete(id);
+      this.dropStep(id);
       if (t.rows.size === 0) {
         t.stop();
         this.topics.delete(key);
@@ -136,34 +176,71 @@ export class ConditionalEngine {
   stop(): void {
     for (const t of this.topics.values()) t.stop();
     this.topics.clear();
+    for (const id of Array.from(this.steps.keys())) this.dropStep(id);
     for (const id of Array.from(this.holds.keys())) this.letGo(id);
   }
 
   private onPrice(key: string, price: number): void {
     const t = this.topics.get(key);
     if (!t || !(price > 0) || !Number.isFinite(price)) return;
+    t.last = { price, at: this.now() };
     for (const row of Array.from(t.rows.values())) {
-      if (this.firing.has(row.id)) continue;
-      const { fire, peak } = evaluate(row, price);
-      if (fire) {
-        void this.fire(row);
-        continue;
-      }
-      if (peak !== row.peakPrice) {
-        row.peakPrice = peak;
-        const at = this.now();
-        if (at - (this.peakWritten.get(row.id) ?? 0) >= PEAK_WRITE_MS) {
-          this.peakWritten.set(row.id, at);
-          // The pages show the level from this best price, so they hear of each write (one in PEAK_WRITE_MS at most).
-          void this.deps.repos
-            .update(row.id, { peakPrice: peak })
-            .then((saved) => {
-              if (saved?.status === 'active') this.deps.notify(saved);
-            })
-            .catch(() => undefined);
-        }
-      }
+      this.applyStep(row); // A timer may come late: the clock decides which distance this price meets.
+      this.check(row, price);
     }
+  }
+
+  private check(row: ConditionalRow, price: number): void {
+    if (this.firing.has(row.id)) return;
+    const { fire, peak } = evaluate(row, price);
+    if (fire) {
+      void this.fire(row);
+      return;
+    }
+    if (peak === row.peakPrice) return;
+    row.peakPrice = peak;
+    const at = this.now();
+    if (at - (this.peakWritten.get(row.id) ?? 0) < PEAK_WRITE_MS) return;
+    this.peakWritten.set(row.id, at);
+    // The pages show the level from this best price, so they hear of each write (one in PEAK_WRITE_MS at most).
+    this.save(row.id, { peakPrice: peak });
+  }
+
+  /** Writes what changed in a watched order and tells its pages. */
+  private save(id: string, patch: ConditionalPatch): void {
+    void this.deps.repos
+      .update(id, patch)
+      .then((saved) => {
+        if (saved?.status === 'active') this.deps.notify(saved);
+      })
+      .catch(() => undefined);
+  }
+
+  /** Puts the distance in force now into the row. */
+  private applyStep(row: ConditionalRow): void {
+    const patch = stepPatch(row, this.now());
+    if (!patch || this.firing.has(row.id)) return;
+    Object.assign(row, patch);
+    // The best price goes with a trailing distance: the pages draw the level from both.
+    this.save(row.id, row.kind === 'trailing_stop' ? { ...patch, peakPrice: row.peakPrice } : patch);
+  }
+
+  private awaitStep(row: ConditionalRow): void {
+    this.dropStep(row.id);
+    const at = nextStepMs(row, this.now());
+    if (at !== null) this.steps.set(row.id, setTimeout(() => this.onStep(row), Math.min(Math.max(at - this.now(), 0), MAX_TIMER_MS)));
+  }
+
+  private onStep(row: ConditionalRow): void {
+    const last = this.topics.get(topicOf(row))?.last;
+    this.awaitStep(row);
+    this.applyStep(row);
+    if (last && this.now() - last.at <= FRESH_PRICE_MS) this.check(row, last.price);
+  }
+
+  private dropStep(id: string): void {
+    clearTimeout(this.steps.get(id));
+    this.steps.delete(id);
   }
 
   private async fire(row: ConditionalRow): Promise<void> {
@@ -239,6 +316,8 @@ export function toConditionalOrder(r: ConditionalRow): ConditionalOrder {
     updated_ts_us: us(r.updatedAt)!,
     fired_ts_us: us(r.firedAt),
     ...placeableUntilUs(r),
+    steps: r.steps,
+    entry_price: r.entryPrice,
   };
 }
 

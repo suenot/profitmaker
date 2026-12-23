@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Balances, MarketInfo } from '@profitmaker/types/contract';
 import { legacyOrderFormConfig, readOrderFormConfig } from './config';
 import { estimate, fundsCheck, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, valueOf, type OrderDraft } from './model';
+import { FIRST_STEPS } from '../../trading/steps';
 
 const SPOT: MarketInfo = {
   exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', settle: null, active: true, contract: false, linear: null,
@@ -145,10 +146,16 @@ describe('prepare', () => {
 
 describe('config', () => {
   it('reads the saved settings field by field over the defaults', () => {
-    expect(readOrderFormConfig(undefined)).toEqual({ defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC', keepOn: 'server', withoutSignInDays: 0 });
+    const steps = { tpSteps: FIRST_STEPS, slSteps: FIRST_STEPS };
+    expect(readOrderFormConfig(undefined)).toEqual({ defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC', keepOn: 'server', withoutSignInDays: 0, ...steps });
     expect(readOrderFormConfig({ defaultType: 'stop_loss', confirm: 'yes', postOnly: true, timeInForce: 'DAY', keepOn: 'broker' })).toEqual({
-      defaultType: 'market', confirm: false, postOnly: true, reduceOnly: false, timeInForce: 'GTC', keepOn: 'server', withoutSignInDays: 0,
+      defaultType: 'market', confirm: false, postOnly: true, reduceOnly: false, timeInForce: 'GTC', keepOn: 'server', withoutSignInDays: 0, ...steps,
     });
+    const own = [{ after_us: 0, percent: 5 }, { after_us: 90_000_000, percent: 1 }];
+    expect(readOrderFormConfig({ slSteps: own }).slSteps).toEqual(own);
+    for (const bad of [[], [null], 'x', [{ after_us: 0, percent: 0 }], [own[0], own[0]], Array.from({ length: 11 }, (_, i) => ({ after_us: i * 1_000_000, percent: 1 }))]) {
+      expect(readOrderFormConfig({ slSteps: bad }).slSteps).toEqual(FIRST_STEPS);
+    }
     expect(readOrderFormConfig({ withoutSignInDays: 30 }).withoutSignInDays).toBe(30);
     for (const bad of [-1, 366, '30']) expect(readOrderFormConfig({ withoutSignInDays: bad }).withoutSignInDays).toBe(0);
     expect(readOrderFormConfig({ keepOn: 'exchange' }).keepOn).toBe('exchange');

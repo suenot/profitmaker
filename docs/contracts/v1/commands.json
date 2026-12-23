@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.24.0",
+  "contract_version": "1.25.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -9510,7 +9510,7 @@
     {
       "name": "conditional.create",
       "title": "Add a conditional order",
-      "description": "Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again; without_sign_in_us lets it work for that long also with the owner signed out. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).",
+      "description": "Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again; without_sign_in_us lets it work for that long also with the owner signed out. Orders sharing an oco_group cancel each other. With steps the distance of a take profit, a stop loss or a trailing stop changes with time, for example 10% for the first 30 seconds, then 2%, then 0.5% from the first minute on. Needs trade access (the terminal page).",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -9556,7 +9556,7 @@
             "$ref": "#/$defs/ConditionalKind"
           },
           "when": {
-            "description": "Required except for a trailing stop, whose direction follows its side (a sell trails below the peak).",
+            "description": "Required except for a trailing stop, whose direction follows its side (a sell trails below the peak), and with steps.",
             "type": "string",
             "enum": [
               "above",
@@ -9602,6 +9602,20 @@
             "type": "integer",
             "minimum": 60000000,
             "maximum": 31536000000000
+          },
+          "steps": {
+            "description": "For a take profit, a stop loss or a trailing stop placed at market: a distance that changes with time, instead of when, trigger_price, trail_percent and trail_amount. The first step starts at after_us 0 and each next one later. When a step starts, the price is checked again at once. Needs features.conditional_steps of the runtime info. Since contract 1.25.0.",
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DistanceStep"
+            }
+          },
+          "entry_price": {
+            "description": "Required with the steps of a take profit or a stop loss: the price their distances are counted from. Not used otherwise. Since contract 1.25.0.",
+            "type": "number",
+            "exclusiveMinimum": 0
           }
         },
         "required": [
@@ -9638,6 +9652,28 @@
               "trigger"
             ],
             "description": "take_profit and stop_loss close a position at a price; trailing_stop follows the best price and fires when the price turns back by the trail; trigger opens an order when the price crosses a level."
+          },
+          "DistanceStep": {
+            "type": "object",
+            "properties": {
+              "after_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2592000000000,
+                "description": "How long after the order was created this distance comes into force, in microseconds; 0 in the first step."
+              },
+              "percent": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 999,
+                "description": "The distance in percent: from entry_price for a take profit and a stop loss, from the best price for a trailing stop."
+              }
+            },
+            "required": [
+              "after_us",
+              "percent"
+            ],
+            "description": "One distance of an order whose distance changes with time. It is in force until the next step starts; the last one until the order ends. Since contract 1.25.0."
           }
         }
       },
@@ -9698,7 +9734,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Fixed level; null for a trailing stop."
+                "description": "Fixed level; null for a trailing stop. With steps: the level now, changed when a step starts."
               },
               "trail_percent": {
                 "anyOf": [
@@ -9709,7 +9745,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Trailing stop: the distance behind the best price in percent. With steps: the distance now, changed when a step starts."
               },
               "trail_amount": {
                 "anyOf": [
@@ -9825,6 +9862,32 @@
                     "type": "null"
                   }
                 ]
+              },
+              "steps": {
+                "description": "How the distance changes with time, counted from created_ts_us; null: it does not. Since contract 1.25.0.",
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/DistanceStep"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "entry_price": {
+                "description": "With the steps of a take profit or a stop loss: the price their distances are counted from. Since contract 1.25.0.",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -9890,6 +9953,29 @@
               "canceled"
             ],
             "description": "active: watching the price; triggered: the price crossed and the order is being placed; placed: the exchange took it; failed: the exchange refused it (see message); canceled: by the owner, or by a sibling of its oco_group that fired."
+          },
+          "DistanceStep": {
+            "type": "object",
+            "properties": {
+              "after_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2592000000000,
+                "description": "How long after the order was created this distance comes into force, in microseconds; 0 in the first step."
+              },
+              "percent": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 999,
+                "description": "The distance in percent: from entry_price for a take profit and a stop loss, from the best price for a trailing stop."
+              }
+            },
+            "required": [
+              "after_us",
+              "percent"
+            ],
+            "additionalProperties": false,
+            "description": "One distance of an order whose distance changes with time. It is in force until the next step starts; the last one until the order ends. Since contract 1.25.0."
           }
         }
       }
@@ -9989,7 +10075,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Fixed level; null for a trailing stop."
+                "description": "Fixed level; null for a trailing stop. With steps: the level now, changed when a step starts."
               },
               "trail_percent": {
                 "anyOf": [
@@ -10000,7 +10086,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Trailing stop: the distance behind the best price in percent. With steps: the distance now, changed when a step starts."
               },
               "trail_amount": {
                 "anyOf": [
@@ -10116,6 +10203,32 @@
                     "type": "null"
                   }
                 ]
+              },
+              "steps": {
+                "description": "How the distance changes with time, counted from created_ts_us; null: it does not. Since contract 1.25.0.",
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/DistanceStep"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "entry_price": {
+                "description": "With the steps of a take profit or a stop loss: the price their distances are counted from. Since contract 1.25.0.",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -10181,6 +10294,29 @@
               "canceled"
             ],
             "description": "active: watching the price; triggered: the price crossed and the order is being placed; placed: the exchange took it; failed: the exchange refused it (see message); canceled: by the owner, or by a sibling of its oco_group that fired."
+          },
+          "DistanceStep": {
+            "type": "object",
+            "properties": {
+              "after_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2592000000000,
+                "description": "How long after the order was created this distance comes into force, in microseconds; 0 in the first step."
+              },
+              "percent": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 999,
+                "description": "The distance in percent: from entry_price for a take profit and a stop loss, from the best price for a trailing stop."
+              }
+            },
+            "required": [
+              "after_us",
+              "percent"
+            ],
+            "additionalProperties": false,
+            "description": "One distance of an order whose distance changes with time. It is in force until the next step starts; the last one until the order ends. Since contract 1.25.0."
           }
         }
       }
@@ -10265,7 +10401,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Fixed level; null for a trailing stop."
+                "description": "Fixed level; null for a trailing stop. With steps: the level now, changed when a step starts."
               },
               "trail_percent": {
                 "anyOf": [
@@ -10276,7 +10412,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Trailing stop: the distance behind the best price in percent. With steps: the distance now, changed when a step starts."
               },
               "trail_amount": {
                 "anyOf": [
@@ -10392,6 +10529,32 @@
                     "type": "null"
                   }
                 ]
+              },
+              "steps": {
+                "description": "How the distance changes with time, counted from created_ts_us; null: it does not. Since contract 1.25.0.",
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/DistanceStep"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "entry_price": {
+                "description": "With the steps of a take profit or a stop loss: the price their distances are counted from. Since contract 1.25.0.",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -10457,6 +10620,29 @@
               "canceled"
             ],
             "description": "active: watching the price; triggered: the price crossed and the order is being placed; placed: the exchange took it; failed: the exchange refused it (see message); canceled: by the owner, or by a sibling of its oco_group that fired."
+          },
+          "DistanceStep": {
+            "type": "object",
+            "properties": {
+              "after_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2592000000000,
+                "description": "How long after the order was created this distance comes into force, in microseconds; 0 in the first step."
+              },
+              "percent": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 999,
+                "description": "The distance in percent: from entry_price for a take profit and a stop loss, from the best price for a trailing stop."
+              }
+            },
+            "required": [
+              "after_us",
+              "percent"
+            ],
+            "additionalProperties": false,
+            "description": "One distance of an order whose distance changes with time. It is in force until the next step starts; the last one until the order ends. Since contract 1.25.0."
           }
         }
       }
@@ -11443,6 +11629,10 @@
                   },
                   "conditional_needs_sign_in": {
                     "description": "Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order), or for as long as an order was allowed to work without it.",
+                    "type": "boolean"
+                  },
+                  "conditional_steps": {
+                    "description": "conditional.create takes steps: a distance that changes with time (1.25.0).",
                     "type": "boolean"
                   }
                 },
