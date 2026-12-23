@@ -10,10 +10,11 @@ export type KeyAccess = 'read' | 'trade';
 
 /**
  * Whose accounts: an SSO identity, with the token of the sign-in when there is
- * one, or a user of this server: the owner of a local install (its page, or
- * its agent session) or whoever signed in with email and password here.
+ * one, or a standing grant of theirs in its place; or a user of this server: the
+ * owner of a local install (its page, or its agent session) or whoever signed
+ * in with email and password here.
  */
-export type KeyOwner = { kind: 'sso'; ssoUserId: string; bearer?: string } | { kind: 'local'; userId: string; agent?: true };
+export type KeyOwner = { kind: 'sso'; ssoUserId: string; bearer?: string; grantId?: string } | { kind: 'local'; userId: string; agent?: true };
 
 export interface ExchangeKeys {
   apiKey: string;
@@ -57,6 +58,12 @@ export interface KeySource {
   create?(owner: KeyOwner, input: NewKeyAccount): Promise<ExchangeAccount>;
   update?(owner: KeyOwner, localId: string, edit: KeyAccountEdit): Promise<ExchangeAccount>;
   remove?(owner: KeyOwner, localId: string): Promise<void>;
+  /** Its keys for trading after the owner's sign-in has ended, for a time the owner chose. Only where it gives none without a sign-in. */
+  standing?: {
+    /** Asked for on the owner's sign-in; `resolve` takes the id as the owner's `grantId`. */
+    grant(owner: KeyOwner, localId: string, forUs: number): Promise<{ id: string; untilUs: number }>;
+    revoke(grantId: string): Promise<void>;
+  };
   /** Drop what it keeps in memory of this account, so that the next request reads its keys again. */
   forget?(localId: string): void;
   /** Sharing with other users, where the source has other users. */

@@ -11,11 +11,12 @@ import { assetFeedKey, assetFeedMentions, removeAssetFeedKey, setAssetFeedKey } 
 import { MAX_ACTIVE_CONDITIONAL } from '@profitmaker/types/contract';
 import { repos, type WidgetPatch } from '../db';
 import { accountRequestForOwner, NEEDS_OWN_SIGN_IN, ownerOf } from '../market/queries';
-import { accountGrants, createAccount, isAttended, keySourcesFor, removeAccount, revokeAccount, shareAccount, updateAccount } from '../keys/registry';
+import { accountGrants, createAccount, isAttended, keySourcesFor, removeAccount, revokeAccount, revokeStanding, shareAccount, updateAccount } from '../keys/registry';
 import { KeyError, ownerKey, type KeyOwner } from '../keys/types';
 import { emitStateChanged } from '../services/stateEvents';
 import { conditionalEngine, toConditionalOrder } from '../services/conditional';
 import { heldSignIns } from '../services/heldSignIns';
+import { endGrant, grantForOrder } from '../services/standingGrants';
 import * as state from '../services/terminalState';
 import type { Actor } from '../services/terminalState';
 import { internalJson, type CallerHeaders } from './internal';
@@ -299,7 +300,9 @@ export const handlers: CommandHandlers = {
     }
     // The keys with trade access now: a read-only account is refused before anything is kept.
     await accountRequestForOwner(owner, i, 'trade');
-    const row = await repos.conditional.create({
+    // Leave to place it with the owner signed out, when they asked for that: refused, there is no order.
+    const grant = await grantForOrder(owner, i.account_id, i.without_sign_in_us);
+    const order: Parameters<typeof repos.conditional.create>[0] = {
       userId: ctx.userId,
       ssoUserId: ownerKey(owner),
       accountId: i.account_id,
@@ -319,6 +322,13 @@ export const handlers: CommandHandlers = {
       limitPrice: i.order_type === 'limit' ? (i.limit_price ?? null) : null,
       reduceOnly: i.reduce_only,
       ocoGroup: i.oco_group ?? null,
+      grantId: grant?.id ?? null,
+      grantUntilUs: grant?.untilUs ?? null,
+    };
+    const row = await repos.conditional.create(order).catch(async (error: unknown) => {
+      // No order, so no permission either.
+      if (grant) await revokeStanding(i.account_id, grant.id).catch(() => undefined);
+      throw error;
     });
     // Legs of one group are created one by one: a leg must not stay armed once a sibling was placed.
     // Checked after the insert: a sibling placed meanwhile either cancels this row with its group or is seen here.
@@ -335,6 +345,7 @@ export const handlers: CommandHandlers = {
       const canceled = await repos.conditional.cancel(ctx.userId, row.id).catch(() => null);
       // Not canceled (a database error): it stays watched, so it is never active and unwatched.
       if (!canceled) conditionalEngine()?.add(row);
+      else void endGrant(repos.conditional, canceled);
       throw ContractError.of('CONFLICT', 'another order of its group was already placed');
     }
     conditionalEngine()?.add(row);
@@ -353,6 +364,7 @@ export const handlers: CommandHandlers = {
       throw ContractError.of('BAD_REQUEST', `the conditional order is already ${mine.status}`);
     }
     conditionalEngine()?.remove(row.id);
+    void endGrant(repos.conditional, row);
     const value = toConditionalOrder(row);
     emitStateChanged({ userId: ctx.userId, domain: 'conditional_order', action: 'updated', id: row.id, data: value });
     return { value };

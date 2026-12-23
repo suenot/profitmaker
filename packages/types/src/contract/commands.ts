@@ -33,7 +33,7 @@ import {
   tradesSchema,
 } from './market';
 import { providersSchema } from './providers';
-import { conditionalKindSchema, conditionalOrderSchema, conditionalOrdersSchema } from './conditional';
+import { MAX_WITHOUT_SIGN_IN_US, MIN_WITHOUT_SIGN_IN_US, conditionalKindSchema, conditionalOrderSchema, conditionalOrdersSchema } from './conditional';
 import { NEWS_PAGE_MAX, newsKindSchema, newsPageSchema, newsSourcesSchema } from './news';
 import { runtimeInfoSchema } from './runtime';
 import { SIGNAL_DAYS_MAX, signalListSchema } from './signals';
@@ -913,7 +913,7 @@ export const COMMANDS = {
     name: 'conditional.create',
     title: 'Add a conditional order',
     description:
-      'Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).',
+      'Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again; without_sign_in_us lets it work for that long also with the owner signed out. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).',
     input: account
       .extend({
         market: marketSchema.default('spot'),
@@ -929,6 +929,13 @@ export const COMMANDS = {
         limit_price: z.number().positive().optional(),
         reduce_only: z.boolean().default(false),
         oco_group: z.string().min(1).max(64).optional(),
+        without_sign_in_us: z
+          .number()
+          .int()
+          .min(MIN_WITHOUT_SIGN_IN_US)
+          .max(MAX_WITHOUT_SIGN_IN_US)
+          .optional()
+          .describe("For how long from now the server may place this order also after its owner's sign-in has ended, in microseconds, up to limits.conditional_without_sign_in_us of the runtime info. The permission is for this order only and ends with it. Left out: only while the sign-in lasts. No effect where orders need no sign-in. Since contract 1.24.0."),
       })
       .refine((o) => (o.kind === 'trailing_stop' ? (o.trail_percent !== undefined) !== (o.trail_amount !== undefined) : o.trigger_price !== undefined && o.when !== undefined), {
         message: 'a trailing stop needs trail_percent or trail_amount; the other kinds need trigger_price and when',

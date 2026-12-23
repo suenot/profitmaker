@@ -167,6 +167,30 @@ export function canonicalAccountId(accountId: string): string {
 /** Whether the keys of this account can only be had with its owner's SSO sign-in. */
 export const needsSsoSignIn = (accountId: string): boolean => sourceOf(accountId).source.id === 'auth';
 
+/**
+ * The keys of this account for trading later, with no sign-in of its owner, for
+ * `forUs` from now (the source may cut that). Asked for on the owner's sign-in;
+ * leaves a line in the audit. Null where the source has no such thing.
+ */
+export async function grantStanding(owner: KeyOwner, accountId: string, forUs: number): Promise<{ id: string; untilUs: number } | null> {
+  const { source, localId } = sourceOf(accountId);
+  if (!source.standing) return null;
+  const id = canonicalAccountId(accountId);
+  try {
+    const grant = await source.standing.grant(owner, localId, forUs);
+    audit(owner, source.id, id, 'trade', undefined, 'keys.grant');
+    return grant;
+  } catch (error) {
+    audit(owner, source.id, id, 'trade', error instanceof KeyError ? error.code : 'UPSTREAM_UNAVAILABLE', 'keys.grant');
+    throw error;
+  }
+}
+
+/** Ends what grantStanding gave for this account. */
+export async function revokeStanding(accountId: string, grantId: string): Promise<void> {
+  await sourceOf(accountId).source.standing?.revoke(grantId);
+}
+
 /** Whether a person confirms each use of this account's keys, so that nothing may count on them later. */
 export const isAttended = (accountId: string): boolean => sourceOf(accountId).source.attended === true;
 

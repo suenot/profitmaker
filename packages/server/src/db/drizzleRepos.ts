@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as pgSchema from './schema';
 import {
@@ -240,6 +240,25 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
             ),
           )
           .returning(),
+      listSpentGrants: (nowUs) =>
+        db
+          .select()
+          .from(t.conditionalOrders)
+          .where(
+            and(
+              isNotNull(t.conditionalOrders.grantId),
+              gt(t.conditionalOrders.grantUntilUs, nowUs),
+              or(
+                notInArray(t.conditionalOrders.status, ['active', 'triggered']),
+                // Still being placed after ten minutes: the server went down in the middle of it.
+                and(eq(t.conditionalOrders.status, 'triggered'), lt(t.conditionalOrders.firedAt, new Date(nowUs / 1000 - 600_000))),
+              ),
+            ),
+          )
+          .limit(200),
+      async forgetGrant(id) {
+        await db.update(t.conditionalOrders).set({ grantId: null }).where(eq(t.conditionalOrders.id, id));
+      },
     },
 
     settings: {

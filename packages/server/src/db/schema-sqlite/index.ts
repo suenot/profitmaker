@@ -136,6 +136,8 @@ export const conditionalOrders = sqliteTable(
     status: text('status').notNull().default('active'),
     orderId: text('order_id'),
     message: text('message'),
+    grantId: text('grant_id'),
+    grantUntilUs: integer('grant_until_us'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
     firedAt: integer('fired_at', { mode: 'timestamp_ms' }),

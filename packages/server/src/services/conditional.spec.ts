@@ -28,6 +28,8 @@ const row = (over: Partial<ConditionalRow> = {}): ConditionalRow => ({
   status: 'active',
   orderId: null,
   message: null,
+  grantId: null,
+  grantUntilUs: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
   firedAt: null,
@@ -73,6 +75,8 @@ function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) 
         }
         return out;
       },
+      listSpentGrants: vi.fn(),
+      forgetGrant: vi.fn(),
     },
     watch: (inst, onPrice) => {
       const key = `${inst.exchange}|${inst.market}|${inst.symbol}`;
@@ -245,5 +249,20 @@ describe('sign_in_until_ts_us of an order', () => {
     heldSignIns.offer('sso-u1', new UnsecuredJWT({}).setSubject('sso-u1').setExpirationTime(until).encode());
     expect(toConditionalOrder(row()).sign_in_until_ts_us).toBe(until * 1_000_000);
     release();
+  });
+
+  it('names the later of the sign-in and the order\'s own permission', () => {
+    process.env.EXCHANGE_KEYS_URL = 'https://keys.test';
+    const until = Math.floor(Date.now() / 1000) + 3600;
+    const release = heldSignIns.hold('sso-u1');
+    heldSignIns.offer('sso-u1', new UnsecuredJWT({}).setSubject('sso-u1').setExpirationTime(until).encode());
+    const long = (until + 86_400) * 1_000_000;
+    const short = (until - 60) * 1_000_000;
+    expect(toConditionalOrder(row({ grantId: 'g', grantUntilUs: long }))).toMatchObject({ sign_in_until_ts_us: long, without_sign_in_until_ts_us: long });
+    expect(toConditionalOrder(row({ grantId: 'g', grantUntilUs: short }))).toMatchObject({ sign_in_until_ts_us: until * 1_000_000, without_sign_in_until_ts_us: short });
+    expect(toConditionalOrder(row({ grantUntilUs: long }))).toMatchObject({ sign_in_until_ts_us: until * 1_000_000, without_sign_in_until_ts_us: null });
+    release();
+    delete process.env.EXCHANGE_KEYS_URL;
+    expect(toConditionalOrder(row({ grantId: 'g', grantUntilUs: long }))).toMatchObject({ sign_in_until_ts_us: null, without_sign_in_until_ts_us: null });
   });
 });

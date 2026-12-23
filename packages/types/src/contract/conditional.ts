@@ -8,7 +8,8 @@ import { exchangeIdSchema, marketSchema, sideSchema, symbolSchema } from './comm
  * no such order type, and fire while no page is open. Prices are compared
  * with the last price of the server's ticker for the symbol. Where the server
  * gets an account's keys only on its owner's sign-in, they fire only while
- * that sign-in lasts (sign_in_until_ts_us, contract 1.15.0).
+ * that sign-in lasts (sign_in_until_ts_us, contract 1.15.0), or for as long as
+ * the owner let the order work without it (without_sign_in_us, contract 1.24.0).
  */
 
 export const CONDITIONAL_KINDS = ['take_profit', 'stop_loss', 'trailing_stop', 'trigger'] as const;
@@ -60,13 +61,23 @@ export const conditionalOrderSchema = z
       .int()
       .nullable()
       .optional()
-      .describe("While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit."),
+      .describe("While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order, on the sign-in or on the order's own permission, whichever ends later. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit."),
+    without_sign_in_until_ts_us: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe("While active: until when the order works also with its owner signed out, as asked for with without_sign_in_us (the key service may have cut it). null: it needs the sign-in, or needs none at all. Since contract 1.24.0."),
   })
   .meta({ id: 'ConditionalOrder' });
 export type ConditionalOrder = z.infer<typeof conditionalOrderSchema>;
 
 export const conditionalOrdersSchema = z.object({ orders: z.array(conditionalOrderSchema) }).meta({ id: 'ConditionalOrders' });
 export type ConditionalOrders = z.infer<typeof conditionalOrdersSchema>;
+
+/** The bounds of without_sign_in_us: a minute, and 365 days. The server's own maximum is in limits of GET /api/runtime. */
+export const MIN_WITHOUT_SIGN_IN_US = 60_000_000;
+export const MAX_WITHOUT_SIGN_IN_US = 365 * 86_400_000_000;
 
 /** At most this many active conditional orders per user. */
 export const MAX_ACTIVE_CONDITIONAL = 50;

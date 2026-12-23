@@ -27,8 +27,19 @@ export const runtimeInfoSchema = z
       stream_v2: z.boolean().describe('WebSocket /api/v2/stream is served.'),
       news: z.boolean().optional().describe('Headlines are available: the news.* commands answer.'),
       signals: z.boolean().optional().describe('Trading signals are available to a signed-in user who may see them: signals.list answers.'),
-      conditional_needs_sign_in: z.boolean().optional().describe("Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order)."),
+      conditional_needs_sign_in: z.boolean().optional().describe("Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order), or for as long as an order was allowed to work without it."),
     }),
+    limits: z
+      .object({
+        conditional_without_sign_in_us: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("The longest without_sign_in_us that conditional.create takes here, in microseconds; 0: orders work only while their owner's sign-in lasts. Absent where they need none."),
+      })
+      .optional()
+      .describe('What the operator allows at most (1.24.0).'),
   })
   .meta({ id: 'RuntimeInfo', description: 'Answer of GET /api/runtime.' });
 export type RuntimeInfo = z.infer<typeof runtimeInfoSchema>;

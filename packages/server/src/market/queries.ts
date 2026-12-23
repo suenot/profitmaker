@@ -125,11 +125,20 @@ async function accountRequest(request: Request, q: AccountScope, want: 'read' | 
 /**
  * The account's keys for a stored owner (conditional orders firing with no
  * request): an SSO id, or local:<userId>. An SSO owner's keys come on the
- * sign-in the server still holds (services/heldSignIns.ts).
+ * standing grant of the order when it has one (services/standingGrants.ts),
+ * else, or when that is over, on the sign-in the server still holds
+ * (services/heldSignIns.ts).
  */
-export async function accountRequestFor(ownerKeyValue: string, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
+export async function accountRequestFor(ownerKeyValue: string, q: AccountScope, want: 'read' | 'trade' = 'read', grantId?: string | null): Promise<AccountRequest> {
   const owner = ownerFromKey(ownerKeyValue);
   if (owner.kind !== 'sso') return accountRequestForOwner(owner, q, want);
+  if (grantId) {
+    try {
+      return await accountRequestForOwner({ ...owner, grantId }, q, want);
+    } catch (error) {
+      if (!(error instanceof ContractError && error.body.code === 'UNAUTHORIZED')) throw error;
+    }
+  }
   const bearer = heldSignIns.token(owner.ssoUserId);
   try {
     return await accountRequestForOwner(bearer ? { ...owner, bearer } : owner, q, want);
@@ -338,8 +347,8 @@ export const tradeQueries = {
   },
 
   /** An order for an SSO identity with no request (a conditional order firing); the keys are asked for with trade access. */
-  async placeFor(ssoUserId: string, q: OrderInput) {
-    return placeWith(await accountRequestFor(ssoUserId, q, 'trade'), q);
+  async placeFor(ssoUserId: string, q: OrderInput, grantId?: string | null) {
+    return placeWith(await accountRequestFor(ssoUserId, q, 'trade', grantId), q);
   },
   async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string }) {
     const req = await accountRequest(request, q, 'trade');
