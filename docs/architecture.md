@@ -72,7 +72,8 @@ the two differ. The contract has its own version (`contract/version.ts`).
   provider registry with health and failover.
 - **Providers** (`src/providers`): `ccxt`, `demo` and what modules register.
 - **Keys** (`src/keys`): the [key sources](key-sources.md).
-- **Modules** (`src/modules`): installs, loads and proxies [modules](modules.md).
+- **Modules** (`src/modules`): installs [modules](modules.md) from the built-in list, a
+  link or npm, loads them and proxies their calls.
 - **Routes** (`src/routes`): sign-in, API v2, runtime, modules, agent, health.
 
 The API is described in [api-v2.md](api-v2.md); sign-in, health and module
@@ -249,6 +250,12 @@ page, services to the server, or both.
   and disables modules, checks their manifests, mounts each backend under
   `/api/modules/<id>` and serves the frontend bundle from `/modules/<id>/bundle.js`.
   A backend gets a context with a log, storage, jobs, providers and ccxt.
+- **Where a module comes from.** Three sources, one install path: the list built into
+  the terminal (`catalog.ts`: name, version, archive link, SHA-256), the https link of a
+  module archive, and npm. `archive.ts` downloads an archive, checks its hash when the
+  list gives one, and reads the package name and version from it. The manager keeps the
+  file under `archives/` in the modules folder, so a reinstall needs no network. The
+  search joins the list and npm; without npm it still answers with the list.
 - **Page** (`packages/web/src/modules/host.ts`). It reads the installed list, checks
   `minTerminalApi`, adds the styles, imports each bundle and registers its widgets.
   A widget is `mount(el, ctx)`: the module brings its own framework and shares

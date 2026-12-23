@@ -1,10 +1,10 @@
 # Modules
 
-Profitmaker is extensible through **modules** — npm packages that add widgets
+Profitmaker is extensible through **modules** — packages that add widgets
 (frontend) and/or services (backend) to a running terminal. A module is
-discovered by the `profitmaker-module` npm keyword and described by a manifest
-embedded in its `package.json`. The host installs modules with `bun add`,
-validates their manifest, mounts their backend routes under
+described by a manifest embedded in its `package.json`. The host installs it
+from an archive or from npm ([three ways](#where-a-module-comes-from)),
+validates its manifest, mounts their backend routes under
 `/api/modules/<id>`, and serves their frontend bundle from `/modules/<id>`.
 
 > Starting point: copy `templates/module-template/` — it ships a working backend
@@ -20,9 +20,34 @@ validates their manifest, mounts their backend routes under
 
 A module is a normal npm package. Two things make it a module:
 
-- the **`profitmaker-module`** keyword (the authoritative discovery key — the
-  Module Store searches npm for `keywords:profitmaker-module`), and
-- a **`profitmaker`** key in `package.json` — the manifest.
+- a **`profitmaker`** key in `package.json` — the manifest, and
+- the **`profitmaker-module`** keyword, by which the Module Store finds it on npm
+  (`keywords:profitmaker-module`).
+
+### Where a module comes from
+
+The registry is one of three ways, and the terminal works without it:
+
+| Way | Install with | What the server does |
+|-----|--------------|----------------------|
+| **The terminal's own list** | `{ name }` | Downloads the archive the list points at (a GitHub Release of this repo) and checks its SHA-256. The list is `packages/server/src/modules/catalog.ts`. |
+| **A link** | `{ url }` | Downloads the archive from any https address. |
+| **npm** | `{ name, version? }` | `bun add --exact`. |
+
+A name in the terminal's own list comes from the list, unless `version` asks for
+another version: then it comes from npm.
+
+An archive is what `bun pm pack` (or `npm pack`) makes: a `.tgz` with
+`package/package.json` inside. Rules for a link:
+
+- https only, on every redirect too; up to 50 MB and 60 seconds;
+- `version` in `package.json` is one exact version;
+- the manifest, the terminal API range and the owner of the module id are checked
+  before anything on the disk changes;
+- the server keeps the file in `<modules dir>/archives/` until the module is
+  replaced or removed. The link is kept without its query, because a query may
+  carry a key, and shown as `sourceUrl`;
+- packages in `dependencies` still come from npm, so bundle them. The template does.
 
 Recommended package name: `profitmaker-module-<id>` or
 `@scope/profitmaker-module-<id>`.
@@ -308,18 +333,18 @@ host's static-asset design. The **lifecycle routes** (`install`, `enable`,
 | Method & path | Body | Description |
 |---------------|------|-------------|
 | `GET /api/modules` | — | `{ modules: InstalledModule[], apiVersion, viewer }`. |
-| `GET /api/modules/search?q=` | — | Proxies the npm registry for `keywords:profitmaker-module` (+ `q`); returns `{ results: [{ name, version, description, keywords }] }`. |
-| `POST /api/modules/install` | `{ name, version? }` | `bun add --exact`, validate, start. `name` is validated against the npm name grammar (rejected with 400 otherwise). |
+| `GET /api/modules/search?q=` | — | The terminal's own list, then the npm registry for `keywords:profitmaker-module` (+ `q`); returns `{ results: [{ name, version, description, keywords, source }], npmError? }`. `source` is `catalog` or `npm`. When npm does not answer, the own list is the result and `npmError` says why; with nothing in the list either, `502`. |
+| `POST /api/modules/install` | `{ name, version? }` or `{ url }` | Install from [one of the three sources](#where-a-module-comes-from), validate, start. Sets `pendingRestart` if other code of the same package already ran. `name` is validated against the npm name grammar (rejected with 400 otherwise). |
 | `POST /api/modules/:id/enable` | — | Start the module at runtime. |
 | `POST /api/modules/:id/disable` | — | Stop it (clears jobs, removes routes). |
-| `POST /api/modules/:id/upgrade` | — | `bun update`; sets `pendingRestart` if the old code already ran, else starts the new one. |
+| `POST /api/modules/:id/upgrade` | — | The version of the terminal's own list when that is newer, else `bun update` from npm; sets `pendingRestart` if the old code already ran, else starts the new one. A module from a link is upgraded by installing the link of its new version. |
 | `DELETE /api/modules/:id` | — | `bun remove`; stops it, sets `pendingRestart`. |
 | `ALL /api/modules/:id/*` | — | Dispatch to the module's own routes (prefix stripped). |
 | `GET /modules/:id/bundle.js` | — | Frontend ESM bundle (`application/javascript`, no-cache). Public. |
 | `GET /modules/:id/style.css` | — | Frontend stylesheet (`text/css`, no-cache). Public. |
 | `GET /modules/:id/assets/*` | — | Other bundle assets (path-traversal guarded). Public. |
 
-`InstalledModule`: `{ id, npmName, version, enabled, dev?, pendingRestart?, error?, manifest }`.
+`InstalledModule`: `{ id, npmName, version, enabled, dev?, pendingRestart?, error?, sourceUrl?, manifest }`.
 `viewer`: `{ canManage: boolean }` — whether THIS caller may use the lifecycle
 routes, computed from the verified identity only: `true` solely for the SSO
 admin-role path. An operator token does not set it (the token authorizes each
@@ -337,13 +362,15 @@ curl -H 'Authorization: Bearer <token>' $BASE/api/modules
 curl -X POST -H 'Authorization: Bearer <token>' -H 'X-Modules-Admin-Token: <admin-token>' \
   -H 'Content-Type: application/json' \
   -d '{"name":"profitmaker-module-example"}' $BASE/api/modules/install
+# the same from the link of an archive, without npm: the body is
+#   {"url":"https://example.com/profitmaker-module-example-1.0.0.tgz"}
 # call a module route
 curl -H 'Authorization: Bearer <token>' $BASE/api/modules/example/hello
 ```
 
 ### Module admin authorization
 
-Installing a module downloads an arbitrary npm package and imports it into the
+Installing a module downloads an arbitrary package and imports it into the
 server process, where it runs unsandboxed with the server's privileges. Module
 lifecycle is therefore an **operator action**, and the lifecycle routes accept
 exactly two caller classes:
@@ -467,7 +494,7 @@ before 4.0. The terminal refuses such a bundle and says so in the Module Store.
 4. In a backend, `ctx.io` is gone: let the widget ask with `ctx.fetch`.
 5. Set `"minTerminalApi": ">=2.0.0"`.
 
-## Build & publish
+## Build and publish
 
 A module is built with whatever toolchain you like. The template uses Vite for the
 frontend and `bun build` for the backend:
@@ -481,9 +508,20 @@ The frontend is an ES module bundle with one default export (`build.lib`,
 `formats: ['es']`, entry `src/frontend/index.ts`). Add `@solidjs/vite-plugin` for
 Solid 2. Do not mark anything external: the bundle carries its framework.
 
-Publish with `npm publish` (keep the `profitmaker-module` keyword). When
-developing inside this monorepo, reference the SDK as `workspace:*`; when
-publishing standalone, pin a real version (e.g. `^3.0.0`).
+Pack it and put the file where the server can download it, for example in a
+GitHub Release:
+
+```bash
+bun pm pack                                      # -> profitmaker-module-example-1.0.0.tgz
+gh release create v1.0.0 profitmaker-module-example-1.0.0.tgz
+```
+
+An operator then installs it by the link of that file. An archive needs no SDK on
+npm: the bundles carry what they use, and `devDependencies` are not installed.
+
+`npm publish` works as well and adds the module to the search of every terminal
+(keep the `profitmaker-module` keyword). Inside this monorepo reference the SDK as
+`workspace:*` in `devDependencies`.
 
 ## Module Store (UI)
 
@@ -499,8 +537,11 @@ the terminal. It has three tabs:
   hides a module for you. Disable for everyone, Upgrade and Uninstall are there for
   a caller who may manage modules: `viewer.canManage` from the server, or an
   operator token entered with the key button at the top right.
-- **Browse**: searches npm for `keywords:profitmaker-module` and installs, after a
-  warning. The widgets of a new module appear at once, without a reload.
+- **Browse**: the terminal's own modules and those npm has for
+  `keywords:profitmaker-module`, with Install, or Upgrade when a newer version is
+  there. Below the list, a caller who may manage modules can paste the link of an
+  archive. Every install asks first. The widgets of a new module appear at once,
+  without a reload.
 
 The switch of a built-in widget and the switch "for me" are preferences of one user, not
 operator actions: they run no code and need only a sign-in. They are the user

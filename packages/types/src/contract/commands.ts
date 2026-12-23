@@ -1059,10 +1059,10 @@ export const COMMANDS = {
   'modules.search': spec({
     name: 'modules.search',
     title: 'Search modules',
-    description: 'Search npm for installable Profitmaker modules (packages with the profitmaker-module keyword).',
+    description: 'Search installable Profitmaker modules: the list built into the terminal and npm packages with the profitmaker-module keyword.',
     input: z.object({ query: z.string().min(1) }),
     output: z.object({
-      results: z.array(z.object({ name: z.string(), version: z.string(), description: z.string().optional(), keywords: z.array(z.string()).optional() })),
+      results: z.array(z.object({ name: z.string(), version: z.string(), description: z.string().optional(), keywords: z.array(z.string()).optional(), source: z.enum(['catalog', 'npm']).optional() })),
     }),
     access: 'read',
     target: 'server',
@@ -1070,8 +1070,11 @@ export const COMMANDS = {
   'modules.install': spec({
     name: 'modules.install',
     title: 'Install a module',
-    description: 'Install a Profitmaker module from npm; no restart. It runs third-party code on the server, so ask the user first. Operator only.',
-    input: z.object({ name: z.string().min(1), version: z.string().optional() }),
+    description: 'Install a Profitmaker module by its package name, or from the https link of a module archive (.tgz). It starts at once, unless older code of it already ran: then after a restart. It runs third-party code on the server, so ask the user first. Operator only.',
+    input: z
+      .object({ name: z.string().min(1).optional(), version: z.string().optional(), url: z.string().min(1).optional() })
+      .refine((i) => (i.name === undefined) !== (i.url === undefined), { message: 'give a package name or the link of a module archive, one of the two', path: ['name'] })
+      .refine((i) => i.url === undefined || i.version === undefined, { message: 'a link already leads to one version', path: ['version'] }),
     output: z.object({ ok: z.literal(true), result: z.unknown() }),
     access: 'write',
     target: 'server',

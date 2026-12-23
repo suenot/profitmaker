@@ -50,7 +50,7 @@ describe('runCommand', () => {
 
   it('the operator header goes only to operator commands', async () => {
     routes['POST /api/modules/m/enable'] = () => ({ status: 200, body: { module: { id: 'm' } } });
-    routes['GET /api/modules/search'] = () => ({ status: 200, body: { results: [{ name: 'profitmaker-module-x', version: '1.0.0', keywords: ['profitmaker-module'] }] } });
+    routes['GET /api/modules/search'] = () => ({ status: 200, body: { results: [{ name: 'profitmaker-module-x', version: '1.0.0', keywords: ['profitmaker-module'], source: 'catalog' }] } });
     const op = req({ 'x-modules-admin-token': 'op-secret' });
     const enabled = await runCommand('modules.enable', { id: 'm' }, op);
     const found = await runCommand('modules.search', { query: 'x y' }, op);
@@ -58,7 +58,18 @@ describe('runCommand', () => {
     expect(seen[1]!.headers['x-modules-admin-token']).toBeUndefined();
     expect(seen[1]!.path).toBe('/api/modules/search?q=x%20y');
     expect(enabled.value).toEqual({ ok: true, result: { module: { id: 'm' } } });
-    expect(found.value).toEqual({ results: [{ name: 'profitmaker-module-x', version: '1.0.0', keywords: ['profitmaker-module'] }] });
+    expect(found.value).toEqual({ results: [{ name: 'profitmaker-module-x', version: '1.0.0', keywords: ['profitmaker-module'], source: 'catalog' }] });
+  });
+
+  it('a module comes by name or by link, and the link reaches the install as it is', async () => {
+    routes['POST /api/modules/install'] = () => ({ status: 200, body: { module: { id: 'm' } } });
+    const url = 'https://files.example/m-1.0.0.tgz';
+    for (const input of [{}, { name: 'm', url }, { url, version: '1.0.0' }]) {
+      await expect(runCommand('modules.install', input, req())).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    }
+    expect(seen).toEqual([]);
+    await runCommand('modules.install', { url }, req());
+    expect(seen[0]!.body).toEqual({ url });
   });
 
   it('market commands answer contract v1 from the registry', async () => {

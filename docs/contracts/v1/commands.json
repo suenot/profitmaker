@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.25.0",
+  "contract_version": "1.26.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -11359,7 +11359,7 @@
     {
       "name": "modules.search",
       "title": "Search modules",
-      "description": "Search npm for installable Profitmaker modules (packages with the profitmaker-module keyword).",
+      "description": "Search installable Profitmaker modules: the list built into the terminal and npm packages with the profitmaker-module keyword.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -11401,6 +11401,13 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "catalog",
+                    "npm"
+                  ]
                 }
               },
               "required": [
@@ -11420,7 +11427,7 @@
     {
       "name": "modules.install",
       "title": "Install a module",
-      "description": "Install a Profitmaker module from npm; no restart. It runs third-party code on the server, so ask the user first. Operator only.",
+      "description": "Install a Profitmaker module by its package name, or from the https link of a module archive (.tgz). It starts at once, unless older code of it already ran: then after a restart. It runs third-party code on the server, so ask the user first. Operator only.",
       "access": "write",
       "target": "server",
       "destructive": true,
@@ -11436,11 +11443,12 @@
           },
           "version": {
             "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
           }
-        },
-        "required": [
-          "name"
-        ]
+        }
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

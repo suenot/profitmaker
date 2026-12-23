@@ -112,6 +112,8 @@ export interface InstalledModule {
   pendingRestart?: boolean;
   /** last load/start error, if any (module stays installed but inactive) */
   error?: string;
+  /** set when the module was installed from an archive: where that came from, without credentials and query */
+  sourceUrl?: string;
   manifest: ModuleManifest;
 }
 

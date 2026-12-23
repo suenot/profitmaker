@@ -434,12 +434,13 @@ export const handlers: CommandHandlers = {
           version: m.version,
           ...(typeof m.description === 'string' ? { description: m.description } : {}),
           ...(Array.isArray(m.keywords) ? { keywords: m.keywords.filter((k): k is string => typeof k === 'string') } : {}),
+          ...(m.source === 'catalog' || m.source === 'npm' ? { source: m.source as 'catalog' | 'npm' } : {}),
         },
       ];
     });
     return { value: { results } };
   },
-  'modules.install': (ctx, i) => moduleLifecycle(ctx, '/api/modules/install', given({ name: i.name, version: i.version })),
+  'modules.install': (ctx, i) => moduleLifecycle(ctx, '/api/modules/install', given({ name: i.name, version: i.version, url: i.url })),
   'modules.enable': (ctx, i) => moduleLifecycle(ctx, `/api/modules/${enc(i.id)}/enable`, {}),
   'modules.disable': (ctx, i) => moduleLifecycle(ctx, `/api/modules/${enc(i.id)}/disable`, {}),
   'runtime.info': async () => ({ value: runtimeInfo() }),

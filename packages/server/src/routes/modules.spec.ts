@@ -264,3 +264,32 @@ describe('GET /api/modules — viewer.canManage', () => {
     expect(result.body.viewer).toEqual({ canManage: false });
   });
 });
+
+describe('GET /api/modules/search', () => {
+  const search = async (q: string) => {
+    const response = await moduleRoutes.handle(moduleRequest(`/api/modules/search?q=${encodeURIComponent(q)}`));
+    return { status: response.status, body: await response.json() };
+  };
+  const npm = (packages: { name: string; version: string }[]) =>
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ objects: packages.map((p) => ({ package: { ...p, keywords: ['profitmaker-module'] } })) })));
+  const LISTING = 'profitmaker-module-listing';
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('answers from the own list when npm does not', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('getaddrinfo ENOTFOUND'))));
+    const found = await search('listing');
+    expect(found.status).toBe(200);
+    expect(found.body.results.map((r: { name: string; source: string }) => [r.name, r.source])).toEqual([[LISTING, 'catalog']]);
+    expect(found.body.npmError).toBe('npm registry unreachable');
+    // Nothing to show without npm: that is a failure, not an empty result.
+    expect((await search('no-such-words')).status).toBe(502);
+  });
+
+  it('shows a module of both once, with the newer version, and keeps the others of npm', async () => {
+    npm([{ name: LISTING, version: '0.1.0' }, { name: 'profitmaker-module-grid', version: '1.0.0' }]);
+    const older = (await search('')).body.results as { name: string; version: string; source: string }[];
+    expect(older.map((r) => [r.name, r.source])).toEqual([[LISTING, 'catalog'], ['profitmaker-module-grid', 'npm']]);
+    npm([{ name: LISTING, version: '99.10.0' }]);
+    expect((await search('')).body.results).toMatchObject([{ name: LISTING, version: '99.10.0', source: 'npm' }]);
+  });
+});

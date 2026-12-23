@@ -62,12 +62,15 @@ needs it. The module never crashes on a missing var: without
 
 ## Install
 
-Module Store → search `profitmaker-module-listing`, or:
+In the terminal: Module Store, Browse, `profitmaker-module-listing`, Install. The module is in the terminal's own list, so npm is not needed: the server downloads the archive from the GitHub Release and checks its hash.
+
+Over HTTP, as an operator of the server:
 
 ```bash
 curl -X POST http://localhost:3001/api/modules/install \
   -H 'content-type: application/json' \
-  -d '{"package":"profitmaker-module-listing"}'
+  -H "x-modules-admin-token: $MODULES_ADMIN_TOKEN" \
+  -d '{"name":"profitmaker-module-listing"}'
 ```
 
 ## Development

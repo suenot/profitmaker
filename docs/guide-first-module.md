@@ -139,10 +139,16 @@ with `no-cache`, so you get the new bundle.
 
 ## 5. Ship it
 
-A module is an npm package with the `profitmaker-module` keyword. Publish it and
-it shows up in every terminal's Module Store search. Until the SDK itself is
-on npm, a module built outside this repo cannot resolve its SDK dependency, so
-publishing is for modules built here. See [Modules](modules.md#build--publish).
+Pack the module and put the file online, for example in a GitHub Release:
+
+```bash
+bun run build && bun pm pack
+```
+
+An operator of a terminal pastes the link of the `.tgz` in the Module Store
+(Browse, Install from link). Nothing has to be on npm for that. Until the SDK
+itself is on npm, a module is built inside this repo. See
+[Modules](modules.md#build-and-publish).
 
 ## Try it
 

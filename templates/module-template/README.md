@@ -110,10 +110,15 @@ ctx.fetch('/hello')
 ## Publish & install
 
 ```bash
-npm publish            # package must keep the "profitmaker-module" keyword
+bun run build && bun pm pack     # -> profitmaker-module-example-<version>.tgz
 ```
 
-Then in the terminal's Module Store (or via the API):
+Put the file online, for example in a GitHub Release, and paste its https link in
+the terminal's Module Store (Browse, Install from link). npm is not needed.
+
+`npm publish` also works and adds the module to the search of every terminal (keep
+the `profitmaker-module` keyword). Then install it by name, in the Module Store or
+via the API:
 
 ```bash
 curl -X POST -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \

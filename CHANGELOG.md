@@ -6,6 +6,21 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Modules install without npm (#366).** The terminal carries its own list of modules, and Browse in the Module Store shows it as soon as it opens. The first one is `profitmaker-module-listing` 0.3.2. Its archive comes from GitHub Releases and is checked against the SHA-256 in the list.
+- **Install from a link.** An operator can paste the https link of a module archive (`.tgz` made with `bun pm pack`). The same works through `modules.install` with `url` in the API, MCP and CLI. The Installed tab shows which site such a module came from.
+- `modules.search` says where each module comes from: `source` is `catalog` or `npm`.
+
+### Changed
+
+- When npm does not answer, the module search shows the terminal's own list and says that npm is not available. Before, the search failed.
+- Browse offers Upgrade when the list or npm has a newer version of an installed module.
+
+### Fixed
+
+- Installing another version of a module whose code had already run kept the old code running under the new version number. Now the module waits for a restart of the server, and the Module Store says so.
+
 ## [4.5.0] - 2026-12-23
 
 Server 0.36.0, web client 1.24.0, CLI 2.15.0, contract 1.25.0 (#362).

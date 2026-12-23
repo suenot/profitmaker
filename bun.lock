@@ -11,7 +11,7 @@
     },
     "modules/listing": {
       "name": "profitmaker-module-listing",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "devDependencies": {
         "@profitmaker/module-sdk": "workspace:*",
         "@solidjs/compiler": "2.0.4",
