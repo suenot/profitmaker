@@ -46,12 +46,12 @@ it.
 [Build your first dashboard](guide-first-dashboard.md) walks through a full
 scalping layout step by step.
 
-## 5. Add modules
+## 5. Choose your modules
 
-Right-click the canvas and add the **Module Store** widget to install widgets
-other people wrote. Each module
-can also be switched on or off just for your terminal. See
-[Modules](modules.md).
+Modules add widgets. On the hosted terminal its administrators install them for
+everybody. Right-click the canvas and add the **Module Store** widget to see
+what is installed and to switch a module on or off just for you. To install
+modules of your own choice, run your own server: see [Modules](modules.md).
 
 ## Next
 

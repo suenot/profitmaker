@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-23
+
+Server 0.37.0, web client 1.25.0, CLI 2.16.0, module SDK 3.1.0, listing module 0.3.2, contract 1.26.0.
+
 ### Added
 
 - **Modules install without npm (#366).** The terminal carries its own list of modules, and Browse in the Module Store shows it as soon as it opens. The first one is `profitmaker-module-listing` 0.3.2. Its archive comes from GitHub Releases and is checked against the SHA-256 in the list.

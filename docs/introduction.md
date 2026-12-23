@@ -17,7 +17,7 @@ control panel are other assemblies of the same parts.
 | Where | [terminal.marketmaker.cc](https://terminal.marketmaker.cc) | your machine or server |
 | Setup | none, sign in with MarketMaker | Bun with PostgreSQL or SQLite, or Docker |
 | Exchange keys | stored in the MarketMaker vault, never in the browser | kept by your server, encrypted, or in your OS keychain ([key sources](key-sources.md)); never in the browser |
-| Modules | install from the Module Store | install, or write your own and load them live |
+| Modules | a ready set; switch any of them off just for you | install any, or write your own and load them live |
 | Best for | trying it, trading from a browser | changing the code, private setups, agents on your own server |
 
 Start hosted to see what it does: [Hosted quickstart](hosted-quickstart.md).
