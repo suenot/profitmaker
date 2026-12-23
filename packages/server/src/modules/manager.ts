@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
-import { join, isAbsolute, normalize, sep } from 'path';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { basename, join, isAbsolute, normalize, sep } from 'path';
 import { pathToFileURL } from 'url';
 
 import {
@@ -11,6 +11,8 @@ import {
   type BackendModuleHandles,
 } from '@profitmaker/module-sdk';
 
+import { downloadArchive, type ModuleArchive } from './archive';
+import { MODULE_CATALOG, type CatalogModule } from './catalog';
 import { buildBackendModuleContext } from './context';
 import { peekRequestIdentity } from './requestIdentity';
 
@@ -31,6 +33,16 @@ interface ModuleState {
   dev?: boolean;
   pendingRestart?: boolean;
   error?: string;
+  /** Installed from an archive: its file in ARCHIVES_DIR and where it came from. */
+  archive?: string;
+  sourceUrl?: string;
+}
+
+/** What to install: a package by name, or the link of a module archive. */
+export interface InstallRequest {
+  name?: string;
+  version?: string;
+  url?: string;
 }
 
 /** Live, in-memory handle to a started module (not persisted). */
@@ -43,8 +55,6 @@ interface LoadedModule {
    * started again on every enable(), duplicating its jobs and providers.
    */
   running: boolean;
-  /** The backend code is in this process: Bun keeps it until a restart, whatever is on disk. */
-  imported?: boolean;
   backend?: BackendModule;
   handles?: BackendModuleHandles;
   clearJobs?: () => void;
@@ -61,6 +71,12 @@ export function terminalApiMismatch(manifest: Pick<ModuleManifest, 'id' | 'minTe
   if (!Bun.semver.satisfies(LAST_API_1, range)) return null;
   return `module ${id} was built for terminal API 1 (it asks for ${range}), this terminal has ${TERMINAL_API_VERSION}; it needs a version that asks for >=2.0.0`;
 }
+
+/**
+ * Archives of installed modules, inside the modules dir. The package.json there
+ * points at them, so a file stays as long as its module is installed.
+ */
+const ARCHIVES_DIR = 'archives';
 
 const MODULES_PKG = { name: 'profitmaker-installed-modules', private: true };
 
@@ -101,6 +117,8 @@ function readJson<T>(file: string): T | null {
  * literal — `[a-z0-9-~]` would treat `9-~` as a range covering most of ASCII.
  */
 const NPM_NAME_RE = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
+/** One exact version, as the package.json of an archive must have it: it becomes a part of a file name. */
+const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 /** Conservative semver-ish range: no leading `-`, no whitespace, no shell-ish chars. */
 const VERSION_RE = /^[a-zA-Z0-9][a-zA-Z0-9.\-+~^>=<* ]*$/;
 
@@ -119,11 +137,15 @@ function assertValidVersion(version: string): void {
 }
 
 export class ModuleManager {
+  constructor(private readonly catalog: readonly CatalogModule[] = MODULE_CATALOG) {}
+
   private modulesDir = '';
   private loaded = new Map<string, LoadedModule>();
   /** id -> dispatch handler (an Elysia-like plugin's handle()). */
   private dispatchMap = new Map<string, (req: Request) => Response | Promise<Response>>();
   private initialized = false;
+  /** Package dir -> the code of it that this process has imported. Bun keeps that code until a restart, whatever is on disk. */
+  private imported = new Map<string, string>();
   /**
    * Tail of the mutation queue. install/upgrade/uninstall/enable/disable all run
    * through `serialize()` so two concurrent calls can never interleave a
@@ -279,6 +301,17 @@ export class ModuleManager {
     m.state.manifest = manifest.data;
   }
 
+  /** Which code a state means. An archive counts by its hash: a link may bring other code under the same version. */
+  private codeOf(state: ModuleState): string {
+    return state.archive ?? state.version;
+  }
+
+  /** Other code of this package already ran here, so what is on disk can only start after a restart. */
+  private needsRestart(state: ModuleState): boolean {
+    const ran = this.imported.get(state.dir);
+    return ran !== undefined && ran !== this.codeOf(state);
+  }
+
   /** Start a module from disk. A failure goes on record and is not thrown. */
   private async launch(id: string, m: LoadedModule): Promise<void> {
     try {
@@ -332,6 +365,7 @@ export class ModuleManager {
       dev: s.dev,
       pendingRestart: s.pendingRestart,
       error: s.error,
+      sourceUrl: s.sourceUrl,
       manifest: s.manifest,
     };
   }
@@ -376,7 +410,7 @@ export class ModuleManager {
       manifest.permissions ?? [],
     );
     try {
-      m.imported = true;
+      if (!this.imported.has(dir)) this.imported.set(dir, this.codeOf(m.state));
       const mod = (await import(pathToFileURL(entryAbs).href)) as {
         default?: BackendModule;
       } & Partial<BackendModule>;
@@ -489,71 +523,134 @@ export class ModuleManager {
   }
 
   /**
-   * Install (or reinstall) an npm-published module. Runs `bun add --exact`,
-   * reads the installed package.json, validates the manifest and API version,
-   * records state and starts the module. Throws on validation failure (after
-   * which the partially-added package is left for the user to clean up).
+   * Install (or reinstall) a module: a package by name, or an archive by its
+   * link. A name the built-in list knows comes from the list, unless another
+   * version is asked for; every other name comes from npm.
    */
-  async install(opts: { name: string; version?: string }): Promise<InstalledModule> {
+  async install(req: InstallRequest): Promise<InstalledModule> {
+    if (req.url !== undefined) {
+      if (req.name !== undefined || req.version !== undefined) throw new Error('give a package name or a link, not both');
+      const archive = await downloadArchive(req.url);
+      return this.serialize(() => this.installArchive(archive));
+    }
+    if (req.name === undefined) throw new Error('give a package name or the link of a module archive');
     // Validate BEFORE touching the filesystem or spawning anything: a name like
     // `--registry=evil` must be rejected without ever reaching `bun add`.
-    assertValidPackageName(opts.name);
-    if (opts.version !== undefined) assertValidVersion(opts.version);
+    const { name, version } = req;
+    assertValidPackageName(name);
+    if (version !== undefined) assertValidVersion(version);
 
+    const listed = this.catalog.find((c) => c.name === name);
+    if (listed && (version === undefined || version === listed.version)) {
+      const archive = await downloadArchive(listed.url, listed.sha256);
+      return this.serialize(() => this.installArchive(archive));
+    }
     return this.serialize(async () => {
       this.ensureModulesDir();
-      const spec = opts.version ? `${opts.name}@${opts.version}` : opts.name;
-      // `--` marks the end of options so `spec` is always treated as a positional
+      // `--` marks the end of options so the spec is always treated as a positional
       // argument, never as a flag (defense-in-depth on top of the validation).
-      await this.runPackageManager(['add', '--exact', '--', spec]);
+      await this.runPackageManager(['add', '--exact', '--', version ? `${name}@${version}` : name]);
+      return this.adopt(name);
+    });
+  }
 
-      const pkgDir = join(this.modulesDir, 'node_modules', opts.name);
-      const pkg = readJson<Record<string, unknown>>(join(pkgDir, 'package.json'));
-      if (!pkg) throw new Error(`installed package.json not found for ${opts.name}`);
-      const manifest = ModuleManifestSchema.parse(pkg.profitmaker);
+  /** Install from an archive. Everything its package.json can tell is checked before the disk changes. */
+  private async installArchive(archive: ModuleArchive): Promise<InstalledModule> {
+    const { name, manifest } = this.checkPackage(archive.pkg);
+    this.assertOwner(manifest.id, name);
+    const file = await this.addArchive(name, archive);
+    return this.adopt(name, { archive: file, sourceUrl: archive.sourceUrl });
+  }
 
-      const mismatch = terminalApiMismatch(manifest);
-      if (mismatch) throw new Error(mismatch);
+  /** The name and the manifest of a package this terminal can run, or the reason why it cannot. */
+  private checkPackage(pkg: Record<string, unknown>): { name: string; version: string; manifest: ModuleManifest } {
+    const { name, version } = pkg;
+    assertValidPackageName(name);
+    if (typeof version !== 'string' || !EXACT_VERSION_RE.test(version)) throw new Error(`invalid version: ${JSON.stringify(version)}`);
+    const manifest = ModuleManifestSchema.parse(pkg.profitmaker);
+    const mismatch = terminalApiMismatch(manifest);
+    if (mismatch) throw new Error(mismatch);
+    return { name, version, manifest };
+  }
 
-      const id = manifest.id;
-      // A manifest id is owned by the package that first claimed it. Without
-      // this, any package could declare an incumbent's id and inherit its
-      // /api/modules/<id> routes and its persisted state/<id>.json.
-      // Reinstalling the SAME package is still fine.
-      const incumbent = this.loaded.get(id);
-      if (incumbent && incumbent.state.npmName !== opts.name) {
-        throw new Error(
-          `module id "${id}" is already provided by package "${incumbent.state.npmName}"; uninstall it first`,
-        );
+  /**
+   * A manifest id is owned by the package that first claimed it. Without this,
+   * any package could declare an incumbent's id and inherit its
+   * /api/modules/<id> routes and its persisted state/<id>.json. The other way
+   * round, a package on disk belongs to one module. Reinstalling the SAME
+   * package is fine.
+   */
+  private assertOwner(id: string, npmName: string): void {
+    const incumbent = this.loaded.get(id);
+    if (incumbent && incumbent.state.npmName !== npmName) {
+      throw new Error(`module id "${id}" is already provided by package "${incumbent.state.npmName}"; uninstall it first`);
+    }
+    for (const [other, m] of this.loaded) {
+      if (other !== id && !m.state.dev && m.state.npmName === npmName) {
+        throw new Error(`package "${npmName}" is already installed as module "${other}"; uninstall it first`);
       }
+    }
+  }
 
+  /** Keep the archive next to node_modules and add it as a local file. Returns its file name. */
+  private async addArchive(name: string, archive: ModuleArchive): Promise<string> {
+    this.ensureModulesDir();
+    const dir = join(this.modulesDir, ARCHIVES_DIR);
+    mkdirSync(dir, { recursive: true });
+    // The hash in the name keeps bun from serving an older file of the same version from its cache.
+    const file = `${name.replace(/[@/]/g, '_')}-${String(archive.pkg.version)}-${archive.sha256.slice(0, 12)}.tgz`;
+    const had = existsSync(join(dir, file));
+    writeFileSync(join(dir, file), archive.bytes);
+    try {
+      await this.runPackageManager(['add', '--exact', '--', `./${ARCHIVES_DIR}/${file}`]);
+    } catch (err) {
+      if (!had) this.dropArchive(file);
+      throw err;
+    }
+    return file;
+  }
+
+  private dropArchive(file: string | undefined): void {
+    if (file) rmSync(join(this.modulesDir, ARCHIVES_DIR, basename(file)), { force: true });
+  }
+
+  /** Take over a package that is on disk now: check it, record it, start it. */
+  private async adopt(npmName: string, source: Pick<ModuleState, 'archive' | 'sourceUrl'> = {}): Promise<InstalledModule> {
+    const dir = join(this.modulesDir, 'node_modules', npmName);
+    const pkg = readJson<Record<string, unknown>>(join(dir, 'package.json'));
+    if (!pkg) throw new Error(`installed package.json not found for ${npmName}`);
+    const { version, manifest } = this.checkPackage({ ...pkg, name: npmName });
+    const id = manifest.id;
+    this.assertOwner(id, npmName);
+
+    const state: ModuleState = { npmName, version, enabled: true, manifest, dir, dev: false, ...source };
+    const incumbent = this.loaded.get(id);
+    if (incumbent && incumbent.state.archive !== state.archive) this.dropArchive(incumbent.state.archive);
+    if (this.needsRestart(state)) {
+      // What runs now goes on until the restart, as after an upgrade.
+      state.pendingRestart = true;
+      if (incumbent) incumbent.state = state;
+      else this.loaded.set(id, { state, running: false });
+    } else {
       // Stop the previous instance of this same package before replacing it.
       if (incumbent) await this.stop(id);
-
-      const state: ModuleState = {
-        npmName: opts.name,
-        version: typeof pkg.version === 'string' ? pkg.version : (opts.version ?? '0.0.0'),
-        enabled: true,
-        manifest,
-        dir: pkgDir,
-        dev: false,
-      };
       this.loaded.set(id, { state, running: false });
       try {
         await this.start(id);
       } catch (err) {
         state.error = err instanceof Error ? err.message : String(err);
       }
-      this.persistSafe();
-      return this.toInstalled(state);
-    });
+    }
+    this.persistSafe();
+    return this.toInstalled(state);
   }
 
   /**
-   * Upgrade an installed module to its latest published version. Bun has no
-   * reliable ESM cache eviction, so code that already ran is replaced only by a
-   * restart — we mark pendingRestart and leave the running instance alone. A
-   * module that never ran here (refused at boot) starts at once.
+   * Upgrade an installed module: to the version of the built-in list when that
+   * is newer, else to the latest one on npm. Bun has no reliable ESM cache
+   * eviction, so code that already ran is replaced only by a restart — we mark
+   * pendingRestart and leave the running instance alone. A module that never ran
+   * here (refused at boot) starts at once.
    */
   async upgrade(id: string): Promise<InstalledModule> {
     return this.serialize(async () => {
@@ -565,10 +662,23 @@ export class ModuleManager {
       // earlier build (or tampered with) carrying a flag-like npmName.
       assertValidPackageName(m.state.npmName);
       const before = m.state.version;
-      // `--latest` is required: install() pins with `--exact`, so package.json
-      // holds a single-version range and a plain `bun update` can never move
-      // off it — the upgrade would silently no-op while reporting success.
-      await this.runPackageManager(['update', '--latest', '--', m.state.npmName]);
+      const listed = this.catalog.find((c) => c.name === m.state.npmName);
+      if (listed && Bun.semver.order(listed.version, before) > 0) {
+        const archive = await downloadArchive(listed.url, listed.sha256);
+        const old = m.state.archive;
+        m.state.archive = await this.addArchive(m.state.npmName, archive);
+        m.state.sourceUrl = archive.sourceUrl;
+        if (old !== m.state.archive) this.dropArchive(old);
+      } else if (m.state.archive) {
+        // npm knows nothing about a local file. A listed module is at its newest version.
+        if (listed) return this.toInstalled(m.state);
+        throw new Error(`module ${id} was installed from a link; install the link of its new version`);
+      } else {
+        // `--latest` is required: install() pins with `--exact`, so package.json
+        // holds a single-version range and a plain `bun update` can never move
+        // off it — the upgrade would silently no-op while reporting success.
+        await this.runPackageManager(['update', '--latest', '--', m.state.npmName]);
+      }
 
       // Reflect the code on disk in state; code that already ran stays until a restart.
       let problem: string | undefined;
@@ -579,7 +689,7 @@ export class ModuleManager {
       }
       if (m.state.version !== before) {
         m.state.error = problem; // the old error was about the old code
-        if (m.imported) m.state.pendingRestart = true;
+        if (this.needsRestart(m.state)) m.state.pendingRestart = true;
         else if (m.state.enabled && !problem) await this.launch(id, m);
       }
       this.persistSafe();
@@ -609,6 +719,7 @@ export class ModuleManager {
       // Re-validate the persisted name before spawning (same rationale as upgrade).
       assertValidPackageName(m.state.npmName);
       await this.runPackageManager(['remove', '--', m.state.npmName]);
+      this.dropArchive(m.state.archive);
       this.loaded.delete(id);
       this.persistSafe();
       // Already-imported code stays resident in this process until restart.

@@ -12,7 +12,7 @@ function json(body: unknown, status = 200) {
 }
 
 let calls: { method: string; url: string; headers: Record<string, string>; body: unknown }[] = [];
-function stubFetch(canManage: boolean, installAnswer: unknown = { module: { ...MOD, enabled: true } }) {
+function stubFetch(canManage: boolean, installAnswer: unknown = { module: { ...MOD, enabled: true } }, searchExtra: { npmError?: string } = {}) {
   calls = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const headers = (init.headers ?? {}) as Record<string, string>;
@@ -21,7 +21,7 @@ function stubFetch(canManage: boolean, installAnswer: unknown = { module: { ...M
     if (u.pathname === '/api/modules') return json({ modules: [MOD], viewer: { canManage } });
     if (u.pathname === '/api/v2/commands') return json({ contract_version: '1.7.0', commands: [...BUNDLED_CATALOG, { name: 'alerts.create', description: 'Create a price alert.', access: 'write', target: 'server' }] });
     if (u.pathname === '/api/modules/install') return json(installAnswer);
-    if (u.pathname === '/api/modules/search') return json({ results: [{ name: 'profitmaker-module-arb', version: '1.1.0' }, { name: 'profitmaker-module-grid', version: '0.2.0', description: 'Grid bot' }] });
+    if (u.pathname === '/api/modules/search') return json({ results: [{ name: 'profitmaker-module-arb', version: '1.1.0' }, { name: 'profitmaker-module-grid', version: '0.2.0', description: 'Grid bot' }], ...searchExtra });
     return json({ ok: true });
   });
 }
@@ -113,6 +113,56 @@ describe('Module Store', () => {
     const post = calls.find((c) => c.method === 'POST')!;
     expect(new URL(post.url).pathname).toBe('/api/modules/install');
     expect(post.body).toEqual({ name: 'profitmaker-module-grid', version: '0.2.0' });
+  });
+
+  it('lists the modules as soon as the tab opens, upgrades one, and says when npm is missing', async () => {
+    stubFetch(true, undefined, { npmError: 'npm registry unreachable' });
+    mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: 'Browse' }));
+    await settle();
+    expect(document.querySelectorAll('[data-pm-module-hit]')).toHaveLength(2);
+    expect(document.body.textContent).toContain('npm is not available, so only the terminal\'s own modules are listed: npm registry unreachable');
+    fireEvent.click(screen.getByText('Upgrade'));
+    flush();
+    expect(screen.getByText('Upgrade profitmaker-module-arb to 1.1.0? It runs third-party code on the server.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Upgrade'));
+    await settle();
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'profitmaker-module-arb', version: '1.1.0' });
+    expect(screen.getByText('Upgrade profitmaker-module-arb: done')).toBeTruthy();
+  });
+
+  it('installs from an https link only, and names its host in the question', async () => {
+    stubFetch(true);
+    mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: 'Browse' }));
+    await settle();
+    const field = screen.getByLabelText(/Paste the https link/);
+    const button = () => screen.getByText('Install from link') as HTMLButtonElement;
+    for (const bad of ['', 'files.example/m.tgz', 'http://files.example/m.tgz']) {
+      fireEvent.input(field, { target: { value: bad } });
+      flush();
+      expect(button().disabled).toBe(true);
+    }
+    fireEvent.input(field, { target: { value: ' https://files.example/m-1.0.0.tgz?key=k ' } });
+    flush();
+    fireEvent.click(button());
+    flush();
+    expect(screen.getByText('Install the module from files.example? It runs third-party code on the server.')).toBeTruthy();
+    fireEvent.click(button());
+    await settle();
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ url: 'https://files.example/m-1.0.0.tgz?key=k' });
+  });
+
+  it('offers no install from a link to a user who may not manage modules', async () => {
+    stubFetch(false);
+    mount(ModuleStoreBody, 'system.moduleStore');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: 'Browse' }));
+    await settle();
+    expect(screen.queryByText('Install from link')).toBeNull();
+    expect(screen.getByText('an operator installs')).toBeTruthy();
   });
 
   it('says so when an installed module did not start, and every server-wide change asks first', async () => {

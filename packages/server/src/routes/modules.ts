@@ -3,6 +3,7 @@ import { extname } from 'path';
 import { existsSync } from 'fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
+import { mergeHits, searchCatalog, type ModuleHit } from '../modules/catalog';
 import { moduleManager } from '../modules/manager';
 import { peekRequestIdentity } from '../modules/requestIdentity';
 import { MODULE_KEYWORD } from '@profitmaker/module-sdk';
@@ -25,7 +26,7 @@ const NPM_SEARCH = 'https://registry.npmjs.org/-/v1/search';
  *     account. Roles come only from the verified token recorded in
  *     requestIdentity — never from a client-supplied claim.
  *
- * Installing a module means downloading an arbitrary npm package and importing
+ * Installing a module means downloading an arbitrary package and importing
  * it into THIS process, where it runs unsandboxed with the server's full
  * privileges (DB, process.env, filesystem, every user's exchange credentials).
  * That is an operator action, not an end-user one, so it is deliberately NOT
@@ -130,55 +131,59 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
     viewer: { canManage: hasModuleAdminRole(request) },
   }))
 
-  // GET /api/modules/search?q= — proxy the npm registry keyword search
+  // GET /api/modules/search?q= — the built-in list, then the npm registry keyword search.
+  // Without npm the listed modules are still an answer; npmError says what is missing.
   .get(
     '/search',
     async ({ query, set }) => {
       const q = (query.q || '').trim();
+      const listed = searchCatalog(q);
+      const withoutNpm = (status: number, error: Record<string, unknown>) => {
+        if (listed.length > 0) return { results: listed, npmError: error.error };
+        set.status = status;
+        return error;
+      };
       const text = q ? `${q} keywords:${MODULE_KEYWORD}` : `keywords:${MODULE_KEYWORD}`;
       const url = `${NPM_SEARCH}?text=${encodeURIComponent(text)}&size=50`;
       try {
         const res = await fetch(url, { signal: outboundTimeout() });
-        if (!res.ok) {
-          set.status = 502;
-          return { error: 'npm registry search failed', status: res.status };
-        }
+        if (!res.ok) return withoutNpm(502, { error: 'npm registry search failed', status: res.status });
         const data = (await res.json()) as {
           objects?: Array<{ package?: NpmPackage }>;
         };
         const results = (data.objects ?? [])
           .map((o) => o.package)
           .filter((p): p is NpmPackage => !!p && Array.isArray(p.keywords) && p.keywords.includes(MODULE_KEYWORD))
-          .map((p) => ({
+          .map((p): ModuleHit => ({
             name: p.name,
             version: p.version,
             description: p.description ?? '',
             keywords: p.keywords ?? [],
+            source: 'npm',
           }));
-        return { results };
+        return { results: mergeHits(listed, results) };
       } catch (err) {
-        set.status = 502;
-        return { error: 'npm registry unreachable', details: err instanceof Error ? err.message : String(err) };
+        return withoutNpm(502, { error: 'npm registry unreachable', details: err instanceof Error ? err.message : String(err) });
       }
     },
     { query: t.Object({ q: t.Optional(t.String()) }) },
   )
 
-  // POST /api/modules/install { name, version? } — OPERATOR ONLY
+  // POST /api/modules/install { name, version? } or { url } — OPERATOR ONLY
   .post(
     '/install',
     async ({ body, set, request }) => {
       const denied = adminDenied(request, set);
       if (denied) return denied;
       try {
-        const mod = await moduleManager.install({ name: body.name, version: body.version });
+        const mod = await moduleManager.install(body);
         return { module: mod };
       } catch (err) {
         set.status = 400;
         return { error: 'install failed', details: err instanceof Error ? err.message : String(err) };
       }
     },
-    { body: t.Object({ name: t.String(), version: t.Optional(t.String()) }) },
+    { body: t.Object({ name: t.Optional(t.String()), version: t.Optional(t.String()), url: t.Optional(t.String()) }) },
   )
 
   // POST /api/modules/:id/enable — OPERATOR ONLY (starts third-party code)

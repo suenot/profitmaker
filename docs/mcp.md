@@ -144,8 +144,8 @@ down. Agents can branch on the code.
 | `settings_set` | `settings set` | write | `key`, `value` | Set one terminal setting of the current user to a JSON value. Open pages apply it at once. |
 | `settings_delete` | `settings delete` | write | `key` | Remove one terminal setting of the current user, so its default applies again. |
 | `providers_list` | `providers list` | read | — | List the data providers of the server with their capabilities and health. Pass an id as provider to market commands to pin it. |
-| `modules_search` | `modules search` | read | `query` | Search npm for installable Profitmaker modules (packages with the profitmaker-module keyword). |
-| `modules_install` | `modules install` | write, destructive, operator | `name`, version? | Install a Profitmaker module from npm; no restart. It runs third-party code on the server, so ask the user first. Operator only. |
+| `modules_search` | `modules search` | read | `query` | Search installable Profitmaker modules: the list built into the terminal and npm packages with the profitmaker-module keyword. |
+| `modules_install` | `modules install` | write, destructive, operator | name?, version?, url? | Install a Profitmaker module by its package name, or from the https link of a module archive (.tgz). It starts at once, unless older code of it already ran: then after a restart. It runs third-party code on the server, so ask the user first. Operator only. |
 | `modules_enable` | `modules enable` | write, operator | `id` | Enable an installed module: its widgets and backend start, no restart. Operator only. |
 | `modules_disable` | `modules disable` | write, operator | `id` | Disable an installed module: its widgets and backend stop, no restart. Operator only. |
 | `runtime_info` | `runtime info` | read | — | Get where the server runs (local, cloud or selfhost), its version, the contract version and its features. |

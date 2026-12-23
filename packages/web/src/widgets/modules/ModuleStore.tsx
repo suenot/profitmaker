@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onSettled } from 'solid-js';
 import { Boxes, KeyRound, LoaderCircle, Package, RefreshCw, Search } from 'lucide';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import { request } from '../../server/http';
@@ -18,6 +18,8 @@ export interface InstalledModule {
   dev?: boolean;
   pendingRestart?: boolean;
   error?: string;
+  /** Where the archive came from, when it was not npm. */
+  sourceUrl?: string;
   manifest: { displayName?: string; description?: string };
 }
 interface ModulesAnswer {
@@ -30,6 +32,11 @@ interface SearchHit {
   version: string;
   description?: string;
 }
+interface SearchAnswer {
+  results: SearchHit[];
+  /** npm did not answer: the results are the modules this terminal knows itself. */
+  npmError?: string;
+}
 
 const TABS = [
   { id: 'builtin', label: 'Built-in' },
@@ -40,6 +47,12 @@ type Tab = (typeof TABS)[number]['id'];
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const titleOf = (m: InstalledModule) => m.manifest.displayName || m.id;
+const newer = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) > 0;
+/** The https URL typed in the link field, or null. */
+const httpsLink = (text: string): URL | null => {
+  const url = URL.canParse(text.trim()) ? new URL(text.trim()) : null;
+  return url?.protocol === 'https:' ? url : null;
+};
 /** A lifecycle answer: uninstall says pendingRestart itself; install, enable and upgrade return the module, which carries a start error or a pending restart. */
 interface LifecycleAnswer {
   pendingRestart?: boolean;
@@ -49,8 +62,8 @@ interface LifecycleAnswer {
 /**
  * Module Store: the built-in widgets a user switches on and off for
  * themselves, the modules installed on the server (shown or hidden for the
- * user; enabled, disabled, upgraded or removed by an operator) and the npm
- * search to install more. An operator is a user with the admin role or the
+ * user; enabled, disabled, upgraded or removed by an operator) and the search
+ * to install more: the terminal's own list, npm, or the link of an archive. An operator is a user with the admin role or the
  * server's modules token; installing runs third-party code on the server, so
  * it asks first. Module widgets themselves come to this client with the SDK v2.
  */
@@ -164,6 +177,13 @@ export default function ModuleStoreBody(props: WidgetEnv) {
                         <span class="text-terminal-muted">
                           {m.npmName}@{m.version}
                         </span>
+                        <Show when={m.sourceUrl}>
+                          {(from) => (
+                            <span class="text-terminal-muted" title={from()} data-pm-module-source="">
+                              from {httpsLink(from())?.host}
+                            </span>
+                          )}
+                        </Show>
                         <Show when={m.dev}>
                           <span class="rounded bg-terminal-accent/40 px-1">dev</span>
                         </Show>
@@ -203,7 +223,7 @@ export default function ModuleStoreBody(props: WidgetEnv) {
                           />
                           <ConfirmButton
                             label="Upgrade"
-                            question={`Upgrade ${titleOf(m)} to its latest version on npm?`}
+                            question={`Upgrade ${titleOf(m)} to its latest version?`}
                             disabled={busy() !== null}
                             onConfirm={() => void lifecycle(`Upgrade ${titleOf(m)}`, 'POST', `/api/modules/${encodeURIComponent(m.id)}/upgrade`)}
                           />
@@ -223,7 +243,8 @@ export default function ModuleStoreBody(props: WidgetEnv) {
             installed={installed()}
             canManage={canManage()}
             busy={busy()}
-            onInstall={(hit) => void lifecycle(`Install ${hit.name}`, 'POST', '/api/modules/install', { name: hit.name, version: hit.version })}
+            onInstall={(hit, label) => void lifecycle(`${label} ${hit.name}`, 'POST', '/api/modules/install', { name: hit.name, version: hit.version })}
+            onInstallLink={(url) => void lifecycle('Install from link', 'POST', '/api/modules/install', { url })}
           />
         </Show>
       </div>
@@ -255,23 +276,36 @@ function BuiltinList(props: { features: RuntimeInfo['features'] | undefined; off
   );
 }
 
-function Browse(props: { target: WidgetEnv['system']['target']; installed: ReadonlyMap<string, InstalledModule>; canManage: boolean; busy: string | null; onInstall: (hit: SearchHit) => void }) {
+function Browse(props: {
+  target: WidgetEnv['system']['target'];
+  installed: ReadonlyMap<string, InstalledModule>;
+  canManage: boolean;
+  busy: string | null;
+  onInstall: (hit: SearchHit, label: 'Install' | 'Upgrade') => void;
+  onInstallLink: (url: string) => void;
+}) {
   const [query, setQuery] = createSignal('');
-  const [results, setResults] = createSignal<SearchHit[] | null>(null);
+  const [link, setLink] = createSignal('');
+  const linkId = createUniqueId();
+  const [answer, setAnswer] = createSignal<SearchAnswer | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  /** Bumped per search: an older one that answers late is dropped. */
+  let searchGen = 0;
   const search = async () => {
+    const mine = ++searchGen;
     setLoading(true);
     setError(null);
     try {
-      const r = await request<{ results: SearchHit[] }>(props.target, 'GET', '/api/modules/search', undefined, { query: { q: query().trim() } });
-      setResults(r.results);
+      const r = await request<SearchAnswer>(props.target, 'GET', '/api/modules/search', undefined, { query: { q: query().trim() } });
+      if (mine === searchGen) setAnswer(r);
     } catch (err) {
-      setError(message(err));
+      if (mine === searchGen) setError(message(err));
     } finally {
-      setLoading(false);
+      if (mine === searchGen) setLoading(false);
     }
   };
+  onSettled(() => void search());
   return (
     <div>
       <form
@@ -283,26 +317,28 @@ function Browse(props: { target: WidgetEnv['system']['target']; installed: Reado
       >
         <label class="relative flex-1">
           <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2">
-            <Icon icon={Search} size={14} class="text-terminal-muted" />
+            <Icon icon={loading() ? LoaderCircle : Search} size={14} class={loading() ? 'animate-spin text-terminal-muted' : 'text-terminal-muted'} />
           </span>
           <input aria-label="Search modules" class="h-8 w-full rounded-md border border-terminal-border bg-terminal-accent/30 pl-7 pr-2" placeholder="Search modules..." value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
         </label>
-        <button type="submit" class="rounded border border-terminal-border px-3 hover:bg-terminal-accent/40 disabled:opacity-50" disabled={loading()}>
-          <Show when={loading()} fallback="Search">
-            <Icon icon={LoaderCircle} size={14} class="animate-spin" />
-          </Show>
+        <button type="submit" class="rounded border border-terminal-border px-3 hover:bg-terminal-accent/40">
+          Search
         </button>
       </form>
-      <p class="mb-2 text-terminal-muted">Modules are npm packages with the profitmaker-module keyword. Installing one runs its code on the server.</p>
+      <p class="mb-2 text-terminal-muted">Installing a module runs its code on the server. The list has the terminal's own modules and npm packages with the profitmaker-module keyword.</p>
       <Show when={error()}>
         <p class="text-red-500">Search failed: {error()}</p>
       </Show>
-      <Show when={results() && results()!.length === 0}>
+      <Show when={answer()?.npmError}>
+        {(why) => <p class="mb-2 text-amber-500">npm is not available, so only the terminal's own modules are listed: {why()}</p>}
+      </Show>
+      <Show when={answer()?.results.length === 0}>
         <p class="text-terminal-muted">No modules found</p>
       </Show>
-      <For each={results() ?? []}>
+      <For each={answer()?.results ?? []}>
         {(hit) => {
           const have = () => props.installed.get(hit.name);
+          const upgrades = () => props.canManage && have() !== undefined && !have()!.dev && newer(hit.version, have()!.version);
           return (
             <div class="mb-2 flex items-center gap-2 rounded-md border border-terminal-border/60 p-2" data-pm-module-hit={hit.name}>
               <div class="min-w-0 flex-1">
@@ -313,14 +349,26 @@ function Browse(props: { target: WidgetEnv['system']['target']; installed: Reado
               </div>
               <Show
                 when={!have()}
-                fallback={<span class="text-terminal-muted">{have()!.version === hit.version ? 'installed' : `installed ${have()!.version}`}</span>}
+                fallback={
+                  <>
+                    <span class="text-terminal-muted">{have()!.version === hit.version ? 'installed' : `installed ${have()!.version}`}</span>
+                    <Show when={upgrades()}>
+                      <ConfirmButton
+                        label="Upgrade"
+                        question={`Upgrade ${hit.name} to ${hit.version}? It runs third-party code on the server.`}
+                        disabled={props.busy !== null}
+                        onConfirm={() => props.onInstall(hit, 'Upgrade')}
+                      />
+                    </Show>
+                  </>
+                }
               >
                 <Show when={props.canManage} fallback={<span class="text-terminal-muted">an operator installs</span>}>
                   <ConfirmButton
                     label="Install"
                     question={`Install ${hit.name}@${hit.version}? It runs third-party code on the server.`}
                     disabled={props.busy !== null}
-                    onConfirm={() => props.onInstall(hit)}
+                    onConfirm={() => props.onInstall(hit, 'Install')}
                   />
                 </Show>
               </Show>
@@ -328,6 +376,29 @@ function Browse(props: { target: WidgetEnv['system']['target']; installed: Reado
           );
         }}
       </For>
+      <Show when={props.canManage}>
+        <div class="mt-4 border-t border-terminal-border/60 pt-3" data-pm-module-link="">
+          <label class="mb-1 block text-terminal-muted" for={linkId}>
+            Not in the list? Paste the https link of a module archive (.tgz).
+          </label>
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              id={linkId}
+              type="url"
+              class="h-8 min-w-0 flex-1 basis-48 rounded-md border border-terminal-border bg-terminal-accent/30 px-2"
+              placeholder="https://…/module-1.0.0.tgz"
+              value={link()}
+              onInput={(e) => setLink(e.currentTarget.value)}
+            />
+            <ConfirmButton
+              label="Install from link"
+              question={`Install the module from ${httpsLink(link())?.host}? It runs third-party code on the server.`}
+              disabled={props.busy !== null || httpsLink(link()) === null}
+              onConfirm={() => props.onInstallLink(link().trim())}
+            />
+          </div>
+        </div>
+      </Show>
     </div>
   );
 }

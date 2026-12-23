@@ -21,9 +21,10 @@ An API token or an agent token cannot trade: propose an order with
 
 ## Build a module
 
-A module is an npm package that adds widgets, backend services or both to a
-running terminal. It has the `profitmaker-module` keyword and a `profitmaker` key
-in `package.json` (the manifest). Full reference: `docs/modules.md`. Walkthrough:
+A module is a package that adds widgets, backend services or both to a running
+terminal. It has a `profitmaker` key in `package.json` (the manifest) and the
+`profitmaker-module` keyword. A terminal installs it from the link of its archive,
+from its own list or from npm. Full reference: `docs/modules.md`. Walkthrough:
 `docs/guide-first-module.md`. Env vars: `docs/configuration.md`.
 
 Start with `profitmaker module scaffold <id>`: it copies
@@ -146,16 +147,18 @@ module, kept when it is disabled), `jobs.{every,once}` (stopped with the module)
 bun install && bun run build           # -> dist/frontend/index.js (+ style.css), dist/backend/index.js
 # load it without publishing, from the repo root:
 PROFITMAKER_DEV_MODULES=/abs/path/to/module bun run server:dev
-npm publish                            # keep the profitmaker-module keyword
+bun pm pack                            # -> <name>-<version>.tgz; put it online, install it by its https link
+npm publish                            # optional: adds it to the search; keep the profitmaker-module keyword
 ```
 
 Management API (`/api/modules/*` needs a Bearer token, `/modules/*` files are
 public): `GET /api/modules`, `GET /api/modules/search?q=`,
-`POST /api/modules/install {name,version?}`,
+`POST /api/modules/install {name,version?}` or `{url}` (https link of a `.tgz`),
 `POST /api/modules/:id/enable|disable|upgrade`, `DELETE /api/modules/:id`,
 `ALL /api/modules/:id/*` (your routes), `GET /modules/:id/bundle.js|style.css`.
 
-`install`, `enable` and `disable` apply with no restart; `upgrade` and uninstall
-answer `pendingRestart`, because Bun cannot unload an ES module. See
+`install`, `enable` and `disable` apply with no restart. When older code of the
+module already ran, `install`, `upgrade` and uninstall answer `pendingRestart`,
+because Bun cannot unload an ES module. See
 `docs/modules.md#runtime-model`. The full loop for an agent:
 `templates/module-template/AGENTS.md`.
