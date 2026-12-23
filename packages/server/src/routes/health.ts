@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia';
 import { repos } from '../db';
-import { getEgressIp } from '../services/egressIp';
+import { getEgressIp, recentEgressIps } from '../services/egressIp';
 import { isDemoMode } from '../providers';
 import { RELEASE_VERSION } from '../version';
 
@@ -28,4 +28,5 @@ export const healthRoutes = new Elysia({ prefix: '/health' })
   // see on every outgoing request — not a secret — and users configuring an API
   // key IP whitelist need it. (The index.ts auth gate only covers /api/* and
   // /ws/*.) `ip` is null while the resolve is unknown/in flight.
-  .get('/egress-ip', async () => ({ ip: await getEgressIp() }));
+  // `recent` has every address of the last 24 hours: behind a NAT pool a key needs them all.
+  .get('/egress-ip', async () => ({ ip: await getEgressIp(), recent: recentEgressIps() }));

@@ -18,7 +18,7 @@ WebSocket.
 | Route | Answer |
 |---|---|
 | `GET /health` | the state of the process, see below |
-| `GET /health/egress-ip` | `{ "ip" }`: the address exchanges see, for the IP whitelist of an exchange key; `null` until it is known |
+| `GET /health/egress-ip` | `{ "ip", "recent" }`: the address exchanges see, for the IP whitelist of an exchange key (`null` until it is known), and every address seen in the last 24 hours. More than one means that the server goes out through a pool of addresses, and a key needs all of them |
 | `GET /api/runtime` | mode, version, contract and features ([api-v2.md](api-v2.md#runtime)) |
 | `/api/auth/*` | email sign-in, see below |
 

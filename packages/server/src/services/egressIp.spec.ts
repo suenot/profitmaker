@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   getEgressIp,
-  getCachedEgressIp,
+  recentEgressIps,
   __resetEgressIpForTests,
 } from './egressIp';
 
@@ -35,7 +35,7 @@ describe('getEgressIp', () => {
     await expect(getEgressIp()).resolves.toBe('203.0.113.7');
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith('https://api.ipify.org', expect.anything());
-    expect(getCachedEgressIp()).toBe('203.0.113.7');
+    expect(recentEgressIps()).toEqual(['203.0.113.7']);
   });
 
   it('falls back to the second source when the first fails', async () => {
@@ -78,7 +78,7 @@ describe('getEgressIp', () => {
     await getEgressIp();
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(getCachedEgressIp()).toBe('203.0.113.7');
+    expect(recentEgressIps()).toEqual(['203.0.113.7']);
   });
 
   it('returns null (and warns exactly once) when every source fails', async () => {
@@ -87,6 +87,27 @@ describe('getEgressIp', () => {
 
     await expect(getEgressIp()).resolves.toBeNull();
     expect(warn).toHaveBeenCalledOnce();
-    expect(getCachedEgressIp()).toBeNull();
+    expect(recentEgressIps()).toEqual([]);
+  });
+});
+
+describe('recentEgressIps', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('collects the addresses of a NAT pool for a day, the newest first', async () => {
+    vi.useFakeTimers({ now: 0 });
+    let ip = '203.0.113.7';
+    vi.stubGlobal('fetch', vi.fn(async () => textResponse(ip)));
+    const at = async (minutes: number, next: string) => {
+      vi.setSystemTime(minutes * 60_000);
+      ip = next;
+      await getEgressIp();
+    };
+    await at(0, '203.0.113.7');
+    await at(6, '203.0.113.9');
+    await at(12, '203.0.113.7');
+    expect(recentEgressIps()).toEqual(['203.0.113.7', '203.0.113.9']);
+    vi.setSystemTime(24 * 60 * 60_000 + 7 * 60_000);
+    expect(recentEgressIps()).toEqual(['203.0.113.7']);
   });
 });
