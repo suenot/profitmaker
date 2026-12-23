@@ -1,4 +1,6 @@
-import { bool, number, oneOf, readConfig, type Schema } from '../config';
+import { MAX_DISTANCE_STEPS, type DistanceStep } from '@profitmaker/types/contract';
+import { FIRST_STEPS, readSteps, stepDrafts } from '../../trading/steps';
+import { bool, number, oneOf, readConfig, type Reader, type Schema } from '../config';
 
 /** Order types of the form: market and limit go to the exchange (orders.place); stop is kept by the server until the price reaches it (conditional.create, contract 1.8.0). */
 export const ORDER_TYPES = [
@@ -39,9 +41,19 @@ export interface OrderFormConfig {
   keepOn: Keeper;
   /** For how many days what the server keeps may fire without the owner's sign-in; 0 for not at all. */
   withoutSignInDays: number;
+  /** The steps last sent with a take profit and with a stop loss set by time: what the form offers next. */
+  tpSteps: DistanceStep[];
+  slSteps: DistanceStep[];
 }
 
-export const ORDER_FORM_DEFAULTS: OrderFormConfig = { defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC', keepOn: 'server', withoutSignInDays: 0 };
+export const ORDER_FORM_DEFAULTS: OrderFormConfig = { defaultType: 'market', confirm: false, postOnly: false, reduceOnly: false, timeInForce: 'GTC', keepOn: 'server', withoutSignInDays: 0, tpSteps: FIRST_STEPS, slSteps: FIRST_STEPS };
+
+/** Saved steps, when the form could have sent them. */
+const steps: Reader<DistanceStep[]> = (raw, fallback) => {
+  if (!Array.isArray(raw) || !raw.every((s) => typeof s?.after_us === 'number' && typeof s.percent === 'number')) return fallback;
+  const read = readSteps(stepDrafts(raw as DistanceStep[]));
+  return 'error' in read || read.length > MAX_DISTANCE_STEPS ? fallback : read;
+};
 
 const SCHEMA: Schema<OrderFormConfig> = {
   defaultType: oneOf(ORDER_TYPES.map((t) => t.id)),
@@ -51,6 +63,8 @@ const SCHEMA: Schema<OrderFormConfig> = {
   timeInForce: oneOf(TIMES_IN_FORCE.map((t) => t.id)),
   keepOn: oneOf(KEEPERS.map((k) => k.id)),
   withoutSignInDays: number(0, 365),
+  tpSteps: steps,
+  slSteps: steps,
 };
 
 export function readOrderFormConfig(raw: Readonly<Record<string, unknown>> | null | undefined): OrderFormConfig {

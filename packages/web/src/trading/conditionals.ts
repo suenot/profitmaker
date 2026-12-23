@@ -2,6 +2,7 @@ import type { ConditionalOrder } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
 import { formatDay, formatHourMinute } from '../lib/time';
 import type { TradeTarget } from './orders';
+import { stepsText } from './steps';
 
 /**
  * Conditional orders the server keeps and fires (contract 1.8.0) as the
@@ -53,12 +54,13 @@ export function priceText(p: number, group = false): string {
   return Number(int).toLocaleString('en-US') + (frac ? `.${frac}` : '');
 }
 
-/** "Stop loss: sell 0.5 at ≤ 97.0", "Trailing stop: sell 0.5, 2% behind 104.0". */
+/** "Stop loss: sell 0.5 at ≤ 97.0", "Trailing stop: sell 0.5, 2% behind 104.0"; with steps, all of them after it. */
 export function conditionalLabel(o: ConditionalOrder, price: (p: number) => string, amount: (a: number) => string): string {
   const head = `${KIND_LABEL[o.kind]}: ${o.side} ${amount(o.amount)}`;
-  if (o.kind !== 'trailing_stop') return `${head} at ${o.when === 'above' ? '≥' : '≤'} ${o.trigger_price !== null ? price(o.trigger_price) : '—'}`;
+  const steps = o.steps ? ` (${stepsText(o.steps)})` : '';
+  if (o.kind !== 'trailing_stop') return `${head} at ${o.when === 'above' ? '≥' : '≤'} ${o.trigger_price !== null ? price(o.trigger_price) : '—'}${steps}`;
   const trail = o.trail_percent !== null ? `${o.trail_percent}%` : price(o.trail_amount ?? 0);
-  return `${head}, ${trail} behind ${o.peak_price !== null ? price(o.peak_price) : 'the best price'}`;
+  return `${head}, ${trail} behind ${o.peak_price !== null ? price(o.peak_price) : 'the best price'}${steps}`;
 }
 
 /**

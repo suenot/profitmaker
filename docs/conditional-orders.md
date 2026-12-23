@@ -6,7 +6,7 @@ The server keeps take profit, stop loss, trailing stop and trigger orders and pl
 
 | Command | Access | What it does |
 |---|---|---|
-| `conditional.create` | trade (terminal page) | Keeps an order: `kind` is `take_profit`, `stop_loss`, `trailing_stop` or `trigger`. The other fields: `side` and `amount` of the order placed on fire, `order_type` (`market`, or `limit` with `limit_price`), `reduce_only`, `oco_group` and `without_sign_in_us` ([Sign-in](#sign-in)). A fixed level takes `trigger_price` and `when` (`above` or `below`). A trailing stop takes `trail_percent` or `trail_amount`: a sell trails below the highest price since it started, a buy above the lowest. |
+| `conditional.create` | trade (terminal page) | Keeps an order: `kind` is `take_profit`, `stop_loss`, `trailing_stop` or `trigger`. The other fields: `side` and `amount` of the order placed on fire, `order_type` (`market`, or `limit` with `limit_price`), `reduce_only`, `oco_group` and `without_sign_in_us` ([Sign-in](#sign-in)). A fixed level takes `trigger_price` and `when` (`above` or `below`). A trailing stop takes `trail_percent` or `trail_amount`: a sell trails below the highest price since it started, a buy above the lowest. A take profit, a stop loss or a trailing stop can take `steps` instead: a distance that changes with time ([Distance by time](#distance-by-time)). |
 | `conditional.list` | read | Your orders: `status: "active"` (the default) or `"all"`, newest first. |
 | `conditional.cancel` | trade (terminal page) | Stops watching an active order; nothing goes to the exchange. |
 
@@ -22,6 +22,17 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
 - **Owner:** an order keeps the SSO identity that created it. That identity's keys place it, so the account must still allow trading when it fires.
 - **Pages:** every change arrives as `state:changed` with the domain `conditional_order` and a `ConditionalOrder`.
 - **Limit:** at most 50 active orders per user.
+
+## Distance by time
+
+The distance of a take profit, a stop loss or a trailing stop can change with time after the entry: for example 10% for the first 30 seconds, then 2%, and 0.5% from the first minute on (contract 1.25.0).
+
+- **Steps.** `conditional.create` takes `steps`, a list of 1 to 10 `{ "after_us": …, "percent": … }`. Each says from when, in microseconds since the order was created, its distance holds. The first starts at 0, each next one later than the one before it, the last at most 30 days after the order. The steps take the place of `when`, `trigger_price`, `trail_percent` and `trail_amount`. A distance may grow as well as shrink.
+- **What the percent is counted from.** For a take profit and a stop loss it is `entry_price`, which is then required. For a trailing stop it is the best price since the order was created, so a new step keeps that best price and changes only how far behind it the stop is. A trail is at most 50%.
+- **When a step starts**, the server saves the new level (`trigger_price`) or the new trail (`trail_percent`) and sends the order to the owner's open pages. It checks the last price at once, without waiting for the next trade, if that price is at most 60 seconds old. If the price is already past the new level, the order fires.
+- **After a restart** the server goes on with the step that is due by then. The time runs on while the server is down.
+- **At market only.** An order with steps goes out as a market order. The exchange cannot keep it, so the server always does ([Kept by the exchange](#kept-by-the-exchange-contract-190)).
+- **Old servers.** `features.conditional_steps` in `GET /api/runtime` is true where the server takes steps. Place Order does not offer them elsewhere.
 
 ## Sign-in
 
@@ -50,11 +61,12 @@ The server keeps no orders for an account whose keys a person confirms each time
 
 - **Place Order:**
   - On a market order, Take profit and Stop loss (fixed or trailing) take a percent from the entry or a price. For a trailing stop the value in the quote currency is the distance behind the best price, not a level. The form shows where each lands for a buy and a sell now.
+  - "By time" next to either of them replaces the one distance with up to 10 steps: a percent and until when it holds (`30s`, `5m`, `1h`, `1d`; a plain number is seconds). The last step has no end. It starts from 10% until 30s, 2% until 1m, 0.5% after that; the widget remembers your steps once an order was sent with them. The time counts from the fill of the entry.
   - Nothing is sent when a level sits on the wrong side of the entry at the current price. The fill price can differ: if the fill moves past a level, the entry stays filled and the form says that the protection was not set.
   - Once the entry fills, the levels become conditional orders for the filled amount, in one OCO group.
   - The Stop type keeps a market order until the price reaches its level.
   - The pair's active conditional orders are listed in the form with Cancel.
-- **User Trading Data:** the Orders tab lists the active conditional orders of the shown accounts above the exchange orders, as WATCHING, with the level or the trail and Cancel.
+- **User Trading Data:** the Orders tab lists the active conditional orders of the shown accounts above the exchange orders, as WATCHING, with the level or the trail and Cancel. An order with steps says "by time"; its tooltip lists them.
 - **DOM Ladder and Scalper:** a tag (TP, SL, TS, STP) sits in the own-orders column of the side the order places, on the first row the price must reach for it to fire: rounded up for one that fires at or above its level, down for one at or below. A trailing stop sits at its level behind the best price the server saw; the server sends each new best price when it saves it, at most every 5 seconds. Orders of one OCO group on one row count once. A click on the cell cancels them with your orders there.
 - **Toasts:** a fired order shows a toast, and a refused one shows a toast that stays.
 

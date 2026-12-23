@@ -33,7 +33,7 @@ import {
   tradesSchema,
 } from './market';
 import { providersSchema } from './providers';
-import { MAX_WITHOUT_SIGN_IN_US, MIN_WITHOUT_SIGN_IN_US, conditionalKindSchema, conditionalOrderSchema, conditionalOrdersSchema } from './conditional';
+import { MAX_DISTANCE_STEPS, MAX_WITHOUT_SIGN_IN_US, MIN_WITHOUT_SIGN_IN_US, conditionalKindSchema, conditionalOrderSchema, conditionalOrdersSchema, distanceStepSchema, stepsProblem } from './conditional';
 import { NEWS_PAGE_MAX, newsKindSchema, newsPageSchema, newsSourcesSchema } from './news';
 import { runtimeInfoSchema } from './runtime';
 import { SIGNAL_DAYS_MAX, signalListSchema } from './signals';
@@ -913,7 +913,7 @@ export const COMMANDS = {
     name: 'conditional.create',
     title: 'Add a conditional order',
     description:
-      'Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again; without_sign_in_us lets it work for that long also with the owner signed out. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).',
+      'Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again; without_sign_in_us lets it work for that long also with the owner signed out. Orders sharing an oco_group cancel each other. With steps the distance of a take profit, a stop loss or a trailing stop changes with time, for example 10% for the first 30 seconds, then 2%, then 0.5% from the first minute on. Needs trade access (the terminal page).',
     input: account
       .extend({
         market: marketSchema.default('spot'),
@@ -921,7 +921,7 @@ export const COMMANDS = {
         side: sideSchema,
         amount: z.number().positive(),
         kind: conditionalKindSchema,
-        when: z.enum(['above', 'below']).optional().describe('Required except for a trailing stop, whose direction follows its side (a sell trails below the peak).'),
+        when: z.enum(['above', 'below']).optional().describe('Required except for a trailing stop, whose direction follows its side (a sell trails below the peak), and with steps.'),
         trigger_price: z.number().positive().optional(),
         trail_percent: z.number().positive().max(50).optional(),
         trail_amount: z.number().positive().optional(),
@@ -936,8 +936,19 @@ export const COMMANDS = {
           .max(MAX_WITHOUT_SIGN_IN_US)
           .optional()
           .describe("For how long from now the server may place this order also after its owner's sign-in has ended, in microseconds, up to limits.conditional_without_sign_in_us of the runtime info. The permission is for this order only and ends with it. Left out: only while the sign-in lasts. No effect where orders need no sign-in. Since contract 1.24.0."),
+        steps: z
+          .array(distanceStepSchema)
+          .min(1)
+          .max(MAX_DISTANCE_STEPS)
+          .optional()
+          .describe('For a take profit, a stop loss or a trailing stop placed at market: a distance that changes with time, instead of when, trigger_price, trail_percent and trail_amount. The first step starts at after_us 0 and each next one later. When a step starts, the price is checked again at once. Needs features.conditional_steps of the runtime info. Since contract 1.25.0.'),
+        entry_price: z.number().positive().optional().describe('Required with the steps of a take profit or a stop loss: the price their distances are counted from. Not used otherwise. Since contract 1.25.0.'),
       })
-      .refine((o) => (o.kind === 'trailing_stop' ? (o.trail_percent !== undefined) !== (o.trail_amount !== undefined) : o.trigger_price !== undefined && o.when !== undefined), {
+      .superRefine((o, ctx) => {
+        const problem = o.steps && stepsProblem({ ...o, steps: o.steps });
+        if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['steps'] });
+      })
+      .refine((o) => o.steps !== undefined || (o.kind === 'trailing_stop' ? (o.trail_percent !== undefined) !== (o.trail_amount !== undefined) : o.trigger_price !== undefined && o.when !== undefined), {
         message: 'a trailing stop needs trail_percent or trail_amount; the other kinds need trigger_price and when',
       })
       .refine((o) => o.order_type === 'market' || o.limit_price !== undefined, { message: 'a limit order needs limit_price', path: ['limit_price'] }),

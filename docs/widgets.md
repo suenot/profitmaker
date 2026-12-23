@@ -51,7 +51,8 @@ transfers and leverage need an account with the right to trade.
   Lightweight Charts (Settings, Engine).
 
 - **Place Order.** Market and limit orders for the account and instrument of the group. A market order can carry a take
-  profit and a stop loss, which the server keeps as [conditional orders](conditional-orders.md). Amounts and prices are put on the exchange's lot and tick grid before sending: the amount down, a buy price
+  profit and a stop loss, which the server keeps as [conditional orders](conditional-orders.md); their distance can
+  change with time after the entry ([distance by time](conditional-orders.md#distance-by-time)). Amounts and prices are put on the exchange's lot and tick grid before sending: the amount down, a buy price
   down, a sell price up. Settings hold the defaults of a new order (post only, reduce only) and a confirmation step. A
   click on a price in the Order Book of the same group fills the price field.
 

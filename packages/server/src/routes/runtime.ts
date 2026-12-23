@@ -60,6 +60,7 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
       news: hasNews(env),
       signals: hasSignals(mode, env),
       conditional_needs_sign_in: needsSignIn,
+      conditional_steps: true,
     },
     ...(needsSignIn ? { limits: { conditional_without_sign_in_us: longestWithoutSignInUs(env) } } : {}),
   };

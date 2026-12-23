@@ -16,7 +16,7 @@ export type ConditionalRow = InferSelectModel<typeof pg.conditionalOrders>;
 export type CredentialRow = InferSelectModel<typeof pg.exchangeCredentials>;
 export type CredentialPatch = Partial<Pick<CredentialRow, 'label' | 'readOnly' | 'sealed' | 'keyId' | 'updatedAtUs'>>;
 export type NewConditional = Omit<InferInsertModel<typeof pg.conditionalOrders>, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'firedAt' | 'orderId' | 'message'>;
-export type ConditionalPatch = Partial<Pick<ConditionalRow, 'status' | 'peakPrice' | 'orderId' | 'message' | 'firedAt'>>;
+export type ConditionalPatch = Partial<Pick<ConditionalRow, 'status' | 'triggerPrice' | 'trailPercent' | 'peakPrice' | 'orderId' | 'message' | 'firedAt'>>;
 
 export type NewUser = Pick<InferInsertModel<typeof pg.users>, 'email' | 'passwordHash' | 'name' | 'ssoUserId'>;
 export type NewDashboard = Omit<InferInsertModel<typeof pg.dashboards>, 'id' | 'createdAt' | 'updatedAt'>;

@@ -6,6 +6,18 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-23
+
+Server 0.36.0, web client 1.24.0, CLI 2.15.0, contract 1.25.0 (#362).
+
+### Added
+
+- **A stop loss, a take profit or a trailing stop can change its distance with time.** "By time" in Place Order replaces the one percent with up to 10 steps: for example 10% until 30s, 2% until 1m, 0.5% after that. The time counts from the fill of the entry. The form shows where the level is now and where it ends up, and remembers your steps ([docs/conditional-orders.md](docs/conditional-orders.md#distance-by-time)).
+- The server moves the level when a step starts and checks the last price at once. If the price is already past the new level, the position closes then, without waiting for the next trade.
+- Such an order is always kept by the server, also when the widget is set to "Kept by exchange", and it closes at market. After a restart the server goes on with the step that is due by then.
+- User Trading Data marks these orders "by time" and lists the steps in the tooltip.
+- In the API: `steps` and `entry_price` in `conditional.create` and on an order, and `features.conditional_steps` in `GET /api/runtime`. An older server does not take steps, and Place Order does not offer them there.
+
 ## [4.4.0] - 2026-12-23
 
 Server 0.35.0, web client 1.23.0, CLI 2.14.0, contract 1.24.0 (#329). This matters where the server takes exchange keys from a separate key service (`EXCHANGE_KEYS_URL`); elsewhere orders already fired without a sign-in, and nothing changes.

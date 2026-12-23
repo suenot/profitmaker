@@ -32,6 +32,12 @@ describe('conditional orders as the widgets show them', () => {
     expect(conditionalLabel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 104 }), String, String)).toBe('Trailing stop: sell 0.5, 2% behind 104');
   });
 
+  it('names the steps of a distance by time after the level in force', () => {
+    const steps = [{ after_us: 0, percent: 10 }, { after_us: 30_000_000, percent: 2 }];
+    expect(conditionalLabel(cond({ steps }), String, String)).toBe('Stop loss: sell 0.5 at ≤ 96.4 (10%, 2% after 30s)');
+    expect(conditionalLabel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 10, peak_price: 104, steps }), String, String)).toBe('Trailing stop: sell 0.5, 10% behind 104 (10%, 2% after 30s)');
+  });
+
   it('names the end of the sign-in an order waits on, in the zone of the terminal', () => {
     const until = Date.UTC(2026, 11, 23, 10, 5) * 1000;
     expect(firesUntil({ sign_in_until_ts_us: until }, 'utc')).toBe(' until your sign-in ends on Dec 23, 2026 at 10:05');

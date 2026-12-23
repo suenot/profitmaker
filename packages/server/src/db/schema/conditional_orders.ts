@@ -1,4 +1,5 @@
-import { bigint, boolean, doublePrecision, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { DistanceStep } from '@profitmaker/types/contract';
+import { bigint, boolean, doublePrecision, index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 /**
@@ -7,6 +8,8 @@ import { users } from './users';
  * it is the SSO session that created it, which had trade access then.
  * grant_id is the key service's leave to place it while they are signed out, up
  * to grant_until_us (services/standingGrants.ts); it goes once that is revoked.
+ * steps change the distance with time, counted from created_at: trigger_price
+ * (from entry_price) or trail_percent then hold what is in force.
  */
 export const conditionalOrders = pgTable(
   'conditional_orders',
@@ -37,6 +40,8 @@ export const conditionalOrders = pgTable(
     message: text('message'),
     grantId: text('grant_id'),
     grantUntilUs: bigint('grant_until_us', { mode: 'number' }),
+    steps: jsonb('steps').$type<DistanceStep[]>(),
+    entryPrice: doublePrecision('entry_price'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     firedAt: timestamp('fired_at', { withTimezone: true }),

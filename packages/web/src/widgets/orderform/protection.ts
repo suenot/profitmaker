@@ -1,20 +1,23 @@
-import type { CommandInput } from '@profitmaker/types/contract';
+import { levelAtDistance, type CommandInput } from '@profitmaker/types/contract';
 import { isStep, roundToStep, type RoundingMode } from '../../trading/orderMath';
+import { readSteps, type StepDraft } from '../../trading/steps';
 import type { Rules, Side } from './model';
 
 /**
  * Take profit, stop loss and trailing stop attached to an entry: conditional
  * orders the server keeps and fires (contract 1.8.0). They close what the
  * entry opened: the opposite side, the same amount, reduce-only on
- * derivatives, one OCO group, so the first to fire cancels the rest.
+ * derivatives, one OCO group, so the first to fire cancels the rest. By time,
+ * the server moves the level itself, counted from the fill (contract 1.25.0).
  */
 
 export type LevelUnit = 'price' | 'percent';
 export type StopMode = 'fixed' | 'trailing';
 
 export interface ProtectionDraft {
-  tp: { on: boolean; unit: LevelUnit; value: number | undefined };
-  sl: { on: boolean; mode: StopMode; unit: LevelUnit; value: number | undefined };
+  /** steps: the distance by time, in place of the value. */
+  tp: { on: boolean; unit: LevelUnit; value: number | undefined; steps?: readonly StepDraft[] | undefined };
+  sl: { on: boolean; mode: StopMode; unit: LevelUnit; value: number | undefined; steps?: readonly StepDraft[] | undefined };
 }
 
 export const NO_PROTECTION: ProtectionDraft = {
@@ -29,6 +32,9 @@ export interface ProtectionPlan {
   /** The levels as prices, for the form to show (trailing: the level at the entry price). */
   tpPrice: number | null;
   slPrice: number | null;
+  /** Where the last step puts them; null without steps. */
+  tpLast: number | null;
+  slLast: number | null;
 }
 
 const round = (p: number, r: Rules, mode: RoundingMode) => {
@@ -51,9 +57,30 @@ export function protectionPlan(side: Side, amount: number, entry: number, d: Pro
   const orders: ProtectionOrder[] = [];
   let tpPrice: number | null = null;
   let slPrice: number | null = null;
+  let tpLast: number | null = null;
+  let slLast: number | null = null;
   const base = { side: exit, amount, order_type: 'market' as const, reduce_only: r.contract };
 
-  if (d.tp.on) {
+  /** The order of a level that changes with time, with where its first and last step put it. */
+  const timed = (kind: 'take_profit' | 'stop_loss' | 'trailing_stop', rows: readonly StepDraft[]) => {
+    const steps = readSteps(rows);
+    const label = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop' }[kind];
+    if ('error' in steps) return { error: `${label}: ${steps.error}` };
+    const widest = Math.max(...steps.map((s) => s.percent));
+    if (kind === 'trailing_stop' && widest > 50) return { error: 'A trail is at most 50%' };
+    if (kind === 'stop_loss' && widest >= 100) return { error: 'The stop loss must be under 100%' };
+    if (kind === 'take_profit' && widest >= (long ? 1000 : 100)) return { error: 'The take profit is too far' };
+    const at = (percent: number) => round(levelAtDistance(kind === 'take_profit' ? kind : 'stop_loss', exit, entry, percent), r, 'nearest');
+    orders.push({ ...base, kind, steps, ...(kind === 'trailing_stop' ? {} : { entry_price: entry }) });
+    return { first: at(steps[0]!.percent), last: steps.length > 1 ? at(steps.at(-1)!.percent) : null };
+  };
+
+  if (d.tp.on && d.tp.steps) {
+    const t = timed('take_profit', d.tp.steps);
+    if ('error' in t) return { error: t.error! };
+    tpPrice = t.first;
+    tpLast = t.last;
+  } else if (d.tp.on) {
     const v = d.tp.value;
     if (v === undefined || !(v > 0)) return { error: 'Enter the take profit' };
     if (d.tp.unit === 'percent' && v >= 1000) return { error: 'The take profit is too far' };
@@ -63,7 +90,12 @@ export function protectionPlan(side: Side, amount: number, entry: number, d: Pro
     orders.push({ ...base, kind: 'take_profit', when: long ? 'above' : 'below', trigger_price: tpPrice });
   }
 
-  if (d.sl.on) {
+  if (d.sl.on && d.sl.steps) {
+    const t = timed(d.sl.mode === 'trailing' ? 'trailing_stop' : 'stop_loss', d.sl.steps);
+    if ('error' in t) return { error: t.error! };
+    slPrice = t.first;
+    slLast = t.last;
+  } else if (d.sl.on) {
     const v = d.sl.value;
     if (v === undefined || !(v > 0)) return { error: d.sl.mode === 'trailing' ? 'Enter the trail' : 'Enter the stop loss' };
     if (d.sl.mode === 'trailing') {
@@ -83,7 +115,7 @@ export function protectionPlan(side: Side, amount: number, entry: number, d: Pro
   }
 
   if (orders.length > 1) for (const o of orders) o.oco_group = group;
-  return { orders, tpPrice, slPrice };
+  return { orders, tpPrice, slPrice, tpLast, slLast };
 }
 
 /**
