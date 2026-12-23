@@ -5,7 +5,7 @@ import type { ConditionalOrder, ExchangeAccount, MyTrade, Order, Position } from
 import type { AccountReads, AccountRow } from '../../account/reads';
 import { fmtQty } from '../../lib/qty';
 import { formatClock, formatDay } from '../../lib/time';
-import { KIND_LABEL, SIGN_IN_NOTE, cancelConditionals, priceText } from '../../trading/conditionals';
+import { KIND_LABEL, cancelConditionals, priceText, signInNeed } from '../../trading/conditionals';
 import { cancelOrder } from '../../trading/orders';
 import { Segmented } from '../../ui/controls';
 import { EmptyState } from '../../ui/EmptyState';
@@ -377,7 +377,7 @@ function CondRow(props: { row: CondRowData; tz: string; busy: boolean; onCancel:
         {condPrice(o())}
       </Cell>
       <Cell i={5} n={8}>—</Cell>
-      <div class="flex min-w-0 flex-1 items-center justify-end gap-1 font-medium text-sky-400" title={`Kept by the server: the exchange sees the order only when it fires${o().sign_in_until_ts_us != null ? `. ${SIGN_IN_NOTE}` : ''}`}>
+      <div class="flex min-w-0 flex-1 items-center justify-end gap-1 font-medium text-sky-400" title={['Kept by the server: the exchange sees the order only when it fires', signInNeed(o(), props.tz)].filter(Boolean).join('. ')}>
         <Icon icon={Eye} size={12} />
         WATCHING
       </div>

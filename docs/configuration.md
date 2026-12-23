@@ -93,6 +93,7 @@ leave all of these unset.
 | `AUTH_INTERNAL_SECRET` | empty | Shared secret for those calls and for usage metering. Without it, trading with stored accounts answers 503, unless a separate key service is set below. Keep it out of logs and git. |
 | `EXCHANGE_KEYS_URL` | empty | Address of a separate key service. When set, stored exchange keys come from it and not from the auth service, and only with the user's session token (see [conditional orders](conditional-orders.md#sign-in)). |
 | `EXCHANGE_KEYS_SECRET` | empty | This server's secret at that key service. Without it, trading with stored accounts answers 503: `AUTH_INTERNAL_SECRET` is never sent there. Keep it out of logs and git. |
+| `PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS` | `90` | With a separate key service: the longest term, in days, for which a user may let a conditional order fire while they are signed out (see [conditional orders](conditional-orders.md#orders-that-fire-without-the-sign-in)). A whole number up to 365; `0` allows none. The server does not start with any other value. |
 | `MODULES_ADMIN_SERVICE` | `profitmaker` | Service whose admin role may manage modules. |
 | `USAGE_METERING_ENABLED` | `0` | Usage analytics for the hosted service. |
 

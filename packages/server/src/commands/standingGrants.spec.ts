@@ -213,7 +213,7 @@ describe('an order that may not outlive the sign-in', () => {
   };
 
   it('is not set at all when the key service or the operator allows none', async () => {
-    const words = 'The key service lets no order fire while its owner is signed out. Turn that off for this order and set it again.';
+    const words = 'The key service lets no order fire while its owner is signed out.';
     keys.mode = 'off';
     await refused({ without_sign_in_us: DAY_US }, { code: 'FORBIDDEN', message: words });
     keys.mode = 'old';

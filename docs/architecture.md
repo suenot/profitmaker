@@ -181,7 +181,9 @@ Page (no secrets)                   Profitmaker server            auth.marketmak
 - **Two ways to the auth service** (`services/authAccounts.ts`). Keys come over an
   internal call with a server secret (`X-Internal-Secret`), or from a separate key
   service when `EXCHANGE_KEYS_URL` is set; the call carries the user's token as
-  proof. They stay in memory for at most 60 seconds and are never saved or logged.
+  proof, or the id of the standing grant of a conditional order that may fire while
+  its owner is signed out ([conditional-orders.md](conditional-orders.md#sign-in)).
+  The keys stay in memory for at most 60 seconds and are never saved or logged.
   Adding, sharing and removing accounts goes to the auth service with the user's own
   token, so the page talks to one server only.
 - **Access.** An order asks for the keys to trade. An account or share that is read

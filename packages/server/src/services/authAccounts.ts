@@ -230,7 +230,7 @@ export function safeWords(said: unknown, never: readonly (string | undefined)[] 
 const SIGN_IN_AGAIN = 'The accounts service did not accept the sign-in. Sign in again.';
 const MISCONFIGURED = 'central account credentials are misconfigured on this server';
 const GRANT_OVER = 'The permission to use this account without a sign-in is over.';
-const NO_GRANTS = 'The key service lets no order fire while its owner is signed out. Turn that off for this order and set it again.';
+const NO_GRANTS = 'The key service lets no order fire while its owner is signed out.';
 /** Refusals (403) whose words are for this server: the status and the sentence the user gets instead. */
 const REFUSALS = new Map<string, readonly [status: number, say: string]>([
   ['user token invalid', [401, SIGN_IN_AGAIN]],

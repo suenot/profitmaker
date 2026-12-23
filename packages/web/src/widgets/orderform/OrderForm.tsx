@@ -13,8 +13,11 @@ import { formatGrouped } from '../format';
 import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
-import { KIND_LABEL, SIGN_IN_NOTE, cancelConditionals, conditionalLabel, conditionalsOf, isAttended, needsOwnerSignIn, untilSignInEnds } from '../../trading/conditionals';
+import { KIND_LABEL, SIGN_IN_NOTE, allowedDays, cancelConditionals, conditionalLabel, conditionalsOf, daysWithoutSignIn, firesUntil, isAttended, needsOwnerSignIn, withoutSignIn, withoutSignInNote } from '../../trading/conditionals';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
+
+/** The protection of an entry as it was sent, with the days it may fire without a sign-in. */
+type Guard = ProtectionDraft & { signInDays: number };
 
 /** Statuses with which the exchange answers an order it did not take. */
 const NOT_TAKEN: ReadonlySet<OrderStatus> = new Set(['canceled', 'expired', 'rejected']);
@@ -155,6 +158,10 @@ export default function OrderForm(props: WidgetEnv) {
   /** The account is not in the list yet, so nobody knows whether the server can keep an order for it. */
   const accountUnknown = () => !props.bus.accounts().some((a) => a.id === target()?.account_id) && props.bus.accountsUnavailable()?.length !== 0;
   const needsSignIn = () => needsOwnerSignIn(props.system.runtime()?.features, () => props.bus.accounts(), target()?.account_id);
+  /** For how long an order may be set to fire without the sign-in, and the term in force now: 0 where nobody asks or needs it. */
+  const signInTerms = createMemo(() => daysWithoutSignIn(props.system.runtime()?.limits?.conditional_without_sign_in_us));
+  const signInDays = () => (!onExchange() && needsSignIn() ? allowedDays(signInTerms(), cfg().withoutSignInDays) : 0);
+  const signInPart = () => <SignInTerm on={!onExchange() && needsSignIn() && !nobodyKeeps()} terms={signInTerms()} days={signInDays()} onDays={(d) => props.setConfig({ withoutSignInDays: d })} />;
   /** The levels a buy and a sell would get at the live price, for the form to show. */
   const levelsAt = (side: Side) => {
     const r = rules();
@@ -339,7 +346,7 @@ export default function OrderForm(props: WidgetEnv) {
         void send(side, native, nativeSummary);
         return;
       }
-      const stopInput: CommandInput<'conditional.create'> = { ...t, ...order };
+      const stopInput: CommandInput<'conditional.create'> = { ...t, ...order, ...withoutSignIn(signInDays()) };
       const stopSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}`;
       const run = () => sendStop(stopInput, stopSummary);
       if (cfg().confirm) {
@@ -378,7 +385,7 @@ export default function OrderForm(props: WidgetEnv) {
     const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
     const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
     const native = input.take_profit !== undefined || input.stop_loss !== undefined;
-    const guard = protecting() && !native ? protection() : null;
+    const guard: Guard | null = protecting() && !native ? { ...protection(), signInDays: signInDays() } : null;
     const fullSummary = native
       ? `${summary}, with ${[input.take_profit && `a take profit at ${showPrice(input.take_profit.trigger_price)}`, input.stop_loss && `a stop loss at ${showPrice(input.stop_loss.trigger_price)}`].filter(Boolean).join(' and ')} kept by the exchange`
       : guard
@@ -392,24 +399,38 @@ export default function OrderForm(props: WidgetEnv) {
   }
 
   /** Keeps the take profit and stop loss of a filled entry on the server; says what was set. */
-  async function attachProtection(side: Side, amount: number, entry: number | null, guard: ProtectionDraft, input: CommandInput<'orders.place'>, r: Rules | null): Promise<{ ok: boolean; text: string }> {
+  async function attachProtection(side: Side, amount: number, entry: number | null, guard: Guard, input: CommandInput<'orders.place'>, r: Rules | null): Promise<{ ok: boolean; text: string }> {
     if (!r || entry === null) return { ok: false, text: 'Take profit and stop loss not set: no fill price' };
     const plan = protectionPlan(side, amount, entry, guard, r, `oco-${clientOrderId()}`.slice(0, 40));
     if ('error' in plan) return { ok: false, text: `Take profit and stop loss not set: ${plan.error}` };
     const where = { account_id: input.account_id, exchange: input.exchange, ...(input.market ? { market: input.market } : {}), symbol: input.symbol };
     const done: string[] = [];
     let until = '';
+    // Protection comes before its term: refused the permission, the orders are kept on the sign-in alone.
+    let days = guard.signInDays;
+    let refused = '';
+    const keep = async (o: ProtectionOrder) => {
+      try {
+        return await props.bus.query('conditional.create', { ...where, ...o, ...withoutSignIn(days) });
+      } catch (err) {
+        if (days === 0 || outcomeUnknown(err)) throw err;
+        const kept = await props.bus.query('conditional.create', { ...where, ...o });
+        days = 0;
+        refused = `. Not after you sign out: ${message(err)}`;
+        return kept;
+      }
+    };
     const describe = (o: ProtectionOrder) =>
       o.kind === 'trailing_stop' ? `trailing stop ${o.trail_percent !== undefined ? `${o.trail_percent}%` : showPrice(o.trail_amount!)}` : `${KIND_LABEL[o.kind].toLowerCase()} at ${showPrice(o.trigger_price!)}`;
     for (const o of plan.orders) {
       try {
-        until = untilSignInEnds(await props.bus.query('conditional.create', { ...where, ...o }), props.prefs.state.tz);
+        until = firesUntil(await keep(o), props.prefs.state.tz);
         done.push(describe(o));
       } catch (err) {
         return { ok: false, text: `${done.length ? `${done.join(' and ')} set; ` : ''}${describe(o)} not ${outcomeUnknown(err) ? 'confirmed' : 'set'}: ${message(err)}` };
       }
     }
-    return { ok: true, text: `${done.join(' and ')} kept by the server${until}` };
+    return { ok: true, text: `${done.join(' and ')} kept by the server${until}${refused}` };
   }
 
   async function sendStop(input: CommandInput<'conditional.create'>, summary: string) {
@@ -421,7 +442,7 @@ export default function OrderForm(props: WidgetEnv) {
     setPending(null);
     setOutcome(null);
     try {
-      const until = untilSignInEnds(await props.bus.query('conditional.create', input), props.prefs.state.tz);
+      const until = firesUntil(await props.bus.query('conditional.create', input), props.prefs.state.tz);
       setOutcome({ ok: true, title: 'Stop kept by the server', detail: `${summary}. It fires while the terminal is closed too${until && `,${until}`}.` });
       if ([amountText(), priceText()].join('|') === entry) clearEntry();
     } catch (err) {
@@ -432,7 +453,7 @@ export default function OrderForm(props: WidgetEnv) {
     }
   }
 
-  async function send(side: Side, input: CommandInput<'orders.place'>, summary: string, guard: ProtectionDraft | null = null) {
+  async function send(side: Side, input: CommandInput<'orders.place'>, summary: string, guard: Guard | null = null) {
     if (lock) return;
     lock = true;
     // The rules and price of the instrument this entry is for: the group may switch while it is in flight.
@@ -662,7 +683,7 @@ export default function OrderForm(props: WidgetEnv) {
                           ? 'The exchange keeps the stop and places it at market when the price reaches it, also while our server is down.'
                           : 'The server keeps a stop and places it at market when the price reaches it, on any exchange and while the terminal is closed.')}
                       </p>
-                      <SignInNote on={!onExchange() && needsSignIn()} />
+                      {signInPart()}
                     </div>
                   </Show>
                 }
@@ -701,7 +722,7 @@ export default function OrderForm(props: WidgetEnv) {
                         ? 'Attached to the order by the exchange at these levels: it fires also while our server is down.'
                         : 'Kept by the server for what fills: it fires on any exchange and while the terminal is closed. The first to fire cancels the other.')}
                     </p>
-                    <SignInNote on={!onExchange() && needsSignIn()} />
+                    {signInPart()}
                   </Show>
                 </div>
               </Show>
@@ -997,12 +1018,25 @@ const ATTENDED_NOTE = {
 };
 const ACCOUNT_UNKNOWN = 'Your exchange accounts have not loaded, so it is not known whether the server can keep a take profit or stop loss for this one. Try again in a moment.';
 
-/** Where the server needs the owner's sign-in to place what it keeps, said before the order is set. */
-function SignInNote(props: { on: boolean }) {
+/**
+ * Where the server needs the owner's sign-in to place what it keeps: for how
+ * long this order may fire without it (where the server allows that at all),
+ * and what the choice means, said before the order is set.
+ */
+function SignInTerm(props: { on: boolean; terms: readonly number[]; days: number; onDays: (days: number) => void }) {
+  const options = createMemo(() => props.terms.map((d) => ({ id: String(d), label: d === 0 ? 'No' : `${d}d` })));
   return (
     <Show when={props.on}>
+      <Show when={options().length > 1}>
+        <div class="flex items-center gap-2" data-pm-order-without-sign-in={props.days}>
+          <span class="whitespace-nowrap text-terminal-muted">Without sign-in</span>
+          <div class="flex-1">
+            <Segmented label="Without sign-in" value={String(props.days)} options={options()} onChange={(d) => props.onDays(Number(d))} />
+          </div>
+        </div>
+      </Show>
       <p class="text-terminal-text" data-pm-order-sign-in-note="">
-        {SIGN_IN_NOTE}
+        {props.days > 0 ? withoutSignInNote(props.days) : SIGN_IN_NOTE}
       </p>
     </Show>
   );
