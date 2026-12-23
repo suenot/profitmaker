@@ -24,6 +24,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 - **The advice about an IP whitelist names every address of the server.** A server behind a pool of addresses showed one of them, so the key was refused again after the user added it. `GET /health/egress-ip` returns the addresses of the last 24 hours in `recent`.
 - **Trades: the time no longer runs into the price in a narrow widget (#369).** Each column now gets the room its values need. When the widget is too narrow for all four, Total is hidden.
 
+### Removed
+
+- **The database tables `data_providers` and `widget_settings` (#347).** Nothing has used them since 4.0.0. The server drops them at the first start of this version. To keep their rows, first run `pg_dump -t data_providers -t widget_settings` (PostgreSQL) or copy the database file (SQLite).
+
 ## [4.5.0] - 2026-12-23
 
 Server 0.36.0, web client 1.24.0, CLI 2.15.0, contract 1.25.0 (#362).

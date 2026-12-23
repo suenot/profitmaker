@@ -50,6 +50,13 @@
       "when": 1798021737719,
       "tag": "0006_distance_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798039156835,
+      "tag": "0007_drop_unused_tables",
+      "breakpoints": true
     }
   ]
 }

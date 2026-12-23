@@ -71,20 +71,6 @@ export const groups = sqliteTable('groups', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
 });
 
-/** Not used since 4.0.0; stays until its rows may be dropped (#347). */
-export const dataProviders = sqliteTable('data_providers', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  type: text('type').notNull(),
-  status: text('status').notNull().default('connected'),
-  exchanges: text('exchanges', { mode: 'json' }).notNull().$defaultFn(() => ['*']),
-  priority: integer('priority').notNull().default(100),
-  config: text('config', { mode: 'json' }).notNull().$defaultFn(() => ({})),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
-});
-
 export const userSettings = sqliteTable(
   'user_settings',
   {
@@ -95,19 +81,6 @@ export const userSettings = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [unique('user_settings_user_id_key_unique').on(table.userId, table.key)],
-);
-
-/** Not used since 4.0.0; stays until its rows may be dropped (#347). */
-export const widgetSettings = sqliteTable(
-  'widget_settings',
-  {
-    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
-    widgetId: text('widget_id').notNull().references(() => widgets.id, { onDelete: 'cascade' }),
-    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    settings: text('settings', { mode: 'json' }).notNull().$defaultFn(() => ({})),
-    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
-  },
-  (table) => [unique('widget_settings_widget_id_user_id_unique').on(table.widgetId, table.userId)],
 );
 
 export const conditionalOrders = sqliteTable(
