@@ -2,6 +2,9 @@
 
 Two jobs start here: driving a running terminal, and building a module for it.
 
+Version 4: the client is SolidJS 2 and the only API is v2 (HTTP and one
+WebSocket stream). There is no React, no API v1 and no Socket.IO.
+
 ## Drive a running terminal
 
 Every action is a command of one catalog (dashboards, widgets, groups, market

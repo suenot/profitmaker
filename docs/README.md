@@ -2,8 +2,8 @@
 
 Profitmaker is a source-available crypto trading terminal built to be taken
 apart: widgets on a free canvas, 100+ exchanges through CCXT, your own code as
-modules, and AI agents driving it through MCP. Built with Bun, Elysia and
-SolidJS.
+modules, and AI agents driving it through MCP. Version 4, which these pages
+describe, is built with SolidJS 2, Bun and Elysia.
 
 These files are also published at
 [profitmaker.cc/docs](https://www.profitmaker.cc/docs/).
