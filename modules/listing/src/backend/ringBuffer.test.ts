@@ -27,6 +27,14 @@ describe('createListingRing', () => {
     expect(ring.has(1)).toBe(false);
     expect(ring.recent()).toEqual([mk(4), mk(3), mk(2)]);
   });
+  it('seed puts a newest-first page under the live rows, without duplicates or evictions', () => {
+    const ring = createListingRing(4);
+    ring.add(mk(8)); ring.add(mk(9));
+    ring.seed([mk(8), mk(7), mk(6), mk(5)]);
+    expect(ring.recent()).toEqual([mk(9), mk(8), mk(7), mk(6)]);
+    expect(ring.has(5)).toBe(false);
+    expect(ring.add(mk(7))).toBe(false);
+  });
   it('recent(limit) slices', () => {
     const ring = createListingRing();
     ring.add(mk(1)); ring.add(mk(2)); ring.add(mk(3));

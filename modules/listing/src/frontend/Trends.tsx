@@ -67,6 +67,17 @@ export function Trends(props: { ctx: WidgetContext }) {
       </div>
       <Show when={error()}>{(e) => <div class="pm-lw-banner">{e()}</div>}</Show>
       <div class="pm-lw-trends__rows">
+        <Show when={!empty()}>
+          <div class="pm-lw-trow pm-lw-trow--head">
+            <span />
+            <span>{kind() === 'tickers' ? 'Coin' : 'Exchange'}</span>
+            <span class="pm-lw-trow__num">Listings</span>
+            <span class="pm-lw-trow__num">{kind() === 'tickers' ? 'Exchanges' : 'Coins'}</span>
+            <span class="pm-lw-trow__num" title={`Compared with the previous ${period() === '7d' ? 7 : 30} days`}>
+              vs prev. {period()}
+            </span>
+          </div>
+        </Show>
         <Show
           when={kind() === 'tickers'}
           fallback={
@@ -75,8 +86,8 @@ export function Trends(props: { ctx: WidgetContext }) {
                 <div class="pm-lw-trow">
                   <span class="pm-lw-trow__rank">{e.rank}</span>
                   <span class="pm-lw-trow__sym">{e.exchange_name}</span>
-                  <span class="pm-lw-trow__num">{e.listings_count} listings</span>
-                  <span class="pm-lw-trow__num">{e.unique_tickers} coins</span>
+                  <span class="pm-lw-trow__num">{e.listings_count}</span>
+                  <span class="pm-lw-trow__num">{e.unique_tickers}</span>
                   <Change value={e.change_percentage} trend={e.trend} />
                 </div>
               )}
@@ -90,8 +101,8 @@ export function Trends(props: { ctx: WidgetContext }) {
                 <span class="pm-lw-trow__sym" title={t.ticker_full_name}>
                   {t.ticker_symbol}
                 </span>
-                <span class="pm-lw-trow__num">{t.listings_count} listings</span>
-                <span class="pm-lw-trow__num">{t.exchanges_count} ex</span>
+                <span class="pm-lw-trow__num">{t.listings_count}</span>
+                <span class="pm-lw-trow__num">{t.exchanges_count}</span>
                 <Change value={t.change_percentage} trend={t.trend} />
               </div>
             )}

@@ -5,12 +5,13 @@ trends and global stats — powered by [ListingAPIs](https://listingapis.com).
 
 ## Widgets
 
-- **Live Listings** (`listing.live`) — realtime feed of new exchange listings
-  (SSE). On each new listing: feed entry, toast, sound and auto-restore of a
+- **Live Listings** (`listing.live`) — opens with the latest 50 listings, then
+  adds new ones as they happen (SSE). On each new listing: feed entry, toast, sound and auto-restore of a
   minimized widget (all toggleable in widget settings; filters by exchange and
   type).
 - **Listing Trends** (`listing.trends`) — trending tickers and exchanges by
-  listing velocity, 7d/30d windows.
+  listing velocity, 7d/30d windows, with the change against the previous window
+  of the same length.
 - **Listing Stats** (`listing.stats`) — totals, 24h/7d/30d activity, top quote
   currencies.
 
@@ -23,7 +24,8 @@ The widgets are built with `@profitmaker/module-sdk/v2`, with Solid 2 bundled in
 Live listings bill the viewing user's own ListingAPIs key, not the operator's:
 the terminal mints a 168h service key per signed-in user through the
 auth-service internal bridge (re-minted transparently on expiry) and opens one
-upstream SSE stream per user. Per-user data is available to SSO-linked users
+upstream SSE stream per user. With each stream it reads the latest 50 listings
+once, one more call on the same key. Per-user data is available to SSO-linked users
 only — the mint is keyed on the auth-service account id, so terminal-local
 accounts without an auth link see the `sign in required` state on Live. Each
 of those users needs:

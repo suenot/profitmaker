@@ -7,6 +7,8 @@ import { createSseService, type SseService } from './sse';
 /** Handle onto one user's live stream: their ring plus fan-out subscriptions. */
 export interface UserStream {
   ring: ListingRing;
+  /** Settles when the ring holds the latest listings, or when they could not be read. Never rejects. */
+  ready: Promise<void>;
   /** Register a listener; the return value unsubscribes it. */
   onListing(cb: (l: ModuleListing) => void): () => void;
   /** Register a listener; the return value unsubscribes it. */
@@ -193,8 +195,13 @@ export function createUserStreams(deps: UserStreamsDeps): UserStreams {
       onListing: (l) => { for (const cb of listingListeners) cb(l); },
       onStatus: (s) => { for (const cb of statusListeners) cb(s); },
     });
+    // One history page per stream, with the user's own key: without it the ring is
+    // empty until the next listing. A failure is not reported here, the stream's
+    // own status says what is wrong with the key, the balance or the API.
+    const ready = sse.backfill(RING_SIZE).catch(() => {});
     const view: UserStream = {
       ring,
+      ready,
       onListing: (cb) => {
         listingListeners.add(cb);
         return () => { listingListeners.delete(cb); };

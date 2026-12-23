@@ -475,7 +475,8 @@ is back.
 
 The terminal's theme reaches a widget through CSS variables (`var(--…)`), so a
 widget that uses them follows the theme and the light and dark modes. The
-variables are in [theming.md](theming.md). A stylesheet of the module's own
+variables are in [theming.md](theming.md): use those names only, a variable that
+is not in the table has no value. A stylesheet of the module's own
 (`frontend.style`) is loaded once per version; prefix its selectors with the
 module id, or they reach the terminal and other modules.
 

@@ -6,7 +6,7 @@ import { normalizeStreamEvent } from './normalize';
 export interface SseService {
   start(): void;
   stop(): void;
-  /** One-shot REST backfill into the ring (call once at startup). */
+  /** One REST page of history into the ring, under anything the stream already brought. Rejects when the API does. */
   backfill(limit?: number): Promise<void>;
   getStatus(): { status: SseStatus; lastEventAt: number | null; lastError: string | null };
 }
@@ -231,7 +231,7 @@ export function createSseService(deps: SseServiceDeps): SseService {
       timers.clear();
     },
     async backfill(limit = 100) {
-      for (const listing of await deps.api.getListings(limit)) deps.ring.add(listing);
+      deps.ring.seed(await deps.api.getListings(limit));
     },
     getStatus: () => ({ status, lastEventAt, lastError }),
   };

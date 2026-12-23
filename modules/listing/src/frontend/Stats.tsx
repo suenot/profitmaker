@@ -5,6 +5,9 @@ import { every } from './config';
 
 const REFRESH_MS = 300_000;
 
+/** The API counts pairs with no known quote currency under "?". */
+const quoteName = (quote: string) => (quote === '?' ? 'other' : quote);
+
 /** Listing Stats: totals, new listings over 24 hours, 7 and 30 days, and the most common quote currencies. */
 export function Stats(props: { ctx: WidgetContext }) {
   const ctx = props.ctx;
@@ -71,7 +74,7 @@ export function Stats(props: { ctx: WidgetContext }) {
           <For each={quotes()}>
             {(q) => (
               <span class="pm-lw-quote">
-                {q.quote} · {q.count}
+                {quoteName(q.quote)} · {q.count}
               </span>
             )}
           </For>
