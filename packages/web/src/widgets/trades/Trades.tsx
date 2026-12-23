@@ -11,10 +11,12 @@ import { resolveLook, type WidgetLook } from '../look';
 import { shownMarket, useMarketHandle } from '../market';
 import { NoMarket, WidgetErrorLine } from '../parts';
 import { playTradeBlip } from './blip';
-import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeStats, tradeFilter } from './view';
+import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeColumns, tapeStats, tradeFilter } from './view';
 
 /** Rows drawn above and below the visible ones. */
 const OVERSCAN = 5;
+/** A character of the 12 px monospace the rows are drawn with. */
+const CHAR_PX = 7.25;
 
 /**
  * The public trade tape: newest first by default,
@@ -150,12 +152,18 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
   const rowH = () => (props.look.tape === 'classic' && !props.ownRowHeight ? 20 : props.look.rowHeight);
   const [scrollTop, setScrollTop] = createSignal(0);
   const [viewH, setViewH] = createSignal(0);
+  const [viewW, setViewW] = createSignal(0);
   let scroller: HTMLDivElement | undefined;
   onSettled(() => {
     if (!scroller) return;
-    setViewH(scroller.clientHeight);
+    const measure = () => {
+      if (!scroller) return;
+      setViewH(scroller.clientHeight);
+      setViewW(scroller.clientWidth);
+    };
+    measure();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => scroller && setViewH(scroller.clientHeight));
+    const ro = new ResizeObserver(measure);
     ro.observe(scroller);
     return () => ro.disconnect();
   });
@@ -178,6 +186,13 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
     },
   );
 
+  // The widest time and price of the rows in view decide the shares; every time has the same length.
+  const columns = createMemo(() => {
+    const shown = visible();
+    const longest = (of: (t: Trade) => string) => shown.reduce((max, t) => Math.max(max, of(t).length), 0);
+    return tapeColumns(longest(props.time), Math.max(8, longest((t) => props.price(t.price))), viewW(), CHAR_PX);
+  }, { equals: (a, b) => a.template === b.template });
+
   const position = (i: number): JSX.CSSProperties => ({
     position: 'absolute',
     top: '0',
@@ -190,14 +205,19 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
   return (
     <div class="flex h-full w-full flex-col">
       <Show when={props.showHeader}>
-        <div class="pm-tape-head grid shrink-0 select-none grid-cols-4 border-b border-gray-200/50 px-2 py-1 text-xs font-medium dark:border-white/10">
+        <div
+          class="pm-tape-head grid shrink-0 select-none gap-x-2 border-b border-gray-200/50 px-2 py-1 text-xs font-medium dark:border-white/10"
+          style={{ 'grid-template-columns': columns().template }}
+        >
           <div class="flex items-center gap-1">
             <Icon icon={Clock} size={12} />
             <span>Time</span>
           </div>
           <div class="text-right">Price</div>
           <div class="text-right">Size</div>
-          <div class="text-right">Total</div>
+          <Show when={columns().total}>
+            <div class="text-right">Total</div>
+          </Show>
         </div>
       </Show>
       <div ref={(el) => (scroller = el)} class="flex-1 overflow-auto" style={{ 'min-height': '0' }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
@@ -214,10 +234,11 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
                   fallback={
                     <div style={position(i)}>
                       <div
-                        class={['pm-tape-row grid grid-cols-4 px-2 font-mono text-xs', { 'font-semibold': em().large }]}
+                        class={['pm-tape-row grid gap-x-2 px-2 font-mono text-xs', { 'font-semibold': em().large }]}
                         style={{
                           height: `${rowH()}px`,
                           'line-height': `${rowH()}px`,
+                          'grid-template-columns': columns().template,
                           'background-color': `hsl(var(${isBuy() ? '--pm-tape-up' : '--pm-tape-down'}) / ${em().alpha})`,
                           'box-shadow': em().large ? `inset 2px 0 0 var(${isBuy() ? '--pm-tape-up-edge' : '--pm-tape-down-edge'})` : undefined,
                         }}
@@ -225,7 +246,9 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
                         <div class="pm-tape-time flex items-center">{props.time(trade())}</div>
                         <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{props.price(trade().price)}</div>
                         <div class="pm-tape-strong flex items-center justify-end text-right">{formatSize(trade().amount)}</div>
-                        <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{formatGrouped(value(), 2, 2)}</div>
+                        <Show when={columns().total}>
+                          <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{formatGrouped(value(), 2, 2)}</div>
+                        </Show>
                       </div>
                     </div>
                   }
@@ -234,11 +257,12 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
                     style={{
                       ...position(i),
                       'font-size': 'var(--pm-row-font)',
+                      'grid-template-columns': columns().template,
                       background: props.look.tape === 'tinted' ? `var(--pm-book-${side()}-zone)` : undefined,
                       'box-shadow': em().large ? `inset 2px 0 0 var(--pm-book-${side()}-text)` : undefined,
                     }}
                     class={[
-                      'grid grid-cols-4 items-center px-2 font-mono leading-none hover:bg-terminal-accent/60',
+                      'grid items-center gap-x-2 px-2 font-mono leading-none hover:bg-terminal-accent/60',
                       { 'border-b border-terminal-border': props.look.tape === 'tinted', 'font-semibold': em().large },
                     ]}
                   >
@@ -247,9 +271,11 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
                       {props.price(trade().price)}
                     </div>
                     <div class="text-right text-terminal-text">{formatSize(trade().amount)}</div>
-                    <div class="text-right" style={{ color: `var(--pm-book-${side()}-text)` }}>
-                      {formatGrouped(value(), 2, 2)}
-                    </div>
+                    <Show when={columns().total}>
+                      <div class="text-right" style={{ color: `var(--pm-book-${side()}-text)` }}>
+                        {formatGrouped(value(), 2, 2)}
+                      </div>
+                    </Show>
                   </div>
                 </Show>
               );
