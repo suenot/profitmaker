@@ -260,20 +260,22 @@ curl "${props.base}/api/v2/account/balances?account_id=<id>&exchange=binance" -H
 function Modules() {
   const install = `modules_search  { query: "arbitrage" }
 modules_install { name: "profitmaker-module-xyz" }   # operator; runs its code on the server
+modules_install { url: "https://…/my-module-1.0.0.tgz" }   # the same, from the link of an archive
 modules_enable  { id: "xyz" }`;
   const build = `profitmaker module scaffold my-module --dir ./my-module
-cd my-module && bun install && bun run build`;
+cd my-module && bun install && bun run build
+bun pm pack   # makes the .tgz archive`;
   return (
     <div>
       <P>
-        Modules add widgets and server services (data providers among them). They are npm packages with the <C>profitmaker-module</C> keyword: there is no registry server of our own. Install them from the Module Store (the add menu), the CLI or an agent; installing and enabling need an operator.
+        Modules add widgets and server services (data providers among them). Install one from the Module Store (the add menu), the CLI or an agent: by name from the terminal's own list or from npm, or by the https link of its archive. On a shared server only an operator installs and enables them.
       </P>
       <H>Find and install</H>
       <CodeBlock>{install}</CodeBlock>
       <H>Build one</H>
       <CodeBlock>{build}</CodeBlock>
       <P>
-        Then publish to npm with the keyword. See <Doc file="modules.md" />.
+        Put the archive online, for example on a GitHub Release, and share its link. Or publish it to npm with the <C>profitmaker-module</C> keyword, so that the search finds it. See <Doc file="modules.md" />.
       </P>
     </div>
   );

@@ -20,10 +20,10 @@ export interface CatalogModule {
 export const MODULE_CATALOG: readonly CatalogModule[] = [
   {
     name: 'profitmaker-module-listing',
-    version: '0.3.2',
+    version: '0.4.0',
     description: 'New exchange listings as they happen, trends for 7 and 30 days, and totals, from ListingAPIs.',
-    url: 'https://github.com/suenot/profitmaker/releases/download/listing-v0.3.2/profitmaker-module-listing-0.3.2.tgz',
-    sha256: 'e4f78cf51ca345b4bec4422d34baf93a49f77afa79451c4f04d0e0e6e3853b8f',
+    url: 'https://github.com/suenot/profitmaker/releases/download/listing-v0.4.0/profitmaker-module-listing-0.4.0.tgz',
+    sha256: '0f9439bbdbb92a477451ed616eca92cc0386c05afa9acce7509569cdbac36c76',
   },
 ];
 

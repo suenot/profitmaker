@@ -6,6 +6,27 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.6.1] - 2026-12-23
+
+Server 0.37.1, web client 1.25.1, listing module 0.4.0, contract 1.26.0.
+
+### Added
+
+- **Live Listings opens with the latest 50 listings (#377).** It used to stay empty until the next listing appeared. This costs one more ListingAPIs call each time a live stream opens, on the key of the user who opened it.
+
+### Changed
+
+- Listing Trends has column titles, and the last one says what the change is compared with: the previous 7 or 30 days.
+- Listing Stats calls pairs with an unknown quote currency "other", not "?".
+
+### Fixed
+
+- **Widgets of the listing module follow the theme again (#376).** They read colour variables that the client does not have, so there were no borders, the chosen tab looked like the others, and rises and falls had one colour. A test now checks the stylesheets of our modules against the list in `docs/theming.md`.
+- Listing widgets fit a narrow window. Trends and Stats were cut off at the right edge. Now Stats wraps its totals, Trends hides the third column and Live Listings hides the type.
+- The Docs widget said that modules are npm packages only. It now names all three sources: the terminal's own list, the link of an archive, and npm.
+
+The module does not update by itself: open Module Store, Browse, and press Upgrade, then restart the server.
+
 ## [4.6.0] - 2026-12-23
 
 Server 0.37.0, web client 1.25.0, CLI 2.16.0, module SDK 3.1.0, listing module 0.3.2, contract 1.26.0.
