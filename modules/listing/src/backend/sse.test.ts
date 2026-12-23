@@ -208,7 +208,7 @@ it('emits onListing only for new ids (ring dedup)', async () => {
 it('backfill fills the ring via REST without emitting onListing', async () => {
   const onListing = vi.fn();
   const getListings = vi.fn<(limit: number) => Promise<ModuleListing[]>>()
-    .mockResolvedValue([LISTING(1), LISTING(2)]);
+    .mockResolvedValue([LISTING(2), LISTING(1)]);
   const ring = createListingRing();
   const svc = createSseService({
     baseUrl: 'https://api.test', apiKey: 'k',
@@ -220,7 +220,7 @@ it('backfill fills the ring via REST without emitting onListing', async () => {
   });
   await svc.backfill();
   expect(getListings).toHaveBeenCalledWith(100);
-  expect(ring.size()).toBe(2);
+  expect(ring.recent().map((l) => l.id)).toEqual([2, 1]); // newest first, as the API sends them
   await svc.backfill(5);
   expect(getListings).toHaveBeenLastCalledWith(5);
   expect(onListing).not.toHaveBeenCalled();

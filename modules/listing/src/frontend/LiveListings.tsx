@@ -109,7 +109,7 @@ export function LiveListings(props: { ctx: WidgetContext }) {
       </div>
       <Show when={banner()}>{(b) => <div class="pm-lw-banner">{b()}</div>}</Show>
       <Show when={rows().length === 0 && !banner()}>
-        <div class="pm-lw-empty">waiting for new listings…</div>
+        <div class="pm-lw-empty">{listings().length > 0 ? 'No recent listing passes the filters.' : 'Waiting for the next listing…'}</div>
       </Show>
       <div class="pm-lw-live__rows">
         <For each={rows()}>

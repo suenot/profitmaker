@@ -50,6 +50,8 @@ interface HarnessOpts {
   issue?: () => Response;
   /** Stream responder keyed on the Authorization header of the connect. */
   stream?: (auth: string) => Response | Promise<Response>;
+  /** Responder for the history page; defaults to no listings. */
+  history?: (auth: string) => Response;
 }
 
 function harness(opts: HarnessOpts = {}) {
@@ -70,7 +72,10 @@ function harness(opts: HarnessOpts = {}) {
       streamAuths.push(auth);
       return opts.stream ? opts.stream(auth) : okStream([sseFrame('hello', { ok: true }), sseFrame('listing', payload(5))]);
     }
-    if (url.startsWith(`${API_URL}/api/public/listings`)) return jsonResponse({ listings: [] });
+    if (url.startsWith(`${API_URL}/api/public/listings`)) {
+      const auth = ((init?.headers as Record<string, string>) ?? {}).Authorization;
+      return opts.history ? opts.history(auth) : jsonResponse({ listings: [] });
+    }
     return new Response(null, { status: 404 });
   });
   const streams = createUserStreams({
@@ -124,6 +129,37 @@ describe('createUserStreams', () => {
     expect(a.stream.status()).toBe('up');
     expect(h.streamAuths).toEqual(['Bearer sk_1']);
     assertSilent();
+    h.streams.dispose();
+  });
+
+  it('reads one page of history per stream with the key of the user, under the live rows', async () => {
+    const auths: string[] = [];
+    const rest = (id: number) => ({ id, exchange_name: 'e', ticker_symbol: `S${id}`, ticker_full_name: `S${id}`, type: 'Listing', title: `t${id}`, listing_date: '', created_at: '' });
+    const h = harness({
+      stream: () => okStream([sseFrame('listing', payload(5))]),
+      history: (auth) => { auths.push(auth); return jsonResponse({ listings: [rest(5), rest(4), rest(3)] }); },
+    });
+    const seen: number[] = [];
+    const a = await h.streams.acquire('user-1');
+    if (!a.ok) throw new Error('acquire failed');
+    a.stream.onListing((l) => seen.push(l.id));
+    await a.stream.ready;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.stream.ring.recent().map((l) => l.id)).toEqual([5, 4, 3]);
+    expect(seen.filter((id) => id !== 5)).toEqual([]); // history never fires as a new listing
+    await h.streams.acquire('user-1');
+    expect(auths).toEqual(['Bearer sk_1']); // the second subscriber shares the page
+    h.streams.dispose();
+  });
+
+  it('a failed history page leaves the stream alone', async () => {
+    const h = harness({ history: () => new Response(null, { status: 500 }) });
+    const a = await h.streams.acquire('user-1');
+    if (!a.ok) throw new Error('acquire failed');
+    await expect(a.stream.ready).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.stream.isLive()).toBe(true);
+    expect(a.stream.ring.recent().map((l) => l.id)).toEqual([5]);
     h.streams.dispose();
   });
 

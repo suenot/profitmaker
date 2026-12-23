@@ -134,6 +134,7 @@ export function buildModule(deps: BuildDeps = {}): { backend: BackendModule; __r
           // One-shot read: release the subscriber right away so the entry
           // idles out after its warm window instead of pinning a stream per call.
           try {
+            await acquired.stream.ready;
             return { listings: acquired.stream.ring.recent(limit) };
           } finally {
             acquired.release();
