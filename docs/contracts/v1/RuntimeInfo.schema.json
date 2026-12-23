@@ -70,7 +70,7 @@
           "type": "boolean"
         },
         "conditional_needs_sign_in": {
-          "description": "Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order).",
+          "description": "Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order), or for as long as an order was allowed to work without it.",
           "type": "boolean"
         }
       },
@@ -81,6 +81,18 @@
         "sso",
         "stream_v2"
       ]
+    },
+    "limits": {
+      "description": "What the operator allows at most (1.24.0).",
+      "type": "object",
+      "properties": {
+        "conditional_without_sign_in_us": {
+          "description": "The longest without_sign_in_us that conditional.create takes here, in microseconds; 0: orders work only while their owner's sign-in lasts. Absent where they need none.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
     }
   },
   "required": [

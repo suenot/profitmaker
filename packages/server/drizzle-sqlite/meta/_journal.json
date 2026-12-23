@@ -29,6 +29,13 @@
       "when": 1797943583087,
       "tag": "0003_exchange_credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798019842971,
+      "tag": "0004_standing_grants",
+      "breakpoints": true
     }
   ]
 }

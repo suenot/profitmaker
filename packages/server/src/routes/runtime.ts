@@ -11,6 +11,7 @@ import { localKeychainStore } from '../keys/registry';
 import { hasPageToken } from '../local';
 import { readAgentHost } from '../services/agentHost';
 import { keysNeedSignIn } from '../services/authAccounts';
+import { longestWithoutSignInUs } from '../services/standingGrants';
 import { registrationOpen } from '../services/registration';
 import { hasNews } from '../services/newsConfig';
 import { hasSignals } from '../services/signalsConfig';
@@ -36,11 +37,13 @@ export function readRuntimeMode(env: Env = process.env): RuntimeMode {
  * the keychain (exchange keys in the OS keychain) on a local install whose OS
  * has one, the agent column while the local agent host runs, news when a news
  * warehouse is set, signals when a control panel is set and there is a sign-in
- * to ask it with, an email sign-in on an own server, and whether orders the server keeps end with the owner's
- * sign-in. Local files arrive later.
+ * to ask it with, an email sign-in on an own server, and whether orders the
+ * server keeps end with the owner's sign-in, with the longest time an order may
+ * be let to outlive it. Local files arrive later.
  */
 export function runtimeInfo(env: Env = process.env): RuntimeInfo {
   const mode = readRuntimeMode(env);
+  const needsSignIn = mode !== 'local' && keysNeedSignIn(env);
   return {
     mode,
     version: RELEASE_VERSION,
@@ -56,8 +59,9 @@ export function runtimeInfo(env: Env = process.env): RuntimeInfo {
       stream_v2: true,
       news: hasNews(env),
       signals: hasSignals(mode, env),
-      conditional_needs_sign_in: mode !== 'local' && keysNeedSignIn(env),
+      conditional_needs_sign_in: needsSignIn,
     },
+    ...(needsSignIn ? { limits: { conditional_without_sign_in_us: longestWithoutSignInUs(env) } } : {}),
   };
 }
 

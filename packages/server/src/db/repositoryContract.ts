@@ -256,6 +256,33 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect((await repos.conditional.list(user.id, false)).length).toBe(0);
       expect((await repos.conditional.list(user.id, true)).map((r) => r.status).sort()).toEqual(['canceled', 'placed']);
     });
+
+    it('finds the ended orders whose grant is still to be revoked', async () => {
+      const user = await repos.register({ email: email('grant'), passwordHash: 'h', name: null }, { token: `grant-${stamp}`, expiresAt: new Date(Date.now() + 60_000) }, defaultWorkspace);
+      const nowUs = Date.now() * 1000;
+      const order = (grantId: string | null, grantUntilUs: number | null) =>
+        repos.conditional.create({ userId: user.id, ssoUserId: `sso-${stamp}`, accountId: 'acc-1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 1, kind: 'stop_loss', when: 'below', triggerPrice: 90, orderType: 'market', reduceOnly: false, grantId, grantUntilUs });
+      const waiting = await order('g-waiting', nowUs + 60_000_000);
+      const canceled = await order('g-canceled', nowUs + 7_776_000_000_000);
+      const over = await order('g-over', nowUs - 1);
+      const plain = await order(null, null);
+      const firing = await order('g-firing', nowUs + 60_000_000);
+      for (const o of [canceled, over, plain]) await repos.conditional.cancel(user.id, o.id);
+      await repos.conditional.claim(firing.id);
+      expect(canceled).toMatchObject({ grantId: 'g-canceled', grantUntilUs: nowUs + 7_776_000_000_000 });
+
+      const spent = async (at: number) => (await repos.conditional.listSpentGrants(at)).filter((r) => r.userId === user.id).map((r) => r.grantId).sort();
+      expect(await spent(nowUs)).toEqual(['g-canceled']);
+      await repos.conditional.forgetGrant(canceled.id);
+      expect(await spent(nowUs)).toEqual([]);
+      expect((await repos.conditional.list(user.id, true)).find((r) => r.id === canceled.id)).toMatchObject({ grantId: null, status: 'canceled' });
+
+      // Claimed, and never settled: the server went down while it was placing the order.
+      const long = await order('g-stuck', nowUs + 7_776_000_000_000);
+      await repos.conditional.claim(long.id);
+      expect(await spent(nowUs + 660_000_000)).toEqual(['g-stuck']);
+      expect((await repos.conditional.listActive()).map((r) => r.id)).toContain(waiting.id);
+    });
   });
 
 }

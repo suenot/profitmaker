@@ -1,5 +1,5 @@
 import { usFromIso, type AccountGrant, type ExchangeAccount } from '@profitmaker/types/contract';
-import { AuthAccountsError, fetchCredentials, invalidateCredentialCache, proxyMeExchanges, safeWords } from '../services/authAccounts';
+import { AuthAccountsError, fetchCredentials, invalidateCredentialCache, proxyMeExchanges, requestStandingGrant, revokeStandingGrant, safeWords } from '../services/authAccounts';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyErrorCode, type KeyOwner, type KeySource } from './types';
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -32,6 +32,8 @@ export function toExchangeAccount(v: unknown): ExchangeAccount | null {
 
 const codeOf = (status: number): KeyErrorCode =>
   status === 401 ? 'UNAUTHORIZED' : status === 403 ? 'FORBIDDEN' : status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : status === 400 || status === 422 ? 'BAD_REQUEST' : 'UPSTREAM_UNAVAILABLE';
+
+const keyError = (error: unknown, otherwise: string) => (error instanceof AuthAccountsError ? new KeyError(codeOf(error.status), error.message) : new KeyError('UPSTREAM_UNAVAILABLE', otherwise));
 
 interface Call {
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -77,7 +79,7 @@ type SsoOwner = Extract<KeyOwner, { kind: 'sso' }>;
 const refused = (error: unknown) => error instanceof AuthAccountsError && error.status === 403;
 
 async function keysOf(owner: SsoOwner, credentialId: string, want: KeyAccess): Promise<ExchangeKeys> {
-  const c = await fetchCredentials({ ssoUserId: owner.ssoUserId, credentialId, want, ...(owner.bearer ? { userToken: owner.bearer } : {}) });
+  const c = await fetchCredentials({ ssoUserId: owner.ssoUserId, credentialId, want, ...(owner.bearer ? { userToken: owner.bearer } : {}), ...(owner.grantId ? { grantId: owner.grantId } : {}) });
   return { apiKey: c.apiKey, secret: c.secret, ...(c.password ? { password: c.password } : {}) };
 }
 
@@ -107,8 +109,8 @@ async function keysForReading(owner: SsoOwner, credentialId: string): Promise<Ex
 
 /**
  * auth.marketmaker.cc: central accounts of an SSO identity. The keys come
- * server-to-server with the user's own token as proof, and are cached for 60 s
- * (services/authAccounts.ts); accounts are added, edited and shared there on the user's own sign-in.
+ * server-to-server with the user's own token as proof, or a standing grant made
+ * on it, and are cached for 60 s (services/authAccounts.ts); accounts are added, edited and shared there on the user's own sign-in.
  */
 export const authSource: KeySource = {
   id: 'auth',
@@ -129,9 +131,19 @@ export const authSource: KeySource = {
     try {
       return await (want === 'read' ? keysForReading(owner, localId) : keysOf(owner, localId, want));
     } catch (error) {
-      if (error instanceof AuthAccountsError) throw new KeyError(codeOf(error.status), error.message);
-      throw new KeyError('UPSTREAM_UNAVAILABLE', 'failed to resolve account credentials');
+      throw keyError(error, 'failed to resolve account credentials');
     }
+  },
+  standing: {
+    async grant(owner, localId, forUs) {
+      if (owner.kind !== 'sso') throw new KeyError('FORBIDDEN', 'MarketMaker accounts need an SSO sign-in');
+      try {
+        return await requestStandingGrant({ ssoUserId: owner.ssoUserId, credentialId: localId, userToken: owner.bearer, forUs });
+      } catch (error) {
+        throw keyError(error, 'The key service gave no permission to use this account without a sign-in.');
+      }
+    },
+    revoke: revokeStandingGrant,
   },
   async create(owner, input) {
     const row = await callAuth(owner, {

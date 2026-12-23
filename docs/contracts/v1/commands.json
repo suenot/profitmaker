@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.23.0",
+  "contract_version": "1.24.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -9510,7 +9510,7 @@
     {
       "name": "conditional.create",
       "title": "Add a conditional order",
-      "description": "Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).",
+      "description": "Keep an order on the server that it places when the last price crosses a level: a take profit, a stop loss, a trailing stop (trail_percent or trail_amount behind the best price) or a trigger entry. It fires while no page is open and works on every exchange; where the answer has sign_in_until_ts_us, only until that time unless the owner signs in again; without_sign_in_us lets it work for that long also with the owner signed out. Orders sharing an oco_group cancel each other. Needs trade access (the terminal page).",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -9596,6 +9596,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "without_sign_in_us": {
+            "description": "For how long from now the server may place this order also after its owner's sign-in has ended, in microseconds, up to limits.conditional_without_sign_in_us of the runtime info. The permission is for this order only and ends with it. Left out: only while the sign-in lasts. No effect where orders need no sign-in. Since contract 1.24.0.",
+            "type": "integer",
+            "minimum": 60000000,
+            "maximum": 31536000000000
           }
         },
         "required": [
@@ -9795,7 +9801,20 @@
                 ]
               },
               "sign_in_until_ts_us": {
-                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order, on the sign-in or on the order's own permission, whichever ends later. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "without_sign_in_until_ts_us": {
+                "description": "While active: until when the order works also with its owner signed out, as asked for with without_sign_in_us (the key service may have cut it). null: it needs the sign-in, or needs none at all. Since contract 1.24.0.",
                 "anyOf": [
                   {
                     "type": "integer",
@@ -10073,7 +10092,20 @@
                 ]
               },
               "sign_in_until_ts_us": {
-                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order, on the sign-in or on the order's own permission, whichever ends later. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "without_sign_in_until_ts_us": {
+                "description": "While active: until when the order works also with its owner signed out, as asked for with without_sign_in_us (the key service may have cut it). null: it needs the sign-in, or needs none at all. Since contract 1.24.0.",
                 "anyOf": [
                   {
                     "type": "integer",
@@ -10336,7 +10368,20 @@
                 ]
               },
               "sign_in_until_ts_us": {
-                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order, on the sign-in or on the order's own permission, whichever ends later. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "without_sign_in_until_ts_us": {
+                "description": "While active: until when the order works also with its owner signed out, as asked for with without_sign_in_us (the key service may have cut it). null: it needs the sign-in, or needs none at all. Since contract 1.24.0.",
                 "anyOf": [
                   {
                     "type": "integer",
@@ -11397,7 +11442,7 @@
                     "type": "boolean"
                   },
                   "conditional_needs_sign_in": {
-                    "description": "Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order).",
+                    "description": "Conditional orders on MarketMaker accounts fire only while their owner's sign-in lasts (see sign_in_until_ts_us of an order), or for as long as an order was allowed to work without it.",
                     "type": "boolean"
                   }
                 },
@@ -11408,6 +11453,19 @@
                   "sso",
                   "stream_v2"
                 ],
+                "additionalProperties": false
+              },
+              "limits": {
+                "description": "What the operator allows at most (1.24.0).",
+                "type": "object",
+                "properties": {
+                  "conditional_without_sign_in_us": {
+                    "description": "The longest without_sign_in_us that conditional.create takes here, in microseconds; 0: orders work only while their owner's sign-in lasts. Absent where they need none.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
                 "additionalProperties": false
               }
             },

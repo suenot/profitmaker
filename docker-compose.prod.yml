@@ -48,6 +48,8 @@ services:
       # (docs/conditional-orders.md, "Sign-in"). Empty: from the auth service, as above.
       - EXCHANGE_KEYS_URL=${EXCHANGE_KEYS_URL:-}
       - EXCHANGE_KEYS_SECRET=${EXCHANGE_KEYS_SECRET:-}
+      # Longest term, in days, for orders that fire while their owner is signed out. Empty: 90; 0: never.
+      - PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS=${PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS:-}
       - USAGE_METERING_ENABLED=${USAGE_METERING_ENABLED:-0}
       # Where the server runs, reported by GET /api/runtime: the hosted terminal is cloud.
       - PROFITMAKER_MODE=${PROFITMAKER_MODE:-cloud}

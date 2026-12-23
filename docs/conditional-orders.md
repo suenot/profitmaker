@@ -6,7 +6,7 @@ The server keeps take profit, stop loss, trailing stop and trigger orders and pl
 
 | Command | Access | What it does |
 |---|---|---|
-| `conditional.create` | trade (terminal page) | Keeps an order: `kind` is `take_profit`, `stop_loss`, `trailing_stop` or `trigger`. The other fields: `side` and `amount` of the order placed on fire, `order_type` (`market`, or `limit` with `limit_price`), `reduce_only` and `oco_group`. A fixed level takes `trigger_price` and `when` (`above` or `below`). A trailing stop takes `trail_percent` or `trail_amount`: a sell trails below the highest price since it started, a buy above the lowest. |
+| `conditional.create` | trade (terminal page) | Keeps an order: `kind` is `take_profit`, `stop_loss`, `trailing_stop` or `trigger`. The other fields: `side` and `amount` of the order placed on fire, `order_type` (`market`, or `limit` with `limit_price`), `reduce_only`, `oco_group` and `without_sign_in_us` ([Sign-in](#sign-in)). A fixed level takes `trigger_price` and `when` (`above` or `below`). A trailing stop takes `trail_percent` or `trail_amount`: a sell trails below the highest price since it started, a buy above the lowest. |
 | `conditional.list` | read | Your orders: `status: "active"` (the default) or `"all"`, newest first. |
 | `conditional.cancel` | trade (terminal page) | Stops watching an active order; nothing goes to the exchange. |
 
@@ -25,13 +25,24 @@ An agent can list conditional orders (MCP `conditional_list`) but cannot create 
 
 ## Sign-in
 
-Where exchange keys come from a separate key service (`EXCHANGE_KEYS_URL`), it gives them only with the owner's session token. An order can then fire only while the server holds a valid sign-in of its owner:
+Where exchange keys come from a separate key service (`EXCHANGE_KEYS_URL`), it gives them only with the owner's session token. An order can then fire only while the server holds a valid sign-in of its owner, or while the order has [its own permission](#orders-that-fire-without-the-sign-in):
 
 - The server keeps the newest sign-in of a user while they have an active order, in memory only (see [security.md](security.md#sign-ins-held-for-work-with-no-request)). Opening the terminal renews it, and a terminal that stays open renews it by itself before it ends.
 - `sign_in_until_ts_us` on an active order (contract 1.15.0) says when the held sign-in ends: a time in the past, or 0 when the server holds none, means that the order fails if the price is reached now. It is null where there is no such limit.
-- If the price is reached with no valid sign-in, because it has ended or because the server restarted and the owner has not opened the terminal since, the order ends as `failed` with that reason and nothing is sent to the exchange.
+- If the price is reached with no valid sign-in and no permission of the order, because it has ended or because the server restarted and the owner has not opened the terminal since, the order ends as `failed` with that reason and nothing is sent to the exchange.
 - `features.conditional_needs_sign_in` in `GET /api/runtime` is true on such a server. Place Order says so before an order is set, and names the time after it is.
 - An order kept by the exchange (below) does not depend on this.
+
+### Orders that fire without the sign-in
+
+The owner can let one order work also after they sign out or the server restarts (contract 1.24.0):
+
+- **Set per order.** `conditional.create` takes `without_sign_in_us`: for how long from now, from one minute up to the longest term of the server. In Place Order this is "Without sign-in": No, 1, 7, 30 or 90 days, as far as the server allows. The widget remembers the choice; it starts at No.
+- **A permission at the key service.** While the owner is signed in, the server asks the key service for a standing grant: it opens the keys of that account to this server only, for trading, until its end. The server keeps the id of the grant with the order. When the price is reached, it takes the keys with the grant, and with the held sign-in if the grant is refused.
+- **It ends with the order.** Once the order is placed, failed or canceled, the server revokes the grant. If the key service does not answer then, the server tries again every hour and at start, until the grant has run out by itself. The key service refuses a grant whose owner has lost trade access to the account.
+- **Until when.** `without_sign_in_until_ts_us` on an active order is the end the key service gave. `sign_in_until_ts_us` is the later of this and the end of the held sign-in. After both, the order fails if the price is reached.
+- **The longest term** is `PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS` on the server ([configuration.md](configuration.md#single-sign-on-marketmaker-accounts)): 90 days unless set, 0 to allow none. The key service has a limit of its own, and the shorter one holds. A page reads the server's limit from `limits.conditional_without_sign_in_us` in `GET /api/runtime`.
+- **When it is refused.** `conditional.create` then keeps no order and says why: `BAD_REQUEST` above the longest term, `NOT_SUPPORTED` when this server allows none, `FORBIDDEN` when the key service gives none. For the take profit and stop loss of an entry that has already filled, Place Order sets them again without the permission, so the position stays protected, and says so.
 
 The server keeps no orders for an account whose keys a person confirms each time (`attended: true` in `accounts.list`, contract 1.21.0; today the accounts of the [`keybook`](key-sources.md#keybook) source). `conditional.create` answers `NOT_SUPPORTED`. In Place Order, protection of such an account is always kept by the exchange, and the form says so when the exchange cannot keep it.
 

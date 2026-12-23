@@ -172,7 +172,7 @@ Each time the server takes the keys of an account it writes one JSON line to its
 {"event":"keys.resolve","source":"db","account_id":"db:5f0c...","want":"trade","caller":"local:8a1e...","ok":true,"ts_us":1797940800000000}
 ```
 
-`want` is `read` or `trade`, `caller` is the user, and `agent: true` marks an agent session. A refusal has `ok: false` and a `code`. Every use for trading is written. Reads, which an open terminal makes every few seconds, are written at most once a minute for each account and user.
+`want` is `read` or `trade`, `caller` is the user, and `agent: true` marks an agent session. A refusal has `ok: false` and a `code`. `standing: true` marks keys taken on the permission of a [conditional order](conditional-orders.md#orders-that-fire-without-the-sign-in), with no sign-in of the owner, and the event `keys.grant` is written when such a permission is asked for. Every use for trading is written. Reads, which an open terminal makes every few seconds, are written at most once a minute for each account and user.
 
 ## Your own source
 

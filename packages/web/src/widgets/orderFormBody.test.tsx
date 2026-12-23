@@ -17,7 +17,9 @@ const SPOT: MarketInfo = {
 };
 const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; source?: string; attended?: boolean; accounts?: 'loading' } = {}) {
+const DAY_US = 86_400_000_000;
+
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; accounts?: 'loading' } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -30,12 +32,15 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
       const status = opts.status ?? 'closed';
       return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), average: 100, ...input };
     }
-    if (name === 'conditional.create') return { id: `c${query.mock.calls.length}`, status: 'active', sign_in_until_ts_us: opts.signInUntilUs ?? null, ...input };
+    if (name === 'conditional.create') {
+      const own = input.without_sign_in_us && opts.grant ? opts.grant() : null;
+      return { id: `c${query.mock.calls.length}`, status: 'active', sign_in_until_ts_us: own ?? opts.signInUntilUs ?? null, without_sign_in_until_ts_us: own, ...input };
+    }
     throw new Error(name);
   });
   const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
   const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => (opts.accounts ? [] : [{ id: 'a1', source: opts.source, attended: opts.attended }]), accountsUnavailable: () => (opts.accounts ? null : []) } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
-  if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true } }) as never };
+  if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true }, ...(opts.longestDays === undefined ? {} : { limits: { conditional_without_sign_in_us: opts.longestDays * DAY_US } }) }) as never };
   render(() => <OrderForm {...env} />);
   f.setTicker({ last: 100 });
   f.setBalances([
@@ -413,6 +418,72 @@ describe('stop orders and take profit / stop loss (kept by the server)', () => {
     expect(typeof created[0]!.oco_group === 'string' && (created[0]!.oco_group as string).length > 0).toBe(true);
     expect(created[0]!.oco_group).toBe(created[1]!.oco_group);
     expect(document.querySelector('[data-pm-order-outcome]')!.textContent).toContain('Take profit at 105.00 and stop loss at 98.00 kept by the server');
+  });
+
+  const signInUntilUs = Date.UTC(2026, 11, 23, 10, 5) * 1000;
+  const own = Date.UTC(2027, 0, 22, 10, 5) * 1000;
+  const term = () => screen.queryByRole('radiogroup', { name: 'Without sign-in' }) ?? document.querySelector('[data-pm-order-without-sign-in]');
+  const send = async (side: 'buy' | 'sell' = 'buy') => {
+    fireEvent.click(document.querySelector(`[data-pm-order-side="${side}"]`)!);
+    for (let i = 0; i < 4; i++) await tick();
+    flush();
+    return document.querySelector('[data-pm-order-outcome]')!.textContent;
+  };
+
+  it('lets the owner choose how long a stop fires without the sign-in, and remembers it', async () => {
+    const { query, writes } = setup({ signInUntilUs, longestDays: 90, config: { withoutSignInDays: 30 }, grant: () => own });
+    await tick();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(Array.from(term()!.querySelectorAll('button'), (b) => b.textContent)).toEqual(['No', '1d', '7d', '30d', '90d']);
+    expect(document.querySelector('[data-pm-order-sign-in-note]')!.textContent).toBe('For 30 days it fires even if you are signed out or our server has restarted. The permission ends with the order.');
+    fireEvent.input(field('price'), { target: { value: '105' } });
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    flush();
+    const said = await send();
+    expect(query).toHaveBeenCalledWith('conditional.create', expect.objectContaining({ kind: 'trigger', without_sign_in_us: 30 * DAY_US }));
+    expect(said).toMatch(/while the terminal is closed too, until Jan 2[123], 2027 at \d\d:\d\d, also after you sign out\./);
+    fireEvent.click(screen.getByText('7d'));
+    await tick();
+    expect(writes.at(-1)).toMatchObject({ withoutSignInDays: 7 });
+  });
+
+  it('keeps the term within what the server allows, and asks nothing where it allows none', async () => {
+    const { query } = setup({ signInUntilUs, longestDays: 0, config: { withoutSignInDays: 30 } });
+    await tick();
+    fireEvent.click(screen.getByText('Stop'));
+    flush();
+    expect(term()).toBeNull();
+    expect(document.querySelector('[data-pm-order-sign-in-note]')!.textContent).toMatch(/^It needs your sign-in/);
+    fireEvent.input(field('price'), { target: { value: '105' } });
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    flush();
+    await send();
+    expect(query.mock.calls.find(([n]) => n === 'conditional.create')![1]).not.toHaveProperty('without_sign_in_us');
+  });
+
+  it('protects the position on the sign-in alone when the permission is refused, and says so', async () => {
+    const { query } = setup({
+      signInUntilUs,
+      longestDays: 90,
+      config: { withoutSignInDays: 7 },
+      grant: () => {
+        throw new Error('The key service lets no order fire while its owner is signed out.');
+      },
+    });
+    await tick();
+    fireEvent.input(field('amount'), { target: { value: '0.1' } });
+    const switches = document.querySelectorAll('[data-pm-order-protection] [role="switch"]');
+    fireEvent.click(switches[0]!);
+    fireEvent.click(switches[1]!);
+    flush();
+    fireEvent.input(screen.getByLabelText('Take profit percent'), { target: { value: '5' } });
+    fireEvent.input(screen.getByLabelText('Stop loss percent'), { target: { value: '2' } });
+    flush();
+    const said = await send();
+    const asked = query.mock.calls.filter(([n]) => n === 'conditional.create').map(([, i]) => [i.kind, i.without_sign_in_us]);
+    expect(asked).toEqual([['take_profit', 7 * DAY_US], ['take_profit', undefined], ['stop_loss', undefined]]);
+    expect(said).toMatch(/Take profit at 105.00 and stop loss at 98.00 kept by the server until your sign-in ends on Dec 2[234], 2026 at \d\d:\d\d\. Not after you sign out: The key service lets no order fire while its owner is signed out\./);
   });
 
   it('says that a stop needs the sign-in before it is set, and until when it is kept after', async () => {

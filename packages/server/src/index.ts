@@ -14,6 +14,7 @@ import { repos } from './db';
 import { setFootprints, tradeQueries } from './market/queries';
 import { emitStateChanged } from './services/stateEvents';
 import { ConditionalEngine, setConditionalEngine, toConditionalOrder } from './services/conditional';
+import { endGrant, longestWithoutSignInUs, sweepGrants } from './services/standingGrants';
 import type { Market } from '@profitmaker/types/contract';
 import { profitmakerHome } from './db';
 import { v2Routes } from './routes/v2';
@@ -49,6 +50,8 @@ import { userSecretsKey } from './services/userSecretsConfig';
 const PORT = Number(process.env.PORT) || 3001;
 // local | cloud | selfhost (GET /api/runtime). Read now so a typo stops the start.
 const RUNTIME_MODE = readRuntimeMode();
+// A malformed setting stops the server here, not the first order.
+longestWithoutSignInUs();
 // The address the server listens on. Unset: every interface (Docker publishes
 // the port). 127.0.0.1 keeps the server off the
 // network, for a reverse proxy on the same host or the browser tests.
@@ -249,27 +252,32 @@ const conditionalOrders = new ConditionalEngine({
       else if (m.op === 'error' && m.fatal) console.warn(`conditional orders: no prices for ${inst.exchange} ${inst.market} ${inst.symbol}: ${m.error.message}`);
     }),
   place: async (row) => {
-    const r = await tradeQueries.placeFor(row.ssoUserId, {
-      account_id: row.accountId,
-      exchange: row.exchange,
-      market: row.market as Market,
-      symbol: row.symbol,
-      side: row.side as 'buy' | 'sell',
-      type: row.orderType as 'market' | 'limit',
-      amount: row.amount,
-      ...(row.orderType === 'limit' && row.limitPrice !== null ? { price: row.limitPrice } : {}),
-      ...(row.reduceOnly ? { reduce_only: true } : {}),
-      // Traceable on the exchange: pm + the row id without dashes (32 characters), or a digest of it where the exchange takes another form.
-      client_order_id: `pm${row.id.replace(/-/g, '').slice(0, 30)}`,
-    });
+    const r = await tradeQueries.placeFor(
+      row.ssoUserId,
+      {
+        account_id: row.accountId,
+        exchange: row.exchange,
+        market: row.market as Market,
+        symbol: row.symbol,
+        side: row.side as 'buy' | 'sell',
+        type: row.orderType as 'market' | 'limit',
+        amount: row.amount,
+        ...(row.orderType === 'limit' && row.limitPrice !== null ? { price: row.limitPrice } : {}),
+        ...(row.reduceOnly ? { reduce_only: true } : {}),
+        // Traceable on the exchange: pm + the row id without dashes (32 characters), or a digest of it where the exchange takes another form.
+        client_order_id: `pm${row.id.replace(/-/g, '').slice(0, 30)}`,
+      },
+      row.grantId,
+    );
     return { id: r.value.id };
   },
-  // Placing it hours later needs the owner's sign-in: held from now until it fires or is canceled.
+  // Placing it hours later needs the owner's sign-in, unless it has a grant of its own: held from now until it fires or is canceled.
   hold: (row) => {
     const owner = ownerFromKey(row.ssoUserId);
     return owner.kind === 'sso' ? holdSignIn(owner.ssoUserId) : () => undefined;
   },
   notify: (row) => emitStateChanged({ userId: row.userId, domain: 'conditional_order', action: 'updated', id: row.id, data: toConditionalOrder(row) }),
+  ended: (row) => void endGrant(repos.conditional, row),
   log: (message) => console.warn(message),
 });
 setConditionalEngine(conditionalOrders);
@@ -392,6 +400,11 @@ setInterval(() => sweepCredentialCache(), 60 * 1000);
 
 // Forget finished login-throttle windows every 5 minutes
 setInterval(() => sweepLoginThrottle(), 5 * 60 * 1000);
+
+// Revoke what ended conditional orders left at the key service: now, and every hour
+const sweepOrderGrants = () => void sweepGrants(repos.conditional).catch((error) => console.warn('Conditional orders: ended permissions were not read:', error instanceof Error ? error.message : error));
+sweepOrderGrants();
+setInterval(sweepOrderGrants, 60 * 60 * 1000);
 
 // Cleanup expired sessions every hour
 setInterval(() => void sweepExpiredSessions(), 60 * 60 * 1000);

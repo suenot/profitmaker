@@ -38,4 +38,11 @@ describe('GET /api/runtime', () => {
     expect(runtimeInfo({ PROFITMAKER_MODE: 'cloud', ...keys }).features.conditional_needs_sign_in).toBe(true);
     expect(runtimeInfo({ PROFITMAKER_MODE: 'local', ...keys }).features.conditional_needs_sign_in).toBe(false);
   });
+
+  it('says how long such an order may outlive the sign-in, only where it needs one', () => {
+    const keys = { PROFITMAKER_MODE: 'cloud', EXCHANGE_KEYS_URL: 'https://keys.test' };
+    expect(runtimeInfo({ PROFITMAKER_MODE: 'cloud' }).limits).toBeUndefined();
+    expect(runtimeInfo(keys).limits).toEqual({ conditional_without_sign_in_us: 90 * 86_400_000_000 });
+    expect(runtimeInfo({ ...keys, PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS: '0' }).limits).toEqual({ conditional_without_sign_in_us: 0 });
+  });
 });

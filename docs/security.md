@@ -138,6 +138,26 @@ A restart of the server loses the held tokens until the owner opens the terminal
 again. A session token opens the owner's account across the ecosystem, which is
 why it is not stored on disk.
 
+### Permissions of single orders
+
+An owner may let one conditional order fire while they are signed out
+([how it works](conditional-orders.md#orders-that-fire-without-the-sign-in)). The
+key service then keeps a standing grant, and the server's database keeps its id
+with the order:
+
+- the owner asks for it with a valid sign-in, for one order at a time; it is off
+  unless they choose a term;
+- the grant opens the keys of one account to this server alone. The id works only
+  together with `EXCHANGE_KEYS_SECRET` and from the server's own address, so a copy
+  of the database gives no keys;
+- it ends with the order, at the latest after the term, and cannot be prolonged;
+- the id never reaches a page, a log or an error text. Its use is in the
+  [audit log](key-sources.md#audit) as `standing: true`.
+
+While such orders wait, whoever takes over the server itself can trade on their
+accounts until the grants end, also with the owners signed out. An operator who does
+not want that sets `PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS=0`.
+
 ### Per-account access levels
 
 Accounts can be shared with other ecosystem users at **read** or **trade**
@@ -210,7 +230,7 @@ and does not trade.
 
 | Source | At rest | Who can read the keys | What it does not protect from |
 |---|---|---|---|
-| `auth` | Encrypted in the vault of the auth service or the key service | The service, and this server for the time of a use, on the user's own sign-in | A stolen sign-in: it trades through the server until it ends, though it reads no keys |
+| `auth` | Encrypted in the vault of the auth service or the key service | The service, and this server for the time of a use, on the user's own sign-in, or on the permission of a waiting order | A stolen sign-in: it trades through the server until it ends, though it reads no keys |
 | `db` | AES-256-GCM in the server's database, under `KEYS_MASTER_KEY` | Whoever has both the database and the server's environment | An operator of the server, or someone who takes over its process |
 | `env` | Plain text in the environment or in a file with mode 600 | The user the server runs as, root, and whoever can see the container's settings | Any copy of that file or of the settings, backups included |
 | `keychain` | The OS keychain | Programs of the owner of the computer, as the keychain allows | A program that runs as the owner, see [Local Mode](#local-mode-3580) |
@@ -395,7 +415,7 @@ misused.
 - **`AUTH_INTERNAL_SECRET` / `EXCHANGE_KEYS_SECRET` / `API_TOKEN` leakage** —
   these are server-to-server secrets; keep them out of the browser, logs, and the
   repo. `EXCHANGE_KEYS_SECRET` alone gives no keys: the key service also asks for
-  the user's session token.
+  the user's session token, or for the grant of a waiting order from the database.
 - **`KEYS_MASTER_KEY` leakage** — with a copy of the database it opens every
   exchange account kept there. Store the two apart.
 - **XSS / malicious browser extensions** — could read the sign-in (SSO JWT or

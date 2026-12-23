@@ -21,7 +21,9 @@ import { heldSignIns } from './heldSignIns';
  * Where the key service gives keys only on the owner's sign-in
  * (EXCHANGE_KEYS_URL), the server holds that sign-in while an order waits: an
  * order whose owner stayed away past its end fails with that reason, and
- * sign_in_until_ts_us tells the pages when that is.
+ * sign_in_until_ts_us tells the pages when that is. An order its owner let work
+ * longer has a standing grant of its own (services/standingGrants.ts), which
+ * also outlives a restart; it is revoked once the order has ended.
  */
 
 export interface PriceWatch {
@@ -37,6 +39,8 @@ export interface EngineDeps {
   notify(row: ConditionalRow): void;
   /** An order starts waiting: keep what placing it will need; the returned function lets go of it. */
   hold?(row: ConditionalRow): () => void;
+  /** An order has ended here (placed, failed, or canceled with its group): nothing is placed for it any more. */
+  ended?(row: ConditionalRow): void;
   now?: () => number;
   log?: (message: string) => void;
 }
@@ -179,11 +183,13 @@ export class ConditionalEngine {
         this.deps.log?.(`conditional ${row.id} failed: ${message.slice(0, 200)}`);
       }
       if (done) this.deps.notify(done);
+      this.deps.ended?.(done ?? claimed);
       // Only a placed order cancels its siblings: a failed take profit leaves the stop loss on guard.
       if (done?.status === 'placed' && row.ocoGroup) {
         for (const sibling of await this.deps.repos.cancelGroup(row.userId, row.ocoGroup, row.id)) {
           this.remove(sibling.id);
           this.deps.notify(sibling);
+          this.deps.ended?.(sibling);
         }
       }
     } finally {
@@ -195,11 +201,15 @@ export class ConditionalEngine {
 
 const us = (d: Date | null) => (d ? d.getTime() * 1000 : null);
 
-/** Until when the server can place a waiting order on its owner's sign-in; null where it needs none. */
-function signInUntilUs(r: ConditionalRow): number | null {
-  if (r.status !== 'active' || !needsSsoSignIn(r.accountId) || !keysNeedSignIn()) return null;
+/**
+ * Until when the server can place a waiting order: on its owner's sign-in or on
+ * the order's own grant, and on the grant alone. Nulls where it needs neither.
+ */
+function placeableUntilUs(r: ConditionalRow): Pick<ConditionalOrder, 'sign_in_until_ts_us' | 'without_sign_in_until_ts_us'> {
   const owner = ownerFromKey(r.ssoUserId);
-  return owner.kind === 'sso' ? (heldSignIns.untilMs(owner.ssoUserId) ?? 0) * 1000 : null;
+  if (r.status !== 'active' || owner.kind !== 'sso' || !needsSsoSignIn(r.accountId) || !keysNeedSignIn()) return { sign_in_until_ts_us: null, without_sign_in_until_ts_us: null };
+  const granted = r.grantId ? r.grantUntilUs : null;
+  return { sign_in_until_ts_us: Math.max((heldSignIns.untilMs(owner.ssoUserId) ?? 0) * 1000, granted ?? 0), without_sign_in_until_ts_us: granted };
 }
 
 /** A row as the contract shows it. */
@@ -228,7 +238,7 @@ export function toConditionalOrder(r: ConditionalRow): ConditionalOrder {
     created_ts_us: us(r.createdAt)!,
     updated_ts_us: us(r.updatedAt)!,
     fired_ts_us: us(r.firedAt),
-    sign_in_until_ts_us: signInUntilUs(r),
+    ...placeableUntilUs(r),
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConditionalOrder } from '@profitmaker/types/contract';
-import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf, priceText, untilSignInEnds } from './conditionals';
+import { cancelConditionals, conditionalLabel, conditionalLevel, conditionalsOf, priceText, allowedDays, daysWithoutSignIn, firesUntil, signInNeed, withoutSignIn, withoutSignInNote, SIGN_IN_NOTE } from './conditionals';
 
 const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
   id: 'c1', account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'sell', amount: 0.5, kind: 'stop_loss', when: 'below',
@@ -34,10 +34,38 @@ describe('conditional orders as the widgets show them', () => {
 
   it('names the end of the sign-in an order waits on, in the zone of the terminal', () => {
     const until = Date.UTC(2026, 11, 23, 10, 5) * 1000;
-    expect(untilSignInEnds({ sign_in_until_ts_us: until }, 'utc')).toBe(' until your sign-in ends on Dec 23, 2026 at 10:05');
-    expect(untilSignInEnds({ sign_in_until_ts_us: null }, 'utc')).toBe('');
-    expect(untilSignInEnds({}, 'utc')).toBe('');
-    expect(untilSignInEnds({ sign_in_until_ts_us: 0 }, 'utc')).toBe('');
+    expect(firesUntil({ sign_in_until_ts_us: until }, 'utc')).toBe(' until your sign-in ends on Dec 23, 2026 at 10:05');
+    expect(firesUntil({ sign_in_until_ts_us: null }, 'utc')).toBe('');
+    expect(firesUntil({}, 'utc')).toBe('');
+    expect(firesUntil({ sign_in_until_ts_us: 0 }, 'utc')).toBe('');
+  });
+
+  it('names the end of the order\'s own permission, and both ends when the sign-in lasts longer', () => {
+    const own = Date.UTC(2027, 0, 22, 10, 5) * 1000;
+    const before = Date.UTC(2026, 11, 24, 10, 5) * 1000;
+    const signIn = Date.UTC(2026, 11, 30, 10, 5) * 1000;
+    expect(firesUntil({ sign_in_until_ts_us: own, without_sign_in_until_ts_us: own }, 'utc')).toBe(' until Jan 22, 2027 at 10:05, also after you sign out');
+    expect(firesUntil({ sign_in_until_ts_us: signIn, without_sign_in_until_ts_us: before }, 'utc')).toBe(' until your sign-in ends on Dec 30, 2026 at 10:05, or Dec 24, 2026 at 10:05 if you sign out');
+    expect(signInNeed({ sign_in_until_ts_us: own, without_sign_in_until_ts_us: own }, 'utc')).toBe('It fires until Jan 22, 2027 at 10:05 even if you are signed out.');
+    expect(signInNeed({ sign_in_until_ts_us: 0, without_sign_in_until_ts_us: null }, 'utc')).toBe(SIGN_IN_NOTE);
+    expect(signInNeed({ sign_in_until_ts_us: null }, 'utc')).toBe('');
+  });
+
+  it('offers the terms the server allows, and keeps a chosen one within them', () => {
+    const days = (n: number) => n * 86_400_000_000;
+    expect(daysWithoutSignIn(days(90))).toEqual([0, 1, 7, 30, 90]);
+    expect(daysWithoutSignIn(days(14))).toEqual([0, 1, 7, 14]);
+    expect(daysWithoutSignIn(days(365))).toEqual([0, 1, 7, 30, 90, 365]);
+    expect(daysWithoutSignIn(days(1))).toEqual([0, 1]);
+    expect(daysWithoutSignIn(0)).toEqual([0]);
+    expect(daysWithoutSignIn(undefined)).toEqual([0]);
+    expect(allowedDays([0, 1, 7, 14], 30)).toBe(14);
+    expect(allowedDays([0, 1, 7, 30, 90], 14)).toBe(7);
+    expect(allowedDays([0], 90)).toBe(0);
+    expect(withoutSignIn(7)).toEqual({ without_sign_in_us: days(7) });
+    expect(withoutSignIn(0)).toEqual({});
+    expect(withoutSignInNote(1)).toMatch(/^For 1 day it fires/);
+    expect(withoutSignInNote(30)).toMatch(/^For 30 days it fires/);
   });
 
   it('keeps the active orders of one account and instrument', () => {

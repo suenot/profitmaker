@@ -156,7 +156,20 @@
       ]
     },
     "sign_in_until_ts_us": {
-      "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+      "description": "While active, where the server gets the account's keys only on its owner's sign-in: until when it can place the order, on the sign-in or on the order's own permission, whichever ends later. Signing in to the terminal again moves it on. A time in the past (0: the server holds no sign-in): it fails if the price is reached before that. null: no such limit.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "without_sign_in_until_ts_us": {
+      "description": "While active: until when the order works also with its owner signed out, as asked for with without_sign_in_us (the key service may have cut it). null: it needs the sign-in, or needs none at all. Since contract 1.24.0.",
       "anyOf": [
         {
           "type": "integer",

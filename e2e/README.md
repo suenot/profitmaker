@@ -36,7 +36,7 @@ Needs: Bun, Python 3.12 for `setup`, PostgreSQL 16 or later (`initdb` and
 Everything listens on 127.0.0.1 and lives in a temp dir that the run removes:
 
 - a throwaway Postgres cluster;
-- an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account, and keeps the accounts a user adds, edits, shares (with `e2e+<name>@example.test`) and removes until the run ends. It is the separate key service too (`EXCHANGE_KEYS_URL`), which gives keys only with the token of the user they are asked for;
+- an auth stub that signs each scenario in as its own user (cookie `pm_e2e_user`) with one paper account, and keeps the accounts a user adds, edits, shares (with `e2e+<name>@example.test`) and removes until the run ends. It is the separate key service too (`EXCHANGE_KEYS_URL`), which gives keys only with the token of the user they are asked for or with a standing grant of theirs;
 - the server in demo mode (`PROFITMAKER_DEMO=1`, clock frozen at `2026-12-18T12:00:00Z`), started with `--no-env-file`;
 - the web client, built like production (`vite build`) with an empty env dir, so no `.env` file of the repo is read;
 - a blocking proxy for the browser and the server: a request meant for the internet gets 403 and is logged;
@@ -70,7 +70,7 @@ clock is real, as dock tokens and order proposals expire by it.
 | `signals` | The Signals widget on the invented rules: its groups, the history of a rule, the rules without a signal. |
 | `pick-instrument` | A new user picks the instrument of Place Order, which has no group color, with the window maximized; the group menu opens over it too. |
 | `assetfeed` | The AssetFeed key goes to the server: the widget works after a reload, and the browser keeps nothing. |
-| `stop-sign-in` | A stop kept by the server where keys need the user's sign-in. The form says so before the stop is set, and until when it can fire after. |
+| `stop-sign-in` | A stop kept by the server where keys need the user's sign-in. The form says so before the stop is set, and until when it can fire after. Then a stop that may fire for 30 days without the sign-in. |
 | `agent` | Only with `bun run e2e -- agent`: Ctrl+\` opens the agent column, the agent reads what is on screen, one order proposal is confirmed and one rejected, the width and the session survive a reload, a closed column stays closed, an ended session starts again. |
 
 `news`, `signals`, `pick-instrument`, `assetfeed` and `stop-sign-in` are marked

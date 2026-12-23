@@ -127,6 +127,10 @@ export interface Repositories {
     cancel(userId: string, id: string): Promise<ConditionalRow | null>;
     /** Cancels the active orders of a group except one; the canceled rows. */
     cancelGroup(userId: string, group: string, exceptId: string): Promise<ConditionalRow[]>;
+    /** Orders that have ended and still name a standing grant that has not, some at a time. */
+    listSpentGrants(nowUs: number): Promise<ConditionalRow[]>;
+    /** The grant of this order was revoked. */
+    forgetGrant(id: string): Promise<void>;
   };
 
   settings: {

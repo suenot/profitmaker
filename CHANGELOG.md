@@ -6,6 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-23
+
+Server 0.35.0, web client 1.23.0, CLI 2.14.0, contract 1.24.0 (#329). This matters where the server takes exchange keys from a separate key service (`EXCHANGE_KEYS_URL`); elsewhere orders already fired without a sign-in, and nothing changes.
+
+### Added
+- **A stop, a take profit or a trailing stop can fire while you are signed out.** Place Order has a new choice, "Without sign-in": No, 1, 7, 30 or 90 days. The order then also fires after you sign out or the server restarts, and the form shows the date until which it can. It starts at No, and the widget remembers what you chose ([docs/conditional-orders.md](docs/conditional-orders.md#orders-that-fire-without-the-sign-in)).
+- The permission is for that one order. It ends when the order is placed, fails or is canceled, and at the latest on that date.
+- If the key service refuses the permission for the take profit and stop loss of an order that has just filled, they are set for the time of your sign-in and the form says so. The position does not stay without protection.
+- `PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS` sets the longest term on your server: 90 days unless set, 0 to allow none.
+- In the API: `without_sign_in_us` in `conditional.create`, `without_sign_in_until_ts_us` on an order and `limits.conditional_without_sign_in_us` in `GET /api/runtime`. The audit log marks keys taken on such a permission with `standing: true`.
+
 ## [4.3.1] - 2026-12-22
 
 Server 0.34.1 (#360). The web client and the contract are unchanged.

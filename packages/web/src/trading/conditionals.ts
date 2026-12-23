@@ -80,10 +80,41 @@ export function needsOwnerSignIn(
 export const isAttended = (accounts: readonly { id: string; attended?: boolean | undefined }[], accountId: string | undefined): boolean =>
   accounts.find((a) => a.id === accountId)?.attended === true;
 
-/** " until your sign-in ends on Dec 23, 2026 at 10:05", or nothing where the server needs no sign-in for this order. */
-export function untilSignInEnds(o: Pick<ConditionalOrder, 'sign_in_until_ts_us'>, tz: string): string {
-  const until = o.sign_in_until_ts_us;
-  return until ? ` until your sign-in ends on ${formatDay(until, tz)} at ${formatHourMinute(until, tz)}` : '';
+const DAY_US = 86_400_000_000;
+const USUAL_DAYS = [1, 7, 30, 90];
+
+/** For how many days an order can be set to fire without a sign-in (contract 1.24.0): not at all, the usual terms this server allows, and its longest. */
+export function daysWithoutSignIn(longestUs: number | undefined): number[] {
+  const longest = Math.floor((longestUs ?? 0) / DAY_US);
+  return longest > 0 ? [0, ...USUAL_DAYS.filter((d) => d < longest), longest] : [0];
+}
+
+/** The term chosen last time, or the nearest shorter one this server allows. */
+export const allowedDays = (choices: readonly number[], chosen: number): number => Math.max(0, ...choices.filter((d) => d <= chosen));
+
+/** The part of conditional.create that asks for the order's own permission; empty for an order that ends with the sign-in. */
+export const withoutSignIn = (days: number): { without_sign_in_us?: number } => (days > 0 ? { without_sign_in_us: days * DAY_US } : {});
+
+/** Said before setting an order that has its own permission. */
+export const withoutSignInNote = (days: number): string =>
+  `For ${days} ${days === 1 ? 'day' : 'days'} it fires even if you are signed out or our server has restarted. The permission ends with the order.`;
+
+const at = (us: number, tz: string): string => `${formatDay(us, tz)} at ${formatHourMinute(us, tz)}`;
+
+/** Until when the server can place an order it has just taken, as the end of a sentence; nothing where it needs no sign-in for it. */
+export function firesUntil(o: Pick<ConditionalOrder, 'sign_in_until_ts_us' | 'without_sign_in_until_ts_us'>, tz: string): string {
+  const end = o.sign_in_until_ts_us;
+  const own = o.without_sign_in_until_ts_us;
+  if (!end) return '';
+  if (!own) return ` until your sign-in ends on ${at(end, tz)}`;
+  return own >= end ? ` until ${at(own, tz)}, also after you sign out` : ` until your sign-in ends on ${at(end, tz)}, or ${at(own, tz)} if you sign out`;
+}
+
+/** What a kept order needs to fire, for its row in a list; nothing where it needs no sign-in. */
+export function signInNeed(o: Pick<ConditionalOrder, 'sign_in_until_ts_us' | 'without_sign_in_until_ts_us'>, tz: string): string {
+  if (o.sign_in_until_ts_us == null) return '';
+  const own = o.without_sign_in_until_ts_us;
+  return own ? `It fires until ${at(own, tz)} even if you are signed out.` : SIGN_IN_NOTE;
 }
 
 /** The active orders of one account and instrument. */
