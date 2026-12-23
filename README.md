@@ -1,8 +1,9 @@
 ![Profitmaker Story](public/images/generated/comic-strip-profitmaker.png)
 
-# Profitmaker v3 -- Open Source Crypto Trading Terminal
+# Profitmaker v4 -- Open Source Crypto Trading Terminal
 
 [![License](https://img.shields.io/badge/license-MIT%20with%20Commons%20Clause-blue.svg)](./LICENSE)
+[![SolidJS 2](https://img.shields.io/badge/SolidJS-2-2c4f7c.svg?logo=solid&logoColor=white)](https://www.solidjs.com)
 [![Discord](https://img.shields.io/discord/430374279343898624.svg?color=4D64BA&label=discord)](https://discord.gg/2PtuMAg)
 
 Modular, widget-based trading terminal with support for **100+ crypto exchanges** via [CCXT](https://github.com/ccxt/ccxt). Every dashboard, widget, group and setting is kept per user on the server, in PostgreSQL or SQLite, and every action is a command of one HTTP and WebSocket API.
@@ -10,6 +11,8 @@ Modular, widget-based trading terminal with support for **100+ crypto exchanges*
 **[Launch Terminal](https://terminal.marketmaker.cc)** | **[Docs](https://www.profitmaker.cc/docs/)** | **[Discord](https://discord.gg/2PtuMAg)** | **[Telegram](https://t.me/suenot)**
 
 > The hosted terminal runs at **[terminal.marketmaker.cc](https://terminal.marketmaker.cc)** (single sign-on via `auth.marketmaker.cc`). Self-host it anywhere with the steps below.
+
+**Version 4 runs on SolidJS 2.** The React client, API v1 and Socket.IO are gone: one client, one API (`/api/v2`). Coming from 3.x, you have nothing to do in the browser: dashboards, settings and sign-ins stay. A script moves to API v2 and a module to SDK 3, see [what 4.0 removed](CHANGELOG.md#400---2026-12-22).
 
 ---
 

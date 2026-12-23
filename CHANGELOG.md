@@ -16,6 +16,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 - When npm does not answer, the module search shows the terminal's own list and says that npm is not available. Before, the search failed.
 - Browse offers Upgrade when the list or npm has a newer version of an installed module.
+- **README and docs say which version they describe (#372):** version 4, on SolidJS 2, with one API. The README still had v3 in its title.
 
 ### Fixed
 

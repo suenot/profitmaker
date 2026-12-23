@@ -15,8 +15,8 @@ control panel are other assemblies of the same parts.
 | | Hosted | Self-hosted |
 |---|---|---|
 | Where | [terminal.marketmaker.cc](https://terminal.marketmaker.cc) | your machine or server |
-| Setup | none, sign in with MarketMaker | Bun + PostgreSQL, or Docker |
-| Exchange keys | stored in the MarketMaker vault, never in the browser | sent per request, held in memory only |
+| Setup | none, sign in with MarketMaker | Bun with PostgreSQL or SQLite, or Docker |
+| Exchange keys | stored in the MarketMaker vault, never in the browser | kept by your server, encrypted, or in your OS keychain ([key sources](key-sources.md)); never in the browser |
 | Modules | install from the Module Store | install, or write your own and load them live |
 | Best for | trying it, trading from a browser | changing the code, private setups, agents on your own server |
 
@@ -47,8 +47,13 @@ yourself, but do not sell it as a product or service.
 
 ## How the pieces fit
 
+Version 4 has one client, written in SolidJS 2, and one API, v2. The React
+client, API v1 and Socket.IO are gone. If you used 3.x in a browser, nothing
+changes for you; for a script or a module see
+[what 4.0 removed](../CHANGELOG.md#400---2026-12-22).
+
 ```
-Browser (SolidJS + Vite)        Agents and scripts
+Browser (SolidJS 2)             Agents and scripts
   widgets, dashboards             MCP server, CLI, curl
         │                                │
         └──── HTTP + WebSocket ──────────┘
