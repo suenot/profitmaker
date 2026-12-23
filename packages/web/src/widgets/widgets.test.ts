@@ -5,7 +5,7 @@ import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped, format
 import { DEFAULT_LOOK, readLookOverride, resolveLook, themeLook } from './look';
 import { bookTickSize, buildRows, formatStep, groupSide, inferTickSize, readOrderBookConfig, stepDecimals } from './orderbook/book';
 import { askDepthAt, bidDepthAt, buildDepthSeries, compactAmount } from './orderbook/depth';
-import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeStats, DEFAULT_FILTERS } from './trades/view';
+import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeColumns, tapeStats, DEFAULT_FILTERS } from './trades/view';
 
 const trade = (id: string, ts: number, price: number, amount: number, side: 'buy' | 'sell'): Trade => ({ id, ts_us: ts as Trade['ts_us'], price, amount, side });
 
@@ -153,5 +153,31 @@ describe('trades tape', () => {
     expect(c.filters).toEqual({ ...DEFAULT_FILTERS, side: 'buy' });
     expect(c.sortOrder).toBe('desc');
     expect(c.autoScroll).toBe(true);
+  });
+});
+
+describe('tapeColumns', () => {
+  const PX = 7.25;
+  /** Width of every column in px, as the browser shares the row. */
+  const widths = (time: number, price: number, width: number) => {
+    const { template } = tapeColumns(time, price, width, PX);
+    const fr = [...template.matchAll(/([\d.]+)fr/g)].map((m) => Number(m[1]));
+    const free = width - (fr.length + 1) * 8;
+    return fr.map((n) => (n / fr.reduce((x, y) => x + y, 0)) * free);
+  };
+
+  it('a time with milliseconds fits at every width a widget can have', () => {
+    for (let width = 248; width <= 900; width += 4) {
+      const [time, price] = widths('12:34:56.789'.length, '88,393.88'.length, width);
+      expect(time!, String(width)).toBeGreaterThanOrEqual(12 * PX);
+      expect(price!, String(width)).toBeGreaterThanOrEqual(9 * PX);
+    }
+  });
+
+  it('Total leaves first, and all four show before the width is known', () => {
+    expect(tapeColumns(12, 9, 248, PX).total).toBe(false);
+    expect(tapeColumns(12, 9, 420, PX).total).toBe(true);
+    expect(tapeColumns(8, 9, 300, PX).total).toBe(true);
+    expect(tapeColumns(12, 9, 0, PX).total).toBe(true);
   });
 });

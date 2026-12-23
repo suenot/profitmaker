@@ -197,3 +197,22 @@ export function rowEmphasis(value: number, largeValue: number): { large: boolean
   const overshoot = large ? Math.min(1, value / (largeValue * 5)) : 0;
   return { large, alpha: large ? 0.28 + 0.45 * overshoot : 0.1 };
 }
+
+/** Characters the Size and Total columns have room for: "0.00012345", "123,456.78". */
+const SIZE_CHARS = 8;
+const TOTAL_CHARS = 10;
+/** Between two columns, and at both sides of a row (Tailwind gap-x-2 and px-2). */
+const GAP_PX = 8;
+
+/**
+ * The columns of the tape: each gets a share by the characters it holds, so a
+ * time with milliseconds never runs into the price. Total leaves first when
+ * there is no room for all four: it is price times size. A width of 0 means
+ * "not measured yet".
+ */
+export function tapeColumns(timeChars: number, priceChars: number, widthPx: number, charPx: number): { template: string; total: boolean } {
+  const chars = [timeChars, priceChars, SIZE_CHARS, TOTAL_CHARS];
+  const needs = chars.reduce((sum, n) => sum + n * charPx, 0) + (chars.length + 1) * GAP_PX;
+  const total = widthPx <= 0 || widthPx >= needs;
+  return { template: (total ? chars : chars.slice(0, 3)).map((n) => `minmax(0,${n}fr)`).join(' '), total };
+}
