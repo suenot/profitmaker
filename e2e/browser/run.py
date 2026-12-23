@@ -890,7 +890,7 @@ def assetfeed(s: Scenario) -> None:
 
 @checked_scenario
 def stop_sign_in(s: Scenario) -> None:
-    """A stop kept by the server where keys come only on the user's sign-in: said before it is set, the time after."""
+    """A stop kept by the server where keys come only on the user's sign-in: said before it is set, the time after; then one that may fire without the sign-in."""
     page = s.page
     form = s.widget('orderForm')
     s.select_instrument('orderForm')
@@ -909,6 +909,34 @@ def stop_sign_in(s: Scenario) -> None:
     s.check('set', 'says until when', True, 'until your sign-in ends on' in done.inner_text())
     form.locator('[data-pm-conditional]').first.wait_for()
     s.shot('set', target=form, need=1)
+
+    terms = form.locator('[data-pm-order-without-sign-in]')
+    s.check('terms', 'choices', ['No', '1d', '7d', '30d', '90d'], terms.get_by_role('radio').all_inner_texts())
+    terms.get_by_role('radio', name='30d').click()
+    s.check('terms', 'says for how long', True, 'For 30 days it fires even if you are signed out' in note.inner_text())
+    form.locator('[data-pm-order-field="price"]').fill('210000')
+    form.locator('[data-pm-order-field="amount"]').fill('0.02')
+    s.shot('term', target=form, need=1)
+    form.locator('[data-pm-order-side="buy"]').click()
+    page.wait_for_function("() => document.querySelectorAll('[data-pm-conditional]').length === 2")
+    s.check('term', 'says it outlives the sign-in', True, 'also after you sign out' in done.inner_text())
+    s.shot('term-set', target=form, need=1)
+    form.get_by_role('radio', name='Market').click()
+    s.check('market', 'choices on a plain order', 0, terms.count())
+
+    # The choice is remembered and holds for a take profit and a stop loss too.
+    form.get_by_role('switch', name='Take profit').click()
+    form.get_by_role('switch', name='Stop loss').click()
+    terms.wait_for()
+    s.check('protection', 'remembers the choice', '30d', terms.get_by_role('radio', checked=True).inner_text())
+    form.locator('[data-pm-order-level="Take profit"] input').fill('10')
+    form.locator('[data-pm-order-level="Stop loss"] input').fill('5')
+    form.locator('[data-pm-order-field="amount"]').fill('0.01')
+    s.shot('protection', target=form, need=1)
+    form.locator('[data-pm-order-side="buy"]').click()
+    page.wait_for_function("() => document.querySelectorAll('[data-pm-conditional]').length === 4")
+    s.check('protection', 'says it outlives the sign-in', True, 'also after you sign out' in done.inner_text())
+    s.shot('protection-set', target=form, need=1)
 
 
 PERF_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}

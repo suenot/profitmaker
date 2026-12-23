@@ -117,6 +117,8 @@ export async function startAuthStub(opts: { internalSecret: string; keyServiceSe
   const jwks = { keys: [{ kty: publicJwk.kty, n: publicJwk.n, e: publicJwk.e, kid: KID, alg: 'RS256', use: 'sig' }] };
   /** token -> user id */
   const issued = new Map<string, string>();
+  /** Standing grants of the key service: id -> whose, for which account, until when. */
+  const standing = new Map<string, { userId: string; credentialId: string; untilUs: number }>();
   const calls: string[] = [];
   /** user id -> own accounts; a user starts with E2E_ACCOUNTS. */
   const accounts = new Map<string, StubAccount[]>();
@@ -265,8 +267,12 @@ export async function startAuthStub(opts: { internalSecret: string; keyServiceSe
           const secret = request.headers.get('x-internal-secret');
           const keyService = !!opts.keyServiceSecret && secret === opts.keyServiceSecret;
           if (!keyService && secret !== opts.internalSecret) return json(403, { error: 'bad internal secret' });
-          const body = (await request.json().catch(() => ({}))) as { credential_id?: string; requester_user_id?: unknown; user_token?: unknown };
-          if (keyService && (typeof body.user_token !== 'string' || issued.get(body.user_token) !== body.requester_user_id)) return json(403, { error: 'user token invalid' });
+          const body = (await request.json().catch(() => ({}))) as { credential_id?: string; requester_user_id?: unknown; user_token?: unknown; grant_id?: unknown };
+          if (keyService && typeof body.grant_id === 'string') {
+            const grant = standing.get(body.grant_id);
+            if (!grant || grant.userId !== body.requester_user_id || grant.credentialId !== body.credential_id) return json(403, { error: 'standing grant invalid' });
+            if (grant.untilUs <= Date.now() * 1000) return json(403, { error: 'standing grant expired' });
+          } else if (keyService && (typeof body.user_token !== 'string' || issued.get(body.user_token) !== body.requester_user_id)) return json(403, { error: 'user token invalid' });
           const requester = typeof body.requester_user_id === 'string' ? body.requester_user_id : E2E_USER.id;
           const account = listFor(requester).find((a) => a.id === body.credential_id);
           if (!account) return json(404, { error: 'no such credential' });
@@ -278,6 +284,19 @@ export async function startAuthStub(opts: { internalSecret: string; keyServiceSe
             access_level: account.access_level,
             read_only: account.read_only,
           });
+        }
+        case 'POST /api/v1/internal/standing-grants':
+        case 'POST /api/v1/internal/standing-grants/revoke': {
+          if (!opts.keyServiceSecret || request.headers.get('x-internal-secret') !== opts.keyServiceSecret) return json(401, { error: 'invalid internal secret' });
+          const body = (await request.json().catch(() => ({}))) as { credential_id?: string; requester_user_id?: string; user_token?: string; ttl_us?: number; grant_id?: string };
+          if (url.pathname.endsWith('/revoke')) return json(200, { revoked: standing.delete(body.grant_id ?? '') });
+          if (!body.requester_user_id || issued.get(body.user_token ?? '') !== body.requester_user_id) return json(403, { error: 'user token invalid' });
+          const account = listFor(body.requester_user_id).find((a) => a.id === body.credential_id);
+          if (!account || !Number.isSafeInteger(body.ttl_us)) return json(400, { error: 'bad request' });
+          const id = crypto.randomUUID();
+          const untilUs = Date.now() * 1000 + body.ttl_us!;
+          standing.set(id, { userId: body.requester_user_id, credentialId: account.id, untilUs });
+          return json(200, { grant_id: id, expires_ts_us: untilUs });
         }
         default:
           return json(404, { error: `the e2e auth stub has no ${route}` });
