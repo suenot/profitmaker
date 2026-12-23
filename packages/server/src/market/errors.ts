@@ -5,7 +5,7 @@ import {
   type ErrorCode,
 } from '@profitmaker/types/contract';
 import { unknownOutcomeText, type SentOnceCommand } from '@profitmaker/types/unknown-outcome';
-import { getCachedEgressIp } from '../services/egressIp';
+import { getEgressIp, recentEgressIps } from '../services/egressIp';
 
 /** An error that already speaks the contract: a code and a message for people. */
 export class ContractError extends Error {
@@ -58,6 +58,28 @@ function errorNames(error: Error): string[] {
   return names;
 }
 
+/** Codes of a connection that failed: Node, Bun and undici name them differently. */
+const NETWORK_CODES: ReadonlySet<string> = new Set([
+  'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH',
+  'ConnectionRefused', 'ConnectionClosed', 'FailedToOpenSocket', 'UND_ERR_SOCKET',
+]);
+const TIMEOUT_CODES: ReadonlySet<string> = new Set([
+  'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
+]);
+
+/**
+ * A plain `fetch` that lost its connection (ccxt has a few outside its own
+ * error classes). Bun puts the code on the error, undici on the cause of a
+ * TypeError. The cause of any other error stays unread: a failed database
+ * query carries the same codes there, and it is not the exchange (#368).
+ */
+function networkCode(error: Error): ErrorCode | null {
+  const codeOf = (e: unknown) => (e as { code?: unknown } | null | undefined)?.code;
+  const code = codeOf(error) ?? (error instanceof TypeError ? codeOf(error.cause) : undefined);
+  if (typeof code !== 'string') return null;
+  return TIMEOUT_CODES.has(code) ? 'TIMEOUT' : NETWORK_CODES.has(code) ? 'UPSTREAM_UNAVAILABLE' : null;
+}
+
 function codeFor(error: Error): ErrorCode {
   const names = errorNames(error);
   const is = (name: string) => names.includes(name);
@@ -76,7 +98,16 @@ function codeFor(error: Error): ErrorCode {
   if (is('NetworkError') || is('ExchangeNotAvailable') || is('OnMaintenance') || is('ExchangeError') || is('OperationFailed')) {
     return 'UPSTREAM_UNAVAILABLE';
   }
-  return 'INTERNAL';
+  return networkCode(error) ?? 'INTERNAL';
+}
+
+/** What to do about a refused address: name every address the exchange may have seen. */
+function ipAdvice(): string | null {
+  const ips = recentEgressIps();
+  void getEgressIp(); // looks again when the last look is old: the address may have changed
+  if (ips.length === 0) return null;
+  if (ips.length === 1) return `The exchange rejected the API key IP address. Add the server egress IP ${ips[0]} to the key's IP whitelist. If it is already there, the server uses more than one address.`;
+  return `The exchange rejected the API key IP address. This server uses several addresses: ${ips.join(', ')} in the last 24 hours. Add all of them to the key's IP whitelist.`;
 }
 
 /** The exchange does not accept these keys at all (not: they may not do this, or not from this address). */
@@ -147,8 +178,7 @@ export function toContractError(error: unknown, provider?: string): ContractErro
   const reason = WITH_REASON.has(code) ? exchangeReason(error) : null;
   if (reason) message = `${message.replace(/\.$/, '')}: ${reason.replace(/\.?$/, '.')}`;
   if (code === 'EXCHANGE_IP_NOT_ALLOWED') {
-    const ip = getCachedEgressIp();
-    if (ip) message = `The exchange rejected the API key IP address. Add the server egress IP ${ip} to the key's IP whitelist.`;
+    message = ipAdvice() ?? message;
   }
   return ContractError.of(code, message, provider ? { provider } : {});
 }

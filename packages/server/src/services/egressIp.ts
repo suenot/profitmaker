@@ -33,6 +33,13 @@ interface EgressIpCache {
 
 let cache: EgressIpCache | null = null;
 
+// Behind a provider's NAT pool one server goes out from several addresses, and
+// each resolve shows one of them. A key needs all of them on its list, so the
+// addresses of the last day are kept (ip to the time it was last seen).
+const SEEN_TTL_MS = 24 * 60 * 60_000;
+const SEEN_MAX = 16;
+const seen = new Map<string, number>();
+
 // In-flight dedup: several consumers can fire at once (boot warmup, health
 // probe, first exchange error) and they must share one resolve, not race N.
 let inFlight: Promise<string | null> | null = null;
@@ -75,6 +82,7 @@ export async function getEgressIp(): Promise<string | null> {
 
   inFlight = resolveEgressIp()
     .then((ip) => {
+      if (ip) remember(ip);
       cache = { ip, expiresAt: Date.now() + (ip ? IP_TTL_MS : NULL_TTL_MS) };
       return ip;
     })
@@ -85,9 +93,16 @@ export async function getEgressIp(): Promise<string | null> {
   return inFlight;
 }
 
-/** Synchronous peek at the last resolved IP — no network, null when unknown. */
-export function getCachedEgressIp(): string | null {
-  return cache && cache.expiresAt > Date.now() ? cache.ip : null;
+function remember(ip: string): void {
+  seen.delete(ip); // the newest goes last
+  seen.set(ip, Date.now());
+  while (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value!);
+}
+
+/** The addresses this server went out from in the last 24 hours, the newest first. No network. */
+export function recentEgressIps(): string[] {
+  const since = Date.now() - SEEN_TTL_MS;
+  return [...seen].filter(([, at]) => at > since).map(([ip]) => ip).reverse();
 }
 
 /** Fire-and-forget resolve, called at boot so the first 403 already knows the IP. */
@@ -99,4 +114,5 @@ export function warmEgressIp(): void {
 export function __resetEgressIpForTests(): void {
   cache = null;
   inFlight = null;
+  seen.clear();
 }
