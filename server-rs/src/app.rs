@@ -1,0 +1,105 @@
+//! What every request shares, and who may ask.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
+
+use ring::digest::{SHA256, digest};
+use subtle::ConstantTimeEq;
+
+use crate::commands::{Access, Catalog};
+use crate::config::Config;
+use crate::contract::{ContractInfo, Features, RuntimeInfo};
+use crate::db::{Db, users};
+use crate::market::{MarketProvider, Registry};
+use crate::providers::DemoProvider;
+use crate::sso::{Claims, Sso};
+
+/// The release of the whole product, not of this package.
+pub const VERSION: &str = env!("PROFITMAKER_VERSION");
+
+/// Who sent a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Caller {
+    /// The access token of the server; it stands for no person.
+    ApiToken,
+    /// A signed-in person, by their local id.
+    User(String),
+}
+
+impl Caller {
+    /// Only a person trades.
+    pub fn may(&self, access: Access) -> bool {
+        access != Access::Trade || matches!(self, Self::User(_))
+    }
+}
+
+pub struct App {
+    pub config: Config,
+    pub catalog: Catalog,
+    pub registry: Registry,
+    pub db: Db,
+    pub started: Instant,
+    sso: Sso,
+    /// Local ids of the people who signed in, by their SSO id.
+    people: Mutex<HashMap<String, String>>,
+}
+
+impl App {
+    pub fn new(config: Config) -> Result<Self, String> {
+        let provider: Box<dyn MarketProvider> = match config.demo {
+            Some(settings) => Box::new(DemoProvider::new(settings)),
+            None => return Err("this server has only demo data yet: set PROFITMAKER_DEMO=1".to_owned()),
+        };
+        Ok(Self {
+            catalog: Catalog::load(),
+            registry: Registry::new(vec![provider]),
+            db: Db::open(&config.database)?,
+            started: Instant::now(),
+            sso: Sso::new(config.sso.clone())?,
+            people: Mutex::default(),
+            config,
+        })
+    }
+
+    /// `None`: the token is not known here.
+    pub async fn authenticate(&self, token: &str) -> Option<Caller> {
+        if self.config.api_token.as_deref().is_some_and(|expected| same_secret(expected, token)) {
+            return Some(Caller::ApiToken);
+        }
+        let claims = self.sso.verify(token).await?;
+        self.person(claims).await.map(Caller::User)
+    }
+
+    async fn person(&self, claims: Claims) -> Option<String> {
+        let people = || self.people.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(id) = people().get(&claims.user_id) {
+            return Some(id.clone());
+        }
+        let sso_id = claims.user_id.clone();
+        let Some(id) = self.db.run(move |db| users::resolve_sso(db, &claims)).await.ok()? else {
+            tracing::warn!("sign-in refused: the email belongs to another SSO identity");
+            return None;
+        };
+        people().insert(sso_id, id.clone());
+        Some(id)
+    }
+
+    pub fn runtime_info(&self) -> RuntimeInfo {
+        let version = self.catalog.contract_version.clone();
+        let major = version.split('.').next().and_then(|major| major.parse().ok()).unwrap_or_default();
+        RuntimeInfo {
+            mode: self.config.mode,
+            version: VERSION,
+            contract: ContractInfo { version, major },
+            demo: self.config.demo.is_some(),
+            features: Features { sso: true, ..Features::default() },
+        }
+    }
+}
+
+/// Compares digests in constant time: neither the length nor a common start shows.
+fn same_secret(expected: &str, given: &str) -> bool {
+    let hash = |text: &str| digest(&SHA256, text.as_bytes());
+    hash(expected).as_ref().ct_eq(hash(given).as_ref()).into()
+}

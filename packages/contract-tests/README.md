@@ -21,7 +21,7 @@ Without settings the suite starts the server from source by itself: demo mode, a
 **Let the suite start it.** `CONTRACT_SERVER_CMD` is the command, run from the root of the repository. The server gets its settings from the environment, the same ones as the Bun server (`PORT`, `DATABASE_URL`, `PROFITMAKER_DEMO` and so on; the list is in `src/server.ts`), and must answer `GET /health` within a minute.
 
 ```bash
-CONTRACT_SERVER_CMD="./target/release/terminal-api" bun run test
+CONTRACT_SERVER_CMD="server-rs/target/release/profitmaker-server" bun run test runtime market
 ```
 
 **Point it at a running server.** The groups `auth` and `local` are skipped then: they use up the sign-in limit and need a server in another mode.

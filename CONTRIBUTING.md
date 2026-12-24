@@ -30,6 +30,7 @@ packages/
 ├── mcp/            the MCP server for agents
 ├── demo-exchange/  the invented market of the demo mode
 └── contract-tests/ tests of the API over HTTP and WebSocket, for any server that speaks it
+server-rs/          the same API in Rust, in progress: see server-rs/README.md
 modules/            modules developed here
 templates/          the module template
 e2e/                browser tests with reference screenshots

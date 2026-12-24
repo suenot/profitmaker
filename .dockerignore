@@ -16,6 +16,7 @@ node_modules
 **/node_modules
 dist
 **/dist
+**/target
 
 *.log
 .DS_Store

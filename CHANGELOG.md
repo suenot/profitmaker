@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **The first part of a server in Rust, for less memory and CPU (#380, #395).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. Nothing runs on it yet: the stream and real exchanges come next.
+
 ## [4.7.1] - 2026-12-25
 
 Server 0.38.1, web client 1.26.0, CLI 2.17.0, contract 1.27.0.

@@ -1,0 +1,120 @@
+use std::pin::Pin;
+
+use super::health::HealthTracker;
+use super::provider::{Answer, MarketProvider};
+use crate::contract::{ApiError, DataType, ErrorCode, Market, ProviderInfo, ProviderKind, Providers};
+
+/// What a request needs from the provider that answers it.
+#[derive(Clone, Copy, Debug)]
+pub struct Pick<'a> {
+    pub exchange: &'a str,
+    pub market: Market,
+    /// `None`: any provider that answers requests for this market.
+    pub data: Option<DataType>,
+    /// The only provider to ask.
+    pub pinned: Option<&'a str>,
+}
+
+impl Pick<'_> {
+    fn is_served_by(&self, provider: &dyn MarketProvider) -> bool {
+        let can = provider.capabilities();
+        can.exchanges.includes(self.exchange)
+            && can.markets.contains(&self.market)
+            && match self.data {
+                None => can.data.values().any(|support| support.fetch),
+                Some(data) => can.data.get(&data).is_some_and(|support| support.fetch),
+            }
+    }
+
+    fn describe(&self) -> String {
+        format!("{} for {} {}", self.data.map_or("data", DataType::as_str), self.exchange, self.market.as_str())
+    }
+}
+
+type Asked<'a, T> = Pin<Box<dyn Future<Output = Answer<T>> + Send + 'a>>;
+
+/// The providers in the order they are asked, and their health.
+pub struct Registry {
+    providers: Vec<Box<dyn MarketProvider>>,
+    health: HealthTracker,
+}
+
+impl Registry {
+    pub fn new(mut providers: Vec<Box<dyn MarketProvider>>) -> Self {
+        providers.sort_by(|a, b| (a.priority(), a.id()).cmp(&(b.priority(), b.id())));
+        Self { providers, health: HealthTracker::default() }
+    }
+
+    /// Who may answer: healthy providers first, each group by priority.
+    fn candidates(&self, pick: &Pick<'_>) -> Answer<Vec<&dyn MarketProvider>> {
+        let all = self.providers.iter().map(AsRef::as_ref);
+        if let Some(id) = pick.pinned {
+            let Some(provider) = all.into_iter().find(|provider| provider.id() == id) else {
+                return Err(ApiError::with(ErrorCode::NotFound, format!("provider '{id}' is not registered")));
+            };
+            if !pick.is_served_by(provider) {
+                let message = format!("provider '{id}' does not serve {}", pick.describe());
+                return Err(ApiError::with(ErrorCode::NoProvider, message));
+            }
+            return Ok(vec![provider]);
+        }
+        let serving = all.filter(|provider| pick.is_served_by(*provider));
+        let (down, mut up): (Vec<_>, Vec<_>) =
+            serving.partition(|provider| self.health.is_down(provider.id(), pick.exchange));
+        up.extend(down);
+        Ok(up)
+    }
+
+    /// Asks the providers in turn until one answers; gives the answer and the id of who gave it.
+    /// A failure that is the fault of the request ends the search.
+    pub async fn call<'a, T>(
+        &'a self,
+        pick: Pick<'_>,
+        ask: impl Fn(&'a dyn MarketProvider) -> Asked<'a, T>,
+    ) -> Answer<(T, &'a str)> {
+        let mut last = None;
+        for provider in self.candidates(&pick)? {
+            let id = provider.id();
+            let error = match ask(provider).await {
+                Ok(answer) => {
+                    self.health.success(id, pick.exchange);
+                    return Ok((answer, id));
+                }
+                Err(error) => error.answered_by(id),
+            };
+            if error.code.counts_against_health() {
+                self.health.failure(id, pick.exchange, error.code);
+            }
+            if !error.code.allows_failover() {
+                return Err(error);
+            }
+            last = Some(error);
+        }
+        Err(last.unwrap_or_else(|| {
+            ApiError::with(ErrorCode::NoProvider, format!("no provider serves {}", pick.describe()))
+        }))
+    }
+
+    /// Every exchange any provider reaches. A provider that cannot list its own is left out.
+    pub async fn exchanges(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        for provider in &self.providers {
+            all.extend(provider.exchanges().await.unwrap_or_default());
+        }
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    pub fn info(&self) -> Providers {
+        let info = |provider: &dyn MarketProvider| ProviderInfo {
+            id: provider.id().to_owned(),
+            display_name: provider.display_name().to_owned(),
+            kind: ProviderKind::Builtin,
+            priority: provider.priority(),
+            capabilities: provider.capabilities().clone(),
+            health: self.health.summary(provider.id()),
+        };
+        Providers { providers: self.providers.iter().map(|provider| info(provider.as_ref())).collect() }
+    }
+}
