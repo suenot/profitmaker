@@ -248,6 +248,7 @@ describe('AssetFeed Mentions body', () => {
   ] as const)('says where the key goes: %s', async (keptIn, words) => {
     mount(serve({ key: null, keptIn }));
     await settle();
+    expect(text().replace(/\s+/g, ' ')).toContain('This widget makes two requests every six hours while it is open');
     expect(document.querySelector('[data-pm-assetfeed-key]')!.textContent).toContain(words);
   });
 

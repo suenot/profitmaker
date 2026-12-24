@@ -197,7 +197,7 @@ function KeyForm(props: { store: AssetFeedKeyStore; onCancel?: () => void }) {
       <Show when={problem()}>{(text) => <Problem text={text()} />}</Show>
       <Show when={!replacing()}>
         <p class="rounded border border-yellow-500/40 bg-yellow-500/5 p-2 text-xs">
-          AssetFeed is a paid API. A free key comes with 100 credits a month, which covers only a limited number of requests. This widget makes two requests an
+          AssetFeed is a paid API. A free key comes with 100 credits a month, which covers only a limited number of requests. This widget makes two requests every
           six hours while it is open, and two more each time you refresh it by hand. See{' '}
           <a class="underline" href="https://assetfeed.com/pricing" target="_blank" rel="noreferrer">
             AssetFeed pricing
