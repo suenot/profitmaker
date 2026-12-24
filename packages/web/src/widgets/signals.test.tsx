@@ -71,6 +71,8 @@ describe('signals model', () => {
     expect(numbers(tested('not_passed', 1512, 12.4, -15))).toBe('Test on history: 1,512 trades. After costs a trade made +0.12% on average. The same signals on other dates made -0.15%.');
     expect(numbers(tested('too_few_trades', 1, 95, 60))).toBe('Test on history: 1 trade.');
     expect(numbers(tested('passed', 40))).toBe('Test on history: 40 trades.');
+    expect(numbers(tested('not_passed', 40, 12))).toBe('Test on history: 40 trades. After costs a trade made +0.12% on average.');
+    expect(numbers(tested('not_passed', 40, null, 15))).toBe('Test on history: 40 trades. The same signals on other dates made +0.15%.');
     expect([numbers(tested('not_tested')), numbers({})]).toEqual([null, null]);
   });
 
@@ -80,8 +82,10 @@ describe('signals model', () => {
     expect(of(tested('not_passed', 40, 1, 9), tested('too_few_trades', 3))).toBe('No rule here beat chance in a test on market history.');
     // The rows say it: the rules were run, but nothing can be said of them.
     expect(of(tested('too_few_trades', 3), tested('not_tested'))).toBeNull();
-    expect([of(tested('not_tested')), of({})]).toEqual(Array(2).fill('These rules were never tested on real market history.'));
-    expect(testSummary({ ...listOf(signal('a')), validated_on: 'history' })).toBeNull();
+    expect(of(tested('not_tested'), tested('not_tested'))).toBe('These rules were never tested on real market history.');
+    // A source that says nothing about tests did not say that there were none.
+    expect(of({}, {})).toBe('Nothing is known about how these rules did on market history.');
+    expect([of(tested('not_tested'), {}), of()]).toEqual([null, null]);
   });
 
   it('reads its config', () => {
@@ -100,7 +104,7 @@ describe('Signals body', () => {
     // The ticker is in the tab: the rows do not repeat it.
     expect(row('c').textContent).not.toContain('SPY');
     expect(document.body.textContent).toContain('As of the US close on Dec 17, 2026.');
-    expect(document.body.textContent).toContain('These rules were never tested on real market history.');
+    expect(document.body.textContent).toContain('Nothing is known about how these rules did on market history.');
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 rule without a signal' }));
     await settle();
     expect(groups()).toEqual([['confirmed', ['c']], ['approaching', ['b']], ['inactive', ['a']]]);

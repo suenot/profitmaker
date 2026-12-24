@@ -60,9 +60,12 @@ const tradesOf = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'trade
 /** The numbers behind a verdict, null when there are none. A rule with too few trades gets their count only: a mean of a few says nothing. */
 export function testNumbers(test: SignalTest | undefined): string | null {
   if (!test || test.verdict === 'not_tested') return null;
-  const trades = `Test on history: ${tradesOf(test.trades)}.`;
-  if (test.verdict === 'too_few_trades' || test.net_bp === null || test.chance_bp === null) return trades;
-  return `${trades} After costs a trade made ${percent(test.net_bp)} on average. The same signals on other dates made ${percent(test.chance_bp)}.`;
+  const parts = [`Test on history: ${tradesOf(test.trades)}.`];
+  if (test.verdict !== 'too_few_trades') {
+    if (test.net_bp !== null) parts.push(`After costs a trade made ${percent(test.net_bp)} on average.`);
+    if (test.chance_bp !== null) parts.push(`The same signals on other dates made ${percent(test.chance_bp)}.`);
+  }
+  return parts.join(' ');
 }
 
 /** What is known about the rules shown, in one line; null when only the rows can say it. */
@@ -72,7 +75,10 @@ export function testSummary(list: SignalList): string | null {
   const judged = passed + having('not_passed');
   if (passed > 0) return `${passed} of ${judged} tested rules beat chance on market history.`;
   if (judged > 0) return 'No rule here beat chance in a test on market history.';
-  return having('too_few_trades') === 0 && list.validated_on === 'synthetic' ? 'These rules were never tested on real market history.' : null;
+  if (list.signals.length === 0) return null;
+  if (having('not_tested') === list.signals.length) return 'These rules were never tested on real market history.';
+  // Silence of the source is not a test that was skipped.
+  return list.signals.every((s) => !s.test) ? 'Nothing is known about how these rules did on market history.' : null;
 }
 
 /** Most pressing first. The rest say nothing now. */
