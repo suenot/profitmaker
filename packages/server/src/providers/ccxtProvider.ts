@@ -10,6 +10,7 @@ import type {
   LeverageSetting,
 } from '@profitmaker/types';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
+import { bookDepth } from './bookDepth';
 import { readFuturesStats } from './futuresStats';
 import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -364,7 +365,8 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return (await instanceP).fetchTicker(symbol);
     },
     async fetchOrderBook(symbol, limit) {
-      return (await instanceP).fetchOrderBook(symbol, limit);
+      const ex = await instanceP;
+      return ex.fetchOrderBook(symbol, bookDepth(ex.id, symbol, limit));
     },
     async fetchTrades(symbol, since, limit) {
       return (await instanceP).fetchTrades(symbol, since, limit);
