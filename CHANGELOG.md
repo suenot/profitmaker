@@ -10,6 +10,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 - **A test suite for the API that runs against any server (#383).** `packages/contract-tests` speaks HTTP and WebSocket only and checks every answer against the contract: market data, state, accounts, trading on paper, proposals and the stream. By default it starts the server of this repository; settings point it at another one, also one in another language.
 
+### Changed
+
+- ccxt 4.5.99 (#391). It fixes the listen key of Binance account streams and several Gate, Hyperliquid, Bitstamp and Kraken Futures answers, and adds Kalshi. Gate now calls the currency Nano XNO, as the other exchanges do.
+
 ### Fixed
 
 - A command whose body is not JSON, and a path under `/api/v2` that does not exist, now answer the error object of the contract. Before, they answered plain text, so a client that reads the error code failed on the answer itself (#384).

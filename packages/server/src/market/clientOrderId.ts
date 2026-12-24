@@ -25,7 +25,7 @@ const BINANCE = text(/^[.A-Z:/a-z0-9_-]{1,36}$/);
 const BYBIT = text(/^[\w-]{1,36}$/);
 const OKX = text(/^[0-9A-Za-z]{1,32}$/);
 const UP_TO_40 = text(/^[\w-]{1,40}$/);
-/** ccxt adds the prefix t- itself and sends no id at all when it already starts with a t. */
+/** ccxt adds the prefix t- itself. It takes an id that starts with t- as already prefixed, and up to 4.5.98 it sent no id when it started with a t. */
 const GATE: IdForm = { fits: /^(?!t)[\w.-]{1,28}$/, make: (digest) => digest.slice(0, 28) };
 /** Below 2^31: the smallest integer field among these exchanges is 32 bits wide. */
 const INTEGER: IdForm = { fits: /^[1-9]\d{0,8}$/, make: (digest) => String((parseInt(digest.slice(0, 8), 16) % 999_999_999) + 1) };
