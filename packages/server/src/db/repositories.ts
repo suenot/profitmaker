@@ -101,6 +101,8 @@ export interface Repositories {
     owns(userId: string, widgetId: string): Promise<boolean>;
     /** Of these ids, the widgets on the user's dashboards. */
     ownedIds(userId: string, ids: string[]): Promise<string[]>;
+    /** Takes the user's widgets out of a group; the updated rows. */
+    leaveGroup(userId: string, groupId: string): Promise<WidgetRow[]>;
     /** Write many positions at once (id -> position); the updated rows. */
     setPositions(positions: Record<string, unknown>): Promise<WidgetRow[]>;
   };

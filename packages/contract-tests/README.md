@@ -1,0 +1,42 @@
+# Contract tests
+
+Black-box tests of the Profitmaker server. They speak HTTP and WebSocket only, so the same suite runs against the Bun server of this repository and against any other server that promises the same contract.
+
+Every answer is parsed with the schemas of `@profitmaker/types/contract`. On top of the shape the tests check what the schemas cannot say: order books are best first, deltas follow each other without a gap, a stranger cannot read your dashboards, an access token cannot trade.
+
+## Run
+
+```bash
+cd packages/contract-tests
+bun run test                  # everything
+bun run test market stream    # only these groups
+```
+
+A group is a file in `test/`: `runtime`, `auth`, `market`, `state`, `accounts`, `trading`, `stream`, `local`.
+
+Without settings the suite starts the server from source by itself: demo mode, a fresh SQLite file, a stand-in for the sign-in service, and no way to the internet.
+
+## Another server
+
+**Let the suite start it.** `CONTRACT_SERVER_CMD` is the command, run from the root of the repository. The server gets its settings from the environment, the same ones as the Bun server (`PORT`, `DATABASE_URL`, `PROFITMAKER_DEMO` and so on; the list is in `src/server.ts`), and must answer `GET /health` within a minute.
+
+```bash
+CONTRACT_SERVER_CMD="./target/release/terminal-api" bun run test
+```
+
+**Point it at a running server.** The groups `auth` and `local` are skipped then: they use up the sign-in limit and need a server in another mode.
+
+| Variable | Meaning |
+|---|---|
+| `CONTRACT_URL` | Address of the server, for example `http://127.0.0.1:3001` |
+| `CONTRACT_API_TOKEN` | `API_TOKEN` of that server |
+| `CONTRACT_USER_TOKEN` | Sign-in token of a user |
+| `CONTRACT_OTHER_USER_TOKEN` | Sign-in token of another user |
+
+Only a server in demo mode will do. The tests place orders, move money between wallets and delete what they made, and both users need a paper account on Binance.
+
+## Add a test
+
+- Use the helpers of `src/client.ts`: `get` parses an answer, `run` runs a command, `refused` expects an error code, `StreamClient` listens to the stream.
+- Check rules, not the numbers of the demo market: another server may bring other prices.
+- Make what the test needs and do not count on an empty server: the suite must pass twice in a row.

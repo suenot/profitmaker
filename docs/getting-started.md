@@ -130,6 +130,7 @@ profitmaker/
 │   ├── wm-core/        the rules of the widget windows
 │   ├── sdk/            @profitmaker/module-sdk, the module SDK
 │   ├── demo-exchange/  the invented exchange of demo mode
+│   ├── contract-tests/ black-box tests of the API
 │   ├── mcp/            MCP server for AI agents
 │   └── cli/            the profitmaker command
 ├── templates/    module template used by `profitmaker module scaffold`

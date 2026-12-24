@@ -52,9 +52,14 @@ jobs:
         run: bun run test
         working-directory: packages/demo-exchange
 
-      - name: Contract tests
+      - name: Contract schema tests
         run: bun run test
         working-directory: packages/types
+
+      # The server as a client sees it, over HTTP and WebSocket (#383).
+      - name: Contract tests against the server
+        run: bun run test
+        working-directory: packages/contract-tests
 
       - name: Module tests (new listings)
         run: bun run test
