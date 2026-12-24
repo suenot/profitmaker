@@ -24,7 +24,7 @@
     "@profitmaker/mcp": "workspace:*",
     "@profitmaker/module-sdk": "workspace:*",
     "@profitmaker/types": "workspace:*",
-    "ccxt": "^4.5.98",
+    "ccxt": "^4.5.99",
     "drizzle-orm": "^0.45.4",
     "elysia": "^1.4.32",
     "jose": "^6.2.3",

@@ -54,7 +54,7 @@ describe('the client order id on each exchange', () => {
   });
 
   it('would not get past ccxt on Gate as the page makes it', async () => {
-    await expect(requestOf('gate', 'spot', { clientOrderId: PAGE_ID })).rejects.toThrow(/28 characters/);
+    await expect(requestOf('gate', 'spot', { clientOrderId: PAGE_ID })).rejects.toThrow(/28 bytes/);
   });
 });
 
@@ -87,7 +87,7 @@ describe('exchangeOrderId', () => {
     }
   });
 
-  it('never gives Gate an id that starts with a t: ccxt would send none', () => {
+  it('never gives Gate an id that starts with a t: ccxt may read it as its own prefix', () => {
     expect(exchangeOrderId('gate', 'spot', 'take-1')).toMatch(/^[0-9a-f]{28}$/);
   });
 });
