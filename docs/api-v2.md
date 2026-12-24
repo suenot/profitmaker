@@ -53,7 +53,7 @@ Query parameters: `exchange`, `market` (`spot` by default, or `margin`, `futures
 | `GET /api/v2/market/symbols` | `Symbols` of one market | no `symbol` |
 | `GET /api/v2/market/info` | `MarketInfo`: price and amount steps, limits | |
 | `GET /api/v2/market/ticker` | `Ticker` | |
-| `GET /api/v2/market/orderbook` | `OrderBook` | `limit` |
+| `GET /api/v2/market/orderbook` | `OrderBook` | `limit`: at most this many levels a side; an exchange may answer fewer |
 | `GET /api/v2/market/trades` | `Trades`, oldest first | `since_us`, `limit` |
 | `GET /api/v2/market/candles` | `Candles`, oldest first | `timeframe` (`1m` default), `since_us`, `limit` |
 | `GET /api/v2/market/footprint` | `Footprint`: volume sold into the bid and bought from the ask per price level, bar by bar, oldest first (contract 1.19.0) | `timeframe` (`5s`, `15s`, `30s`, `1m` default, `5m`), `limit` (the newest bars, up to 60; all there are by default) |

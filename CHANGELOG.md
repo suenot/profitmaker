@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.7.1] - 2026-12-25
+
+Server 0.38.1, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
 ### Added
 
 - **A test suite for the API that runs against any server (#383).** `packages/contract-tests` speaks HTTP and WebSocket only and checks every answer against the contract: market data, state, accounts, trading on paper, proposals and the stream. By default it starts the server of this repository; settings point it at another one, also one in another language.
@@ -16,6 +20,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Fixed
 
+- **The order book answers for any `limit` on every exchange (#392).** KuCoin, HTX, Bitfinex and Binance futures take only certain depths, and the server passed the number on as it was: the answer was "The exchange is temporarily unavailable". LBank answered an empty book for a large limit. The server now asks for the nearest depth the exchange takes and cuts the answer to `limit`. Where an exchange has fewer levels, the book is shorter.
 - A command whose body is not JSON, and a path under `/api/v2` that does not exist, now answer the error object of the contract. Before, they answered plain text, so a client that reads the error code failed on the answer itself (#384).
 - Deleting a group unbinds its widgets on the server too, as the contract says. Before, they kept the id of the deleted group, and other open pages were not told (#385).
 
