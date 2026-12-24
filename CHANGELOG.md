@@ -6,6 +6,24 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-24
+
+Server 0.38.0, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Added
+
+- **Signals say whether the rule behind them beat chance (#381).** Every rule in the Signals widget has the verdict of a test on real market history: Beat chance in a test, No better than chance in a test, Too few trades to judge, or Not tested on history. History shows the numbers: the trades, the mean result of a trade after costs, and the same for the same signals moved to other dates. The card of a signal mark on the chart has the verdict too.
+- `signals.list` answers with `test` for each rule. It is missing when the source says nothing about a test.
+
+### Changed
+
+- `signals_list` tells agents to say the verdict with every signal, and not to give the confirmed state of a rule that has not passed as a reason to trade.
+- Demo mode has invented test results. None of the invented rules passes.
+
+### Fixed
+
+- The Signals widget said that the rules were never tested on real market history, also after they were. The line at the bottom now sums up the rules shown.
+
 ## [4.6.1] - 2026-12-23
 
 Server 0.37.1, web client 1.25.1, listing module 0.4.0, contract 1.26.0.
