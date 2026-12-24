@@ -39,3 +39,6 @@ graphify-out/
 e2e/out/
 e2e/.venv/
 __pycache__/
+
+# Rust build output
+target/

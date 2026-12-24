@@ -78,3 +78,43 @@ jobs:
       # oxlint: any warning fails (#212).
       - name: Lint
         run: bun run lint
+
+  # The same API in Rust (#380), judged by the same contract tests.
+  rust-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Format
+        run: cargo fmt --check
+        working-directory: server-rs
+
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: server-rs
+
+      - name: Unit tests
+        run: cargo test --locked
+        working-directory: server-rs
+
+      - name: Build
+        run: cargo build --release --locked
+        working-directory: server-rs
+
+      - name: Install the contract tests
+        run: bun install --frozen-lockfile
+
+      # Two tests need the stream, which comes next (#395).
+      - name: Contract tests
+        run: bun run test runtime market -t '^(?!.*(footprint|features without a token))'
+        working-directory: packages/contract-tests
+        env:
+          CONTRACT_SERVER_CMD: server-rs/target/release/profitmaker-server

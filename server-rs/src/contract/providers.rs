@@ -1,0 +1,116 @@
+use std::collections::BTreeMap;
+
+use serde::{Serialize, Serializer};
+
+use super::{ErrorCode, Market, TsUs};
+
+/// What a provider can be asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataType {
+    Ticker,
+    Orderbook,
+    Trades,
+    Candles,
+    FuturesStats,
+}
+
+impl DataType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ticker => "ticker",
+            Self::Orderbook => "orderbook",
+            Self::Trades => "trades",
+            Self::Candles => "candles",
+            Self::FuturesStats => "futures_stats",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StreamMode {
+    Push,
+    Pull,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct DataSupport {
+    /// Answers one request.
+    pub fetch: bool,
+    /// Sends updates by itself, or can be polled for them.
+    pub stream: Option<StreamMode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServedExchanges {
+    /// Any exchange id.
+    All,
+    Listed(Vec<String>),
+}
+
+impl ServedExchanges {
+    pub fn includes(&self, exchange: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Listed(ids) => ids.iter().any(|id| id == exchange),
+        }
+    }
+}
+
+impl Serialize for ServedExchanges {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::All => serializer.serialize_str("*"),
+            Self::Listed(ids) => ids.serialize(serializer),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ProviderCapabilities {
+    pub exchanges: ServedExchanges,
+    pub markets: Vec<Market>,
+    pub data: BTreeMap<DataType, DataSupport>,
+    pub trading: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderKind {
+    Builtin,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HealthStatus {
+    #[default]
+    Ok,
+    Degraded,
+    Down,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ProviderHealth {
+    pub status: HealthStatus,
+    pub consecutive_failures: u32,
+    pub last_ok_ts_us: Option<TsUs>,
+    pub last_error: Option<ErrorCode>,
+    pub last_error_ts_us: Option<TsUs>,
+    pub retry_at_ts_us: Option<TsUs>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ProviderInfo {
+    pub id: String,
+    pub display_name: String,
+    pub kind: ProviderKind,
+    pub priority: u32,
+    pub capabilities: ProviderCapabilities,
+    pub health: ProviderHealth,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Providers {
+    pub providers: Vec<ProviderInfo>,
+}

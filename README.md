@@ -206,6 +206,7 @@ profitmaker/
 │   ├── demo-exchange/      # The invented exchange of demo mode
 │   ├── contract-tests/     # Black-box tests of the API, for any server that speaks it
 │   └── sdk/                # @profitmaker/module-sdk -- module SDK
+├── server-rs/              # The same API in Rust, in progress
 ├── modules/                # Modules kept in this repository
 ├── templates/              # Module template
 ├── e2e/                    # Browser scenarios and reference screenshots

@@ -1,0 +1,40 @@
+[package]
+name = "profitmaker-server"
+description = "Profitmaker terminal API in Rust: the same contract as packages/server, with little CPU and memory"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license-file = "../LICENSE"
+
+[lib]
+name = "profitmaker_server"
+
+[[bin]]
+name = "profitmaker-server"
+path = "src/main.rs"
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+base64 = "0.22"
+regex-lite = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+ring = "0.17"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+subtle = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.6", features = ["catch-panic", "cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
