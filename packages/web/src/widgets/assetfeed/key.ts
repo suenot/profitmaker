@@ -11,8 +11,6 @@ import type { Bus } from '../../sync/bus';
  */
 
 export const API_KEY_STORAGE = 'profitmaker.assetfeed.apiKey';
-/** The React client's shared window choice, read once as the default of a widget without its own. */
-export const LEGACY_DAYS_STORAGE = 'profitmaker.assetfeed.days';
 
 export function readStored(key: string): string {
   try {

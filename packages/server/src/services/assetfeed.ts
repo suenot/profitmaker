@@ -21,10 +21,10 @@ type Kind = 'mentions' | 'index';
 const SECRET = 'assetfeed';
 const CHART_URL = 'https://api.assetfeed.com/api/v2/get_chart_data';
 
-/** Under the hour a widget waits before it asks again. */
-export const MENTIONS_CACHE_MS = 55 * 60_000;
+/** The data is one point a day and may be a day or two behind, so an answer is good for hours. */
+export const MENTIONS_CACHE_MS = 6 * 60 * 60_000;
 /** An answer without its sentiment is worth another try sooner. */
-export const PARTIAL_CACHE_MS = 5 * 60_000;
+export const PARTIAL_CACHE_MS = 60 * 60_000;
 /** Even a request for a fresh answer takes one this young. */
 export const FRESH_MIN_MS = 60_000;
 const CACHE_MAX = 500;
@@ -35,6 +35,12 @@ function refusal(status: number): ContractError {
   if (status === 402 || status === 429) return ContractError.of('RATE_LIMITED', 'AssetFeed says the usage limit is reached. Try again later.');
   if (status === 404 || status === 422) return ContractError.of('NOT_FOUND', 'AssetFeed has no mention data for this coin.');
   return ContractError.of('UPSTREAM_UNAVAILABLE', `AssetFeed answered ${status}. Try again later.`);
+}
+/** A 403 that is about the window asked for, not about the key itself. */
+async function isWindowRefusal(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const body: unknown = await response.json().catch(() => null);
+  return isRecord(body) && isRecord(body.error) && body.error.code === 'tier_restricted';
 }
 const unreachable = () => ContractError.of('UPSTREAM_UNAVAILABLE', 'AssetFeed is not reachable right now. Try again later.');
 const late = () => ContractError.of('TIMEOUT', 'AssetFeed did not answer in time. Try again.');
@@ -68,6 +74,9 @@ async function ask(key: string, coin: string, kind: Kind, days: number): Promise
     throw failure(error);
   }
   if (!response.ok) {
+    if (await isWindowRefusal(response)) {
+      throw ContractError.of('FORBIDDEN', `Your AssetFeed key does not cover ${days} days of history. Ask for 7 days.`);
+    }
     void response.body?.cancel().catch(() => undefined);
     throw refusal(response.status);
   }

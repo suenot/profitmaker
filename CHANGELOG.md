@@ -10,6 +10,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 - **The first part of a server in Rust, for less memory and CPU (#380, #395).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. Nothing runs on it yet: the stream and real exchanges come next.
 
+### Fixed
+
+- **AssetFeed Mentions works with every AssetFeed key.** It asked for 30 days, which not every key covers, and reported that refusal as a wrong key. The widget now asks for 7 days and no longer offers 30 and 90; `assetfeed.mentions` defaults to 7 and still takes 30 and 90. A refused window says so. The count is shown with its date instead of "today", and the server keeps an answer for six hours.
+
 ## [4.7.1] - 2026-12-25
 
 Server 0.38.1, web client 1.26.0, CLI 2.17.0, contract 1.27.0.

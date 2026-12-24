@@ -181,9 +181,10 @@ Rules that keep widgets fast and predictable:
 
 `assetfeedMentions` shows, for the coin of the selected group, how many posts mention it per day (bars) and the
 [AssetFeed](https://assetfeed.com) sentiment index (line, 0 very bearish to 100 very bullish), plus a badge when
-today holds at least twice the usual mentions. The badge needs a usual of at least five mentions per day, so a rise
-from one to three mentions shows no badge. If today has no count yet, the widget shows the latest day that has one,
-with its date.
+the newest day holds at least twice the usual mentions. The badge needs a usual of at least five mentions per day, so a
+rise from one to three mentions shows no badge. The widget shows 7 days, the window every AssetFeed key covers. The data
+may be behind, so the newest day can be the day before yesterday; the count is shown with its date, and a day without a
+count is not read as zero.
 
 - **Key.** The widget asks for an AssetFeed API key on first use. AssetFeed is a paid API: a free account gets
   100 credits a month, and the widget says so next to the key field. The terminal server keeps the key for the signed-in
@@ -192,9 +193,9 @@ with its date.
   left in the browser's `localStorage` moves to the server once and is deleted there.
 - **Calls.** The widget runs the `assetfeed.mentions` command. The server calls
   `GET https://api.assetfeed.com/api/v2/get_chart_data` (`kind=mentions` and `kind=index`) with the user's key. Each
-  refresh is two requests. The server keeps an answer for 55 minutes and shares it between widgets of the same user, coin
-  and period; the refresh button asks again, at most once a minute. The widget refreshes once an hour and when the user presses its refresh button. AssetFeed updates
-  its counts every 15 minutes, but polling at that rate would use up a free key's credits.
+  refresh is two requests. The server keeps an answer for six hours (one hour if the sentiment request failed) and shares
+  it between widgets of the same user, coin and period; the refresh button asks again, at most once a minute. The widget
+  asks the server once an hour, which mostly answers from that cache.
 - **Sentiment.** If the index request fails (usage limit, network), the widget shows "Sentiment unavailable" rather
   than "Not enough posts", which is kept for days with too few posts.
 - **Coins only.** The pair `BTC/USDT` (or `BTC/USDT:USDT`) is read as the coin `BTC`.

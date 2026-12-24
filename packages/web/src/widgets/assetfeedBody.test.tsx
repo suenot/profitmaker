@@ -94,25 +94,41 @@ describe('AssetFeed Mentions body', () => {
     expect(s.asked('assetfeed.mentions')).toEqual([]);
     await enter(' secret-key ');
     expect(s.asked('assetfeed.setKey')).toEqual([{ api_key: 'secret-key' }]);
-    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 30 }]);
+    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }]);
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('secret-key');
     expect(document.body.innerHTML).not.toContain('secret-key');
-    expect(text()).toContain('40 mentions today');
+    expect(text()).toContain('40 mentions on 2026-12-10');
+    expect(text()).not.toContain('today');
     expect(text()).toContain('4.0x the usual');
     const moodEl = document.querySelector('[data-pm-mood]')!;
     expect(moodEl.textContent).toBe('Bullish (72/100)');
     expect(moodEl.className).toBe('pm-up-text');
-    expect(text()).toMatch(/Updated \d\d:\d\d, refreshes once an hour/);
+    expect(text()).toMatch(/Updated \d\d:\d\d\./);
   });
 
-  it('keeps the window in the widget config', async () => {
+  it('asks for 7 days whatever an earlier version saved, and offers no longer window', async () => {
+    localStorage.setItem('profitmaker.assetfeed.days', '90');
     const s = serve();
-    const { writes } = mount(s);
+    mount(s);
     await settle();
-    fireEvent.click(screen.getByText('7d'));
-    expect(writes).toEqual([{ days: 7 }]);
+    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }]);
+    expect(screen.queryByText('30d')).toBeNull();
+    expect(screen.queryByText('90d')).toBeNull();
+    expect(text()).toContain('BTC mentions, 7 days');
+  });
+
+  it('reads 7 days that end the day before yesterday', async () => {
+    mount(serve({ mentions: () => ({ mentions: days(7, (i) => (i === 6 ? 40 : 10)), index: days(7, () => 30) }) }));
     await settle();
-    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 30 }, { coin: 'BTC', days: 7 }]);
+    expect(text()).toContain('40 mentions on 2026-12-07');
+    expect(text()).toContain('4.0x the usual');
+    expect(document.querySelector('[data-pm-mood]')!.textContent).toBe('Bearish (30/100)');
+  });
+
+  it('says when the newest day has no count, without calling it zero', async () => {
+    mount(serve({ mentions: () => ({ mentions: days(7, (i) => (i === 6 ? null : 10)) }) }));
+    await settle();
+    expect(text()).toContain('10 mentions on 2026-12-06 (the newest day has no count yet)');
   });
 
   it('asks for new data only when told to', async () => {
@@ -121,13 +137,13 @@ describe('AssetFeed Mentions body', () => {
     await settle();
     fireEvent.click(screen.getByLabelText('Refresh now'));
     await settle();
-    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 30 }, { coin: 'BTC', days: 30, fresh: true }]);
+    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }, { coin: 'BTC', days: 7, fresh: true }]);
   });
 
   it('says when only the sentiment is missing', async () => {
     mount(serve({ mentions: () => ({ index: null }) }));
     await settle();
-    expect(text()).toContain('1 mentions today');
+    expect(text()).toContain('1 mentions on 2026-12-03');
     expect(text()).toContain('Sentiment unavailable');
   });
 
@@ -169,7 +185,7 @@ describe('AssetFeed Mentions body', () => {
     expect(document.activeElement).toBe(input());
     fireEvent.click(screen.getByText('Cancel'));
     await settle();
-    expect(text()).toContain('1 mentions today');
+    expect(text()).toContain('1 mentions on 2026-12-03');
     fireEvent.click(screen.getByText('Replace key'));
     await settle();
     s.server.fails['assetfeed.setKey'] = refuse('BAD_REQUEST', 'api_key: an API key has no spaces and only plain characters');
@@ -180,7 +196,7 @@ describe('AssetFeed Mentions body', () => {
     delete s.server.fails['assetfeed.setKey'];
     await enter('new-key');
     expect(s.server.key).toBe('new-key');
-    expect(text()).toContain('1 mentions today');
+    expect(text()).toContain('1 mentions on 2026-12-03');
     // Asked at the start and again with the new key.
     expect(s.asked('assetfeed.mentions')).toHaveLength(2);
   });
@@ -193,7 +209,7 @@ describe('AssetFeed Mentions body', () => {
     fireEvent.click(screen.getByText('Remove key'));
     await settle();
     expect(screen.getByRole('alert').textContent).toContain('Unlock it and try again');
-    expect(text()).toContain('1 mentions today');
+    expect(text()).toContain('1 mentions on 2026-12-03');
   });
 
   it('shows the form again when the server has lost the key', async () => {
@@ -234,7 +250,7 @@ describe('AssetFeed Mentions body', () => {
     delete s.server.fails['assetfeed.key'];
     fireEvent.click(screen.getByText('Try again'));
     await settle();
-    expect(text()).toContain('1 mentions today');
+    expect(text()).toContain('1 mentions on 2026-12-03');
   });
 });
 
@@ -246,7 +262,7 @@ describe('the key an earlier version left in this browser', () => {
     await settle();
     expect(s.asked('assetfeed.setKey')).toEqual([{ api_key: 'left-here', if_none: true }]);
     expect(localStorage.getItem(API_KEY_STORAGE)).toBeNull();
-    expect(text()).toContain('1 mentions today');
+    expect(text()).toContain('1 mentions on 2026-12-03');
   });
 
   it('does not take the place of the key the server has', async () => {
@@ -301,11 +317,11 @@ describe('the AssetFeed key of the signed-in user', () => {
     const { store } = mount(s);
     store.signedIn('u1');
     await settle();
-    expect(text()).toContain('1 mentions today');
+    expect(text()).toContain('1 mentions on 2026-12-03');
     s.server.key = null;
     store.signedIn('u2');
     flush();
-    expect(text()).not.toContain('mentions today');
+    expect(text()).not.toContain('mentions on');
     await settle();
     expect(input()).toBeTruthy();
   });

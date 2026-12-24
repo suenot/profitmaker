@@ -1,33 +1,26 @@
-import { ASSETFEED_DAYS, type AssetFeedDays, type AssetFeedMentions as AssetFeedMentionsData, type AssetFeedPoint } from '@profitmaker/types/contract';
+import { type AssetFeedMentions as AssetFeedMentionsData, type AssetFeedPoint } from '@profitmaker/types/contract';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { Flame, MessageSquareText, RefreshCw } from 'lucide';
 import { formatHourMinute } from '../../lib/time';
 import { ApiError } from '../../server/http';
 import { Icon } from '../../ui/Icon';
-import { number, readConfig } from '../config';
 import type { WidgetEnv } from '../env';
 import { coinFromTradingPair, latestIndexPoint, moodFromIndex, summarizeAttention, type Mood } from './assetfeed';
-import { LEGACY_DAYS_STORAGE, assetFeedKeyOf, readStored, type AssetFeedKeyStore, type KeyState } from './key';
+import { assetFeedKeyOf, type AssetFeedKeyStore, type KeyState } from './key';
 
 /**
- * Once an hour: each refresh is two paid AssetFeed requests, and a free key
- * has 100 credits a month. The server also shares one answer between widgets of
- * the same coin and window. The user can refresh by hand.
+ * Once an hour the widget asks the terminal server, which keeps an AssetFeed
+ * answer for hours and shares it between widgets of the same coin. The user can
+ * ask AssetFeed again by hand.
  */
 const REFRESH_MS = 60 * 60 * 1000;
 
-const asDays = (value: number): AssetFeedDays | undefined => ASSETFEED_DAYS.find((d) => d === value);
+/** Every AssetFeed key covers 7 days; a longer window is refused for some. */
+const DAYS = 7;
 
 const MOOD_LABEL: Record<Mood, string> = { bullish: 'Bullish', neutral: 'Neutral', bearish: 'Bearish', unknown: 'Not enough posts' };
 /** Bullish and bearish take the terminal's price colors (the React widget had fixed green and red). */
 const MOOD_CLASS: Record<Mood, string> = { bullish: 'pm-up-text', neutral: 'text-terminal-muted', bearish: 'pm-down-text', unknown: 'text-terminal-muted' };
-
-/** The window of a widget: its config, else the React client's shared choice, else 30 days. */
-function readDays(raw: Readonly<Record<string, unknown>> | null | undefined): AssetFeedDays {
-  const fallback = asDays(Number(readStored(LEGACY_DAYS_STORAGE))) ?? 30;
-  const { days } = readConfig(raw, { days: fallback as number }, { days: number(1, 365) });
-  return asDays(days) ?? fallback;
-}
 
 const SIGNED_OUT = 'The terminal server did not accept your session. Sign in to the terminal again.';
 const OLD_SERVER = 'This widget needs terminal server 3.67.0 or newer. Update the server, then reload the page.';
@@ -198,7 +191,7 @@ function KeyForm(props: { store: AssetFeedKeyStore; onCancel?: () => void }) {
       <Show when={!replacing()}>
         <p class="rounded border border-yellow-500/40 bg-yellow-500/5 p-2 text-xs">
           AssetFeed is a paid API. A free key comes with 100 credits a month, which covers only a limited number of requests. This widget makes two requests an
-          hour while it is open, and two more each time you refresh it by hand. See{' '}
+          six hours while it is open, and two more each time you refresh it by hand. See{' '}
           <a class="underline" href="https://assetfeed.com/pricing" target="_blank" rel="noreferrer">
             AssetFeed pricing
           </a>
@@ -249,14 +242,13 @@ function KeyControls(props: { store: AssetFeedKeyStore; onReplace: () => void })
 /**
  * AssetFeed mentions: how often the group's
  * coin is talked about and how bullish the talk is. The terminal server keeps
- * the user's AssetFeed key and asks AssetFeed with it (#276). Refreshes once
- * an hour and on demand; the window lives in the widget config.
+ * the user's AssetFeed key and asks AssetFeed with it (#276). Shows the last 7
+ * days AssetFeed has, which may end the day before yesterday.
  */
 export default function AssetFeedMentions(props: WidgetEnv) {
   const store = assetFeedKeyOf(props.bus);
   store.use();
   const coin = createMemo(() => coinFromTradingPair(props.group()?.trading_pair ?? undefined));
-  const days = createMemo(() => readDays(props.widget().config));
   /** The saved key as a number: another one means the data is asked again; null while there is none. */
   const key = createMemo(() => (store.state().status === 'set' ? store.state().revision : null));
   const [replacing, setReplacing] = createSignal(false);
@@ -266,10 +258,10 @@ export default function AssetFeedMentions(props: WidgetEnv) {
   /** The cancel flag of the current load cycle: a change of coin, window or key ends it. */
   let cycle = { cancelled: false };
 
-  const refresh = async (signal: { cancelled: boolean }, c: string, d: AssetFeedDays, fresh: boolean) => {
+  const refresh = async (signal: { cancelled: boolean }, c: string, fresh: boolean) => {
     setLoading(true);
     try {
-      const answer = await props.bus.query('assetfeed.mentions', { coin: c, days: d, ...(fresh ? { fresh } : {}) });
+      const answer = await props.bus.query('assetfeed.mentions', { coin: c, days: DAYS, ...(fresh ? { fresh } : {}) });
       if (signal.cancelled) return;
       setData(answer);
       setError(null);
@@ -286,16 +278,16 @@ export default function AssetFeedMentions(props: WidgetEnv) {
   };
 
   createEffect(
-    () => ({ k: key(), c: coin(), d: days() }),
-    ({ k, c, d }) => {
+    () => ({ k: key(), c: coin() }),
+    ({ k, c }) => {
       const signal = { cancelled: false };
       cycle = signal;
       setData(null);
       setError(null);
       setLoading(false);
       if (k === null || !c) return;
-      void refresh(signal, c, d, false);
-      const timer = setInterval(() => void refresh(signal, c, d, false), REFRESH_MS);
+      void refresh(signal, c, false);
+      const timer = setInterval(() => void refresh(signal, c, false), REFRESH_MS);
       return () => {
         signal.cancelled = true;
         clearInterval(timer);
@@ -324,30 +316,16 @@ export default function AssetFeedMentions(props: WidgetEnv) {
 
   const refreshNow = () => {
     const c = coin();
-    if (!loading() && key() !== null && c) void refresh(cycle, c, days(), true);
+    if (!loading() && key() !== null && c) void refresh(cycle, c, true);
   };
 
   const main = () => (
     <div class="flex h-full flex-col gap-2 p-3 text-sm" data-pm-assetfeed="">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 font-medium">
-          <Icon icon={MessageSquareText} class="h-4 w-4" /> {coin() ?? 'No coin'} mentions
+          <Icon icon={MessageSquareText} class="h-4 w-4" /> {coin() ?? 'No coin'} mentions, {DAYS} days
         </div>
         <div class="flex items-center gap-1">
-          <div class="flex gap-1" role="group" aria-label="Days">
-            <For each={ASSETFEED_DAYS}>
-              {(value) => (
-                <button
-                  type="button"
-                  onClick={() => props.setConfig({ days: value })}
-                  aria-pressed={days() === value ? 'true' : 'false'}
-                  class={['rounded px-2 py-0.5 text-xs', days() === value ? 'bg-terminal-accent/20' : 'text-terminal-muted']}
-                >
-                  {value}d
-                </button>
-              )}
-            </For>
-          </div>
           <button
             type="button"
             onClick={refreshNow}
@@ -375,7 +353,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
                     {(a) => (
                       <>
                         <span class="text-lg font-semibold">{a().latest}</span>{' '}
-                        <span class="text-terminal-muted">{a().isLatestDay ? 'mentions today' : `mentions on ${a().latestDate} (no count for today yet)`}</span>
+                        <span class="text-terminal-muted">{`mentions on ${a().latestDate}${a().isLatestDay ? '' : ' (the newest day has no count yet)'}`}</span>
                       </>
                     )}
                   </Show>
@@ -406,7 +384,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
                   AssetFeed
                 </a>
                 . Bars: mentions per day. Line: sentiment index (0 bearish, 100 bullish).
-                {` Updated ${formatHourMinute(d().ts_us, props.prefs.state.tz)}, refreshes once an hour.`}
+                {` Updated ${formatHourMinute(d().ts_us, props.prefs.state.tz)}.`}
               </p>
             </>
           )}

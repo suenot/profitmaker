@@ -91,6 +91,28 @@ describe('mentions of a coin', () => {
     }
   });
 
+  it('ask for 7 days unless told otherwise, the window every key covers', async () => {
+    await setAssetFeedKey('u1', keyInput(KEY));
+    const week = series(...Array.from({ length: 7 }, (_, i): [string, unknown] => [`2026-12-${17 + i}`, 10 + i]));
+    reply = (_, url) => (url.searchParams.get('days') === '7' ? answer(week) : answer({ success: false, error: { code: 'tier_restricted' } }, 403));
+    const out = await assetFeedMentions('u1', input());
+    expect(out.days).toBe(7);
+    expect(out.mentions).toHaveLength(7);
+  });
+
+  it('name the window, not the key, when the key does not cover it', async () => {
+    await setAssetFeedKey('u1', keyInput(KEY));
+    reply = () => answer({ success: false, error: { code: 'tier_restricted', message: `no ${KEY}` } }, 403);
+    const failure = await assetFeedMentions('u1', input({ days: 30 })).then(() => null, (e: unknown) => e as { body: { code: string; message: string } });
+    expect(failure!.body.code).toBe('FORBIDDEN');
+    expect(failure!.body.message).toBe('Your AssetFeed key does not cover 30 days of history. Ask for 7 days.');
+  });
+
+  it('are kept for hours, since a day of data changes once', async () => {
+    expect(MENTIONS_CACHE_MS).toBeGreaterThanOrEqual(6 * 60 * 60_000);
+    expect(PARTIAL_CACHE_MS).toBeGreaterThanOrEqual(60 * 60_000);
+  });
+
   it('are kept for the user who asked, and shared by requests at the same time', async () => {
     await setAssetFeedKey('u1', keyInput(KEY));
     await setAssetFeedKey('u2', keyInput('another-key'));
