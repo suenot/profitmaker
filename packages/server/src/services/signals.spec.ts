@@ -97,6 +97,20 @@ describe('toSignal', () => {
     });
   });
 
+  it('says how the rule did on real history', () => {
+    const evidence = { verdict: 'not_passed', reason: null, trades: 512, net_bp: 12.4, moved_bp: 15 };
+    expect(toSignal(row({ evidence }))!.test).toEqual({ verdict: 'not_passed', trades: 512, net_bp: 12.4, chance_bp: 15 });
+    expect(toSignal(row({ evidence: { verdict: 'not_tested', reason: 'no_series', trades: 0, net_bp: null, moved_bp: null } }))!.test).toEqual({ verdict: 'not_tested', trades: 0, net_bp: null, chance_bp: null });
+  });
+
+  it('keeps a rule without a word about its test, and claims nothing for it', () => {
+    for (const evidence of [undefined, null, 'passed', { verdict: 'excellent', trades: 5 }, { verdict: 'passed', trades: -1 }]) {
+      const s = toSignal(row({ evidence }))!;
+      expect(s.id).toBe('R-1');
+      expect('test' in s).toBe(false);
+    }
+  });
+
   it('keeps a rule with no data and its reasons', () => {
     const none = row({ status: 'unsupported', state: null, session: null, closed_us: null, since: null, detail: null, events: [], reasons: ['no series for GME'] });
     expect(toSignal(none)).toMatchObject({ state: null, session: null, ts_us: null, reasons: ['no series for GME'], events: [] });
@@ -182,6 +196,7 @@ describe('listSignals', () => {
     expect(signalListSchema.safeParse(got).success).toBe(true);
     expect(got.from).toBe('2026-06-21');
     expect(got.signals.length).toBeGreaterThan(5);
+    expect(got.signals.every((s) => s.test !== undefined && s.test.verdict !== 'passed')).toBe(true);
     expect((await listSignals(from(null), input({ symbol: 'aapl' }), demo)).signals.every((s) => s.symbol === 'AAPL')).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });

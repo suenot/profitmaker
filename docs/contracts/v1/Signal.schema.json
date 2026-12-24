@@ -90,6 +90,10 @@
         "$ref": "SignalEvent.schema.json"
       },
       "description": "Oldest first."
+    },
+    "test": {
+      "description": "Missing: the source says nothing about a test of this rule.",
+      "$ref": "SignalTest.schema.json"
     }
   },
   "required": [

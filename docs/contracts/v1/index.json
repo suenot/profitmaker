@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.26.0",
+  "contract_version": "1.27.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountGrant.schema.json",
@@ -86,6 +86,8 @@
     "SignalEvent.schema.json",
     "SignalList.schema.json",
     "SignalState.schema.json",
+    "SignalTest.schema.json",
+    "SignalVerdict.schema.json",
     "StateChangedEvent.schema.json",
     "StreamChannel.schema.json",
     "StreamClientMessage.schema.json",

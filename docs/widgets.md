@@ -256,11 +256,14 @@ list changes once a day, after the US close.
   rest (`all: true` in the widget config). A derivative goes by its name (`SPY/USDT:USDT` is `SPY`), a tokenized stock
   by the names exchanges give it (`SPYB/USDT`, `AAPLX/USDT`). `SPX` on a crypto exchange is a memecoin, so the index is
   matched only as `US500` or `SPX500`. With any other pair the widget shows the whole list.
-- **How far to trust them.** The line at the bottom names the last closed day. It also says when the rules were never
-  tested on real market history (`validated_on: "synthetic"` in the answer).
+- **How far to trust them.** Each rule says what a test on real market history found: Beat chance in a test, No better
+  than chance in a test, Too few trades to judge, or Not tested on history (`test.verdict` in the answer). Chance is the
+  same signals moved to other dates. History gives the numbers: the trades, the mean result of a trade after costs and
+  the same by chance. A rule without a verdict is one the service says nothing about. The line at the bottom names the
+  last closed day and sums up the rules shown.
 - **On the chart.** Settings, Marks, Signals marks the days a rule on the pair's ticker was confirmed or cancelled, at the
   candle of that day's US close, for the last 400 days. The marks work on both chart engines, open a card like the news
-  marks do, and are off by default (`signals: true` in the widget config).
+  marks do, with the verdict of the test in it, and are off by default (`signals: true` in the widget config).
 - **Calls.** The `signals.list` command every 5 minutes. A signal places no order: an agent that acts on one proposes an
   order with `orders_propose`, and the owner confirms it.
 - **Server and access.** The server asks the control panel named by `CONTROL_PANEL_URL` (see

@@ -5,7 +5,7 @@ import type { RuntimeInfo, Signal, SignalList } from '@profitmaker/types/contrac
 import { ApiError } from '../server/http';
 import type { Bus } from '../sync/bus';
 import Signals from './signals/Signals';
-import { formatSession, groupSignals, lastSession, readSignalsConfig, signalMarks, tickerOf } from './signals/model';
+import { formatSession, groupSignals, lastSession, readSignalsConfig, signalMarks, testNumbers, testSummary, tickerOf } from './signals/model';
 import { envFor, fakeData, tick } from './testing';
 
 /** The US close of a December day: 21:00 UTC. */
@@ -13,6 +13,7 @@ const close = (day: string) => Date.parse(`${day}T21:00:00Z`) * 1000;
 const signal = (id: string, over: Partial<Signal> = {}): Signal =>
   ({ id, title: `Rule ${id}`, symbol: 'SPY', interval: '1D', state: 'inactive', reasons: [], session: '2026-12-17', ts_us: close('2026-12-17'), since: null, detail: null, events: [], ...over }) as Signal;
 const event = (session: string, state: 'confirmed' | 'invalidated' = 'confirmed', detail: string | null = null) => ({ session, ts_us: close(session) as Signal['events'][number]['ts_us'], state, detail });
+const tested = (verdict: 'passed' | 'not_passed' | 'too_few_trades' | 'not_tested', trades = 0, net_bp: number | null = null, chance_bp: number | null = null): Partial<Signal> => ({ test: { verdict, trades, net_bp, chance_bp } });
 const listOf = (...signals: Signal[]): SignalList => ({ signals, from: '2026-06-20', validated_on: 'synthetic' }) as unknown as SignalList;
 
 afterEach(cleanup);
@@ -63,6 +64,24 @@ describe('signals model', () => {
     const list = listOf(signal('a', { session: '2026-12-16', events: [event('2026-11-02'), event('2026-12-01', 'invalidated')] }), signal('b', { events: [event('2026-11-20')] }), signal('c', { session: null }));
     expect(lastSession(list)).toBe('2026-12-17');
     expect(signalMarks(list.signals).map((m) => [m.id, m.title])).toEqual([['a 2026-12-01 invalidated', 'Rule a'], ['b 2026-11-20 confirmed', 'Rule b'], ['a 2026-11-02 confirmed', 'Rule a']]);
+  });
+
+  it('puts the numbers of a test in words, and no mean of a few trades', () => {
+    const numbers = (over: Partial<Signal>) => testNumbers(signal('a', over).test);
+    expect(numbers(tested('not_passed', 1512, 12.4, -15))).toBe('Test on history: 1,512 trades. After costs a trade made +0.12% on average. The same signals on other dates made -0.15%.');
+    expect(numbers(tested('too_few_trades', 1, 95, 60))).toBe('Test on history: 1 trade.');
+    expect(numbers(tested('passed', 40))).toBe('Test on history: 40 trades.');
+    expect([numbers(tested('not_tested')), numbers({})]).toEqual([null, null]);
+  });
+
+  it('sums up what is known about the rules shown', () => {
+    const of = (...tests: Partial<Signal>[]) => testSummary(listOf(...tests.map((t, i) => signal(String(i), t))));
+    expect(of(tested('passed', 40, 9, 1), tested('not_passed', 40, 1, 9), tested('not_tested'))).toBe('1 of 2 tested rules beat chance on market history.');
+    expect(of(tested('not_passed', 40, 1, 9), tested('too_few_trades', 3))).toBe('No rule here beat chance in a test on market history.');
+    // The rows say it: the rules were run, but nothing can be said of them.
+    expect(of(tested('too_few_trades', 3), tested('not_tested'))).toBeNull();
+    expect([of(tested('not_tested')), of({})]).toEqual(Array(2).fill('These rules were never tested on real market history.'));
+    expect(testSummary({ ...listOf(signal('a')), validated_on: 'history' })).toBeNull();
   });
 
   it('reads its config', () => {
@@ -128,6 +147,22 @@ describe('Signals body', () => {
     await settle();
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect([...document.querySelectorAll('[data-pm-signal-history] li')].map((li) => li.textContent)).toEqual(['Dec 10Cancelled', 'Dec 30, 2025ConfirmedBuy above 580']);
+  });
+
+  it('says with every rule whether it beat chance, and gives the numbers under History', async () => {
+    mount(() => listOf(signal('a', { state: 'confirmed', ...tested('not_passed', 512, 12, 15) }), signal('b', { state: 'confirmed' }), signal('c', { state: 'confirmed', ...tested('not_tested') })));
+    await settle();
+    expect(row('a').querySelector('[data-pm-signal-verdict]')!.textContent).toBe('No better than chance in a test');
+    expect(row('b').querySelector('[data-pm-signal-verdict]')).toBeNull();
+    expect(row('c').textContent).toContain('Not tested on history');
+    expect(document.body.textContent).toContain('No rule here beat chance in a test on market history.');
+    expect(document.body.textContent).not.toContain('never tested');
+    // Only the rule with numbers has something to open; it has no events.
+    expect(screen.getAllByRole('button', { name: /^History of/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['History of Rule a']);
+    fireEvent.click(screen.getByRole('button', { name: 'History of Rule a' }));
+    await settle();
+    expect(document.querySelector('[data-pm-signal-test]')!.textContent).toBe('Test on history: 512 trades. After costs a trade made +0.12% on average. The same signals on other dates made +0.15%.');
+    expect(document.querySelector('[data-pm-signal-history]')).toBeNull();
   });
 
   it('offers the whole list when the ticker has no rules', async () => {

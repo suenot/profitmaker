@@ -17,6 +17,16 @@ export interface DemoSignalEvent {
   detail: string;
 }
 
+/** An invented result of a test on history. */
+export interface DemoSignalTest {
+  verdict: 'passed' | 'not_passed' | 'too_few_trades' | 'not_tested';
+  trades: number;
+  /** Mean result of a trade after costs, basis points. */
+  netBp: number | null;
+  /** The same for the same signals on other dates. */
+  chanceBp: number | null;
+}
+
 export interface DemoSignal {
   id: string;
   title: string;
@@ -31,6 +41,7 @@ export interface DemoSignal {
   detail: string | null;
   /** Oldest first. */
   events: DemoSignalEvent[];
+  test: DemoSignalTest;
 }
 
 interface Rule {
@@ -40,18 +51,24 @@ interface Rule {
   details: Partial<Record<DemoSignalState, string>>;
   /** Why the rule cannot be read at all. */
   missing?: string;
+  test: DemoSignalTest;
 }
 
+/** No invented rule passes: the demo must not praise a rule on a real ticker. */
+const failed = (trades: number, netBp: number, chanceBp: number): DemoSignalTest => ({ verdict: 'not_passed', trades, netBp, chanceBp });
+const rare = (trades: number, netBp: number, chanceBp: number): DemoSignalTest => ({ verdict: 'too_few_trades', trades, netBp, chanceBp });
+const UNTESTED: DemoSignalTest = { verdict: 'not_tested', trades: 0, netBp: null, chanceBp: null };
+
 const RULES: readonly Rule[] = [
-  { id: 'DEMO-01', title: 'Close back above the 50-day average', symbol: 'SPY', details: { approaching: '{n}% below the average', at_level: 'Touching the average', confirmed: 'Side: long | {n}% above the average', invalidated: 'Fell back below the average' } },
-  { id: 'DEMO-02', title: 'Quiet week, then a wide day', symbol: 'SPY', details: { approaching: 'Range narrows for 4 days', at_level: 'Narrowest range in 20 days', confirmed: 'Side: long | Range: {n}x normal', invalidated: 'The wide day was given back' } },
-  { id: 'DEMO-03', title: 'Fewer stocks lift the index', symbol: 'SPY', details: { at_level: 'Breadth fell while the price rose', confirmed: 'Pullback risk', invalidated: 'Breadth caught up' } },
-  { id: 'DEMO-04', title: 'New 20-day high on rising volume', symbol: 'QQQ', details: { approaching: '{n}% below the high', at_level: 'At the 20-day high', confirmed: 'Side: long | Volume: {n}x normal', invalidated: 'Closed back in the range' } },
-  { id: 'DEMO-05', title: 'Gap filled within three days', symbol: 'AAPL', details: { approaching: '{n}% to the edge of the gap', at_level: 'Inside the gap', confirmed: 'Side: long | Gap: {n}%', invalidated: 'Closed through the gap' } },
-  { id: 'DEMO-06', title: 'Third test of a falling line', symbol: 'AAPL', details: { approaching: 'Two tests so far', at_level: 'Third test today', confirmed: 'Side: short\nTests: 3\nDistance: {n}%', invalidated: 'Closed above the line' } },
-  { id: 'DEMO-07', title: 'First red day after five green ones', symbol: 'TQQQ', details: { approaching: 'Five green days', confirmed: 'Side: short | Fell {n}%', invalidated: 'Made a new high' } },
-  { id: 'DEMO-08', title: 'Strong month in an average year', symbol: 'SPX', details: { confirmed: 'Mean of the month +{n}%', invalidated: 'Fell through the start of the month' } },
-  { id: 'DEMO-09', title: 'Pullback to the 20-day average', symbol: 'NVDA', details: {}, missing: 'no daily bars for NVDA on the demo market' },
+  { id: 'DEMO-01', title: 'Close back above the 50-day average', symbol: 'SPY', details: { approaching: '{n}% below the average', at_level: 'Touching the average', confirmed: 'Side: long | {n}% above the average', invalidated: 'Fell back below the average' }, test: failed(412, 14, 17) },
+  { id: 'DEMO-02', title: 'Quiet week, then a wide day', symbol: 'SPY', details: { approaching: 'Range narrows for 4 days', at_level: 'Narrowest range in 20 days', confirmed: 'Side: long | Range: {n}x normal', invalidated: 'The wide day was given back' }, test: failed(268, -6, 9) },
+  { id: 'DEMO-03', title: 'Fewer stocks lift the index', symbol: 'SPY', details: { at_level: 'Breadth fell while the price rose', confirmed: 'Pullback risk', invalidated: 'Breadth caught up' }, test: UNTESTED },
+  { id: 'DEMO-04', title: 'New 20-day high on rising volume', symbol: 'QQQ', details: { approaching: '{n}% below the high', at_level: 'At the 20-day high', confirmed: 'Side: long | Volume: {n}x normal', invalidated: 'Closed back in the range' }, test: failed(530, 21, 19) },
+  { id: 'DEMO-05', title: 'Gap filled within three days', symbol: 'AAPL', details: { approaching: '{n}% to the edge of the gap', at_level: 'Inside the gap', confirmed: 'Side: long | Gap: {n}%', invalidated: 'Closed through the gap' }, test: failed(147, 3, 11) },
+  { id: 'DEMO-06', title: 'Third test of a falling line', symbol: 'AAPL', details: { approaching: 'Two tests so far', at_level: 'Third test today', confirmed: 'Side: short\nTests: 3\nDistance: {n}%', invalidated: 'Closed above the line' }, test: rare(12, 40, 8) },
+  { id: 'DEMO-07', title: 'First red day after five green ones', symbol: 'TQQQ', details: { approaching: 'Five green days', confirmed: 'Side: short | Fell {n}%', invalidated: 'Made a new high' }, test: failed(196, -18, -12) },
+  { id: 'DEMO-08', title: 'Strong month in an average year', symbol: 'SPX', details: { confirmed: 'Mean of the month +{n}%', invalidated: 'Fell through the start of the month' }, test: rare(9, 95, 60) },
+  { id: 'DEMO-09', title: 'Pullback to the 20-day average', symbol: 'NVDA', details: {}, missing: 'no daily bars for NVDA on the demo market', test: UNTESTED },
 ];
 
 /** The invented exchange closes its day at 21:00 UTC all year round and rests at weekends only. */
@@ -100,7 +117,7 @@ function stateOf(seed: number, rule: number, session: number): { state: DemoSign
 
 function read(seed: number, index: number, last: number, days: number, nowUs: number): DemoSignal {
   const rule = RULES[index]!;
-  const head = { id: rule.id, title: rule.title, symbol: rule.symbol };
+  const head = { id: rule.id, title: rule.title, symbol: rule.symbol, test: rule.test };
   if (rule.missing) return { ...head, state: null, reasons: [rule.missing], session: null, closedUs: null, since: null, detail: null, events: [] };
   const at = (session: number) => stateOf(seed, index, session);
   const detail = (session: number): string | null => {

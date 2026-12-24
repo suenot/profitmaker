@@ -7,7 +7,7 @@ import { onRadioKeys } from '../../ui/controls';
 import type { WidgetEnv } from '../env';
 import { WidgetErrorLine } from '../parts';
 import { createSignalsFeed } from './feed';
-import { STATE_NAMES, formatSession, groupSignals, lastSession, readSignalsConfig, tickerOf, type SignalGroup } from './model';
+import { STATE_NAMES, VERDICT_NAMES, formatSession, groupSignals, lastSession, readSignalsConfig, testNumbers, testSummary, tickerOf, type SignalGroup } from './model';
 import { StateIcon } from './parts';
 
 /** How far back a rule's history goes, calendar days. */
@@ -152,7 +152,7 @@ export default function Signals(props: WidgetEnv) {
                   </div>
                   <p class="shrink-0 border-t border-terminal-border px-3 py-1.5 text-xs text-terminal-muted">
                     <Show when={last()}>{(day) => <>As of the US close on {formatSession(day())}. </>}</Show>
-                    <Show when={list().validated_on === 'synthetic'}>These rules were never tested on real market history.</Show>
+                    {testSummary(list())}
                   </p>
                 </Show>
               )}
@@ -182,7 +182,7 @@ function Tab(props: { label: string; checked: boolean; onPick: () => void }) {
   );
 }
 
-/** One rule: its title, what it says now and since when. Its past confirmations open under it. */
+/** One rule: its title, what it says now, since when, and whether it beat chance on history. The numbers of the test and its past confirmations open under it. */
 function Row(props: { signal: Signal; withTicker: boolean; last: string | null; open: boolean; onToggle: () => void }) {
   const s = () => props.signal;
   const note = () => (s().state === null ? s().reasons.join('. ') : s().detail);
@@ -192,6 +192,7 @@ function Row(props: { signal: Signal; withTicker: boolean; last: string | null; 
     return `${s().state === 'invalidated' ? 'On' : 'Since'} ${formatSession(from, props.last)}`;
   };
   const past = () => [...s().events].reverse();
+  const numbers = () => testNumbers(s().test);
   return (
     <li class="px-3 py-1.5" data-pm-signal={s().id}>
       <div class="flex items-baseline gap-3">
@@ -203,11 +204,12 @@ function Row(props: { signal: Signal; withTicker: boolean; last: string | null; 
       <Show when={note()}>
         <p class="mt-0.5 text-xs leading-4 break-words whitespace-pre-line text-terminal-text/80">{note()}</p>
       </Show>
-      <div class="mt-0.5 flex items-center gap-3 text-xs text-terminal-muted">
+      <div class="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-terminal-muted">
         <Show when={since()}>
           <span>{since()}</span>
         </Show>
-        <Show when={s().events.length > 0}>
+        <Show when={s().test}>{(test) => <span data-pm-signal-verdict={test().verdict}>{VERDICT_NAMES[test().verdict]}</span>}</Show>
+        <Show when={s().events.length > 0 || numbers()}>
           <button
             type="button"
             aria-expanded={props.open ? 'true' : 'false'}
@@ -220,7 +222,12 @@ function Row(props: { signal: Signal; withTicker: boolean; last: string | null; 
           </button>
         </Show>
       </div>
-      <Show when={props.open}>
+      <Show when={props.open && numbers()}>
+        <p class="mt-1.5 text-xs leading-4 text-terminal-text/80" data-pm-signal-test="">
+          {numbers()}
+        </p>
+      </Show>
+      <Show when={props.open && s().events.length > 0}>
         <ol class="mt-1.5 space-y-1.5 border-l border-terminal-border pl-3 text-xs" data-pm-signal-history="">
           <For each={past()} keyed={(e) => `${e.session} ${e.state}`}>
             {(e) => (

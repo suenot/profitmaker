@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SignalVerdict.schema.json",
+  "type": "string",
+  "enum": [
+    "passed",
+    "not_passed",
+    "too_few_trades",
+    "not_tested"
+  ],
+  "description": "passed: the rule did better than the same signals moved to other dates. not_passed: it did no better than those, as far as the test can see. too_few_trades: it traded too rarely to be judged. not_tested: it was not run on real history."
+}
