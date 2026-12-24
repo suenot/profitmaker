@@ -58,7 +58,7 @@ describe('command catalog', () => {
       expect(r.success).toBe(false);
       if (api_key) expect(JSON.stringify(r.error?.issues)).not.toContain(api_key);
     }
-    expect(COMMANDS['assetfeed.mentions'].input.parse({ coin: 'BTC' })).toEqual({ coin: 'BTC', days: 30, fresh: false });
+    expect(COMMANDS['assetfeed.mentions'].input.parse({ coin: 'BTC' })).toEqual({ coin: 'BTC', days: 7, fresh: false });
     expect(COMMANDS['assetfeed.mentions'].input.safeParse({ coin: 'BTC/USDT' }).success).toBe(false);
     expect(COMMANDS['assetfeed.mentions'].input.safeParse({ coin: 'BTC', days: 31 }).success).toBe(false);
   });
