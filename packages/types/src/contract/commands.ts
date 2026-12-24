@@ -577,7 +577,7 @@ export const COMMANDS = {
         .string()
         .regex(/^[A-Za-z0-9]{1,20}$/)
         .describe('Base coin, e.g. BTC. Not a pair: BTC/USDT is BTC.'),
-      days: z.literal(ASSETFEED_DAYS).default(7).describe('Window in days. 30 and 90 work only with a key that covers them.'),
+      days: z.literal(ASSETFEED_DAYS).default(7).describe('Window in days. More than 7 works only with a key that includes it.'),
       fresh: z.boolean().default(false).describe('Ask AssetFeed again even when a kept answer exists, unless it is younger than a minute. Costs two requests.'),
     }),
     output: assetFeedMentionsSchema,

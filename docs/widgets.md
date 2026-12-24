@@ -182,9 +182,10 @@ Rules that keep widgets fast and predictable:
 `assetfeedMentions` shows, for the coin of the selected group, how many posts mention it per day (bars) and the
 [AssetFeed](https://assetfeed.com) sentiment index (line, 0 very bearish to 100 very bullish), plus a badge when
 the newest day holds at least twice the usual mentions. The badge needs a usual of at least five mentions per day, so a
-rise from one to three mentions shows no badge. The widget shows 7 days, the window every AssetFeed key covers. The data
+rise from one to three mentions shows no badge. The widget starts with 7 days, the window every AssetFeed key covers. The data
 may be behind, so the newest day can be the day before yesterday; the count is shown with its date, and a day without a
-count is not read as zero.
+count is not read as zero. The buttons ask for up to 365 days; more than 7 needs a key that includes it. A refused
+request shows what happened and what to do.
 
 - **Key.** The widget asks for an AssetFeed API key on first use. AssetFeed is a paid API: a free account gets
   100 credits a month, and the widget says so next to the key field. The terminal server keeps the key for the signed-in

@@ -106,15 +106,31 @@ describe('AssetFeed Mentions body', () => {
     expect(text()).toMatch(/Updated \d\d:\d\d\./);
   });
 
-  it('asks for 7 days whatever an earlier version saved, and offers no longer window', async () => {
-    localStorage.setItem('profitmaker.assetfeed.days', '90');
+  it('asks for 7 days by default and lets the user ask for more', async () => {
     const s = serve();
-    mount(s);
+    const { writes } = mount(s);
     await settle();
     expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }]);
-    expect(screen.queryByText('30d')).toBeNull();
-    expect(screen.queryByText('90d')).toBeNull();
-    expect(text()).toContain('BTC mentions, 7 days');
+    for (const label of ['7d', '14d', '30d', '90d', '180d', '365d']) expect(screen.getByText(label)).toBeTruthy();
+    fireEvent.click(screen.getByText('365d'));
+    expect(writes).toEqual([{ days: 365 }]);
+    await settle();
+    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }, { coin: 'BTC', days: 365 }]);
+  });
+
+  it('shows why a longer window was refused, with the way back on screen', async () => {
+    const s = serve();
+    s.server.fails['assetfeed.mentions'] = refuse('FORBIDDEN', 'AssetFeed: this key does not include 30 days, use 7 or fewer.');
+    mount(s);
+    await settle();
+    expect(screen.getByRole('alert').textContent).toBe('AssetFeed: this key does not include 30 days, use 7 or fewer.');
+    expect(screen.getByText('7d')).toBeTruthy();
+  });
+
+  it('says why the sentiment is missing', async () => {
+    mount(serve({ mentions: () => ({ index: null, index_problem: 'AssetFeed: this key has no requests left for now. Try again later.' }) }));
+    await settle();
+    expect(text()).toContain('Sentiment unavailable. AssetFeed: this key has no requests left for now.');
   });
 
   it('reads 7 days that end the day before yesterday', async () => {

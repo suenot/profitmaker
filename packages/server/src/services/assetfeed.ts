@@ -29,18 +29,26 @@ export const PARTIAL_CACHE_MS = 60 * 60_000;
 export const FRESH_MIN_MS = 60_000;
 const CACHE_MAX = 500;
 
-/** The answer to the user when AssetFeed gives a status that is not a success. */
-function refusal(status: number): ContractError {
-  if (status === 401 || status === 403) return ContractError.of('FORBIDDEN', 'AssetFeed does not accept this API key. Check it, or get a new one at assetfeed.com.');
-  if (status === 402 || status === 429) return ContractError.of('RATE_LIMITED', 'AssetFeed says the usage limit is reached. Try again later.');
+const NO_REQUESTS_LEFT = ['credits_exhausted', 'insufficient_credits', 'member_limit_reached'];
+
+/** What the user is told when AssetFeed does not answer with data: what happened and what to do. */
+async function refusal(response: Response, days: number): Promise<ContractError> {
+  const { status } = response;
+  const body: unknown = await response.json().catch(() => null);
+  const error: Record<string, unknown> = isRecord(body) && isRecord(body.error) ? body.error : {};
+  const code = typeof error.code === 'string' ? error.code : '';
+  if (status === 401) return ContractError.of('FORBIDDEN', 'AssetFeed: the API key was not accepted. Check it, or get a new one at assetfeed.com.');
+  if (status === 403 && code === 'tier_restricted') {
+    return ContractError.of('FORBIDDEN', days > 7 ? `AssetFeed: this key does not include ${days} days, use 7 or fewer.` : 'AssetFeed: this key does not include this data.');
+  }
+  if (status === 403) return ContractError.of('FORBIDDEN', 'AssetFeed: this account cannot use the data right now. Check it at assetfeed.com.');
+  if (status === 402 || (status === 429 && NO_REQUESTS_LEFT.includes(code))) {
+    const until = typeof error.resets_at === 'string' ? /^\d{4}-\d{2}-\d{2}/.exec(error.resets_at)?.[0] : undefined;
+    return ContractError.of('RATE_LIMITED', `AssetFeed: this key has no requests left for now. Try again ${until ? `after ${until}` : 'later'}.`);
+  }
+  if (status === 429) return ContractError.of('RATE_LIMITED', 'AssetFeed: too many requests in a short time. Try again later.');
   if (status === 404 || status === 422) return ContractError.of('NOT_FOUND', 'AssetFeed has no mention data for this coin.');
   return ContractError.of('UPSTREAM_UNAVAILABLE', `AssetFeed answered ${status}. Try again later.`);
-}
-/** A 403 that is about the window asked for, not about the key itself. */
-async function isWindowRefusal(response: Response): Promise<boolean> {
-  if (response.status !== 403) return false;
-  const body: unknown = await response.json().catch(() => null);
-  return isRecord(body) && isRecord(body.error) && body.error.code === 'tier_restricted';
 }
 const unreachable = () => ContractError.of('UPSTREAM_UNAVAILABLE', 'AssetFeed is not reachable right now. Try again later.');
 const late = () => ContractError.of('TIMEOUT', 'AssetFeed did not answer in time. Try again.');
@@ -73,13 +81,7 @@ async function ask(key: string, coin: string, kind: Kind, days: number): Promise
   } catch (error) {
     throw failure(error);
   }
-  if (!response.ok) {
-    if (await isWindowRefusal(response)) {
-      throw ContractError.of('FORBIDDEN', `Your AssetFeed key does not cover ${days} days of history. Ask for 7 days.`);
-    }
-    void response.body?.cancel().catch(() => undefined);
-    throw refusal(response.status);
-  }
+  if (!response.ok) throw await refusal(response, days);
   let body: unknown;
   try {
     body = await response.json();
@@ -96,7 +98,11 @@ async function readBoth(key: string, coin: string, days: MentionsInput['days']):
   const [mentions, index] = await Promise.allSettled([ask(key, coin, 'mentions', days), ask(key, coin, 'index', days)]);
   if (mentions.status === 'rejected') throw mentions.reason;
   const noIndex = index.status === 'rejected' && index.reason instanceof ContractError && index.reason.body.code === 'NOT_FOUND';
-  return { coin, days, ts_us: nowUs(), mentions: mentions.value, index: index.status === 'fulfilled' ? index.value : noIndex ? [] : null };
+  const answer = { coin, days, ts_us: nowUs(), mentions: mentions.value };
+  if (index.status === 'fulfilled') return { ...answer, index: index.value };
+  if (noIndex) return { ...answer, index: [] };
+  const why = index.reason instanceof ContractError ? index.reason.body.message : undefined;
+  return { ...answer, index: null, ...(why ? { index_problem: why } : {}) };
 }
 
 interface Entry {

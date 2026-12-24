@@ -12,7 +12,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Fixed
 
-- **AssetFeed Mentions works with every AssetFeed key.** It asked for 30 days, which not every key covers, and reported that refusal as a wrong key. The widget now asks for 7 days and no longer offers 30 and 90; `assetfeed.mentions` defaults to 7 and still takes 30 and 90. A refused window says so. The count is shown with its date instead of "today", and the server keeps an answer for six hours.
+- **AssetFeed Mentions works with every AssetFeed key.** It asked for 30 days, which not every key includes, and reported that refusal as a wrong key. It now starts with 7 days, `assetfeed.mentions` too, and the buttons go from 7 to 365 days. A refused window, a wrong key and a key with no requests left each say what happened and what to do, also when only the sentiment was refused. The count is shown with its date instead of "today", and the server keeps an answer for six hours.
 
 ## [4.7.1] - 2026-12-25
 
