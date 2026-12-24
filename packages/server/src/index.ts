@@ -28,6 +28,7 @@ import { authRoutes } from './routes/auth';
 import { moduleRoutes, moduleAssetRoutes } from './routes/modules';
 import { moduleManager } from './modules/manager';
 import { authGate } from './middleware/authGate';
+import { errorBoundary } from './middleware/errorBoundary';
 import { apiCors, browserOrigins } from './middleware/cors';
 import { isDemoMode, registerBuiltinProviders } from './providers';
 import { RELEASE_VERSION } from './version';
@@ -88,42 +89,6 @@ const streamChannelHash = (exchangeId: string, symbol: string, dataType: string,
   createHash('sha256')
     .update(`${exchangeId.toLowerCase()}:${symbol.toUpperCase()}:${dataType.toLowerCase()}:${timeframe ?? ''}`)
     .digest('hex');
-
-/**
- * Replace the body of any 500 that escapes a route.
- *
- * Elysia renders an unhandled throw as status 500 with `error.message` as the
- * body — which is how a Postgres unique-violation ("duplicate key value violates
- * unique constraint ...") or a connection string reaches the client verbatim.
- *
- * This runs at the transport boundary rather than as a root `.onError` on
- * purpose: an Elysia error hook registered on the root instance takes precedence
- * over every per-route handler in the merged chain, so a root hook would
- * silently disable domain error mapping (ccxt → 404/400) across the whole app.
- * Here, anything a route mapped deliberately — 400, 404, 502 — passes through
- * untouched, and only unhandled failures are flattened. Response headers are
- * carried over so CORS still applies to the sanitized error.
- */
-async function sanitizeServerError(res: Response, req: Request): Promise<Response> {
-  if (res.status !== 500) return res;
-
-  let detail = await res.clone().text();
-  // A failed drizzle query renders its BOUND PARAMS into the message, and for a
-  // session lookup that includes the caller's bearer token — so scrub the
-  // presented credential before it reaches the log, and cap the length.
-  const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '').trim();
-  if (bearer) detail = detail.split(bearer).join('<redacted-token>');
-  const pathname = new URL(req.url).pathname;
-  console.error(`[error] ${req.method} ${pathname}: ${detail.slice(0, 2000)}`);
-  // v2 answers keep the contract shape (ApiError) even when sanitized.
-  const body = pathname.startsWith('/api/v2/')
-    ? { error: { code: 'INTERNAL', message: 'Internal server error.', retryable: false } }
-    : { error: 'Internal server error' };
-  return new Response(JSON.stringify(body), {
-    status: 500,
-    headers: { ...Object.fromEntries(res.headers), 'content-type': 'application/json' },
-  });
-}
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html',
@@ -320,7 +285,7 @@ bunServer = Bun.serve({
     // /health is a prefix: sub-routes like /health/egress-ip must reach Elysia
     // too, or they'd fall through to the SPA index fallback.
     if (pathname.startsWith('/api/') || pathname.startsWith('/health') || pathname.startsWith('/modules/')) {
-      return sanitizeServerError(await app.handle(req), req);
+      return errorBoundary(await app.handle(req), req);
     }
 
     // Try static file first

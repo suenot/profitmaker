@@ -204,6 +204,7 @@ profitmaker/
 │   ├── mcp/                # @profitmaker/mcp -- MCP server for agents
 │   ├── cli/                # profitmaker -- the command line
 │   ├── demo-exchange/      # The invented exchange of demo mode
+│   ├── contract-tests/     # Black-box tests of the API, for any server that speaks it
 │   └── sdk/                # @profitmaker/module-sdk -- module SDK
 ├── modules/                # Modules kept in this repository
 ├── templates/              # Module template

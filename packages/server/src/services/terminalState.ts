@@ -139,7 +139,10 @@ export async function updateGroup(actor: Actor, id: string, patch: GroupPatch): 
 }
 
 export async function deleteGroup(actor: Actor, id: string): Promise<void> {
-  const row = isId(id) ? await repos.groups.delete(actor.userId, id) : null;
+  if (!isId(id) || !(await repos.groups.get(actor.userId, id))) throw notFound('Group');
+  // The widgets first: a stop in between leaves an empty group, never a widget bound to nothing.
+  for (const w of await repos.widgets.leaveGroup(actor.userId, id)) changed(actor, 'widget', 'updated', w.id, w);
+  const row = await repos.groups.delete(actor.userId, id);
   if (!row) throw notFound('Group');
   changed(actor, 'group', 'deleted', row.id, row);
 }

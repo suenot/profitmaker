@@ -17,7 +17,8 @@ packages/
 ├── sdk/            @profitmaker/module-sdk     The SDK of third-party modules
 ├── mcp/            @profitmaker/mcp            MCP tools built from the command catalog
 ├── cli/            @profitmaker/cli            The `profitmaker` command, built from the same catalog
-└── demo-exchange/  @profitmaker/demo-exchange  The invented exchange of demo mode
+├── demo-exchange/  @profitmaker/demo-exchange  The invented exchange of demo mode
+└── contract-tests/ @profitmaker/contract-tests Black-box tests of the API, for any server that speaks it
 modules/listing/                                A module kept in this repository
 templates/module-template/                      The starting point of a new module
 ```
@@ -25,7 +26,7 @@ templates/module-template/                      The starting point of a new modu
 ### Dependency graph
 
 ```
-types ──> web, server, sdk, mcp, cli
+types ──> web, server, sdk, mcp, cli, contract-tests
 wm-core ─> web
 sdk ────> web, server, modules/*
 mcp ────> server, cli

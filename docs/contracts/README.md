@@ -18,6 +18,10 @@ Schema copy for services written in other languages.
 - **Errors** have a code from `ErrorCode`. Clients branch on the code, never on the message.
 - **Order books** stream as a snapshot with a `seq`, then deltas, each with the next `seq`. A level with amount 0 is removed. A client that sees a gap sends `resync` and gets a fresh snapshot.
 
+## Checking a server
+
+[packages/contract-tests](../../packages/contract-tests/README.md) runs against any server that promises this contract, in whatever language it is written.
+
 ## Generating types
 
 - Rust: `cargo typify docs/contracts/v1/Ticker.schema.json` (typify), or quicktype for a whole folder.

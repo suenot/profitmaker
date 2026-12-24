@@ -28,7 +28,8 @@ packages/
 ├── sdk/            @profitmaker/module-sdk, for modules
 ├── cli/            the command line
 ├── mcp/            the MCP server for agents
-└── demo-exchange/  the invented market of the demo mode
+├── demo-exchange/  the invented market of the demo mode
+└── contract-tests/ tests of the API over HTTP and WebSocket, for any server that speaks it
 modules/            modules developed here
 templates/          the module template
 e2e/                browser tests with reference screenshots
@@ -69,7 +70,8 @@ it up and how to update them.
   stored where.
 - Colours come from the theme's variables, never from a hard-coded value. See
   [theming](docs/theming.md).
-- A test goes next to the file it covers.
+- A test goes next to the file it covers. What a client of the API can see also gets a
+  test in [packages/contract-tests](packages/contract-tests/README.md).
 
 ## Adding a widget
 

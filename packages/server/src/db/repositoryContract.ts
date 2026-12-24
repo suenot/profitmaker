@@ -119,6 +119,10 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       const g = await repos.groups.create({ userId: a!.id, name: 'G', color: 'transparent', tradingPair: 'BTC/USDT' });
       expect(await repos.groups.update(b!.id, g.id, { name: 'x' })).toBeNull();
       expect(await repos.groups.update(a!.id, g.id, { tradingPair: null })).toMatchObject({ tradingPair: null });
+      await repos.widgets.update(w.id, { groupId: g.id });
+      expect(await repos.widgets.leaveGroup(b!.id, g.id)).toEqual([]);
+      expect(await repos.widgets.leaveGroup(a!.id, g.id)).toMatchObject([{ id: w.id, groupId: null }]);
+      expect(await repos.widgets.leaveGroup(a!.id, g.id)).toEqual([]);
       expect(await repos.groups.delete(a!.id, g.id)).toMatchObject({ id: g.id });
       expect(await repos.groups.list(a!.id)).toEqual([]);
 

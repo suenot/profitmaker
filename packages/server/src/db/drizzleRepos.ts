@@ -156,6 +156,17 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
           .where(and(inArray(t.widgets.id, ids), eq(t.dashboards.userId, userId)));
         return rows.map((r) => r.id);
       },
+      leaveGroup: (userId, groupId) =>
+        db
+          .update(t.widgets)
+          .set({ groupId: null, updatedAt: new Date() })
+          .where(
+            and(
+              eq(t.widgets.groupId, groupId),
+              inArray(t.widgets.dashboardId, db.select({ id: t.dashboards.id }).from(t.dashboards).where(eq(t.dashboards.userId, userId))),
+            ),
+          )
+          .returning(),
       async setPositions(positions) {
         const ids = Object.keys(positions);
         return ids.length === 0 ? [] : hooks.setPositions(positions, ids);
