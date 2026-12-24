@@ -40,7 +40,8 @@ no news source; everything else works.
 ## Signals
 
 The Signals widget, the signal marks on the chart and the `signals.list` command read from a control panel, or from any
-service that answers `GET /api/v1/signals?symbol=&days=` with the schema `control-panel/signals/1`. The server holds no
+service that answers `GET /api/v1/signals?symbol=&days=` with the schema `control-panel/signals/1`. A rule in the answer
+can carry `evidence` (`verdict`, `trades`, `net_bp`, `moved_bp`): how it did in a test on real history. The server holds no
 key for it: it passes on the sign-in token of the user who asks, and the service decides who may see signals. So signals
 need [single sign-on](#single-sign-on-marketmaker-accounts), and a local install has them in demo mode only.
 

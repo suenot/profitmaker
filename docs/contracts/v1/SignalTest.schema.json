@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SignalTest.schema.json",
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "$ref": "SignalVerdict.schema.json"
+    },
+    "trades": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Trades in the test. 0 when it was not run."
+    },
+    "net_bp": {
+      "description": "Mean result of a trade after costs, basis points.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "chance_bp": {
+      "description": "The same for the same signals moved to other dates: what chance and the drift of the market give.",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "verdict",
+    "trades",
+    "net_bp",
+    "chance_bp"
+  ],
+  "description": "How a rule did in a test on real market history."
+}

@@ -3,7 +3,7 @@ import { Zap } from 'lucide';
 import { SIGNAL_DAYS_MAX, type Candle } from '@profitmaker/types/contract';
 import type { WidgetEnv } from '../env';
 import { createSignalsFeed } from '../signals/feed';
-import { STATE_NAMES, formatSession, signalMarks, tickerOf, type SignalMark } from '../signals/model';
+import { STATE_NAMES, VERDICT_NAMES, formatSession, signalMarks, tickerOf, type SignalMark } from '../signals/model';
 import { StateIcon } from '../signals/parts';
 import type { Projection } from './engine';
 import { MarksLayer } from './MarksLayer';
@@ -76,6 +76,7 @@ export function SignalMarks(props: {
                     <Show when={m.detail}>
                       <p class="text-xs leading-4 break-words whitespace-pre-line text-terminal-text/80">{m.detail}</p>
                     </Show>
+                    <Show when={m.verdict}>{(v) => <p class="mt-0.5 text-xs leading-4 text-terminal-muted">{VERDICT_NAMES[v()]}</p>}</Show>
                   </li>
                 )}
               </For>

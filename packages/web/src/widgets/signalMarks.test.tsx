@@ -82,7 +82,7 @@ describe('signal marks on the chart', () => {
   });
 
   it('stand at the candle that opens at the close, with a card about the rules', async () => {
-    const { query } = mount([rule('a', 'confirmed', 5, 'Buy above 600'), rule('b', 'invalidated', 5)]);
+    const { query } = mount([{ ...rule('a', 'confirmed', 5, 'Buy above 600'), test: { verdict: 'not_passed', trades: 512, net_bp: 12, chance_bp: 15 } }, rule('b', 'invalidated', 5)]);
     await drawn();
     await settle();
     expect(query).toHaveBeenCalledWith('signals.list', { symbol: 'SPY', days: 400 });
@@ -93,7 +93,7 @@ describe('signal marks on the chart', () => {
     button.focus();
     await settle();
     const card = document.querySelector('[data-pm-mark-card]')!;
-    expect([...card.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Confirmed on Dec 17, 2026Rule aBuy above 600', 'Cancelled on Dec 17, 2026Rule b']);
+    expect([...card.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Confirmed on Dec 17, 2026Rule aBuy above 600No better than chance in a test', 'Cancelled on Dec 17, 2026Rule b']);
   });
 
   it('name a lone signal', async () => {

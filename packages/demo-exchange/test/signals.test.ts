@@ -49,6 +49,15 @@ describe('invented signals', () => {
     });
   });
 
+  it('carry a result of a test, and none passes: the tickers are real', () => {
+    const tests = read().map((s) => s.test);
+    expect([...new Set(tests.map((t) => t.verdict))].sort()).toEqual(['not_passed', 'not_tested', 'too_few_trades']);
+    for (const t of tests) {
+      const ran = t.verdict !== 'not_tested';
+      expect([t.trades > 0, t.netBp !== null, t.chanceBp !== null]).toEqual([ran, ran, ran]);
+    }
+  });
+
   it('are read by ticker in any case; a rule with no bars says why', () => {
     expect(read({ symbol: 'aapl' }).map((s) => s.symbol)).toEqual(['AAPL', 'AAPL']);
     expect(read({ symbol: 'BTC' })).toEqual([]);

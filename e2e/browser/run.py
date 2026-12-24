@@ -842,7 +842,8 @@ def signals(s: Scenario) -> None:
     rows.first.wait_for()
     # The demo market has crypto coins only, so the widget says why it lists every rule.
     s.check('list', 'says that no rule follows the pair', 1, widget.get_by_text('These are for US stocks and indexes.').count())
-    s.check('list', 'says what the rules were tested on', 1, widget.get_by_text('never tested on real market history').count())
+    s.check('list', 'says that no rule beat chance', 1, widget.get_by_text('No rule here beat chance').count())
+    s.check('list', 'gives a verdict with every rule', rows.count(), widget.locator('[data-pm-signal-verdict]').count())
     groups = widget.locator('[data-pm-signal-group]').evaluate_all('(all) => all.map((g) => g.dataset.pmSignalGroup)')
     order = ['confirmed', 'at_level', 'approaching', 'invalidated']
     s.check('list', 'groups, the most pressing first', [g for g in order if g in groups], groups)
@@ -853,6 +854,12 @@ def signals(s: Scenario) -> None:
     history.wait_for()
     s.check('history', 'has events', True, history.locator('li').count() > 0)
     s.shot('history', target=widget, need=1)
+
+    widget.locator('[data-pm-signal]', has=s.page.locator('[data-pm-signal-verdict="not_passed"]')).first.get_by_role('button', name='History of').click()
+    numbers = widget.locator('[data-pm-signal-test]')
+    numbers.wait_for()
+    s.check('test', 'gives the numbers behind the verdict', True, 'The same signals on other dates made' in numbers.first.inner_text())
+    s.shot('test', target=widget, need=1)
 
     before = rows.count()
     widget.get_by_role('button', name='without a signal').click()

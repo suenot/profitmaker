@@ -116,7 +116,7 @@ exchange. `/health` reports
 - **News.** `news.search` and `news.sources` answer with invented headlines that
   link to `example.com`, repeatable like the prices.
 - **Signals.** `signals.list` answers with nine invented rules on US tickers,
-  repeatable too. The demo market itself has crypto coins only.
+  repeatable too, with invented test results: none of them passes. The demo market itself has crypto coins only.
 - **Paper accounts.** Each saved exchange account gets a paper account of its own,
   whichever of its keys is used, for reading or for trading. A new account starts with two weeks of invented history: deposits,
   trades, a long BTC and a short ETH perpetual. Market orders fill at once at the

@@ -1,5 +1,5 @@
 import { DEFAULT_SEED, demoSignals } from '@profitmaker/demo-exchange';
-import { asTsUs, signalStateSchema, type CommandArgs, type Signal, type SignalList } from '@profitmaker/types/contract';
+import { asTsUs, signalStateSchema, signalVerdictSchema, type CommandArgs, type Signal, type SignalList } from '@profitmaker/types/contract';
 import { z } from 'zod';
 import { ContractError } from '../market/errors';
 import { getSsoContextFromRequest } from '../middleware/requireUser';
@@ -28,6 +28,11 @@ const SCHEMA = 'control-panel/signals/1';
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const time = z.number().int().positive();
 const upstreamEvent = z.object({ session: day, closed_us: time, state: z.enum(['confirmed', 'invalidated']), detail: z.string().nullish() });
+/** How the rule did on real history. A verdict this server does not know counts as no word about it, never as a pass. */
+const upstreamTest = z
+  .object({ verdict: signalVerdictSchema, trades: z.number().int().nonnegative(), net_bp: z.number().nullish(), moved_bp: z.number().nullish() })
+  .nullish()
+  .catch(null);
 const upstreamSignal = z.object({
   strategy_id: z.string().min(1).max(80),
   title: z.string(),
@@ -40,6 +45,7 @@ const upstreamSignal = z.object({
   since: day.nullish(),
   detail: z.string().nullish(),
   events: z.array(z.unknown()).catch([]),
+  evidence: upstreamTest,
 });
 const upstreamList = z.object({ schema: z.literal(SCHEMA), from: day, validated_on: z.string().min(1), signals: z.array(z.unknown()) });
 
@@ -80,6 +86,7 @@ export function toSignal(raw: unknown): Signal | null {
       const { session, closed_us, state, detail } = event.data;
       return [{ session, ts_us: asTsUs(closed_us), state, detail: lines(detail) }];
     }),
+    ...(r.evidence && { test: { verdict: r.evidence.verdict, trades: r.evidence.trades, net_bp: r.evidence.net_bp ?? null, chance_bp: r.evidence.moved_bp ?? null } }),
   };
 }
 
@@ -157,8 +164,9 @@ export async function listSignals(request: Request, i: ListInput, env: Env = pro
 function demoList(i: ListInput, env: Env): SignalList {
   const { seed = DEFAULT_SEED, clock } = readDemoSettings(env);
   return {
-    signals: demoSignals(seed, clock, i).map(({ closedUs, events, ...s }) => ({
+    signals: demoSignals(seed, clock, i).map(({ closedUs, events, test, ...s }) => ({
       ...s,
+      test: { verdict: test.verdict, trades: test.trades, net_bp: test.netBp, chance_bp: test.chanceBp },
       interval: '1D',
       ts_us: closedUs === null ? null : asTsUs(closedUs),
       events: events.map((e) => ({ session: e.session, ts_us: asTsUs(e.closedUs), state: e.state, detail: e.detail })),

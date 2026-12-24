@@ -17,7 +17,7 @@
     "validated_on": {
       "type": "string",
       "minLength": 1,
-      "description": "What the rules were checked on. synthetic: invented bars only, so nothing is known about their results on the real market."
+      "description": "What the code of the rules was checked on. synthetic: invented bars only. How a rule did on real history is in its test."
     }
   },
   "required": [

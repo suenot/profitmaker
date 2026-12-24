@@ -32,6 +32,25 @@ export const signalEventSchema = z
   .meta({ id: 'SignalEvent', description: 'A day a rule was confirmed or invalidated on.' });
 export type SignalEvent = z.infer<typeof signalEventSchema>;
 
+export const signalVerdictSchema = z
+  .enum(['passed', 'not_passed', 'too_few_trades', 'not_tested'])
+  .meta({
+    id: 'SignalVerdict',
+    description:
+      'passed: the rule did better than the same signals moved to other dates. not_passed: it did no better than those, as far as the test can see. too_few_trades: it traded too rarely to be judged. not_tested: it was not run on real history.',
+  });
+export type SignalVerdict = z.infer<typeof signalVerdictSchema>;
+
+export const signalTestSchema = z
+  .object({
+    verdict: signalVerdictSchema,
+    trades: z.number().int().nonnegative().describe('Trades in the test. 0 when it was not run.'),
+    net_bp: z.number().nullable().describe('Mean result of a trade after costs, basis points.'),
+    chance_bp: z.number().nullable().describe('The same for the same signals moved to other dates: what chance and the drift of the market give.'),
+  })
+  .meta({ id: 'SignalTest', description: 'How a rule did in a test on real market history.' });
+export type SignalTest = z.infer<typeof signalTestSchema>;
+
 export const signalSchema = z
   .object({
     id: z.string().min(1).describe('Id of the rule.'),
@@ -45,6 +64,7 @@ export const signalSchema = z
     since: sessionDate.nullable().describe('First day of the present state. Null: older than the history read.'),
     detail: z.string().nullable().describe('What the rule says now: a side, a stop, a level. Free text, may have several lines.'),
     events: z.array(signalEventSchema).describe('Oldest first.'),
+    test: signalTestSchema.optional().describe('Missing: the source says nothing about a test of this rule.'),
   })
   .meta({ id: 'Signal', description: 'One rule on one ticker.' });
 export type Signal = z.infer<typeof signalSchema>;
@@ -53,7 +73,7 @@ export const signalListSchema = z
   .object({
     signals: z.array(signalSchema),
     from: sessionDate.describe('Events are read from this day on.'),
-    validated_on: z.string().min(1).describe('What the rules were checked on. synthetic: invented bars only, so nothing is known about their results on the real market.'),
+    validated_on: z.string().min(1).describe('What the code of the rules was checked on. synthetic: invented bars only. How a rule did on real history is in its test.'),
   })
   .meta({ id: 'SignalList', description: 'Rules and where they stand.' });
 export type SignalList = z.infer<typeof signalListSchema>;
