@@ -1,6 +1,6 @@
 # Profitmaker server in Rust
 
-The terminal API of [packages/server](../packages/server) written again in Rust, to use less memory and CPU: 81 MB against 658 MB with eight real exchanges open, see [the measurements](../docs/server-load.md). Both servers speak the same contract, so the web client, the CLI and agents do not notice which one answers.
+The terminal API of [packages/server](../packages/server) written again in Rust, to use less memory and CPU: 65 MB against 643 MB with eight real exchanges open, see [the measurements](../docs/server-load.md). Both servers speak the same contract, so the web client, the CLI and agents do not notice which one answers.
 
 It is not finished, and nothing runs on it yet. The plan is in [#380](https://github.com/suenot/profitmaker/issues/380).
 
