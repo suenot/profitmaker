@@ -1,0 +1,224 @@
+//! From the types of the tradersdk library to those of the contract.
+
+use rust_decimal::Decimal;
+use tradersdk_providers::exchange as sdk;
+use tradersdk_providers::{ErrorKind, ExchangeError};
+
+use crate::contract::{
+    ApiError, Candle, Candles, ErrorCode, Instrument, Level, MarketInfo, OrderBook, Side, Ticker, Timeframe, Trade,
+    Trades, TsPrecision, TsUs,
+};
+use crate::time::{DAY, MS, civil_from_days, days_from_civil, now_us};
+
+/// The number that the exchange wrote: parsing its digits rounds once.
+pub fn number(value: Decimal) -> f64 {
+    value.to_string().parse().unwrap_or_default()
+}
+
+fn positive(value: Decimal) -> Option<f64> {
+    (value > Decimal::ZERO).then(|| number(value))
+}
+
+/// Milliseconds, unless a time says more.
+pub fn precision(times: impl IntoIterator<Item = TsUs>) -> TsPrecision {
+    if times.into_iter().any(|ts_us| ts_us % MS != 0) { TsPrecision::Us } else { TsPrecision::Ms }
+}
+
+/// The time of the exchange, or now in milliseconds when it gave none.
+pub fn time_or_now(ts_us: Option<TsUs>) -> TsUs {
+    ts_us.filter(|ts_us| *ts_us > 0).unwrap_or_else(|| now_us() / MS * MS)
+}
+
+pub fn refused(error: ExchangeError) -> ApiError {
+    let code = match error.kind() {
+        ErrorKind::Timeout => ErrorCode::Timeout,
+        ErrorKind::RateLimited => ErrorCode::RateLimited,
+        ErrorKind::SymbolNotFound => ErrorCode::BadSymbol,
+        ErrorKind::Unsupported => ErrorCode::NotSupported,
+        ErrorKind::Authentication | ErrorKind::PermissionDenied => ErrorCode::ExchangeAccessDenied,
+        _ => ErrorCode::UpstreamUnavailable,
+    };
+    // The client gets a fixed text, so the reason must be somewhere.
+    if code == ErrorCode::UpstreamUnavailable {
+        tracing::warn!("{}: {error}", error.exchange());
+    }
+    let mut refused = ApiError::new(code);
+    refused.retry_after_ms = error.retry_after().and_then(|wait| u64::try_from(wait.as_millis()).ok());
+    refused
+}
+
+/// Sizes are in base coins, on inverse contracts in the quote currency, so a
+/// contract is one unit whatever the exchange calls a contract.
+pub fn info(at: &Instrument, from: &sdk::Instrument) -> MarketInfo {
+    let contract = from.market_type == sdk::MarketType::Swap;
+    MarketInfo {
+        instrument: at.clone(),
+        base: from.base.clone(),
+        quote: from.quote.clone(),
+        settle: from.settle.clone(),
+        active: from.active,
+        contract,
+        linear: contract.then_some(from.kind == sdk::InstrumentKind::Linear),
+        contract_size: contract.then_some(1.0),
+        expiry_ts_us: None,
+        // The step of the other rules depends on the price.
+        price_step: match &from.price_rule {
+            sdk::PriceRule::Tick(tick) => positive(*tick),
+            _ => None,
+        },
+        amount_step: positive(from.qty_step),
+        min_amount: from.min_qty.and_then(positive),
+        max_amount: from.max_qty.and_then(positive),
+        min_cost: from.min_notional.and_then(positive),
+        min_price: None,
+        max_price: None,
+    }
+}
+
+pub fn change_pct(open: Option<Decimal>, last: Option<Decimal>) -> Option<f64> {
+    let (open, last) = (open.filter(|open| *open > Decimal::ZERO)?, last?);
+    Some(number(((last - open) / open * Decimal::ONE_HUNDRED).round_dp(6)))
+}
+
+pub fn ticker(at: &Instrument, from: &sdk::Ticker) -> Ticker {
+    let ts_us = time_or_now(from.ts_us);
+    Ticker {
+        instrument: at.clone(),
+        ts_us,
+        ts_precision: precision([ts_us]),
+        bid: from.bid.map(number),
+        ask: from.ask.map(number),
+        last: from.last.map(number),
+        bid_size: None,
+        ask_size: None,
+        open_24h: from.open_24h.map(number),
+        high_24h: from.high_24h.map(number),
+        low_24h: from.low_24h.map(number),
+        volume_24h_base: from.volume_24h.map(number),
+        volume_24h_quote: from.turnover_24h.map(number),
+        change_24h_pct: change_pct(from.open_24h, from.last),
+    }
+}
+
+pub fn order_book(at: &Instrument, from: &sdk::OrderBook, depth: usize) -> OrderBook {
+    let levels = |side: &[sdk::BookLevel]| -> Vec<Level> {
+        let real = side.iter().filter(|level| level.quantity > Decimal::ZERO);
+        real.take(depth).map(|level| [number(level.price), number(level.quantity)]).collect()
+    };
+    let ts_us = time_or_now(from.ts_us);
+    OrderBook {
+        instrument: at.clone(),
+        ts_us,
+        ts_precision: precision([ts_us]),
+        bids: levels(&from.bids),
+        asks: levels(&from.asks),
+    }
+}
+
+/// The id of a trade that the exchange gave none.
+pub fn trade_id(ts_us: TsUs, price: f64, amount: f64, side: Side) -> String {
+    let side = if side == Side::Buy { "buy" } else { "sell" };
+    format!("{}:{price}:{amount}:{side}", ts_us / MS)
+}
+
+pub fn trades(at: &Instrument, from: Vec<sdk::PublicTrade>) -> Trades {
+    let mut trades: Vec<Trade> = from
+        .into_iter()
+        .map(|trade| {
+            let (price, amount) = (number(trade.price), number(trade.quantity));
+            let side = if trade.side == sdk::OrderSide::Sell { Side::Sell } else { Side::Buy };
+            let ts_us = time_or_now(Some(trade.ts_us));
+            let id = trade.id.filter(|id| !id.is_empty()).unwrap_or_else(|| trade_id(ts_us, price, amount, side));
+            Trade { id, ts_us, price, amount, side }
+        })
+        .collect();
+    trades.sort_by_key(|trade| trade.ts_us);
+    Trades { instrument: at.clone(), ts_precision: precision(trades.iter().map(|trade| trade.ts_us)), trades }
+}
+
+/// The interval of the library to ask for and how many of them make one candle.
+/// `None`: no exchange of the library has candles this short.
+pub fn interval(timeframe: Timeframe) -> Option<(sdk::Interval, u32)> {
+    use sdk::Interval;
+    Some(match timeframe {
+        Timeframe::S5 | Timeframe::S15 | Timeframe::S30 => return None,
+        Timeframe::M1 => (Interval::M1, 1),
+        Timeframe::M3 => (Interval::M1, 3),
+        Timeframe::M5 => (Interval::M5, 1),
+        Timeframe::M15 => (Interval::M15, 1),
+        Timeframe::M30 => (Interval::M30, 1),
+        Timeframe::H1 => (Interval::H1, 1),
+        Timeframe::H2 => (Interval::H1, 2),
+        Timeframe::H4 => (Interval::H4, 1),
+        Timeframe::H6 => (Interval::H1, 6),
+        Timeframe::H12 => (Interval::H4, 3),
+        Timeframe::D1 => (Interval::D1, 1),
+        Timeframe::W1 => (Interval::W1, 1),
+        Timeframe::Month => (Interval::D1, 31),
+    })
+}
+
+/// Start of the candle that a time belongs to. Only for the timeframes that
+/// are put together here: a day or a week starts when the exchange says so.
+pub fn candle_start(ts_us: TsUs, timeframe: Timeframe) -> TsUs {
+    if timeframe == Timeframe::Month {
+        let (year, month, _) = civil_from_days(ts_us.div_euclid(DAY));
+        return days_from_civil(year, month, 1) * DAY;
+    }
+    ts_us - ts_us.rem_euclid(timeframe.us())
+}
+
+/// Puts candles of a longer timeframe together. A first one that lacks its
+/// beginning is left out, unless there is nothing else.
+fn merged(candles: Vec<Candle>, timeframe: Timeframe) -> Vec<Candle> {
+    let cut = candles.first().is_some_and(|first| first.ts_us != candle_start(first.ts_us, timeframe));
+    let mut merged: Vec<Candle> = Vec::new();
+    for candle in candles {
+        let ts_us = candle_start(candle.ts_us, timeframe);
+        match merged.last_mut().filter(|last| last.ts_us == ts_us) {
+            Some(last) => {
+                last.high = last.high.max(candle.high);
+                last.low = last.low.min(candle.low);
+                last.close = candle.close;
+                last.volume += candle.volume;
+            }
+            None => merged.push(Candle { ts_us, ..candle }),
+        }
+    }
+    if cut && merged.len() > 1 {
+        merged.remove(0);
+    }
+    merged
+}
+
+/// `from_start`: the first `limit` candles are wanted, not the last.
+pub fn candles(
+    at: &Instrument,
+    timeframe: Timeframe,
+    from: Vec<sdk::Candle>,
+    limit: usize,
+    from_start: bool,
+) -> Candles {
+    let mut candles: Vec<Candle> = from
+        .into_iter()
+        .map(|candle| Candle {
+            ts_us: candle.open_us,
+            open: number(candle.open),
+            high: number(candle.high),
+            low: number(candle.low),
+            close: number(candle.close),
+            volume: number(candle.volume).max(0.0),
+        })
+        .collect();
+    candles.sort_by_key(|candle| candle.ts_us);
+    if interval(timeframe).is_some_and(|(_, parts)| parts > 1) {
+        candles = merged(candles, timeframe);
+    }
+    if from_start {
+        candles.truncate(limit);
+    } else {
+        candles.drain(..candles.len().saturating_sub(limit));
+    }
+    let ts_precision = precision(candles.iter().map(|candle| candle.ts_us));
+    Candles { instrument: at.clone(), timeframe, ts_precision, candles }
+}

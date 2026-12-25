@@ -13,7 +13,7 @@ use crate::config::Config;
 use crate::contract::{ContractInfo, Features, RuntimeInfo};
 use crate::db::{Db, users};
 use crate::market::{MarketProvider, Registry};
-use crate::providers::DemoProvider;
+use crate::providers::{DemoProvider, TradersdkProvider};
 use crate::sso::{Claims, Sso};
 use crate::stream::Hub;
 
@@ -62,7 +62,7 @@ impl App {
     pub fn new(config: Config) -> Result<Self, String> {
         let provider: Box<dyn MarketProvider> = match config.demo {
             Some(settings) => Box::new(DemoProvider::new(settings)),
-            None => return Err("this server has only demo data yet: set PROFITMAKER_DEMO=1".to_owned()),
+            None => Box::new(TradersdkProvider::new()),
         };
         let registry = Arc::new(Registry::new(vec![provider]));
         Ok(Self {

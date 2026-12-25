@@ -10,7 +10,7 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Sign-in with a token of auth.marketmaker.cc, `API_TOKEN` | works |
 | `GET /api/v2/providers`, `GET /api/v2/market/*` and the same commands, demo market | works |
 | `/api/v2/stream` | works; it runs the commands that the HTTP routes run |
-| Real exchanges | next (#395) |
+| Market data of 22 real exchanges, see [below](#exchanges) | works |
 | Dashboards, accounts, orders, modules, local mode | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
@@ -26,9 +26,26 @@ curl -H 'Authorization: Bearer dev' 'http://127.0.0.1:3001/api/v2/market/ticker?
 The settings are those of the Bun server, see [configuration](../docs/configuration.md). The differences:
 
 - The database is SQLite: `DATABASE_URL=file:<path>`. The tables and migrations are those of `packages/server/drizzle-sqlite`, so both servers can open the same file.
-- `PROFITMAKER_DEMO=1` is required for now, and `PROFITMAKER_MODE=local` is refused.
+- `PROFITMAKER_MODE=local` is refused for now.
 - A person who signs in to the stream with `API_TOKEN` gets the user id `api-token` until the server has accounts.
 - `TOKIO_WORKER_THREADS` sets the number of threads that serve requests. The default is 2.
+
+Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no keys.
+
+## Exchanges
+
+The provider `tradersdk` reads them through the library [tradersdk](https://github.com/suenot/tradersdk): Binance, BingX, Bitfinex, Bitget, Bithumb, Bybit, Crypto.com, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin, LBank, MEXC, OKX, Ourbit, Phemex, Upbit, WEEX, WhiteBIT and XT. Bithumb and Upbit have no futures. The ids `gateio`, `huobi`, `binanceusdm`, `krakenfutures` and `kucoinfutures` work too.
+
+Trades and order books come over the WebSocket of the exchange; tickers and candles are read again at an interval. An adapter is made when somebody first asks for its exchange, and a stream closes when nobody follows it.
+
+What differs from the ccxt provider of the Bun server:
+
+- **Amounts are in the base coin,** on inverse contracts in the quote currency, and `contract_size` is 1. ccxt counts contracts.
+- **3m, 2h, 6h, 12h and 1M candles are put together from shorter ones.** One answer uses up to 1500 of those, so it can hold fewer candles than `limit`: 250 of 6h, 49 of 1M. With `since_us` the answer is complete and may take longer.
+- **`price_step` is empty where the step depends on the price:** Upbit, Bithumb, Bitfinex and Hyperliquid.
+- A ticker has no `bid_size` and `ask_size`.
+
+When an exchange refuses a call, the client gets a fixed text and the log has the reason.
 
 ## Test
 
@@ -53,6 +70,6 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/http` | routes, the access gate, error answers |
 | `src/market` | the choice of a provider, its health, the switch to the next one |
 | `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider |
-| `src/providers` | the providers |
+| `src/providers` | the providers: the demo market and `tradersdk`, the real exchanges |
 | `src/demo` | the invented market |
 | `src/sso.rs`, `src/db` | sign-in and stored data |
