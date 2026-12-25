@@ -94,15 +94,15 @@ pub struct App {
 
 impl App {
     pub async fn new(config: Config) -> Result<Self, String> {
-        let providers: Vec<Box<dyn MarketProvider>> = match config.demo {
-            Some(settings) => vec![Box::new(DemoProvider::new(settings))],
+        let providers: Vec<Arc<dyn MarketProvider>> = match config.demo {
+            Some(settings) => vec![Arc::new(DemoProvider::new(settings))],
             None => {
                 let (program, idle) = config.exchange_host.clone();
                 let ccxt = CcxtProvider::new(program, idle);
                 vec![
-                    Box::new(ccxt.account_data()),
-                    Box::new(TradersdkProvider::new(config.kucoin_partners.clone())),
-                    Box::new(ccxt),
+                    Arc::new(ccxt.account_data()),
+                    Arc::new(TradersdkProvider::new(config.kucoin_partners.clone())),
+                    Arc::new(ccxt),
                 ]
             }
         };

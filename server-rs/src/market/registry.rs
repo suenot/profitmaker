@@ -1,6 +1,8 @@
 use std::pin::Pin;
+use std::sync::Arc;
 
 use futures_util::future::join_all;
+use tracing::warn;
 
 use super::health::HealthTracker;
 use super::provider::{Answer, MarketProvider};
@@ -44,23 +46,73 @@ impl Pick<'_> {
 
 type Asked<'a, T> = Pin<Box<dyn Future<Output = Answer<T>> + Send + 'a>>;
 
-/// The providers in the order they are asked, and their health.
+/// Gives the providers that come and go while the server runs.
+type Guests = Box<dyn Fn() -> Vec<Arc<dyn MarketProvider>> + Send + Sync>;
+
+/// All providers: those of the server and its guests, which are the providers of modules.
 pub struct Registry {
-    providers: Vec<Box<dyn MarketProvider>>,
-    health: HealthTracker,
+    own: Arc<Lineup>,
+    guests: Guests,
 }
 
 impl Registry {
-    pub fn new(mut providers: Vec<Box<dyn MarketProvider>>) -> Self {
+    pub fn new(own: Vec<Arc<dyn MarketProvider>>) -> Self {
+        Self::with_guests(own, Box::new(Vec::new))
+    }
+
+    pub fn with_guests(own: Vec<Arc<dyn MarketProvider>>, guests: Guests) -> Self {
+        Self { own: Arc::new(Lineup::new(own, Arc::default())), guests }
+    }
+
+    /// Who is there now. A request, and each round of a live topic, stays with one lineup.
+    pub fn now(&self) -> Arc<Lineup> {
+        let mut guests = (self.guests)();
+        guests.retain(|guest| {
+            let taken = self.own.find(guest.id()).is_some();
+            if taken {
+                warn!(id = guest.id(), module = guest.module_id(), "a module took the id of a provider of the server");
+            }
+            !taken
+        });
+        if guests.is_empty() {
+            return Arc::clone(&self.own);
+        }
+        guests.extend(self.own.providers.iter().cloned());
+        Arc::new(Lineup::new(guests, Arc::clone(&self.own.health)))
+    }
+
+    /// Lets the providers of the server forget what nobody uses.
+    pub fn sweep(&self) {
+        self.own.providers.iter().for_each(|provider| provider.sweep());
+    }
+
+    /// Closes the providers of the server. Those of a module end with their host.
+    pub async fn close(&self) {
+        join_all(self.own.providers.iter().map(|provider| provider.close())).await;
+    }
+}
+
+/// The providers of one moment in the order they are asked, and their health.
+pub struct Lineup {
+    providers: Vec<Arc<dyn MarketProvider>>,
+    /// The same for all lineups of a registry.
+    health: Arc<HealthTracker>,
+}
+
+impl Lineup {
+    fn new(mut providers: Vec<Arc<dyn MarketProvider>>, health: Arc<HealthTracker>) -> Self {
         providers.sort_by(|a, b| (a.priority(), a.id()).cmp(&(b.priority(), b.id())));
-        Self { providers, health: HealthTracker::default() }
+        Self { providers, health }
+    }
+
+    fn find(&self, id: &str) -> Option<&dyn MarketProvider> {
+        self.providers.iter().map(AsRef::as_ref).find(|provider| provider.id() == id)
     }
 
     /// Who may answer: healthy providers first, each group by priority.
     pub fn candidates(&self, pick: &Pick<'_>) -> Answer<Vec<&dyn MarketProvider>> {
-        let all = self.providers.iter().map(AsRef::as_ref);
         if let Some(id) = pick.pinned {
-            let Some(provider) = all.into_iter().find(|provider| provider.id() == id) else {
+            let Some(provider) = self.find(id) else {
                 return Err(ApiError::with(ErrorCode::NotFound, format!("provider '{id}' is not registered")));
             };
             if !pick.is_served_by(provider) {
@@ -69,7 +121,7 @@ impl Registry {
             }
             return Ok(vec![provider]);
         }
-        let serving = all.filter(|provider| pick.is_served_by(*provider));
+        let serving = self.providers.iter().map(AsRef::as_ref).filter(|provider| pick.is_served_by(*provider));
         let (down, mut up): (Vec<_>, Vec<_>) =
             serving.partition(|provider| self.health.is_down(provider.id(), pick.exchange));
         up.extend(down);
@@ -80,14 +132,6 @@ impl Registry {
     pub fn trader(&self, exchange: &str, market: Market) -> Option<&dyn Trader> {
         let pick = Pick { exchange, market, data: Some(DataType::Orders), pinned: None, live: false };
         self.candidates(&pick).ok()?.into_iter().find_map(MarketProvider::trader)
-    }
-
-    pub fn sweep(&self) {
-        self.providers.iter().for_each(|provider| provider.sweep());
-    }
-
-    pub async fn close(&self) {
-        join_all(self.providers.iter().map(|provider| provider.close())).await;
     }
 
     /// The providers a live topic prefers to the one it follows, the best first, without those that are down.
@@ -107,8 +151,7 @@ impl Registry {
 
     /// How a provider says it streams the data.
     pub fn stream_mode(&self, id: &str, data: DataType) -> Option<StreamMode> {
-        let provider = self.providers.iter().find(|provider| provider.id() == id)?;
-        provider.capabilities().data.get(&data)?.stream
+        self.find(id)?.capabilities().data.get(&data)?.stream
     }
 
     /// Asks the providers in turn until one answers; gives the answer and the id of who gave it.
@@ -177,8 +220,9 @@ impl Registry {
         let info = |provider: &dyn MarketProvider| ProviderInfo {
             id: provider.id().to_owned(),
             display_name: provider.display_name().to_owned(),
-            kind: ProviderKind::Builtin,
+            kind: if provider.module_id().is_some() { ProviderKind::Module } else { ProviderKind::Builtin },
             priority: provider.priority(),
+            module_id: provider.module_id().map(str::to_owned),
             capabilities: provider.capabilities().clone(),
             health: self.health.summary(provider.id()),
         };

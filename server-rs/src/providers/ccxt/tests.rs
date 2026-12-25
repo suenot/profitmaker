@@ -243,13 +243,13 @@ async fn a_lost_question_may_be_asked_again() {
 fn an_exchange_of_the_library_asks_ccxt_for_account_data_only() {
     let ccxt = provider("exit 1");
     let registry = Registry::new(vec![
-        Box::new(ccxt.account_data()),
-        Box::new(TradersdkProvider::new(KucoinPartners::default())),
-        Box::new(ccxt),
+        Arc::new(ccxt.account_data()),
+        Arc::new(TradersdkProvider::new(KucoinPartners::default())),
+        Arc::new(ccxt),
     ]);
     let asked = |exchange, data| {
         let pick = Pick { exchange, market: Market::Futures, data, pinned: None, live: false };
-        registry.candidates(&pick).unwrap().iter().map(|provider| provider.id().to_owned()).collect::<Vec<_>>()
+        registry.now().candidates(&pick).unwrap().iter().map(|provider| provider.id().to_owned()).collect::<Vec<_>>()
     };
     assert_eq!(asked("bybit", Some(DataType::Ledger)), ["ccxt-accounts"]);
     assert_eq!(asked("bybit", Some(DataType::Transfers)), ["ccxt-accounts"]);

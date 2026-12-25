@@ -155,7 +155,7 @@ async fn create(app: &Arc<App>, owner: &Owner, page: Option<String>, input: NewO
     }
     let answered = answer(&shown(app, &stored), None);
     let Instrument { exchange, market, .. } = stored.order.at.clone();
-    if let Some(trader) = app.registry.trader(&exchange, market) {
+    if let Some(trader) = app.registry.now().trader(&exchange, market) {
         trader.ready(&OpenAccount { id: stored.order.account_id.clone(), exchange, keys }, market);
     }
     add(app, stored);

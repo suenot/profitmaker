@@ -182,7 +182,7 @@ impl MarketProvider for Fake {
 }
 
 fn hub(fakes: &[&Fake]) -> Arc<Hub> {
-    let boxed = |fake: &&Fake| -> Box<dyn MarketProvider> { Box::new((*fake).clone()) };
+    let boxed = |fake: &&Fake| -> Arc<dyn MarketProvider> { Arc::new((*fake).clone()) };
     Hub::new(Arc::new(Registry::new(fakes.iter().map(boxed).collect())))
 }
 

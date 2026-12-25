@@ -86,7 +86,7 @@ impl Hub {
         if let Some(entry) = state.topics.get(&key) {
             entry.topic.join(client, sink);
         } else {
-            if self.registry.candidates(&pick(&channel))?.is_empty() {
+            if self.registry.now().candidates(&pick(&channel))?.is_empty() {
                 return Err(nobody_streams(&channel));
             }
             let topic = Arc::new(Topic::new(key.clone(), channel));

@@ -7,7 +7,7 @@ use crate::contract::{
     ApiError, Channel, ChannelKind, DataType, ErrorCode, Exchanges, FOOTPRINT_MAX_BARS, Instrument, Market, Symbols,
     Timeframe, TsUs,
 };
-use crate::market::{Pick, Registry};
+use crate::market::{Lineup, Pick};
 
 /// The input of `market.symbols`.
 #[derive(Deserialize)]
@@ -31,7 +31,7 @@ struct Query {
 }
 
 pub async fn run(app: &App, name: &str, input: Value) -> Result<Answered, ApiError> {
-    let registry = &app.registry;
+    let registry = &*app.registry.now();
     match name {
         "market.exchanges" => return answer(&Exchanges { exchanges: registry.exchanges().await }, None),
         "market.symbols" => return symbols(registry, parse(input)?).await,
@@ -83,7 +83,7 @@ pub async fn run(app: &App, name: &str, input: Value) -> Result<Answered, ApiErr
     }
 }
 
-async fn symbols(registry: &Registry, Place { exchange, market, provider }: Place) -> Result<Answered, ApiError> {
+async fn symbols(registry: &Lineup, Place { exchange, market, provider }: Place) -> Result<Answered, ApiError> {
     let pick = Pick { exchange: &exchange, market, data: None, pinned: provider.as_deref(), live: false };
     let (symbols, by) = registry.call(pick, |p| p.symbols(&exchange, market)).await?;
     let by = by.to_owned();

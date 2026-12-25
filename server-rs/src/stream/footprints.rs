@@ -294,8 +294,8 @@ impl Tally {
     }
 
     /// The latest trades from whoever serves the topic, or from anybody while nobody does.
-    fn read_recent(&self, registry: &Arc<Registry>) -> BoxFuture<'static, Recent> {
-        let registry = Arc::clone(registry);
+    fn read_recent(&self, registry: &Registry) -> BoxFuture<'static, Recent> {
+        let registry = registry.now();
         let Channel { at, provider, .. } = self.channel.clone();
         let pinned = self.live.as_ref().map(|live| live.provider.clone()).or(provider);
         let read = async move {

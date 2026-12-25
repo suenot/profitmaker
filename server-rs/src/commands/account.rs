@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::{Answered, answer, not_served, parse};
 use crate::app::{App, Caller};
 use crate::contract::{AccessLevel, ApiError, DataType, ErrorCode, LeverageMarketType, Market, TsUs};
-use crate::market::{AccountReader, Answer, HistoryQuery, MarketProvider, OpenAccount, Pick};
+use crate::market::{AccountReader, Answer, HistoryQuery, Lineup, MarketProvider, OpenAccount, Pick};
 
 /// The input of every command here; each one has some of the fields.
 #[derive(Deserialize)]
@@ -42,6 +42,7 @@ enum Status {
 /// An account that is open for reading, and who may be asked about it.
 struct Reading<'a> {
     app: &'a App,
+    lineup: &'a Lineup,
     account: &'a OpenAccount,
     market: Market,
     provider: Option<&'a str>,
@@ -70,7 +71,7 @@ impl<'a> Reading<'a> {
             }
             .boxed()
         };
-        let answered = self.app.registry.call(pick, ask).await;
+        let answered = self.lineup.call(pick, ask).await;
         if answered.as_ref().is_err_and(|error| error.code == ErrorCode::ExchangeAccessDenied) {
             // The keys may have been replaced where they are kept: the next question reads them again.
             self.app.keys.forget(&self.account.id);
@@ -99,7 +100,8 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
     let query: Query = parse(input)?;
     let account = &open(app, caller, &query.account_id, &query.exchange).await?;
     let provider = query.provider.as_deref();
-    let on = |usual| Reading { app, account, market: query.market.unwrap_or(usual), provider };
+    let lineup = &*app.registry.now();
+    let on = |usual| Reading { app, lineup, account, market: query.market.unwrap_or(usual), provider };
 
     let history =
         |market| HistoryQuery { market, symbol: query.symbol.clone(), since_us: query.since_us, limit: query.limit };
@@ -107,7 +109,7 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
     // Whoever looks at the orders of an account may send one next.
     if let "account.orders" | "account.positions" = name {
         let market = query.market.unwrap_or(if name == "account.orders" { Market::Spot } else { Market::Futures });
-        if let Some(trader) = app.registry.trader(&account.exchange, market) {
+        if let Some(trader) = lineup.trader(&account.exchange, market) {
             trader.ready(account, market);
         }
     }
