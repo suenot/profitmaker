@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 
-use super::account::OpenAccount;
+use super::account::{AccountReader, HistoryQuery, OpenAccount};
 use super::provider::Answer;
-use crate::contract::{LeverageResult, Market, Order, Reach, Side, TimeInForce, Transfer};
+use crate::contract::{LeverageResult, Market, Order, Reach, Side, TimeInForce, Transfer, TsUs};
 
 /// An order to place. Without a price it is a market order.
 #[derive(Clone, Debug)]
@@ -51,4 +51,39 @@ pub trait Trader: Send + Sync {
     ) -> Answer<Vec<LeverageResult>>;
 
     async fn transfer(&self, account: &OpenAccount, asked: &TransferRequest) -> Answer<Transfer>;
+
+    /// An order by the id that its sender gave it, open or not, among those since a time.
+    async fn find(
+        &self,
+        account: &OpenAccount,
+        market: Market,
+        symbol: &str,
+        client_order_id: &str,
+        since_us: TsUs,
+    ) -> Answer<Option<Order>>;
+
+    /// An order for this account may come soon: whatever it needs is opened now, in the background.
+    fn ready(&self, _account: &OpenAccount, _market: Market) {}
+
+    /// Keeps what `ready` opened. `false`: there is nothing to keep, so `ready` has to be called.
+    fn keep(&self, _account_id: &str, _exchange: &str, _market: Market) -> bool {
+        true
+    }
+}
+
+/// Looks for an order in the lists of an account by the id that its sender gave it: the open ones first.
+pub async fn find_listed(
+    reader: &dyn AccountReader,
+    account: &OpenAccount,
+    query: &HistoryQuery,
+    is_it: impl Fn(&str) -> bool + Send + Sync,
+) -> Answer<Option<Order>> {
+    for open_only in [true, false] {
+        let listed = reader.orders(account, query, open_only).await?.orders;
+        let found = listed.into_iter().find(|order| order.client_order_id.as_deref().is_some_and(&is_it));
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
 }

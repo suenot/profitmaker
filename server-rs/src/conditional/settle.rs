@@ -3,14 +3,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::FutureExt;
 use tokio::time::sleep;
 
-use super::{client_order_id, finish, hold, owners};
+use super::{client_order_id, finish, hold, open_account};
 use crate::app::App;
-use crate::contract::{AccessLevel, ApiError, DataType, ErrorCode, Orders, TsUs};
+use crate::contract::{ApiError, ConditionalOrder, ErrorCode, TsUs};
 use crate::db::conditional::Stored;
-use crate::market::{AccountReader, HistoryQuery, MarketProvider, OpenAccount, Pick};
 use crate::time::{DAY, MINUTE, SECOND, now_us};
 
 /// An exchange may list an order a little later than it takes it.
@@ -59,57 +57,11 @@ fn may_pass(error: &ApiError) -> bool {
 
 /// The id of the order on its exchange.
 async fn find(app: &App, stored: &Stored, fired: TsUs) -> Result<Option<String>, ApiError> {
-    let order = &stored.order;
-    let name = client_order_id(&order.id);
-    let mut refused = ApiError::new(ErrorCode::Unauthorized);
-    for owner in owners(app, stored) {
-        let (id, keys) = match app.keys.resolve(&owner, &order.account_id, AccessLevel::Trade).await {
-            Err(error) if error.code == ErrorCode::Unauthorized => {
-                refused = error;
-                continue;
-            }
-            opened => opened?,
-        };
-        let account = OpenAccount { id, exchange: order.at.exchange.clone(), keys };
-        let query = HistoryQuery {
-            market: order.at.market,
-            symbol: Some(order.at.symbol.clone()),
-            since_us: Some(fired - MINUTE),
-            limit: None,
-        };
-        for open_only in [true, false] {
-            let listed = orders(app, &account, &query, open_only).await?.orders;
-            if let Some(found) = listed.into_iter().find(|order| order.client_order_id.as_ref() == Some(&name)) {
-                return Ok(Some(found.id));
-            }
-        }
-        return Ok(None);
-    }
-    Err(refused)
-}
-
-async fn orders<'a>(
-    app: &'a App,
-    account: &'a OpenAccount,
-    query: &'a HistoryQuery,
-    open_only: bool,
-) -> Result<Orders, ApiError> {
-    let pick = Pick {
-        exchange: &account.exchange,
-        market: query.market,
-        data: Some(DataType::Orders),
-        pinned: None,
-        live: false,
+    let ConditionalOrder { id, at, .. } = &stored.order;
+    let account = open_account(app, stored).await?;
+    let Some(trader) = app.registry.trader(&at.exchange, at.market) else {
+        return Err(ApiError::new(ErrorCode::NoProvider));
     };
-    let ask = |provider: &'a dyn MarketProvider| {
-        let answer = provider.accounts().map(|reader: &dyn AccountReader| reader.orders(account, query, open_only));
-        async move {
-            match answer {
-                Some(answer) => answer.await,
-                None => Err(ApiError::with(ErrorCode::NotSupported, "the provider reads no exchange accounts")),
-            }
-        }
-        .boxed()
-    };
-    app.registry.call(pick, ask).await.map(|(orders, _)| orders)
+    let found = trader.find(&account, at.market, &at.symbol, &client_order_id(id), fired - MINUTE).await?;
+    Ok(found.map(|order| order.id))
 }

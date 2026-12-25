@@ -9,10 +9,12 @@ use crate::config::DemoSettings;
 use crate::contract::{
     ApiError, Balances, ErrorCode, Ledger, LeverageMarket, LeverageMarketType, LeverageMarkets, LeverageResult,
     Leverages, Market, MyTrades, Order, Orders, Positions, Transfer, TransferBalances, TransferWallets, TsPrecision,
-    WalletInfo,
+    TsUs, WalletInfo,
 };
 use crate::demo::{Asked, MarketType, NewOrder, PaperAt, Venue, Wallet, Window, listed_symbols, market_for};
-use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest};
+use crate::market::{
+    AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest, find_listed,
+};
 
 pub struct DemoAccounts {
     settings: DemoSettings,
@@ -212,6 +214,18 @@ impl AccountReader for DemoAccounts {
 
 #[async_trait]
 impl Trader for DemoAccounts {
+    async fn find(
+        &self,
+        account: &OpenAccount,
+        market: Market,
+        symbol: &str,
+        client_order_id: &str,
+        since_us: TsUs,
+    ) -> Answer<Option<Order>> {
+        let query = HistoryQuery { market, symbol: Some(symbol.to_owned()), since_us: Some(since_us), limit: None };
+        find_listed(self, account, &query, |id| id == client_order_id).await
+    }
+
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
         let order = order.clone();
         self.on(account, move |at| {

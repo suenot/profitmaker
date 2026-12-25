@@ -93,6 +93,13 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
     let history =
         |market| HistoryQuery { market, symbol: query.symbol.clone(), since_us: query.since_us, limit: query.limit };
     let (symbols, wallet, currency) = (query.symbols.as_deref(), query.wallet.as_deref(), query.currency.as_deref());
+    // Whoever looks at the orders of an account may send one next.
+    if let "account.orders" | "account.positions" = name {
+        let market = query.market.unwrap_or(if name == "account.orders" { Market::Spot } else { Market::Futures });
+        if let Some(trader) = app.registry.trader(&account.exchange, market) {
+            trader.ready(account, market);
+        }
+    }
     match name {
         "account.balances" => {
             let on = on(Market::Spot);

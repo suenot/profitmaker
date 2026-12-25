@@ -1,6 +1,7 @@
 //! The provider against an exchange that answers what a test tells it.
 
 mod accounts;
+mod orders;
 
 use std::sync::Mutex;
 
@@ -43,6 +44,8 @@ struct Script {
     subscribed: Mutex<Vec<MarketDataSubscription>>,
     /// What the exchange holds for an account.
     account: accounts::Books,
+    /// How the exchange treats orders.
+    desk: orders::Desk,
     /// The API key of every adapter made, in order.
     connected: Mutex<Vec<Option<String>>>,
 }
@@ -65,7 +68,7 @@ impl Fake {
 #[async_trait]
 impl Exchange for Fake {
     fn name(&self) -> &'static str {
-        "binance"
+        self.script.desk.name.unwrap_or("binance")
     }
 
     fn market_type(&self) -> MarketType {
@@ -73,11 +76,31 @@ impl Exchange for Fake {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities::of(&[Capability::OpenOrders, Capability::OrderHistory, Capability::Fills])
+        self.script.desk.capabilities()
     }
 
     fn order_rules(&self) -> OrderRules {
-        unreachable!("market data asks for no orders")
+        self.script.desk.rules.unwrap_or(OrderRules::BASIC)
+    }
+
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        self.script.desk.connect()
+    }
+
+    async fn submit_order(&self, order: &sdk::PreparedOrder) -> ExchangeResult<sdk::OrderAck> {
+        self.script.desk.submit(order).await
+    }
+
+    async fn cancel_order(&self, _symbol: &str, id: &sdk::OrderId) -> ExchangeResult<()> {
+        self.script.desk.cancel(id)
+    }
+
+    async fn order(&self, symbol: &str, id: &sdk::OrderId) -> ExchangeResult<sdk::Order> {
+        self.script.desk.look(symbol, id)
+    }
+
+    async fn set_leverage(&self, symbol: &str, leverage: u32) -> ExchangeResult<()> {
+        self.script.desk.leverage(symbol, leverage)
     }
 
     fn instrument_cache(&self) -> &InstrumentCache {

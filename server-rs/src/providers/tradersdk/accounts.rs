@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use tokio::time::timeout;
 use tradersdk_providers::ErrorKind;
 use tradersdk_providers::exchange::{Capability, Exchange, ExchangeResult, MarketType, Position};
 
-use super::{TradersdkProvider, answered, count, in_time, records, within};
+use super::{PATIENCE, TradersdkProvider, answered, count, in_time, records, within};
 use crate::contract::{
     ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Orders,
     Positions, TransferBalances, TransferWallets, TsPrecision, TsUs,
@@ -24,15 +25,53 @@ const RECORDS: usize = 100;
 /// A page asks for the balances, orders and positions of an account every few
 /// seconds. An adapter reads the list of instruments first, about 2 MB, so it
 /// stays for the next question, but not for good.
-const IDLE: Duration = Duration::from_secs(5 * 60);
+/// Longer than the time between two sweeps, so what waiting orders keep open is never dropped.
+const IDLE: Duration = Duration::from_secs(7 * 60);
 const MAX_SIGNED: usize = 32;
 
 struct Signed {
+    account: String,
     id: &'static str,
     market: MarketType,
     keys: ExchangeKeys,
     exchange: Arc<dyn Exchange>,
+    socket: Arc<Socket>,
     used: Instant,
+}
+
+impl Signed {
+    fn is_for(&self, account: &str, id: &str, market: MarketType) -> bool {
+        self.account == account && self.id == id && self.market == market
+    }
+}
+
+/// The connection that the orders of an adapter go over.
+#[derive(Default)]
+struct Socket(Mutex<SocketState>);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum SocketState {
+    #[default]
+    Closed,
+    Opening,
+    /// Open, or not there for these keys. An adapter opens it again by itself when it breaks.
+    Settled,
+}
+
+impl Socket {
+    fn state(&self) -> MutexGuard<'_, SocketState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the caller is the one who opens it.
+    fn claim(&self) -> bool {
+        let mut state = self.state();
+        let closed = *state == SocketState::Closed;
+        if closed {
+            *state = SocketState::Opening;
+        }
+        closed
+    }
 }
 
 /// The adapters that sign with the keys of an account.
@@ -40,29 +79,47 @@ struct Signed {
 pub struct SignedAdapters(Mutex<Vec<Signed>>);
 
 impl SignedAdapters {
-    /// New keys of the same account get an adapter of their own.
+    /// New keys of an account get a new adapter, and the one with the old keys goes.
     fn get(
         &self,
+        account: &OpenAccount,
         id: &'static str,
         market: MarketType,
-        keys: &ExchangeKeys,
         make: impl FnOnce() -> Answer<Arc<dyn Exchange>>,
-    ) -> Answer<Arc<dyn Exchange>> {
+    ) -> Answer<(Arc<dyn Exchange>, Arc<Socket>)> {
         let mut open = self.open();
         let now = Instant::now();
-        if let Some(found) = open.iter_mut().find(|one| one.id == id && one.market == market && one.keys == *keys) {
+        let same = |one: &Signed| one.is_for(&account.id, id, market);
+        if let Some(found) = open.iter_mut().find(|one| same(one) && one.keys == account.keys) {
             found.used = now;
-            return Ok(Arc::clone(&found.exchange));
+            return Ok((Arc::clone(&found.exchange), Arc::clone(&found.socket)));
         }
         let exchange = make()?;
-        open.retain(|one| one.used.elapsed() < IDLE);
+        open.retain(|one| !same(one) && one.used.elapsed() < IDLE);
         if open.len() >= MAX_SIGNED
             && let Some(oldest) = (0..open.len()).min_by_key(|index| open[*index].used)
         {
             open.swap_remove(oldest);
         }
-        open.push(Signed { id, market, keys: keys.clone(), exchange: Arc::clone(&exchange), used: now });
-        Ok(exchange)
+        let socket = Arc::<Socket>::default();
+        open.push(Signed {
+            account: account.id.clone(),
+            id,
+            market,
+            keys: account.keys.clone(),
+            exchange: Arc::clone(&exchange),
+            socket: Arc::clone(&socket),
+            used: now,
+        });
+        Ok((exchange, socket))
+    }
+
+    /// Keeps an adapter from being dropped. `false`: there is none, or nobody has opened its connection.
+    pub fn keep(&self, account: &str, id: &str, market: MarketType) -> bool {
+        let mut open = self.open();
+        let Some(found) = open.iter_mut().find(|one| one.is_for(account, id, market)) else { return false };
+        found.used = Instant::now();
+        *found.socket.state() != SocketState::Closed
     }
 
     /// Drops those that nobody uses, and the keys in them.
@@ -73,6 +130,20 @@ impl SignedAdapters {
     fn open(&self) -> MutexGuard<'_, Vec<Signed>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+async fn open_for_orders(exchange: &dyn Exchange) -> ExchangeResult<()> {
+    // An order is checked against its instrument first, so the list has to be there too.
+    exchange.instruments().await?;
+    if exchange.capabilities().has(Capability::ConnectOrders) {
+        exchange.connect_orders().await?;
+    }
+    Ok(())
+}
+
+/// The exchange would say the same to these keys again.
+fn is_final(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::Authentication | ErrorKind::PermissionDenied | ErrorKind::Unsupported)
 }
 
 /// Some exchanges list orders and trades of one symbol at a time.
@@ -118,10 +189,42 @@ fn market_of(market: Market, wallet: Option<&str>) -> Answer<Market> {
 }
 
 impl TradersdkProvider {
-    fn signed(&self, account: &OpenAccount, market: Market) -> Answer<Arc<dyn Exchange>> {
+    fn adapter(&self, account: &OpenAccount, market: Market) -> Answer<(Arc<dyn Exchange>, Arc<Socket>)> {
         let (id, market) = Self::venue(&account.exchange, market)?;
-        self.signed
-            .get(id, market, &account.keys, || answered(self.connector.exchange(id, market, Some(&account.keys))))
+        let make = || answered(self.connector.exchange(id, market, Some(&account.keys)));
+        self.signed.get(account, id, market, make)
+    }
+
+    pub(super) fn signed(&self, account: &OpenAccount, market: Market) -> Answer<Arc<dyn Exchange>> {
+        Ok(self.adapter(account, market)?.0)
+    }
+
+    pub(super) fn keep(&self, account_id: &str, exchange: &str, market: Market) -> bool {
+        Self::venue(exchange, market).is_ok_and(|(id, market)| self.signed.keep(account_id, id, market))
+    }
+
+    /// Opens the connection for orders in the background, unless that is done already.
+    pub(super) fn connect(&self, account: &OpenAccount, market: Market) {
+        let Ok((exchange, socket)) = self.adapter(account, market) else { return };
+        if !socket.claim() {
+            return;
+        }
+        tokio::spawn(async move {
+            let opened = timeout(PATIENCE, open_for_orders(exchange.as_ref())).await;
+            let state = match opened {
+                Ok(Ok(())) => SocketState::Settled,
+                Ok(Err(error)) if is_final(error.kind()) => {
+                    tracing::info!("{}: orders go over HTTP: {error}", exchange.name());
+                    SocketState::Settled
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!("{}: the connection for orders did not open: {error}", exchange.name());
+                    SocketState::Closed
+                }
+                Err(_) => SocketState::Closed,
+            };
+            *socket.state() = state;
+        });
     }
 
     async fn held(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Vec<Position>> {

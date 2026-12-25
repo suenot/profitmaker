@@ -5,10 +5,12 @@
 mod accounts;
 mod convert;
 mod live;
+mod order_id;
 mod records;
 mod stats;
 #[cfg(test)]
 mod tests;
+mod trade;
 mod venues;
 
 use std::collections::{BTreeMap, HashMap};
@@ -29,7 +31,7 @@ use crate::contract::{
     ApiError, Candles, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Market, MarketInfo, OrderBook,
     ProviderCapabilities, ServedExchanges, StreamKind, StreamMode, Ticker, Timeframe, Trades, TsUs,
 };
-use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Update};
+use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Trader, Update};
 
 /// The longest a call may take. The library gives up on one request sooner,
 /// but a call may need several.
@@ -82,7 +84,7 @@ impl TradersdkProvider {
             exchanges: ServedExchanges::Listed(served.map(str::to_owned).collect()),
             markets: vec![Market::Spot, Market::Margin, Market::Futures],
             data,
-            trading: false,
+            trading: true,
         };
         Self { capabilities, connector, open: Mutex::default(), signed: SignedAdapters::default() }
     }
@@ -158,6 +160,10 @@ impl MarketProvider for TradersdkProvider {
     }
 
     fn accounts(&self) -> Option<&dyn AccountReader> {
+        Some(self)
+    }
+
+    fn trader(&self) -> Option<&dyn Trader> {
         Some(self)
     }
 

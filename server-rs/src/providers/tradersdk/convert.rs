@@ -1,5 +1,8 @@
 //! From the types of the tradersdk library to those of the contract.
 
+use std::sync::LazyLock;
+
+use regex_lite::Regex;
 use rust_decimal::Decimal;
 use tradersdk_providers::exchange as sdk;
 use tradersdk_providers::{ErrorKind, ExchangeError};
@@ -35,8 +38,36 @@ fn is_about_the_address(error: &ExchangeError) -> bool {
     ["unmatched ip", "bound ip", "ip address"].iter().any(|words| text.contains(words))
 }
 
+/// Longer than any word: a key, a signature or an id.
+static LONG_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/=_-]{24,}").expect("a valid pattern"));
+const LONGEST_REASON: usize = 160;
+
+/// What the exchange said, short and without anything that looks like a key.
+fn reason(error: &ExchangeError) -> Option<String> {
+    let text = LONG_WORD.replace_all(error.message(), "…");
+    let words: Vec<&str> =
+        text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
+    let text = words.join(" ");
+    let text = text.trim_end_matches('.');
+    if text.is_empty() || text.eq_ignore_ascii_case("ok") {
+        None
+    } else if text.chars().count() > LONGEST_REASON {
+        Some(text.chars().take(LONGEST_REASON - 1).chain(['…']).collect())
+    } else {
+        Some(text.to_owned())
+    }
+}
+
+/// An error that the person can do something about once they know the reason.
+pub fn with_reason(code: ErrorCode, error: &ExchangeError) -> ApiError {
+    reason(error).map_or_else(|| ApiError::new(code), |reason| ApiError::because(code, &reason))
+}
+
 pub fn refused(error: ExchangeError) -> ApiError {
     let code = match error.kind() {
+        ErrorKind::InsufficientFunds => return with_reason(ErrorCode::InsufficientFunds, &error),
+        ErrorKind::InvalidOrder | ErrorKind::OrderRejected => return with_reason(ErrorCode::InvalidOrder, &error),
+        ErrorKind::OrderNotFound => ErrorCode::NotFound,
         ErrorKind::Timeout => ErrorCode::Timeout,
         ErrorKind::RateLimited => ErrorCode::RateLimited,
         ErrorKind::SymbolNotFound => ErrorCode::BadSymbol,
