@@ -1,6 +1,7 @@
+import { sameExchange } from '../services/exchangeIds';
 import { KeyError, type ExchangeKeys, type NewKeyAccount } from './types';
 
-/** What the sources that keep keys themselves (keychain, database, settings) agree on. */
+/** What the key sources agree on. */
 
 /** A ccxt exchange id. */
 const EXCHANGE_ID = /^[a-z0-9][a-z0-9_.-]{1,39}$/;
@@ -9,6 +10,11 @@ export function exchangeId(value: string): string {
   const id = value.trim().toLowerCase();
   if (!EXCHANGE_ID.test(id)) throw new KeyError('BAD_REQUEST', 'unknown exchange id');
   return id;
+}
+
+/** Refuses a request that names another exchange than the one the account is of. Nothing is compared while either is not known. */
+export function onlyOf(accountExchange: string | undefined, asked: string | undefined): void {
+  if (accountExchange && asked && !sameExchange(accountExchange, asked)) throw new KeyError('BAD_REQUEST', `this account is of ${accountExchange}`);
 }
 
 export const labelOf = (label: string | null | undefined): string | null => (label?.trim() ? label.trim().slice(0, 64) : null);

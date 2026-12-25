@@ -50,9 +50,10 @@ const FOR_TRADING: &str =
 #[tokio::test]
 async fn asks_with_the_secret_of_the_server_and_keeps_the_keys_for_a_while() {
     let (service, asked) = service(false, vec![(200, FOR_READING)]).await;
-    let keys = service.keys(&person("sign-in"), "c1", AccessLevel::Read).await.unwrap();
+    let given = service.keys(&person("sign-in"), "c1", AccessLevel::Read).await.unwrap();
+    let keys = &given.keys;
     assert_eq!((keys.api_key.expose(), keys.secret.expose(), keys.password.as_ref()), ("the-key", "the-secret", None));
-    assert_eq!(service.keys(&person("newer"), "c1", AccessLevel::Read).await.unwrap(), keys);
+    assert_eq!(service.keys(&person("newer"), "c1", AccessLevel::Read).await.unwrap(), given);
     {
         let asked = asked.lock().unwrap();
         assert_eq!(asked.len(), 1);
@@ -142,8 +143,8 @@ async fn an_account_for_reading_does_not_trade() {
 #[tokio::test]
 async fn keys_for_trading_come_with_their_passphrase() {
     let (service, _) = service(false, vec![(200, FOR_TRADING)]).await;
-    let keys = service.keys(&person("sign-in"), "c1", AccessLevel::Trade).await.unwrap();
-    assert_eq!(keys.password.unwrap().expose(), "words");
+    let given = service.keys(&person("sign-in"), "c1", AccessLevel::Trade).await.unwrap();
+    assert_eq!(given.keys.password.unwrap().expose(), "words");
 }
 
 #[tokio::test]

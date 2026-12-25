@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::sealed::MasterKeys;
 use super::shape::{self, ExchangeKeys};
-use super::{Account, Edit, Editor, KeySource, Kind, NewAccount, Owner, only_reads};
+use super::{Account, Edit, Editor, KeySource, Kind, NewAccount, Owner, only_of, only_reads};
 use crate::contract::{AccessLevel, ApiError, ErrorCode};
 use crate::db::credentials::{self, Credential};
 use crate::db::{Db, Done};
@@ -41,9 +41,16 @@ impl KeySource for DatabaseSource {
         Ok(rows.into_iter().map(shown).collect())
     }
 
-    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+    async fn resolve(
+        &self,
+        owner: &Owner,
+        id: &str,
+        want: AccessLevel,
+        exchange: &str,
+    ) -> Result<ExchangeKeys, ApiError> {
         let (user, id) = (owner.id.clone(), id.to_owned());
         let row = self.db.run(move |db| credentials::get(db, &user, &id)).await?.ok_or_else(no_such_account)?;
+        only_of(&row.exchange, exchange)?;
         if want == AccessLevel::Trade && row.read_only {
             return Err(only_reads());
         }
@@ -250,11 +257,14 @@ mod tests {
         source.update(&alice, id, edit).await.unwrap();
         assert_eq!(kept(&source, &alice).await.unwrap().password, None);
         assert!(source.update(&alice, id, Edit { read_key: Some(None), ..Edit::default() }).await.is_err());
-        let read = source.resolve(&alice, id, AccessLevel::Read).await.unwrap();
+        let read = source.resolve(&alice, id, AccessLevel::Read, "binance").await.unwrap();
         assert_eq!((read.api_key.expose(), read.secret.expose()), ("key", "secret"));
-        let trade = source.resolve(&alice, id, AccessLevel::Trade).await.unwrap_err();
+        let trade = source.resolve(&alice, id, AccessLevel::Trade, "binanceusdm").await.unwrap_err();
         assert_eq!((trade.code, trade.message.as_str()), (ErrorCode::Forbidden, "this account can only read"));
-        let foreign = source.resolve(&bob, id, AccessLevel::Read).await.unwrap_err();
+        let elsewhere = source.resolve(&alice, id, AccessLevel::Read, "bybit").await.unwrap_err();
+        let said = (elsewhere.code, elsewhere.message.as_str());
+        assert_eq!(said, (ErrorCode::BadRequest, "this account is of binance"));
+        let foreign = source.resolve(&bob, id, AccessLevel::Read, "bybit").await.unwrap_err();
         assert_eq!(foreign.code, ErrorCode::NotFound);
         source.remove(&alice, id).await.unwrap();
         assert!(source.remove(&alice, id).await.is_err());

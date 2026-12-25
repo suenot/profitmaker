@@ -1,6 +1,7 @@
 import { usFromIso, type AccountGrant, type ExchangeAccount } from '@profitmaker/types/contract';
-import { AuthAccountsError, fetchCredentials, invalidateCredentialCache, proxyMeExchanges, requestStandingGrant, revokeStandingGrant, safeWords } from '../services/authAccounts';
-import { KeyError, type ExchangeKeys, type KeyAccess, type KeyErrorCode, type KeyOwner, type KeySource } from './types';
+import { AuthAccountsError, fetchCredentials, invalidateCredentialCache, proxyMeExchanges, requestStandingGrant, revokeStandingGrant, safeWords, type ResolvedCredentials } from '../services/authAccounts';
+import { onlyOf } from './shape';
+import { KeyError, type KeyAccess, type KeyErrorCode, type KeyOwner, type KeySource } from './types';
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
@@ -80,12 +81,10 @@ const READS_WITH_TRADE_MS = 60_000;
 type SsoOwner = Extract<KeyOwner, { kind: 'sso' }>;
 const refused = (error: unknown) => error instanceof AuthAccountsError && error.status === 403;
 
-async function keysOf(owner: SsoOwner, credentialId: string, want: KeyAccess): Promise<ExchangeKeys> {
-  const c = await fetchCredentials({ ssoUserId: owner.ssoUserId, credentialId, want, ...(owner.bearer ? { userToken: owner.bearer } : {}), ...(owner.grantId ? { grantId: owner.grantId } : {}) });
-  return { apiKey: c.apiKey, secret: c.secret, ...(c.password ? { password: c.password } : {}) };
-}
+const keysOf = (owner: SsoOwner, credentialId: string, want: KeyAccess): Promise<ResolvedCredentials> =>
+  fetchCredentials({ ssoUserId: owner.ssoUserId, credentialId, want, ...(owner.bearer ? { userToken: owner.bearer } : {}), ...(owner.grantId ? { grantId: owner.grantId } : {}) });
 
-async function keysForReading(owner: SsoOwner, credentialId: string): Promise<ExchangeKeys> {
+async function keysForReading(owner: SsoOwner, credentialId: string): Promise<ResolvedCredentials> {
   const key = `${owner.ssoUserId}|${credentialId}`;
   const now = Date.now();
   for (const [k, until] of readsWithTradeKey) if (until <= now) readsWithTradeKey.delete(k);
@@ -128,13 +127,14 @@ export const authSource: KeySource = {
     const rows = Array.isArray(body) ? body : Array.isArray(accounts) ? accounts : [];
     return rows.flatMap((row) => toExchangeAccount(row) ?? []);
   },
-  async resolve(owner: KeyOwner, localId: string, want: KeyAccess) {
+  async resolve(owner: KeyOwner, localId: string, want: KeyAccess, exchange?: string) {
     if (owner.kind !== 'sso') throw new KeyError('FORBIDDEN', 'MarketMaker accounts need an SSO sign-in');
-    try {
-      return await (want === 'read' ? keysForReading(owner, localId) : keysOf(owner, localId, want));
-    } catch (error) {
+    const c = await (want === 'read' ? keysForReading(owner, localId) : keysOf(owner, localId, want)).catch((error: unknown) => {
       throw keyError(error, 'failed to resolve account credentials');
-    }
+    });
+    // The service names the exchange together with the keys, so this is the first moment to compare.
+    onlyOf(c.exchange, exchange);
+    return { apiKey: c.apiKey, secret: c.secret, ...(c.password ? { password: c.password } : {}) };
   },
   standing: {
     async grant(owner, localId, forUs) {

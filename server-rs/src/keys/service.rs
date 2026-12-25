@@ -52,10 +52,18 @@ impl ServiceSettings {
 /// Whose keys, of which account, for what.
 type Wanted = (String, String, AccessLevel);
 
-type Asking = Shared<BoxFuture<'static, Result<ExchangeKeys, ApiError>>>;
+/// What the service gave for an account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Given {
+    pub keys: ExchangeKeys,
+    /// The exchange of the account, if the service names it.
+    pub exchange: Option<String>,
+}
+
+type Asking = Shared<BoxFuture<'static, Result<Given, ApiError>>>;
 
 struct Kept {
-    keys: ExchangeKeys,
+    given: Given,
     since: Instant,
 }
 
@@ -124,13 +132,13 @@ impl KeyService {
         if answer.is_ok() { Ok(()) } else { Err(answer.no_permit()) }
     }
 
-    pub async fn keys(&self, sso: &SsoSignIn, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+    pub async fn keys(&self, sso: &SsoSignIn, id: &str, want: AccessLevel) -> Result<Given, ApiError> {
         let door = self.door()?;
         let wanted = (sso.user_id.clone(), id.to_owned(), want);
         let flight = {
             let mut cache = self.cache();
             if let Some(kept) = cache.kept.get(&wanted).filter(|kept| kept.since.elapsed() < KEPT_FOR) {
-                return Ok(kept.keys.clone());
+                return Ok(kept.given.clone());
             }
             // One that everybody left behind is not worth waiting for.
             let joined = cache.flights.get(&wanted);
@@ -155,8 +163,8 @@ impl KeyService {
         // Another request has taken its place, or the account changed meanwhile: these keys may be old.
         if cache.flights.get(&wanted).is_some_and(|current| current.answer.ptr_eq(&flight.answer)) {
             cache.flights.remove(&wanted);
-            if let Ok(keys) = &answer {
-                cache.keep(wanted, keys.clone());
+            if let Ok(given) = &answer {
+                cache.keep(wanted, given.clone());
             }
         }
         answer
@@ -180,7 +188,7 @@ impl KeyService {
 }
 
 impl Cache {
-    fn keep(&mut self, wanted: Wanted, keys: ExchangeKeys) {
+    fn keep(&mut self, wanted: Wanted, given: Given) {
         if self.kept.len() >= MAX_KEPT {
             self.sweep();
         }
@@ -189,7 +197,7 @@ impl Cache {
         {
             self.kept.remove(&oldest);
         }
-        self.kept.insert(wanted, Kept { keys, since: Instant::now() });
+        self.kept.insert(wanted, Kept { given, since: Instant::now() });
     }
 
     fn sweep(&mut self) {
@@ -261,7 +269,7 @@ struct Request {
 
 impl Request {
     /// An account without a key pair for reading is read with the one that trades, if this person may trade.
-    async fn keys(&self, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+    async fn keys(&self, want: AccessLevel) -> Result<Given, ApiError> {
         let refused = match self.ask(want).await {
             Err(error) if want == AccessLevel::Read && error.code == ErrorCode::Forbidden => error,
             answer => return answer,
@@ -272,7 +280,7 @@ impl Request {
         }
     }
 
-    async fn ask(&self, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+    async fn ask(&self, want: AccessLevel) -> Result<Given, ApiError> {
         let mut body = json!({ "credential_id": self.id, "requester_user_id": self.user_id, "want": want });
         let mut token = None;
         match &self.proof {
@@ -301,7 +309,8 @@ impl Request {
         if want == AccessLevel::Trade && (given_to_read || read_only) {
             return Err(ApiError::with(ErrorCode::Forbidden, "account is read-only; trading is not permitted"));
         }
-        Ok(keys)
+        let exchange = Some(text("exchange")).filter(|exchange| !exchange.is_empty()).map(str::to_owned);
+        Ok(Given { keys, exchange })
     }
 }
 

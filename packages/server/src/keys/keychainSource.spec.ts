@@ -48,6 +48,8 @@ describe('keychain key source', () => {
     await source.resolve(owner, 'id1', 'trade');
     expect(get.mock.calls.filter(([n]) => n === 'account:id1')).toHaveLength(0);
     tick(61_000);
+    await expect(source.resolve(owner, 'id1', 'trade', 'okx')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'this account is of bybit' });
+    expect(get.mock.calls.filter(([n]) => n === 'account:id1')).toHaveLength(0);
     await source.resolve(owner, 'id1', 'trade');
     expect(get.mock.calls.filter(([n]) => n === 'account:id1')).toHaveLength(1);
     source.forget!('id1');

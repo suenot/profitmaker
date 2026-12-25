@@ -26,11 +26,12 @@ use tradersdk_providers::exchange::{Exchange, ExchangeResult, MarketType};
 
 use self::accounts::SignedAdapters;
 use self::convert::refused;
-use self::venues::{ALIASES, Connector, Real, VENUES};
+use self::venues::{Connector, Real, VENUES};
 use crate::contract::{
     ApiError, Candles, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Market, MarketInfo, OrderBook,
     ProviderCapabilities, ServedExchanges, StreamKind, StreamMode, Ticker, Timeframe, Trades, TsUs,
 };
+use crate::exchange_ids::ALIASES;
 use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Trader, Update};
 
 /// The longest a call may take. The library gives up on one request sooner,

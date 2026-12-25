@@ -186,7 +186,7 @@ impl<'a> Acting<'a> {
 }
 
 async fn open(app: &App, owner: &Owner, target: &Target) -> Result<OpenAccount, ApiError> {
-    let (id, keys) = app.keys.resolve(owner, &target.account_id, AccessLevel::Trade).await?;
+    let (id, keys) = app.keys.resolve(owner, &target.account_id, AccessLevel::Trade, &target.exchange).await?;
     Ok(OpenAccount { id, exchange: target.exchange.clone(), keys })
 }
 

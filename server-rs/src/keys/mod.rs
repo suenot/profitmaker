@@ -25,6 +25,7 @@ use audit::Audit;
 
 use crate::contract::{AccessLevel, Account, ApiError, ErrorCode, Grant, KeySourceInfo, TsUs};
 use crate::db::Db;
+use crate::exchange_ids::same_exchange;
 use crate::secret::Secret;
 
 /// Whose accounts are meant.
@@ -230,8 +231,14 @@ trait KeySource: Send + Sync {
 
     async fn list(&self, owner: &Owner) -> Result<Vec<Account>, ApiError>;
 
-    /// The keys of an account, for reading or for trading.
-    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError>;
+    /// The keys of an account, for reading or for trading at this exchange.
+    async fn resolve(
+        &self,
+        owner: &Owner,
+        id: &str,
+        want: AccessLevel,
+        exchange: &str,
+    ) -> Result<ExchangeKeys, ApiError>;
 
     /// Drops what is remembered of the keys of an account.
     fn forget(&self, _id: &str) {}
@@ -328,17 +335,19 @@ impl Keys {
         Ok(accounts)
     }
 
-    /// The keys of an account for a request to its exchange, and the id of the account in its shortest form.
+    /// The keys of an account for a request to this exchange, and the id of the account in its shortest form.
+    /// An account of another exchange is refused.
     pub async fn resolve(
         &self,
         owner: &Owner,
         account_id: &str,
         want: AccessLevel,
+        exchange: &str,
     ) -> Result<(String, ExchangeKeys), ApiError> {
         let (kind, id) = Kind::of_account(account_id);
         let account_id = if kind == Kind::Auth { id.to_owned() } else { format!("{}:{id}", kind.id()) };
         let keys = match self.source(kind, owner) {
-            Some(source) => source.resolve(owner, id, want).await,
+            Some(source) => source.resolve(owner, id, want, exchange).await,
             None => {
                 let reason = format!("this sign-in cannot use exchange accounts kept in: {}", kind.label());
                 Err(ApiError::with(ErrorCode::Forbidden, reason))
@@ -477,6 +486,14 @@ impl Keys {
             .map(|sharing| (sharing, id))
             .ok_or_else(|| refused(format!("accounts of {} cannot be shared", kind.label())))
     }
+}
+
+/// Keys must never sign a request to an exchange they are not for.
+fn only_of(account_exchange: &str, asked: &str) -> Result<(), ApiError> {
+    if same_exchange(account_exchange, asked) {
+        return Ok(());
+    }
+    Err(ApiError::with(ErrorCode::BadRequest, format!("this account is of {account_exchange}")))
 }
 
 fn only_reads() -> ApiError {

@@ -194,13 +194,13 @@ export async function revokeStanding(accountId: string, grantId: string): Promis
 /** Whether a person confirms each use of this account's keys, so that nothing may count on them later. */
 export const isAttended = (accountId: string): boolean => sourceOf(accountId).source.attended === true;
 
-/** The keys of one account for its owner. Throws KeyError. The only way to them: each use leaves a line in the audit. */
-export async function resolveKeys(owner: KeyOwner, accountId: string, want: KeyAccess): Promise<ExchangeKeys> {
+/** The keys of one account for its owner, for a request to this exchange. Throws KeyError. The only way to them: each use leaves a line in the audit. */
+export async function resolveKeys(owner: KeyOwner, accountId: string, want: KeyAccess, exchange: string): Promise<ExchangeKeys> {
   const { source, localId } = sourceOf(accountId);
   const id = canonicalAccountId(accountId);
   try {
     if (!takes(source, owner)) throw new KeyError('FORBIDDEN', `this sign-in cannot use exchange accounts kept in: ${source.label}`);
-    const keys = await source.resolve(owner, localId, want);
+    const keys = await source.resolve(owner, localId, want, exchange);
     audit(owner, source.id, id, want);
     return keys;
   } catch (error) {

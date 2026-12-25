@@ -69,6 +69,19 @@ describe('accounts in KeyBook', () => {
     expect([lists, asked]).toEqual([0, []]);
   });
 
+  it('are for their own exchange only: a request to another one puts no question on the screen', async () => {
+    const s = source();
+    const refusal = { code: 'BAD_REQUEST', message: 'this account is of binance' };
+    await expect(s.resolve(me, 'e1', 'read', 'okx')).rejects.toMatchObject(refusal);
+    expect(asked).toEqual([]);
+    await s.resolve(me, 'e1', 'read', 'binance');
+    expect(asked).toHaveLength(1);
+    // Also while the keys are at hand.
+    await expect(s.resolve(me, 'e1', 'read', 'okx')).rejects.toMatchObject(refusal);
+    await s.resolve(me, 'e1', 'read', 'binanceusdm');
+    expect(asked).toHaveLength(1);
+  });
+
   it('stay listed when the vault is locked later; one that was never opened says so', async () => {
     const s = source();
     locked = new KeybookRefused('closed');

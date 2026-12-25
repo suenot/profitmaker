@@ -99,7 +99,7 @@ server-to-server only when a call needs them.
 ### How a private call resolves keys
 
 For balances, orders, positions, own trades, the ledger and order entry the page
-sends the account's id (`account`) and the user's SSO JWT, nothing more.
+sends the account's id (`account_id`), the exchange and the user's SSO JWT, never keys.
 
 The server (`accountRequest` in `packages/server/src/market/queries.ts`) then:
 
@@ -113,7 +113,10 @@ The server (`accountRequest` in `packages/server/src/market/queries.ts`) then:
    given on the user's sign-in and not on the server's word alone. The endpoint
    is the auth service's (secret `AUTH_INTERNAL_SECRET`), or that of a separate
    key service when `EXCHANGE_KEYS_URL` is set (secret `EXCHANGE_KEYS_SECRET`).
-3. Attaches the keys to the CCXT config in-process and makes the exchange call.
+3. Compares the exchange of the account, which comes with the keys, with the one
+   the request names. Another one is `BAD_REQUEST`: keys never sign a request to
+   an exchange they are not for. Every [key source](key-sources.md) checks this.
+4. Attaches the keys to the CCXT config in-process and makes the exchange call.
 
 **The browser never holds exchange secrets, and never sees either server secret.**
 Resolved keys are cached in server memory only, for ≤60s, keyed by

@@ -191,7 +191,7 @@ This one reads accounts from a Vault KV v2 folder that belongs to one user:
 ```ts
 import { asTsUs, type ExchangeAccount } from '@profitmaker/types/contract';
 import { KeyCache } from './keyCache';
-import { exchangeId, keyPair } from './shape';
+import { exchangeId, keyPair, onlyOf } from './shape';
 import { KeyError, type KeySource } from './types';
 
 interface VaultSettings {
@@ -236,9 +236,11 @@ export function createVaultSource({ url, token, userId }: VaultSettings): KeySou
       const { keys } = (await ask('metadata/exchanges', 'LIST')) as { keys: string[] };
       return Promise.all(keys.map(about));
     },
-    // The registry has checked accepts(). Whether the account may trade is for the source to check.
-    resolve: async (_owner, name, want) => {
-      if (want === 'trade' && (await about(name)).read_only) throw new KeyError('FORBIDDEN', 'this account can only read');
+    // The registry has checked accepts(). The exchange of the account, and whether it may trade, are for the source to check.
+    resolve: async (_owner, name, want, exchange) => {
+      const account = await about(name);
+      onlyOf(account.exchange, exchange);
+      if (want === 'trade' && account.read_only) throw new KeyError('FORBIDDEN', 'this account can only read');
       return cache.get(name, async () => {
         const { data } = await ask(`data/exchanges/${encodeURIComponent(name)}`);
         return keyPair({ apiKey: data.api_key, secret: data.secret, password: data.password });
@@ -252,5 +254,6 @@ export function createVaultSource({ url, token, userId }: VaultSettings): KeySou
 What a source must do:
 
 - Refuse `trade` on a read-only account with `FORBIDDEN`, and an id that is not the owner's with `NOT_FOUND`.
+- Refuse a request for another exchange than the account's with `onlyOf` (`BAD_REQUEST`), before it opens or asks for the keys: they must never sign a request to an exchange they are not for.
 - Throw only `KeyError` with a text of its own. Never pass on an answer or an error of the service behind it.
 - Write nothing to the log. The registry writes the audit.

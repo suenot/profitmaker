@@ -433,7 +433,7 @@ async fn open_account(app: &App, stored: &Stored) -> Result<OpenAccount, ApiErro
     let order = &stored.order;
     let mut refused = ApiError::new(ErrorCode::Unauthorized);
     for owner in owners(app, stored) {
-        match app.keys.resolve(&owner, &order.account_id, AccessLevel::Trade).await {
+        match app.keys.resolve(&owner, &order.account_id, AccessLevel::Trade, &order.at.exchange).await {
             Ok((id, keys)) => return Ok(OpenAccount { id, exchange: order.at.exchange.clone(), keys }),
             Err(error) if error.code == ErrorCode::Unauthorized => refused = error,
             Err(error) => return Err(error),

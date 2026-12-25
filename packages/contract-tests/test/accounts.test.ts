@@ -86,6 +86,11 @@ describe('refusals', () => {
     await expectError(await ask('balances', { ...account, account_id: NOWHERE }), 'NOT_FOUND');
   });
 
+  it('an account is for its own exchange only, and any id of that exchange is right', async () => {
+    await expectError(await ask('balances', { ...account, exchange: 'bybit' }), 'BAD_REQUEST');
+    expect((await ask('balances', { ...account, exchange: 'binanceusdm' })).status).toBe(200);
+  });
+
   it('missing or bad parameters are bad requests', async () => {
     await expectError(await ask('balances', { exchange: 'binance' }), 'BAD_REQUEST');
     await expectError(await ask('orders', { ...account, symbol: 'BTC/USDT', status: 'closed' }), 'BAD_REQUEST');

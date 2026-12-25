@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use super::service::{KeyService, ServiceSettings};
 use super::{
     Account, Edit, Editor, ExchangeKeys, Grant, KeySource, Kind, NewAccount, Owner, Permit, Sharing, SsoSignIn,
-    Standing,
+    Standing, only_of,
 };
 use crate::contract::{AccessLevel, ApiError, ErrorCode, TsUs};
 use crate::secret::Secret;
@@ -172,11 +172,21 @@ impl KeySource for AuthSource {
         }
     }
 
-    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
-        match &owner.sso {
-            Some(sso) => self.service.keys(sso, id, want).await,
-            None => Err(ApiError::with(ErrorCode::Forbidden, "MarketMaker accounts need an SSO sign-in")),
+    async fn resolve(
+        &self,
+        owner: &Owner,
+        id: &str,
+        want: AccessLevel,
+        exchange: &str,
+    ) -> Result<ExchangeKeys, ApiError> {
+        let sso = owner.sso.as_ref();
+        let sso =
+            sso.ok_or_else(|| ApiError::with(ErrorCode::Forbidden, "MarketMaker accounts need an SSO sign-in"))?;
+        let given = self.service.keys(sso, id, want).await?;
+        if let Some(own) = &given.exchange {
+            only_of(own, exchange)?;
         }
+        Ok(given.keys)
     }
 
     fn forget(&self, id: &str) {
@@ -448,6 +458,30 @@ mod tests {
         assert_eq!(source.remove(&without, "c1").await.unwrap_err().code, ErrorCode::Unauthorized);
         assert_eq!(source.list(&owner()).await.unwrap_err().message, "The accounts service answered 503.");
         assert!(self::source("mailto:somebody").is_err() && self::source("nowhere").is_err());
+    }
+
+    #[tokio::test]
+    async fn keys_are_for_the_exchange_of_the_account() {
+        const NAMED: &str =
+            r#"{"exchange":"okx","api_key":"the-key","api_secret":"the-secret","access_level":"trade"}"#;
+        const UNNAMED: &str = r#"{"api_key":"the-key","api_secret":"the-secret","access_level":"trade"}"#;
+        let source = async |answer| {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, Router::new().fallback(async move || answer)).await });
+            let vars = [("AUTH_INTERNAL_URL", url.clone()), ("AUTH_INTERNAL_SECRET", "of-the-server".to_owned())];
+            let settings = ServiceSettings::read(&vars.map(|(name, value)| (name.to_owned(), value)).into());
+            AuthSource::new(&url, &settings).unwrap()
+        };
+        let named = source(NAMED).await;
+        assert_eq!(named.resolve(&owner(), "c1", AccessLevel::Trade, "okx").await.unwrap(), keys());
+        // Kept keys are compared too.
+        let elsewhere = named.resolve(&owner(), "c1", AccessLevel::Trade, "bybit").await.unwrap_err();
+        let said = (elsewhere.code, elsewhere.message.as_str());
+        assert_eq!(said, (ErrorCode::BadRequest, "this account is of okx"));
+        // An older service does not name the exchange.
+        let unnamed = source(UNNAMED).await;
+        assert_eq!(unnamed.resolve(&owner(), "c1", AccessLevel::Trade, "bybit").await.unwrap(), keys());
     }
 
     #[tokio::test]

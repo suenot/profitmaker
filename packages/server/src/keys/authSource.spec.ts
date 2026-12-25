@@ -154,6 +154,19 @@ describe('reading a shared account', () => {
     expect(seen.map((c) => c.body?.want)).toEqual(['trade']);
   });
 
+  it('refuses another exchange than the one the service names, also with the trading key', async () => {
+    const refusal = { code: 'BAD_REQUEST', message: 'this account is of okx' };
+    answer = (c) => (c.body?.want === 'trade' ? { status: 200, body: { ...keys('trade'), exchange: 'okx' } } : noReadKey);
+    for (const want of ['read', 'trade'] as const) {
+      await expect(authSource.resolve(owner, 'c6', want, 'bybit')).rejects.toMatchObject(refusal);
+      expect(await authSource.resolve(owner, 'c6', want, 'okx')).toEqual({ apiKey: 'trade-key', secret: 'trade-secret' });
+    }
+    // A service that does not name it: nothing to compare.
+    clearCredentialCache();
+    answer = () => ({ status: 200, body: keys('trade') });
+    expect(await authSource.resolve(owner, 'c6', 'trade', 'bybit')).toMatchObject({ apiKey: 'trade-key' });
+  });
+
   it('uses the read-only key when there is one', async () => {
     answer = () => ({ status: 200, body: keys('read') });
     expect(await authSource.resolve(owner, 'c3', 'read')).toEqual({ apiKey: 'read-key', secret: 'read-secret' });

@@ -84,7 +84,7 @@ describe('KEY_SOURCES', () => {
     await start({ KEY_SOURCES: 'env', KEYS_MASTER_KEY: MASTER, ...ENV });
     expect(ids(sso)).toEqual(['env']);
     await expect(createAccount(me, 'db', { exchange: 'okx', label: null, apiKey: API_KEY, secret: SECRET, readOnly: false })).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
-    await expect(resolveKeys(sso, 'some-central-account', 'read')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(resolveKeys(sso, 'some-central-account', 'read', 'okx')).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it.each([
@@ -138,7 +138,7 @@ describe('KEY_SOURCES', () => {
     vi.stubGlobal('fetch', fetch);
     for (const id of ['db:00000000-0000-4000-8000-000000000001', 'env:bot', 'keychain:x', 'keybook:x']) {
       expect(needsSsoSignIn(id)).toBe(false);
-      await expect(resolveKeys(sso, id, 'trade')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(resolveKeys(sso, id, 'trade', 'okx')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     }
     expect(needsSsoSignIn('central-1')).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
@@ -148,13 +148,13 @@ describe('KEY_SOURCES', () => {
 describe('the audit of key use', () => {
   it('writes every trade and every kind of refusal, and reads once a minute', async () => {
     await start(ENV);
-    for (let i = 0; i < 3; i += 1) await resolveKeys(me, 'env:bot', 'read');
-    for (let i = 0; i < 2; i += 1) await expect(resolveKeys(me, 'env:bot', 'trade')).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    for (let i = 0; i < 2; i += 1) await expect(resolveKeys(me, 'env:gone', 'read')).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    await resolveKeys({ ...me, agent: true }, 'env:bot', 'read');
-    await resolveKeys(sso, 'env:bot', 'read');
+    for (let i = 0; i < 3; i += 1) await resolveKeys(me, 'env:bot', 'read', 'okx');
+    for (let i = 0; i < 2; i += 1) await expect(resolveKeys(me, 'env:bot', 'trade', 'okx')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    for (let i = 0; i < 2; i += 1) await expect(resolveKeys(me, 'env:gone', 'read', 'okx')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await resolveKeys({ ...me, agent: true }, 'env:bot', 'read', 'okx');
+    await resolveKeys(sso, 'env:bot', 'read', 'okx');
     now += 60_001;
-    await resolveKeys(me, 'env:bot', 'read');
+    await resolveKeys(me, 'env:bot', 'read', 'okx');
     const base = { event: 'keys.resolve', source: 'env', account_id: 'env:bot', want: 'read', caller: 'local:u1', ok: true, ts_us: 1_000_000_000 };
     const refused = { ...base, want: 'trade', ok: false, code: 'FORBIDDEN' };
     expect(lines).toEqual([
@@ -168,11 +168,17 @@ describe('the audit of key use', () => {
     ]);
   });
 
+  it('refuses another exchange than the account\'s, and writes it down', async () => {
+    await start(ENV);
+    await expect(resolveKeys(me, 'env:bot', 'trade', 'bybit')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'this account is of okx' });
+    expect(lines).toEqual([expect.objectContaining({ account_id: 'env:bot', want: 'trade', ok: false, code: 'BAD_REQUEST' })]);
+  });
+
   it('names a central account by its one id, however it was asked for', async () => {
     await start({});
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ api_key: API_KEY, api_secret: SECRET }), { status: 200 }));
-    await resolveKeys(sso, 'central-1', 'trade').catch(() => null);
-    await resolveKeys(sso, 'auth:central-1', 'trade').catch(() => null);
+    await resolveKeys(sso, 'central-1', 'trade', 'okx').catch(() => null);
+    await resolveKeys(sso, 'auth:central-1', 'trade', 'okx').catch(() => null);
     expect(new Set(lines.map((l) => l.account_id)).size).toBe(1);
     expect(lines).toHaveLength(2);
   });
@@ -247,7 +253,7 @@ describe('keys never leave a source but through resolve', () => {
         return null;
       }
     };
-    const use = (account: string) => ask(async () => void (await resolveKeys(owner, account, 'read').then(() => resolveKeys(owner, account, 'trade'))));
+    const use = (account: string) => ask(async () => void (await resolveKeys(owner, account, 'read', 'okx').then(() => resolveKeys(owner, account, 'trade', 'okx'))));
     const everything = async (account: string) => {
       await ask(() => listAccounts(owner));
       await use(account);

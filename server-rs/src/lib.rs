@@ -10,6 +10,7 @@ pub mod config;
 mod contract;
 mod db;
 mod demo;
+mod exchange_ids;
 mod hash;
 mod http;
 mod keys;
