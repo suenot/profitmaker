@@ -1,13 +1,13 @@
 import { Elysia, t } from 'elysia';
 import { extname } from 'path';
 import { existsSync } from 'fs';
-import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { mergeHits, searchCatalog, type ModuleHit } from '../modules/catalog';
 import { moduleManager } from '../modules/manager';
 import { peekRequestIdentity } from '../modules/requestIdentity';
 import { MODULE_KEYWORD } from '@profitmaker/module-sdk';
 import { outboundTimeout } from '../services/outboundFetch';
+import { secretsMatch } from '../services/secretsMatch';
 
 const NPM_SEARCH = 'https://registry.npmjs.org/-/v1/search';
 
@@ -66,22 +66,6 @@ const MODULE_ADMIN_ROLES = new Set(['admin', 'superuser']);
 function hasModuleAdminRole(request: Request): boolean {
   const role = peekRequestIdentity(request)?.roles?.[modulesAdminService()];
   return role !== undefined && MODULE_ADMIN_ROLES.has(role);
-}
-
-/**
- * Length-independent constant-time comparison of two secrets.
- *
- * timingSafeEqual throws on a length mismatch, which would itself leak the
- * secret's length, so both sides are hashed to a fixed 32 bytes first and the
- * comparison is always over equal-length buffers. node:crypto (not
- * Bun.CryptoHasher) so this behaves identically under Bun and under the Node
- * runtime the unit tests use — a security guard must not depend on which
- * runtime it happens to be loaded in.
- */
-export function secretsMatch(a: string, b: string): boolean {
-  const ah = createHash('sha256').update(a, 'utf8').digest();
-  const bh = createHash('sha256').update(b, 'utf8').digest();
-  return timingSafeEqual(ah, bh);
 }
 
 /** Refuses a call of a lifecycle route with an error body, or admits it with null. */

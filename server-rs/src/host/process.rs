@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::fmt;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -27,9 +28,45 @@ const READY_MARK: &str = "@profitmaker-host ";
 const TOKEN_HEADER: &str = "x-pm-host-token";
 const OPERATOR_HEADER: &str = "x-pm-host-operator";
 
+/// What a helper is for. Each role runs in a process of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// Third-party modules.
+    Modules,
+    /// Exchanges through ccxt.
+    Exchanges,
+}
+
+impl Role {
+    /// Names the role to `host.ts`.
+    pub fn argument(self) -> &'static str {
+        match self {
+            Self::Modules => "modules",
+            Self::Exchanges => "exchanges",
+        }
+    }
+
+    fn log(self, line: &str) {
+        match self {
+            Self::Modules => tracing::info!(target: "modules", "{line}"),
+            Self::Exchanges => tracing::info!(target: "exchanges", "{line}"),
+        }
+    }
+}
+
+impl fmt::Display for Role {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Modules => "the module host",
+            Self::Exchanges => "the exchange host",
+        })
+    }
+}
+
 /// What to run.
 #[derive(Clone, Debug)]
 pub struct Program {
+    pub role: Role,
     pub path: OsString,
     pub args: Vec<OsString>,
     pub environment: Environment,
@@ -90,13 +127,13 @@ impl Process {
             return Err("its pipes are missing".to_owned());
         };
         let (ready, port) = oneshot::channel();
-        tokio::spawn(log_output(stdout, Some(ready)));
-        tokio::spawn(log_output(stderr, None));
+        tokio::spawn(log_output(program.role, stdout, Some(ready)));
+        tokio::spawn(log_output(program.role, stderr, None));
         // A failure here means that it has ended, which shows below.
         let _ = stdin.write_all(format!("{token}\n").as_bytes()).await;
         let (stop, asked) = watch::channel(false);
         let (end, mut ended) = watch::channel(None);
-        tokio::spawn(keep(child, stdin, asked, end));
+        tokio::spawn(keep(program.role, child, stdin, asked, end));
         // An early return drops `stop`, and that stops the process as well.
         let port = tokio::select! {
             Ok(port) = port => port,
@@ -190,6 +227,7 @@ impl Drop for Lease {
 
 /// Holds the process until it ends. The end of its stdin asks it to stop.
 async fn keep(
+    role: Role,
     mut child: Child,
     stdin: ChildStdin,
     mut stop: watch::Receiver<bool>,
@@ -201,11 +239,11 @@ async fn keep(
     };
     if let Some(ended) = ended {
         let how = ended.map_or_else(|error| error.to_string(), |status| status.to_string());
-        tracing::warn!("the module host ended by itself: {how}");
+        tracing::warn!("{role} ended by itself: {how}");
     } else {
         drop(stdin);
         if timeout(STOPPING, child.wait()).await.is_err() {
-            tracing::warn!("the module host did not stop in {} s, so it was killed", STOPPING.as_secs());
+            tracing::warn!("{role} did not stop in {} s, so it was killed", STOPPING.as_secs());
             let _ = child.kill().await;
         }
     }
@@ -213,7 +251,7 @@ async fn keep(
 }
 
 /// Passes the output on to the log. The line that names the port is not for the log.
-async fn log_output(output: impl AsyncRead + Unpin, mut ready: Option<oneshot::Sender<u16>>) {
+async fn log_output(role: Role, output: impl AsyncRead + Unpin, mut ready: Option<oneshot::Sender<u16>>) {
     each_line(output, |line| {
         if let Some(port) = port_in(line)
             && let Some(ready) = ready.take()
@@ -221,7 +259,7 @@ async fn log_output(output: impl AsyncRead + Unpin, mut ready: Option<oneshot::S
             // Nobody listens any more when the start took too long.
             let _ = ready.send(port);
         } else if !line.is_empty() {
-            tracing::info!(target: "modules", "{line}");
+            role.log(line);
         }
     })
     .await;

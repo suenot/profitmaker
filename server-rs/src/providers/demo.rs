@@ -219,6 +219,8 @@ impl MarketProvider for DemoProvider {
             min_cost: Some(market.min_cost),
             min_price: Some(market.tick),
             max_price: None,
+            trigger_orders: Some(true),
+            attached_tp_sl: Some(true),
             order_leverage: carries_leverage(&at.exchange, &at.symbol),
             base: market.base,
             quote: market.quote,

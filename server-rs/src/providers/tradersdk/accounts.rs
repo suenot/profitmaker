@@ -353,7 +353,7 @@ impl AccountReader for TradersdkProvider {
     }
 
     /// Of the contracts with a position: the library does not read the setting itself.
-    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>) -> Answer<Leverages> {
+    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>, _: bool) -> Answer<Leverages> {
         let leverages = records::leverages(self.held(account, Market::Futures, symbols).await?);
         Ok(Leverages { account_id: account.id.clone(), exchange: account.exchange.clone(), leverages })
     }

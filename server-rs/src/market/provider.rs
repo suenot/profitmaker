@@ -67,6 +67,9 @@ pub trait MarketProvider: Send + Sync {
     /// Drops what it kept for accounts that nobody reads now.
     fn sweep(&self) {}
 
+    /// The server stops: ends what the provider runs besides this process.
+    async fn close(&self) {}
+
     /// Data that the exchange pushes. `None`: it does not; the server asks for the data again and
     /// again instead. The first error ends the stream.
     fn stream<'a>(&'a self, _request: &'a StreamRequest) -> Option<BoxStream<'a, Answer<Update>>> {

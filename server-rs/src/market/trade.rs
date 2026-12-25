@@ -10,7 +10,7 @@ pub struct OrderRequest {
     pub market: Market,
     pub symbol: String,
     pub side: Side,
-    /// In the base currency.
+    /// In the base currency; in contracts where the market has a contract size.
     pub amount: f64,
     pub price: Option<f64>,
     pub reduce_only: bool,
