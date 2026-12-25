@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::{Kind, Owner};
+use super::{Kind, Owner, Proof};
 use crate::contract::{AccessLevel, ErrorCode, TsUs};
 use crate::time::now_us;
 
@@ -30,6 +30,9 @@ struct Line<'a> {
     account_id: &'a str,
     want: AccessLevel,
     caller: &'a str,
+    /// Without the sign-in of the person, on a permission that lasts longer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    standing: bool,
     ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<ErrorCode>,
@@ -38,21 +41,15 @@ struct Line<'a> {
 
 impl Audit {
     pub fn used(&self, owner: &Owner, kind: Kind, account_id: &str, want: AccessLevel, refused: Option<ErrorCode>) {
-        let caller = owner.sso.as_ref().map_or_else(|| format!("local:{}", owner.id), |sso| sso.user_id.clone());
-        if want == AccessLevel::Read && !self.is_news(&caller, account_id, refused) {
+        if want == AccessLevel::Read && !self.is_news(&owner.key(), account_id, refused) {
             return;
         }
-        let line = Line {
-            event: "keys.resolve",
-            source: kind.id(),
-            account_id,
-            want,
-            caller: &caller,
-            ok: refused.is_none(),
-            code: refused,
-            ts_us: now_us(),
-        };
-        tracing::info!(target: "audit", "{}", serde_json::to_string(&line).unwrap_or_default());
+        write("keys.resolve", owner, kind, account_id, want, refused);
+    }
+
+    /// The server asked for a permission that outlives the sign-in.
+    pub fn permitted(&self, owner: &Owner, kind: Kind, account_id: &str, refused: Option<ErrorCode>) {
+        write("keys.grant", owner, kind, account_id, AccessLevel::Trade, refused);
     }
 
     fn is_news(&self, caller: &str, account_id: &str, refused: Option<ErrorCode>) -> bool {
@@ -67,6 +64,28 @@ impl Audit {
         reads.insert(read, Instant::now());
         true
     }
+}
+
+fn write(
+    event: &'static str,
+    owner: &Owner,
+    kind: Kind,
+    account_id: &str,
+    want: AccessLevel,
+    refused: Option<ErrorCode>,
+) {
+    let line = Line {
+        event,
+        source: kind.id(),
+        account_id,
+        want,
+        caller: &owner.key(),
+        standing: matches!(&owner.sso, Some(sso) if matches!(sso.proof, Some(Proof::Permit(_)))),
+        ok: refused.is_none(),
+        code: refused,
+        ts_us: now_us(),
+    };
+    tracing::info!(target: "audit", "{}", serde_json::to_string(&line).unwrap_or_default());
 }
 
 #[cfg(test)]

@@ -4,21 +4,26 @@ mod audit;
 mod auth;
 mod database;
 mod env;
+mod held;
 mod sealed;
 mod service;
 mod shape;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 
 pub use database::rotate;
+pub use held::{HeldSignIns, Hold};
 pub use sealed::MasterKeys;
+#[cfg(test)]
+pub use sealed::tests as master_key;
 pub use shape::ExchangeKeys;
 
 use audit::Audit;
 
-use crate::contract::{AccessLevel, Account, ApiError, ErrorCode, Grant, KeySourceInfo};
+use crate::contract::{AccessLevel, Account, ApiError, ErrorCode, Grant, KeySourceInfo, TsUs};
 use crate::db::Db;
 use crate::secret::Secret;
 
@@ -31,12 +36,59 @@ pub struct Owner {
     pub sso: Option<SsoSignIn>,
 }
 
-/// A sign-in at auth.marketmaker.cc.
+/// What the key of a person without an SSO sign-in starts with.
+const LOCAL: &str = "local:";
+
+impl Owner {
+    /// The name of the person in stored rows and in the log.
+    pub fn key(&self) -> String {
+        match &self.sso {
+            Some(sso) => sso.user_id.clone(),
+            None => format!("{LOCAL}{}", self.id),
+        }
+    }
+
+    /// The id at auth.marketmaker.cc in such a name.
+    pub fn sso_id(key: &str) -> Option<&str> {
+        (!key.starts_with(LOCAL)).then_some(key)
+    }
+}
+
+/// A person of auth.marketmaker.cc, and what shows that they agree.
 #[derive(Clone, Debug)]
 pub struct SsoSignIn {
     /// The id of the person there.
     pub user_id: String,
-    pub token: Secret,
+    /// `None`: this server needs none for the account.
+    pub proof: Option<Proof>,
+}
+
+/// What lets the server use the accounts of a person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Proof {
+    Token(Secret),
+    /// A standing permission for one account, by its id. It outlives the sign-in.
+    Permit(String),
+}
+
+impl SsoSignIn {
+    pub fn new(user_id: impl Into<String>, token: Secret) -> Self {
+        Self { user_id: user_id.into(), proof: Some(Proof::Token(token)) }
+    }
+
+    fn token(&self) -> Result<&Secret, ApiError> {
+        match &self.proof {
+            Some(Proof::Token(token)) => Ok(token),
+            Some(Proof::Permit(_)) | None => Err(ApiError::with(ErrorCode::Unauthorized, auth::SIGN_IN_AGAIN)),
+        }
+    }
+}
+
+/// A standing permission to trade with one account while its person is signed out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Permit {
+    pub id: String,
+    pub until_us: TsUs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +246,11 @@ trait KeySource: Send + Sync {
     fn sharing(&self) -> Option<&dyn Sharing> {
         None
     }
+
+    /// `Some`: the keys come only with a sign-in or a standing permission.
+    fn standing(&self) -> Option<&dyn Standing> {
+        None
+    }
 }
 
 /// A source whose accounts are added and changed here.
@@ -216,10 +273,20 @@ trait Sharing: Send + Sync {
     async fn revoke(&self, owner: &Owner, id: &str, grant_id: &str) -> Result<(), ApiError>;
 }
 
+/// A source that can let the server trade with an account while its person is signed out.
+#[async_trait]
+trait Standing: Send + Sync {
+    async fn permit(&self, sso: &SsoSignIn, id: &str, for_us: TsUs) -> Result<Permit, ApiError>;
+
+    async fn end(&self, permit: &str) -> Result<(), ApiError>;
+}
+
 /// The key sources of this server.
 pub struct Keys {
     sources: Vec<Box<dyn KeySource>>,
     audit: Audit,
+    /// The sign-ins that conditional orders need.
+    pub held: Arc<HeldSignIns>,
 }
 
 impl Keys {
@@ -238,7 +305,7 @@ impl Keys {
                 Kind::Keychain | Kind::Keybook => {}
             }
         }
-        Ok(Self { sources, audit: Audit::default() })
+        Ok(Self { sources, audit: Audit::default(), held: Arc::default() })
     }
 
     /// The sources this person has.
@@ -278,7 +345,46 @@ impl Keys {
             }
         };
         self.audit.used(owner, kind, &account_id, want, keys.as_ref().err().map(|error| error.code));
+        if let Some(SsoSignIn { user_id, proof: Some(Proof::Token(token)) }) = &owner.sso
+            && keys.as_ref().is_err_and(|error| error.code == ErrorCode::Unauthorized)
+        {
+            self.held.refused(user_id, token);
+        }
         Ok((account_id, keys?))
+    }
+
+    /// Some accounts here give their keys only with the sign-in of their person.
+    pub fn need_sign_in(&self) -> bool {
+        self.sources.iter().any(|source| source.standing().is_some())
+    }
+
+    /// The keys of this account come only with the sign-in of its person.
+    pub fn needs_sign_in(&self, account_id: &str) -> bool {
+        self.standing(account_id).is_some()
+    }
+
+    /// Asks for a permission to trade with an account while its person is signed out.
+    pub async fn permit(&self, owner: &Owner, account_id: &str, for_us: TsUs) -> Result<Permit, ApiError> {
+        let (Some((standing, id)), Some(sso)) = (self.standing(account_id), &owner.sso) else {
+            return Err(refused("this server needs no sign-in for the keys of this account".to_owned()));
+        };
+        let permit = standing.permit(sso, id, for_us).await;
+        self.audit.permitted(owner, Kind::Auth, id, permit.as_ref().err().map(|error| error.code));
+        permit
+    }
+
+    /// Gives a permission back. One that is over already is no error.
+    pub async fn end_permit(&self, account_id: &str, permit: &str) -> Result<(), ApiError> {
+        match self.standing(account_id) {
+            Some((standing, _)) => standing.end(permit).await,
+            None => Ok(()),
+        }
+    }
+
+    fn standing<'a>(&self, account_id: &'a str) -> Option<(&dyn Standing, &'a str)> {
+        let (kind, id) = Kind::of_account(account_id);
+        let source = self.sources.iter().find(|source| source.kind() == kind)?;
+        Some((source.standing()?, id))
     }
 
     /// The keys of this account are asked for anew next time.

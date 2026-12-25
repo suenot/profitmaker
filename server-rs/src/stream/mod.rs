@@ -13,6 +13,7 @@ mod tape;
 mod tests;
 mod topic;
 
-pub use hub::{Client, Hub};
+pub use hub::{Client, Hub, Watch};
 pub use outbox::{Frame, Outbox};
 pub use pages::{Change, OpenPage, Pages, UiAnswer};
+pub use topic::Event;

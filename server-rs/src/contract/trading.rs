@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Order, TsUs};
 
 /// Which way the price has to go to fire a trigger order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Reach {
     Above,

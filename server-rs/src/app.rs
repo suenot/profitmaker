@@ -9,14 +9,16 @@ use subtle::ConstantTimeEq;
 use tokio::sync::{OnceCell, watch};
 
 use crate::commands::{Access, Catalog};
+use crate::conditional::{self, Conditional};
 use crate::config::{Config, Mode};
-use crate::contract::{ContractInfo, Features, RuntimeInfo};
+use crate::contract::{ContractInfo, Features, Limits, RuntimeInfo};
 use crate::db::{Db, sessions, users};
 use crate::hash::sha256;
 use crate::keys::{Keys, Owner, SsoSignIn};
 use crate::market::{MarketProvider, Registry};
 use crate::proposals::Proposals;
 use crate::providers::{DemoProvider, TradersdkProvider};
+use crate::secret::Secret;
 use crate::sign_in::{Attempts, Passwords};
 use crate::sso::{Claims, Sso};
 use crate::stream::{Hub, Pages};
@@ -73,6 +75,7 @@ pub struct App {
     pub attempts: Attempts,
     pub passwords: Passwords,
     pub proposals: Proposals,
+    pub conditional: Conditional,
     pub started: Instant,
     sso: Sso,
     /// Local ids of the people who signed in, by their SSO id.
@@ -101,6 +104,7 @@ impl App {
             attempts: Attempts::default(),
             passwords: Passwords::default(),
             proposals: Proposals::default(),
+            conditional: Conditional::default(),
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),
@@ -124,7 +128,9 @@ impl App {
         let claims = self.sso.verify(token).await?;
         let user_id = claims.user_id.clone();
         let id = self.person(claims).await?;
-        Some(Caller::User(Owner { id, sso: Some(SsoSignIn { user_id, token: token.into() }) }))
+        let token = Secret::from(token);
+        self.keys.held.offer(&user_id, &token);
+        Some(Caller::User(Owner { id, sso: Some(SsoSignIn::new(user_id, token)) }))
     }
 
     async fn person(&self, claims: Claims) -> Option<String> {
@@ -145,6 +151,7 @@ impl App {
         let version = self.catalog.contract_version.clone();
         let major = version.split('.').next().and_then(|major| major.parse().ok()).unwrap_or_default();
         let by_email = self.config.mode == Mode::Selfhost;
+        let needs_sign_in = self.keys.need_sign_in();
         RuntimeInfo {
             mode: self.config.mode,
             version: VERSION,
@@ -155,8 +162,11 @@ impl App {
                 email_sign_in: by_email,
                 email_sign_up: by_email && self.config.registration_open,
                 stream_v2: true,
+                conditional_steps: true,
+                conditional_needs_sign_in: needs_sign_in,
                 ..Features::default()
             },
+            limits: needs_sign_in.then_some(Limits { conditional_without_sign_in_us: self.config.without_sign_in_us }),
         }
     }
 
@@ -168,6 +178,7 @@ impl App {
         self.proposals.sweep(now_us());
         // The database logs its own failures; the next sweep tries again.
         let _ = self.db.run(|db| sessions::delete_expired(db)).await;
+        conditional::sweep(self).await;
     }
 
     /// Becomes `true` when open connections have to close.
@@ -197,10 +208,7 @@ mod tests {
     #[test]
     fn a_person_stays_the_same_with_a_new_token() {
         let person = |id: &str, token: Option<&str>| {
-            Caller::User(Owner {
-                id: id.to_owned(),
-                sso: token.map(|token| SsoSignIn { user_id: "person".to_owned(), token: token.into() }),
-            })
+            Caller::User(Owner { id: id.to_owned(), sso: token.map(|token| SsoSignIn::new("person", token.into())) })
         };
         assert_eq!(person("a", Some("old-token")), person("a", Some("new-token")));
         assert_eq!(person("a", Some("old-token")), person("a", None));

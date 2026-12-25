@@ -7,10 +7,12 @@ use serde::Serialize;
 
 use crate::keys::KeySettings;
 use crate::secret::Secret;
-use crate::time::{now_us, parse_clock};
+use crate::time::{DAY, now_us, parse_clock};
 
 const DEFAULT_PORT: u16 = 3001;
 const DEFAULT_AUTH_URL: &str = "https://auth.marketmaker.cc";
+const DEFAULT_WITHOUT_SIGN_IN_DAYS: u16 = 90;
+const MAX_WITHOUT_SIGN_IN_DAYS: u16 = 365;
 const DEFAULT_DEMO_SEED: u32 = 42;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -61,6 +63,8 @@ pub struct Config {
     pub database: Database,
     pub sso: SsoSettings,
     pub(crate) keys: KeySettings,
+    /// How long a conditional order may work while its person is signed out. 0: not at all.
+    pub without_sign_in_us: i64,
 }
 
 impl Config {
@@ -104,6 +108,7 @@ impl Config {
                 audience: text("AUTH_AUDIENCE"),
             },
             keys: KeySettings::read(vars)?,
+            without_sign_in_us: without_sign_in(text("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS").as_deref())?,
         })
     }
 }
@@ -120,6 +125,16 @@ fn mode(raw: Option<&str>) -> Result<Mode, String> {
         Some("local") => Err("PROFITMAKER_MODE=local: this server does not serve local mode yet".to_owned()),
         Some(other) => Err(format!("PROFITMAKER_MODE: expected local, cloud or selfhost, got {other}")),
     }
+}
+
+fn without_sign_in(raw: Option<&str>) -> Result<i64, String> {
+    let days = match raw {
+        None => DEFAULT_WITHOUT_SIGN_IN_DAYS,
+        Some(raw) => raw.parse().ok().filter(|days| *days <= MAX_WITHOUT_SIGN_IN_DAYS).ok_or_else(|| {
+            format!("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS: expected whole days from 0 to 365, got \"{raw}\"")
+        })?,
+    };
+    Ok(i64::from(days) * DAY)
 }
 
 fn demo(text: &impl Fn(&str) -> Option<String>) -> Result<Option<DemoSettings>, String> {
@@ -161,10 +176,10 @@ fn database(url: Option<&str>) -> Result<Database, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn read(vars: &[(&str, &str)]) -> Result<Config, String> {
+    pub fn read(vars: &[(&str, &str)]) -> Result<Config, String> {
         let vars = [("DATABASE_URL", "file::memory:")].iter().chain(vars);
         Config::read(&vars.map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect())
     }
@@ -204,6 +219,17 @@ mod tests {
         let open = |raw: &str| read(&[("ALLOW_REGISTRATION", raw)]).unwrap().registration_open;
         assert!(["1", "true", "Yes", " on "].into_iter().all(open));
         assert!(!["", "0", "no", "maybe"].into_iter().any(open));
+    }
+
+    #[test]
+    fn days_that_an_order_works_without_a_sign_in() {
+        let days = |raw: &str| {
+            read(&[("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS", raw)]).map(|config| config.without_sign_in_us / DAY)
+        };
+        assert_eq!([days(""), days("0"), days("365")], [Ok(90), Ok(0), Ok(365)]);
+        for raw in ["366", "-1", "1.5", "a week"] {
+            assert!(days(raw).unwrap_err().ends_with(&format!("got \"{raw}\"")), "{raw}");
+        }
     }
 
     #[test]

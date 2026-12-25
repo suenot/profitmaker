@@ -148,7 +148,7 @@ async fn footprint(hub: &Arc<Hub>, topic: &Topic, timeframe: Timeframe) -> ApiEr
                 Event::Retrying(status) => topic.retry(status),
                 Event::Footprint { data, snapshot } => topic.footprint(data, snapshot),
                 Event::Failed(error) => return error,
-                Event::Trades(_) => {}
+                Event::Trades(_) | Event::Price(_) => {}
             }
         }
         // The trades were let go at the moment they were asked for.

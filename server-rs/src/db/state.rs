@@ -106,7 +106,7 @@ impl Table for Group {
 }
 
 /// A column that holds JSON as text.
-struct Json<T>(T);
+pub(super) struct Json<T>(pub T);
 
 impl<T: DeserializeOwned> FromSql for Json<T> {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
@@ -123,7 +123,7 @@ fn micros(row: &Row<'_>, column: usize) -> Result<TsUs> {
     Ok(row.get::<_, i64>(column)? * MS)
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     now_us() / MS
 }
 

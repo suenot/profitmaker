@@ -219,7 +219,7 @@ impl Tally {
                         self.down = Some(status);
                     }
                     Some(Event::Failed(error)) => return self.fail(&error),
-                    Some(Event::Footprint { .. }) => {}
+                    Some(Event::Footprint { .. } | Event::Price(_)) => {}
                     None => return,
                 },
                 recent = finished(&mut reading) => self.add_recent(recent),

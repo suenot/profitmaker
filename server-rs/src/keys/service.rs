@@ -11,8 +11,8 @@ use reqwest::{Client, Url};
 use serde_json::{Value, json};
 
 use super::auth::{SIGN_IN_AGAIN, TIMEOUT, safe_words};
-use super::{ExchangeKeys, SsoSignIn};
-use crate::contract::{AccessLevel, ApiError, ErrorCode};
+use super::{ExchangeKeys, Permit, Proof, SsoSignIn};
+use crate::contract::{AccessLevel, ApiError, ErrorCode, TsUs};
 use crate::secret::Secret;
 
 const DEFAULT_URL: &str = "https://auth.marketmaker.cc";
@@ -21,7 +21,8 @@ const KEPT_FOR: Duration = Duration::from_secs(60);
 const MAX_KEPT: usize = 500;
 
 const MISCONFIGURED: &str = "central account credentials are misconfigured on this server";
-const GRANT_OVER: &str = "The permission to use this account without a sign-in is over.";
+const PERMIT_OVER: &str = "The permission to use this account without a sign-in is over.";
+const NO_PERMITS: &str = "The key service lets no order fire while its owner is signed out.";
 
 /// Where the keys come from, in the settings of the server.
 #[derive(Clone, Debug)]
@@ -61,7 +62,7 @@ struct Kept {
 /// A request on its way. Callers with the same sign-in wait for it together.
 #[derive(Clone)]
 struct Flight {
-    token: Secret,
+    proof: Option<Proof>,
     since: Instant,
     answer: Asking,
 }
@@ -73,10 +74,9 @@ struct Cache {
 }
 
 pub struct KeyService {
-    address: Url,
-    secret: Option<Secret>,
+    /// `None`: this server has no secret to open it with.
+    door: Option<Door>,
     needs_sign_in: bool,
-    client: Client,
     cache: Mutex<Cache>,
 }
 
@@ -84,17 +84,48 @@ impl KeyService {
     pub fn new(settings: &ServiceSettings, client: Client) -> Result<Self, String> {
         let bad_url = || format!("the address of the key service is not a web address: {}", settings.url);
         let mut address = Url::parse(&settings.url).map_err(|_| bad_url())?;
-        let path = ["api", "v1", "internal", "exchange-credentials"];
-        address.path_segments_mut().map_err(|()| bad_url())?.pop_if_empty().extend(path);
-        let ServiceSettings { secret, needs_sign_in, .. } = settings.clone();
-        Ok(Self { address, secret, needs_sign_in, client, cache: Mutex::default() })
+        address.path_segments_mut().map_err(|()| bad_url())?.pop_if_empty().extend(["api", "v1", "internal"]);
+        let door = settings.secret.clone().map(|secret| Door { client, address, secret });
+        Ok(Self { door, needs_sign_in: settings.needs_sign_in, cache: Mutex::default() })
+    }
+
+    /// The service gives keys only together with the sign-in of the person, or with a permission.
+    pub fn needs_sign_in(&self) -> bool {
+        self.needs_sign_in
+    }
+
+    fn door(&self) -> Result<&Door, ApiError> {
+        self.door.as_ref().ok_or_else(|| unavailable("central account credentials are not configured on this server"))
+    }
+
+    /// Asks for a permission to trade with this account while its person is signed out.
+    pub async fn permit(&self, sso: &SsoSignIn, id: &str, for_us: TsUs) -> Result<Permit, ApiError> {
+        let token = sso.token()?;
+        let body = json!({
+            "credential_id": id,
+            "requester_user_id": sso.user_id,
+            "ttl_us": for_us,
+            "user_token": token.expose(),
+        });
+        let answer = self.door()?.ask(&["standing-grants"], &body, Some(token)).await?;
+        if !answer.is_ok() {
+            return Err(answer.no_permit());
+        }
+        let given = |answer: &Value| {
+            let permit = answer.get("grant_id")?.as_str().filter(|id| !id.is_empty())?;
+            Some(Permit { id: permit.to_owned(), until_us: answer.get("expires_ts_us")?.as_i64()? })
+        };
+        given(&answer.body).ok_or_else(|| unavailable("the key service answered with no permission"))
+    }
+
+    /// Gives a permission back. One that is over already is no error.
+    pub async fn end(&self, permit: &str) -> Result<(), ApiError> {
+        let answer = self.door()?.ask(&["standing-grants", "revoke"], &json!({ "grant_id": permit }), None).await?;
+        if answer.is_ok() { Ok(()) } else { Err(answer.no_permit()) }
     }
 
     pub async fn keys(&self, sso: &SsoSignIn, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
-        let Some(secret) = &self.secret else {
-            let reason = "central account credentials are not configured on this server";
-            return Err(ApiError::with(ErrorCode::UpstreamUnavailable, reason));
-        };
+        let door = self.door()?;
         let wanted = (sso.user_id.clone(), id.to_owned(), want);
         let flight = {
             let mut cache = self.cache();
@@ -103,19 +134,17 @@ impl KeyService {
             }
             // One that everybody left behind is not worth waiting for.
             let joined = cache.flights.get(&wanted);
-            match joined.filter(|flight| flight.token == sso.token && flight.since.elapsed() < TIMEOUT) {
+            match joined.filter(|flight| flight.proof == sso.proof && flight.since.elapsed() < TIMEOUT) {
                 Some(flight) => flight.clone(),
                 None => {
                     let request = Request {
-                        client: self.client.clone(),
-                        address: self.address.clone(),
-                        secret: secret.clone(),
+                        door: door.clone(),
                         user_id: sso.user_id.clone(),
-                        token: self.needs_sign_in.then(|| sso.token.clone()),
+                        proof: sso.proof.clone().filter(|_| self.needs_sign_in),
                         id: id.to_owned(),
                     };
                     let answer = async move { request.keys(want).await }.boxed().shared();
-                    let flight = Flight { token: sso.token.clone(), since: Instant::now(), answer };
+                    let flight = Flight { proof: sso.proof.clone(), since: Instant::now(), answer };
                     cache.flights.insert(wanted.clone(), flight.clone());
                     flight
                 }
@@ -169,13 +198,64 @@ impl Cache {
     }
 }
 
-/// What the service needs to know to give out keys.
-struct Request {
+/// The calls of the service that are for servers alone.
+#[derive(Clone)]
+struct Door {
     client: Client,
     address: Url,
     secret: Secret,
+}
+
+struct Answered {
+    status: u16,
+    body: Value,
+    /// Why the service refused, in its own words.
+    said: Option<String>,
+}
+
+impl Door {
+    /// `token` is the sign-in in the body, if there is one: the service must not repeat it.
+    async fn ask(&self, call: &[&str], body: &Value, token: Option<&Secret>) -> Result<Answered, ApiError> {
+        let mut address = self.address.clone();
+        if let Ok(mut path) = address.path_segments_mut() {
+            path.extend(call);
+        }
+        let request = self.client.post(address).header("X-Internal-Secret", self.secret.expose());
+        let answer = async {
+            let response = request.header(CONTENT_TYPE, "application/json").body(body.to_string()).send().await?;
+            Ok::<_, reqwest::Error>((response.status().as_u16(), response.text().await?))
+        };
+        let (status, text) = answer.await.map_err(|error| {
+            tracing::warn!("key service: {}", error.without_url());
+            unavailable("auth service is unreachable")
+        })?;
+        let body: Value = serde_json::from_str(&text).unwrap_or_default();
+        let said = body.get("error").and_then(Value::as_str).unwrap_or_default();
+        let secrets: Vec<_> = [Some(&self.secret), token].into_iter().flatten().map(Secret::expose).collect();
+        let said = safe_words(said, &secrets);
+        Ok(Answered { status, body, said })
+    }
+}
+
+impl Answered {
+    fn is_ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    /// Why there is no permission. A service without them does not know the call at all.
+    fn no_permit(&self) -> ApiError {
+        match (self.status, self.said.as_deref()) {
+            (404, said) if said != Some("credentials not found") => ApiError::with(ErrorCode::Forbidden, NO_PERMITS),
+            (status, said) => refusal(status, said),
+        }
+    }
+}
+
+/// What the service needs to know to give out keys.
+struct Request {
+    door: Door,
     user_id: String,
-    token: Option<Secret>,
+    proof: Option<Proof>,
     id: String,
 }
 
@@ -193,28 +273,22 @@ impl Request {
     }
 
     async fn ask(&self, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
-        let unavailable = |reason: &str| ApiError::with(ErrorCode::UpstreamUnavailable, reason);
         let mut body = json!({ "credential_id": self.id, "requester_user_id": self.user_id, "want": want });
-        if let Some(token) = &self.token {
-            body["user_token"] = token.expose().into();
+        let mut token = None;
+        match &self.proof {
+            Some(Proof::Token(sign_in)) => {
+                body["user_token"] = sign_in.expose().into();
+                token = Some(sign_in);
+            }
+            Some(Proof::Permit(id)) => body["grant_id"] = id.as_str().into(),
+            None => {}
         }
-        let request = self.client.post(self.address.clone()).header("X-Internal-Secret", self.secret.expose());
-        let answer = async {
-            let response = request.header(CONTENT_TYPE, "application/json").body(body.to_string()).send().await?;
-            Ok::<_, reqwest::Error>((response.status().as_u16(), response.text().await?))
-        };
-        let (status, text) = answer.await.map_err(|error| {
-            tracing::warn!("key service: {}", error.without_url());
-            unavailable("auth service is unreachable")
-        })?;
-        let answer: Value = serde_json::from_str(&text).unwrap_or_default();
-        if !(200..300).contains(&status) {
-            let said = answer.get("error").and_then(Value::as_str).unwrap_or_default();
-            let secrets: Vec<_> = [Some(&self.secret), self.token.as_ref()].into_iter().flatten().collect();
-            let secrets: Vec<_> = secrets.into_iter().map(Secret::expose).collect();
-            return Err(refusal(status, safe_words(said, &secrets).as_deref()));
+        let answered = self.door.ask(&["exchange-credentials"], &body, token).await?;
+        if !answered.is_ok() {
+            return Err(refusal(answered.status, answered.said.as_deref()));
         }
 
+        let answer = answered.body;
         let text = |field: &str| answer.get(field).and_then(Value::as_str).unwrap_or_default();
         let password = Some(text("passphrase").into());
         let keys = ExchangeKeys::new(text("api_key").into(), text("api_secret").into(), password)
@@ -231,13 +305,18 @@ impl Request {
     }
 }
 
+fn unavailable(reason: &str) -> ApiError {
+    ApiError::with(ErrorCode::UpstreamUnavailable, reason)
+}
+
 fn refusal(status: u16, said: Option<&str>) -> ApiError {
     let (code, reason) = match (status, said) {
         (401 | 410 | 503, _) | (403, Some("client address not allowed" | "https required")) => {
             (ErrorCode::UpstreamUnavailable, MISCONFIGURED)
         }
         (403, Some("user token invalid")) => (ErrorCode::Unauthorized, SIGN_IN_AGAIN),
-        (403, Some("standing grant invalid" | "standing grant expired")) => (ErrorCode::Unauthorized, GRANT_OVER),
+        (403, Some("standing grant invalid" | "standing grant expired")) => (ErrorCode::Unauthorized, PERMIT_OVER),
+        (403, Some("standing grants are turned off")) => (ErrorCode::Forbidden, NO_PERMITS),
         (403, said) => {
             (ErrorCode::Forbidden, said.unwrap_or("not permitted for this account at the requested access level"))
         }

@@ -8,8 +8,11 @@ use reqwest::{Client, Method, Url, redirect};
 use serde_json::{Map, Value, json};
 
 use super::service::{KeyService, ServiceSettings};
-use super::{Account, Edit, Editor, ExchangeKeys, Grant, KeySource, Kind, NewAccount, Owner, Sharing};
-use crate::contract::{AccessLevel, ApiError, ErrorCode};
+use super::{
+    Account, Edit, Editor, ExchangeKeys, Grant, KeySource, Kind, NewAccount, Owner, Permit, Sharing, SsoSignIn,
+    Standing,
+};
+use crate::contract::{AccessLevel, ApiError, ErrorCode, TsUs};
 use crate::secret::Secret;
 use crate::time::parse_iso;
 
@@ -69,7 +72,7 @@ impl AuthSource {
             return Err(ApiError::with(ErrorCode::Unauthorized, "MarketMaker accounts need an SSO sign-in"));
         };
         let url = self.url(path).ok_or_else(|| ApiError::with(ErrorCode::NotFound, NOT_OWN))?;
-        let mut request = self.client.request(method, url).bearer_auth(sso.token.expose());
+        let mut request = self.client.request(method, url).bearer_auth(sso.token()?.expose());
         if let Some(body) = body {
             request = request.header(CONTENT_TYPE, "application/json").body(json!(body).to_string());
         }
@@ -190,6 +193,21 @@ impl KeySource for AuthSource {
 
     fn sharing(&self) -> Option<&dyn Sharing> {
         Some(self)
+    }
+
+    fn standing(&self) -> Option<&dyn Standing> {
+        self.service.needs_sign_in().then_some(self)
+    }
+}
+
+#[async_trait]
+impl Standing for AuthSource {
+    async fn permit(&self, sso: &SsoSignIn, id: &str, for_us: TsUs) -> Result<Permit, ApiError> {
+        self.service.permit(sso, id, for_us).await
+    }
+
+    async fn end(&self, permit: &str) -> Result<(), ApiError> {
+        self.service.end(permit).await
     }
 }
 
@@ -370,7 +388,7 @@ mod tests {
     }
 
     fn owner() -> Owner {
-        let sso = SsoSignIn { user_id: "person".to_owned(), token: "sign-in".into() };
+        let sso = SsoSignIn::new("person", "sign-in".into());
         Owner { id: "local".to_owned(), sso: Some(sso) }
     }
 

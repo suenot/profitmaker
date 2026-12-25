@@ -43,6 +43,8 @@ pub enum Event {
     /// Nobody answers; the topic tries again.
     Retrying(Status),
     Trades(Arc<Trades>),
+    /// The price of the last trade, from a ticker.
+    Price(f64),
     /// A whole footprint, or the bars and levels that changed.
     Footprint {
         data: Footprint,
@@ -125,7 +127,11 @@ impl Topic {
             Sink::Watcher(events) => {
                 let live = state.live.clone().map(Event::Live);
                 let retrying = state.retrying.clone().map(Event::Retrying);
-                for event in live.into_iter().chain(retrying) {
+                let price = match &state.latest {
+                    Latest::Ticker(Some(ticker)) if retrying.is_none() => ticker.last.map(Event::Price),
+                    _ => None,
+                };
+                for event in live.into_iter().chain(retrying).chain(price) {
                     let _ = events.send(event);
                 }
             }
@@ -155,6 +161,9 @@ impl Topic {
         match (latest, update) {
             (Latest::Ticker(last), Update::Ticker(ticker)) => {
                 publish(subscribers, &ServerMessage::Ticker { topic, data: &ticker });
+                if let Some(price) = ticker.last {
+                    tell(subscribers, || Event::Price(price));
+                }
                 *last = Some(ticker);
             }
             // Deltas of one source cannot go on from the book of another.

@@ -3,6 +3,7 @@
 
 mod app;
 mod commands;
+mod conditional;
 pub mod config;
 /// The whole contract, also the parts nothing here uses yet.
 #[allow(dead_code)]
@@ -33,6 +34,9 @@ use tokio::time::{interval, timeout};
 /// How long open streams may take to close when the server stops.
 const CLOSING: Duration = Duration::from_secs(2);
 
+/// How long orders on their way to an exchange may take when the server stops.
+const PLACING: Duration = Duration::from_secs(20);
+
 const SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Serves the API until the process is told to stop.
@@ -45,6 +49,7 @@ pub async fn serve(config: Config) -> Result<(), String> {
         .map_err(|error| format!("cannot listen on {host}:{port}: {error}"))?;
     let demo = if app.config.demo.is_some() { ", demo data" } else { "" };
     tracing::info!("profitmaker {} listens on {host}:{port}{demo}", app::VERSION);
+    conditional::start(&app).await?;
     tokio::spawn(sweep(Arc::clone(&app)));
     let stop = {
         let app = Arc::clone(&app);
@@ -57,6 +62,9 @@ pub async fn serve(config: Config) -> Result<(), String> {
     axum::serve(listener, service).with_graceful_shutdown(stop).await.map_err(|error| error.to_string())?;
     // It does not wait for WebSockets.
     let _ = timeout(CLOSING, app.connections_closed()).await;
+    if timeout(PLACING, app.conditional.all_placed()).await.is_err() {
+        tracing::warn!("stopped while orders were on their way: the next start looks for them");
+    }
     Ok(())
 }
 
