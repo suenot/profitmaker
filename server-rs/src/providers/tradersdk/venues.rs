@@ -71,7 +71,7 @@ pub trait Connector: Send + Sync {
         market: MarketType,
         keys: Option<&ExchangeKeys>,
     ) -> ExchangeResult<Arc<dyn Exchange>>;
-    fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Box<dyn MarketDataStream>>;
+    fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn MarketDataStream>>;
 }
 
 /// The exchanges themselves. All that is made for a market comes from clones of
@@ -119,34 +119,7 @@ impl Connector for Real {
         )
     }
 
-    fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Box<dyn MarketDataStream>> {
-        let config = self.config(market);
-        Ok(match id {
-            "binance" => Box::new(sdk::binance::MarketStreamService::with_config(config)?),
-            "bingx" => Box::new(sdk::bingx::MarketStreamService::new(false, market)),
-            "bitfinex" => Box::new(sdk::bitfinex::MarketStreamService::new(false, market)),
-            "bitflyer" => Box::new(sdk::bitflyer::MarketStreamService::with_config(config)?),
-            "bitget" => Box::new(sdk::bitget::MarketStreamService::new(false, market)),
-            "bithumb" => Box::new(sdk::bithumb::MarketStreamService::with_config(config)?),
-            "bybit" => Box::new(sdk::bybit::MarketStreamService::new(false, market)),
-            "cryptocom" => Box::new(sdk::cryptocom::MarketStreamService::new(false, market)),
-            "deribit" => Box::new(sdk::deribit::MarketStreamService::new(false, market)),
-            "gate" => Box::new(sdk::gate::MarketStreamService::with_config(config)),
-            "gemini" => Box::new(sdk::gemini::MarketStreamService::new(false, market)),
-            "htx" => Box::new(sdk::htx::MarketStreamService::with_config(config)),
-            "hyperliquid" => Box::new(sdk::hyperliquid::MarketStreamService::with_config(config)),
-            "kraken" => Box::new(sdk::kraken::MarketStreamService::new(false, market)),
-            "kucoin" => Box::new(sdk::kucoin::MarketStreamService::with_config(config)),
-            "lbank" => Box::new(sdk::lbank::MarketStreamService::new(false, market)),
-            "mexc" => Box::new(sdk::mexc::MarketStreamService::with_config(config)?),
-            "okx" => Box::new(sdk::okx::MarketStreamService::with_config(config)?),
-            "ourbit" => Box::new(sdk::ourbit::MarketStreamService::with_config(config)?),
-            "phemex" => Box::new(sdk::phemex::MarketStreamService::with_config(config)?),
-            "upbit" => Box::new(sdk::upbit::MarketStreamService::with_config(config)?),
-            "weex" => Box::new(sdk::weex::MarketStreamService::new(false, market)),
-            "whitebit" => Box::new(sdk::whitebit::MarketStreamService::new(market)),
-            "xt" => Box::new(sdk::xt::MarketStreamService::with_config(config)?),
-            other => return Err(sdk::ExchangeError::unsupported(other, "market_stream")),
-        })
+    fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn MarketDataStream>> {
+        sdk::create_market_stream(id, self.config(market))
     }
 }

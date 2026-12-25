@@ -50,7 +50,7 @@ impl Drop for Feed {
 }
 
 impl Feed {
-    async fn open(stream: Box<dyn MarketDataStream>, wanted: MarketDataSubscription) -> Answer<Self> {
+    async fn open(stream: Arc<dyn MarketDataStream>, wanted: MarketDataSubscription) -> Answer<Self> {
         let (events, task) =
             stream.subscribe(wanted, WAITING).await.map_err(|error| match error.downcast::<ExchangeError>() {
                 Ok(error) => refused(error),
@@ -89,7 +89,7 @@ fn updates<T: Updates>(from: T) -> BoxStream<'static, Answer<Update>> {
 
 pub async fn trades(
     exchange: Arc<dyn Exchange>,
-    stream: Box<dyn MarketDataStream>,
+    stream: Arc<dyn MarketDataStream>,
     symbol: String,
     at: Instrument,
 ) -> Answer<BoxStream<'static, Answer<Update>>> {
@@ -159,7 +159,7 @@ fn trade(event: PublicTrade) -> Trade {
 }
 
 pub async fn books(
-    stream: Box<dyn MarketDataStream>,
+    stream: Arc<dyn MarketDataStream>,
     symbol: String,
     depth: u32,
     at: Instrument,

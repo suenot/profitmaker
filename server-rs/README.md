@@ -86,7 +86,6 @@ On real exchanges:
 - **Every order has a client order id,** the one of the caller or one that the server makes. bitFlyer keeps no such ids, so an order without an answer cannot be looked for there.
 - **A take profit or a stop loss that the exchange did not take is missing in the answer.** This happens on Hyperliquid, which gets them as separate orders. The log has the reason.
 - **Leverage is a whole number,** and it is set for one symbol after another. Bitfinex, Crypto.com, Deribit, Gemini and WhiteBIT have no such setting; orders on Bitfinex go with the 10x of the exchange. On isolated margin KuCoin takes the leverage from each order: the server remembers it while the connection of the account is open, and after that an order goes with 1x.
-- **Orders on MEXC futures do not work yet:** the exchange answers 404 to every order, cancel and leverage request of tradersdk 0.10.0, because the header `Content-Type` is sent twice. Reads and MEXC spot are not affected.
 - **The status of an order is read over REST** when somebody asks for it (#420).
 - **Orders on KuCoin do not name a partner.** The Bun server does that with `KUCOIN_BROKER_*`; the library cannot yet.
 
