@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { READY_MARK } from './host';
+import { PARENT_MARK } from './host';
 
 const TOKEN = 'a'.repeat(64);
 let dir: string;
@@ -29,6 +29,20 @@ beforeAll(() => {
       ctx.jobs.every(60000, () => {});
       return ${routes("(req) => { void ctx.storage.set('last', 'kept'); return new Response('ok'); }")};
     } };`),
+    prices: put('prices', ['provider'], `export default { start(ctx) {
+      const prices = (exchangeId) => ({
+        fetchTicker: async (symbol) => ({ symbol, last: 7, timestamp: 1790000000000 }),
+        supportsWatch: (type) => type === 'ticker',
+        watch: (() => { let sent = false; return async (type, symbol) => {
+          if (sent) await new Promise(() => {});
+          sent = true;
+          return { symbol, last: 8, timestamp: 1790000000000 };
+        }; })(),
+      });
+      const add = (id) => ctx.providers.register({ id, displayName: 'Prices', supportedExchanges: ['pricesx'], priority: 150, create: ({ exchangeId }) => prices(exchangeId) });
+      const first = add('prices');
+      return ${routes("(req) => { new URL(req.url).pathname.endsWith('/less') ? first.dispose() : add('more'); return new Response('ok'); }")};
+    } };`),
     late: put('late', [], `export default { start() { return ${routes("(req) => { setTimeout(() => { throw new Error('nobody waits for me'); }, 0); return new Response('ok'); }")}; } };`),
   }));
 });
@@ -48,19 +62,73 @@ async function startHost(...role: string[]) {
   const reader = child.stdout.getReader();
   const decoder = new TextDecoder();
   let out = '';
-  let ready: RegExpMatchArray | null = null;
-  while (!ready) {
-    const { done, value } = await reader.read();
-    if (done) throw new Error(`the host ended: ${out}`);
-    out += decoder.decode(value, { stream: true });
-    ready = out.match(new RegExp(`^${READY_MARK}(.*)$`, 'm'));
-  }
-  const { port } = JSON.parse(ready[1]!) as { port: number };
+  /** The next thing that the host tells its parent. */
+  const told = async (): Promise<Record<string, unknown>> => {
+    for (;;) {
+      const end = out.indexOf('\n');
+      if (end >= 0) {
+        const line = out.slice(0, end);
+        out = out.slice(end + 1);
+        if (line.startsWith(PARENT_MARK)) return JSON.parse(line.slice(PARENT_MARK.length));
+        continue;
+      }
+      const { done, value } = await reader.read();
+      if (done) throw new Error(`the host ended: ${out}`);
+      out += decoder.decode(value, { stream: true });
+    }
+  };
+  const { port } = await told();
   const call = (path: string, init: RequestInit = {}) =>
     fetch(`http://127.0.0.1:${port}${path}`, { ...init, headers: { 'x-pm-host-token': TOKEN, ...init.headers } });
   const own = (path: string, init: RequestInit = {}) => call(path, { ...init, headers: { 'x-pm-host-operator': '1', ...init.headers } });
-  return { child, call, own, port };
+  return { child, call, own, port, told };
 }
+
+const ask = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+const PAIR = { exchange: 'pricesx', market: 'spot', symbol: 'BTC/USDT' };
+
+describe('the providers of modules', () => {
+  it('are told to the parent, which asks them through the host', async () => {
+    const { own } = await startHost();
+    const { providers } = await (await own('/host/state')).json();
+    expect(providers).toEqual([
+      expect.objectContaining({ id: 'prices', display_name: 'Prices', module_id: 'prices', priority: 150, capabilities: expect.objectContaining({ exchanges: ['pricesx'], trading: false }) }),
+    ]);
+    const ticker = await (await own('/providers/ticker', ask({ provider: 'prices', ...PAIR }))).json();
+    expect(ticker).toMatchObject({ ...PAIR, last: 7 });
+  }, 20_000);
+
+  it('answer only the parent itself', async () => {
+    const { call } = await startHost();
+    for (const path of ['/providers/ticker', '/api/modules/../../providers/ticker']) {
+      expect((await call(path, ask({ provider: 'prices', ...PAIR }))).status).toBe(404);
+    }
+  }, 20_000);
+
+  it('are refused when no module registered them', async () => {
+    const { own } = await startHost();
+    for (const provider of ['ccxt', undefined]) {
+      const res = await own('/providers/ticker', ask({ provider, ...PAIR }));
+      expect((await res.json()).error).toMatchObject({ code: 'NO_PROVIDER' });
+    }
+  }, 20_000);
+
+  it('tell the parent when they change, and a removed one ends its streams', async () => {
+    const { call, own, told } = await startHost();
+    const stream = await own('/providers/stream', ask({ provider: 'prices', ...PAIR, type: 'ticker' }));
+    const lines = stream.text();
+    await call('/api/modules/prices/more');
+    expect(await told()).toEqual({ changed: true });
+    await call('/api/modules/prices/less');
+    expect(await told()).toEqual({ changed: true });
+    const [first, last, ...rest] = (await lines).trim().split('\n').map((line) => JSON.parse(line));
+    expect(first).toMatchObject({ type: 'ticker', data: { last: 8 } });
+    expect(last).toMatchObject({ type: 'error', data: { code: 'UPSTREAM_UNAVAILABLE', retryable: true } });
+    expect(rest).toEqual([]);
+    const { providers } = await (await own('/host/state')).json();
+    expect(providers.map((p: { id: string }) => p.id)).toEqual(['more']);
+  }, 20_000);
+});
 
 describe('the module host', () => {
   it('answers only its parent', async () => {
@@ -87,7 +155,7 @@ describe('the module host', () => {
     const { own } = await startHost();
     const state = (await (await own('/host/state')).json()) as { modules: Array<{ id: string; dir: string; enabled: boolean }>; jobs: number };
     expect(state.jobs).toBe(1);
-    expect(state.modules.map((m) => m.id)).toEqual(['echo', 'keeper', 'late']);
+    expect(state.modules.map((m) => m.id)).toEqual(['echo', 'keeper', 'prices', 'late']);
     expect(state.modules[0]).toMatchObject({ enabled: true, dir: join(dir, 'node_modules', 'module-echo') });
   }, 20_000);
 
@@ -122,7 +190,7 @@ describe('the module host', () => {
   it('runs no module in the role of the exchanges', async () => {
     const { child, call, own, port } = await startHost('exchanges');
     expect((await fetch(`http://127.0.0.1:${port}/exchanges/ticker`, { method: 'POST', body: '{}' })).status).toBe(403);
-    expect(await (await own('/host/state')).json()).toEqual({ modules: [], jobs: 0 });
+    expect(await (await own('/host/state')).json()).toEqual({ modules: [], providers: [], jobs: 0 });
     expect((await call('/api/modules/echo/x')).ok).toBe(false);
     const unknown = await call('/exchanges/ticker', { method: 'POST', body: JSON.stringify({ exchange: 'nosuch', market: 'spot', symbol: 'BTC/USDT' }) });
     expect(((await unknown.json()) as { error: { provider: string } }).error.provider).toBe('ccxt');

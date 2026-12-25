@@ -1,4 +1,5 @@
 import type { ServerProviderFactory } from '@profitmaker/types';
+import { ContractError } from '../market/errors';
 
 /**
  * Priority of the built-in 'ccxt' provider (see ./ccxtProvider). The lower
@@ -18,14 +19,29 @@ export const BUILTIN_PROVIDER_PRIORITY = 100;
 const MIN_MODULE_PROVIDER_PRIORITY = BUILTIN_PROVIDER_PRIORITY + 1;
 
 /**
+ * Ids of the providers that a server brings itself, this one or the one in
+ * Rust. A module that took such an id would answer the requests that name it.
+ */
+const SERVER_PROVIDER_IDS = ['ccxt', 'ccxt-accounts', 'demo', 'tradersdk'];
+
+/** One provider from its registration to its removal. */
+export interface Registration {
+  factory: ServerProviderFactory;
+  /** The module it comes from. */
+  moduleId?: string;
+  /** Fires when the provider is removed. Its reason is the error for what still runs. */
+  removed: AbortSignal;
+}
+
+/**
  * Providers written against the module SDK: the built-in 'ccxt' (or the demo
  * market) and those of installed modules (e.g. a Rust napi binding). The market
  * registry (market/index.ts) reads them from here and decides who answers.
  */
-class ServerProviderRegistry {
-  private factories = new Map<string, ServerProviderFactory>();
-  /** Maps providerId → owning module id, for auto-unregister + listing. */
-  private moduleOwners = new Map<string, string>();
+export class ServerProviderRegistry {
+  private readonly registrations = new Map<string, Registration & { remove: AbortController }>();
+  /** Called after every registration and removal. */
+  onChange: (() => void) | undefined;
 
   /**
    * Register a provider factory. `moduleId` is set when the provider comes from
@@ -33,7 +49,10 @@ class ServerProviderRegistry {
    * owner shown by providers.list).
    */
   register(factory: ServerProviderFactory, moduleId?: string): void {
-    if (this.factories.has(factory.id)) {
+    if (moduleId && SERVER_PROVIDER_IDS.includes(factory.id)) {
+      throw new Error(`module '${moduleId}': the provider id '${factory.id}' belongs to the server`);
+    }
+    if (this.registrations.has(factory.id)) {
       throw new Error(`provider '${factory.id}' is already registered`);
     }
     if (moduleId) {
@@ -48,8 +67,9 @@ class ServerProviderRegistry {
         );
       }
     }
-    this.factories.set(factory.id, factory);
-    if (moduleId) this.moduleOwners.set(factory.id, moduleId);
+    const remove = new AbortController();
+    this.registrations.set(factory.id, { factory, ...(moduleId ? { moduleId } : {}), removed: remove.signal, remove });
+    this.onChange?.();
   }
 
   /**
@@ -59,35 +79,29 @@ class ServerProviderRegistry {
    * take over the id on re-register).
    */
   unregister(id: string, moduleId?: string): boolean {
-    if (moduleId && this.moduleOwners.get(id) !== moduleId) return false;
-    this.moduleOwners.delete(id);
-    return this.factories.delete(id);
+    const registration = this.registrations.get(id);
+    if (!registration || (moduleId && registration.moduleId !== moduleId)) return false;
+    this.registrations.delete(id);
+    registration.remove.abort(ContractError.of('UPSTREAM_UNAVAILABLE', `provider ${id} was removed`));
+    this.onChange?.();
+    return true;
   }
 
   /** Remove every provider owned by a module (called on module stop/disable). */
   unregisterModule(moduleId: string): string[] {
-    const removed: string[] = [];
-    for (const [providerId, owner] of this.moduleOwners) {
-      if (owner === moduleId) {
-        this.factories.delete(providerId);
-        this.moduleOwners.delete(providerId);
-        removed.push(providerId);
-      }
-    }
-    return removed;
+    const owned = this.entries().filter((r) => r.moduleId === moduleId).map((r) => r.factory.id);
+    return owned.filter((id) => this.unregister(id, moduleId));
   }
 
   has(id: string): boolean {
-    return this.factories.has(id);
+    return this.registrations.has(id);
   }
 
-  /** Every registered factory with the module that owns it, if any (for the v2 registry). */
-  entries(): Array<{ factory: ServerProviderFactory; moduleId?: string }> {
-    return Array.from(this.factories.values()).map((factory) => ({ factory, moduleId: this.moduleOwners.get(factory.id) }));
+  /** What is registered now. The object of a registration stays the same until its removal. */
+  entries(): Registration[] {
+    return [...this.registrations.values()];
   }
-
 }
 
 /** Process-wide singleton registry. */
 export const providerRegistry = new ServerProviderRegistry();
-export type { ServerProviderRegistry };

@@ -1,4 +1,4 @@
-import type { ServerProviderFactory, ServerProviderInstance, ServerWatchDataType } from '@profitmaker/types';
+import type { ProviderRequestConfig, ServerProviderFactory, ServerProviderInstance, ServerWatchDataType } from '@profitmaker/types';
 import {
   msFromUs,
   nowUs,
@@ -40,6 +40,8 @@ export interface AdapterOptions {
   moduleId?: string;
   /** Exchange ids for a provider that serves '*'. */
   allExchanges: () => string[];
+  /** Fires when the provider is no longer there. Nothing of it runs after that: a stream ends with the reason. */
+  removed?: AbortSignal;
   now?: () => TsUs;
 }
 
@@ -102,18 +104,23 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
   const now = options.now ?? nowUs;
   const caps = capabilitiesOf(factory);
 
-  const instance = (exchange: string, market: Market, ccxtType: 'regular' | 'pro' = 'regular'): Promise<ServerProviderInstance> =>
-    Promise.resolve(factory.create({ exchangeId: exchange, marketType: market, ccxtType }));
+  const create = async (config: ProviderRequestConfig): Promise<ServerProviderInstance> => {
+    options.removed?.throwIfAborted();
+    return factory.create(config);
+  };
+  const instance = (exchange: string, market: Market) => create({ exchangeId: exchange, marketType: market, ccxtType: 'regular' });
+  const signedInstance = (req: AccountRequest) =>
+    create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
 
   const tradingOf = async (req: AccountRequest) => {
-    const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
+    const inst = await signedInstance(req);
     if (!inst.trading) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} has no account data`);
     return { inst, trading: inst.trading };
   };
 
   const account: AccountApi = {
     async balances(req) {
-      const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
+      const inst = await signedInstance(req);
       // The wallet goes to the exchange as ccxt's `type`; without one the instance reads the wallet of its market.
       const raw = await inst.fetchBalance(req.wallet ? { type: req.wallet } : undefined);
       return toBalances(raw as Record<string, unknown>, req.accountId, req.exchange, req.wallet ?? null, now());
@@ -244,7 +251,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       return { account_id: req.accountId, results };
     },
     async transferWallets(req) {
-      const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
+      const inst = await signedInstance(req);
       const accounts = inst.transferAccounts ? await inst.transferAccounts() : { supported: false, accounts: [] };
       return { account_id: req.accountId, exchange: req.exchange, supported: accounts.supported, wallets: accounts.accounts.map((a) => ({ id: a.id, label: a.label })) };
     },
@@ -332,43 +339,46 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       return raw ? toFuturesStats(raw, req) : null;
     },
 
-    stream(req, signal) {
-      return watchLoop(factory, req, signal, now);
+    async *stream(req, signal) {
+      const inst = await create({ exchangeId: req.exchange, marketType: req.market, ccxtType: 'pro' });
+      try {
+        yield* updatesOf(inst, factory.id, req, options.removed ? AbortSignal.any([signal, options.removed]) : signal, now);
+        // The loop also ends when the provider goes away between two updates.
+        if (!signal.aborted) options.removed?.throwIfAborted();
+      } finally {
+        await Promise.resolve(inst.dispose?.()).catch((error) => console.warn(`[stream] dispose ${factory.id} failed:`, error));
+      }
     },
 
     ...(caps.trading ? { account } : {}),
   };
 }
 
-async function* watchLoop(
-  factory: ServerProviderFactory,
+async function* updatesOf(
+  inst: ServerProviderInstance,
+  providerId: string,
   req: StreamRequest,
   signal: AbortSignal,
   now: () => TsUs,
 ): AsyncGenerator<StreamUpdate> {
   const dataType = WATCH_TYPE[req.type];
-  const inst = await factory.create({ exchangeId: req.exchange, marketType: req.market, ccxtType: 'pro' });
-  try {
-    if (!inst.supportsWatch(dataType)) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} cannot stream ${req.type}`);
-    if (req.type === 'candles' && !req.timeframe) throw ContractError.of('BAD_REQUEST', 'candles need a timeframe');
-    while (!signal.aborted) {
-      const raw = await untilAborted(inst.watch(dataType, req.symbol, req.timeframe), signal);
-      switch (req.type) {
-        case 'ticker':
-          yield { type: 'ticker', data: toTicker(raw as Record<string, unknown>, req, now()) };
-          break;
-        case 'orderbook':
-          yield { type: 'orderbook', data: toOrderBook(raw as Record<string, unknown>, req, now(), STREAM_BOOK_DEPTH) };
-          break;
-        case 'trades':
-          yield { type: 'trades', data: toTrades(raw, req) };
-          break;
-        case 'candles':
-          yield { type: 'candles', data: toCandles(raw, req, req.timeframe!) };
-          break;
-      }
+  if (!inst.supportsWatch(dataType)) throw ContractError.of('NOT_SUPPORTED', `provider ${providerId} cannot stream ${req.type}`);
+  if (req.type === 'candles' && !req.timeframe) throw ContractError.of('BAD_REQUEST', 'candles need a timeframe');
+  while (!signal.aborted) {
+    const raw = await untilAborted(inst.watch(dataType, req.symbol, req.timeframe), signal);
+    switch (req.type) {
+      case 'ticker':
+        yield { type: 'ticker', data: toTicker(raw as Record<string, unknown>, req, now()) };
+        break;
+      case 'orderbook':
+        yield { type: 'orderbook', data: toOrderBook(raw as Record<string, unknown>, req, now(), STREAM_BOOK_DEPTH) };
+        break;
+      case 'trades':
+        yield { type: 'trades', data: toTrades(raw, req) };
+        break;
+      case 'candles':
+        yield { type: 'candles', data: toCandles(raw, req, req.timeframe!) };
+        break;
     }
-  } finally {
-    await Promise.resolve(inst.dispose?.()).catch((error) => console.warn(`[stream] dispose ${factory.id} failed:`, error));
   }
 }

@@ -13,8 +13,10 @@
  * How the two talk:
  * - The parent writes one line to stdin: a random token. Every request must
  *   carry it in the header `x-pm-host-token`.
- * - When the host is ready, it prints `@profitmaker-host {"port":N}`. Any other
- *   line of its output is a log line of the host or of a module.
+ * - When the host is ready, it prints `@profitmaker-host {"port":N}`, and later
+ *   `@profitmaker-host {"changed":true}` when a module adds or removes a
+ *   provider: the parent then reads `/host/state` again. Any other line of its
+ *   output is a log line of the host or of a module.
  * - The end of stdin asks the host to stop. It also comes when the parent dies,
  *   so a host never outlives its server.
  * - The parent marks the calls that it makes itself, not on behalf of a caller,
@@ -25,8 +27,9 @@ import type { HostRole } from './host/role';
 import { HOST_OPERATOR_HEADER, HOST_TOKEN_HEADER } from './modules/requestIdentity';
 import { secretsMatch } from './services/secretsMatch';
 
-/** Starts the one line of the output that is meant for the parent. */
-export const READY_MARK = '@profitmaker-host ';
+/** Starts a line of the output that is meant for the parent. */
+export const PARENT_MARK = '@profitmaker-host ';
+const tellParent = (what: { port: number | undefined } | { changed: true }) => console.log(`${PARENT_MARK}${JSON.stringify(what)}`);
 
 /** How long the role may take to stop. The parent kills the host a little later. */
 const STOP_WAIT_MS = 4_000;
@@ -62,7 +65,10 @@ async function main(): Promise<void> {
   // Ctrl-C reaches the whole process group. The parent decides when the host stops.
   process.on('SIGINT', () => {});
 
-  await role.start();
+  let ready = false;
+  await role.start(() => {
+    if (ready) tellParent({ changed: true });
+  });
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -77,7 +83,8 @@ async function main(): Promise<void> {
       return role.handle(request, { byParent, keepOpen: () => server.timeout(request, 0) });
     },
   });
-  console.log(`${READY_MARK}${JSON.stringify({ port: server.port })}`);
+  ready = true;
+  tellParent({ port: server.port });
 
   while (!(await stdin.read()).done);
   void server.stop();
