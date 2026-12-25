@@ -1,8 +1,52 @@
 use ring::rand::{SecureRandom, SystemRandom};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use serde::Serialize;
 
+use super::{sessions, workspace};
 use crate::sso::Claims;
 use crate::time::{MS, now_us};
+
+/// A person as the sign-in routes show them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Person {
+    pub id: String,
+    pub email: String,
+    pub name: Option<String>,
+}
+
+impl Person {
+    /// From the columns id, email, name.
+    pub fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self { id: row.get(0)?, email: row.get(1)?, name: row.get(2)? })
+    }
+}
+
+/// The person with this email, in lower case, and the hash of their password.
+pub fn by_email(db: &Connection, email: &str) -> rusqlite::Result<Option<(Person, String)>> {
+    db.prepare_cached("SELECT id, email, name, password_hash FROM users WHERE email = ?1")?
+        .query_row([email], |row| Ok((Person::read(row)?, row.get(3)?)))
+        .optional()
+}
+
+/// Makes an account with its first session and a workspace, all or nothing.
+/// `None`: the email is taken.
+pub fn register(
+    connection: &mut Connection,
+    email: &str,
+    name: Option<&str>,
+    password_hash: &str,
+    token: &str,
+) -> rusqlite::Result<Option<Person>> {
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if by_email(&tx, email)?.is_some() {
+        return Ok(None);
+    }
+    let id = create(&tx, email, name, password_hash, None)?;
+    sessions::create(&tx, &id, token)?;
+    workspace::create(&tx, &id)?;
+    tx.commit()?;
+    Ok(Some(Person { id, email: email.to_owned(), name: name.map(str::to_owned) }))
+}
 
 /// The local id of the person behind an SSO identity. An account with the same email that no
 /// identity owns yet is taken over; without one a new account is made.
@@ -30,7 +74,10 @@ pub fn resolve_sso(connection: &mut Connection, claims: &Claims) -> rusqlite::Re
             )?;
             id
         }
-        None => create(&tx, &claims.email, claims.username.as_deref(), Some(&claims.user_id))?,
+        None => {
+            let (name, sso_id) = (claims.username.as_deref(), Some(claims.user_id.as_str()));
+            create(&tx, &claims.email, name, &unusable_password_hash(), sso_id)?
+        }
     };
     tx.commit()?;
     Ok(Some(id))
@@ -43,18 +90,24 @@ pub fn bootstrap(connection: &mut Connection) -> rusqlite::Result<String> {
     let known = tx.query_row("SELECT id FROM users WHERE email = ?1", [EMAIL], |row| row.get(0)).optional()?;
     let id = match known {
         Some(id) => id,
-        None => create(&tx, EMAIL, Some("Default"), None)?,
+        None => create(&tx, EMAIL, Some("Default"), &unusable_password_hash(), None)?,
     };
     tx.commit()?;
     Ok(id)
 }
 
-fn create(db: &Connection, email: &str, name: Option<&str>, sso_id: Option<&str>) -> rusqlite::Result<String> {
+fn create(
+    db: &Connection,
+    email: &str,
+    name: Option<&str>,
+    password_hash: &str,
+    sso_id: Option<&str>,
+) -> rusqlite::Result<String> {
     let id = uuid::Uuid::new_v4().to_string();
     db.execute(
         "INSERT INTO users (id, email, password_hash, name, sso_user_id, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-        params![id, email, unusable_password_hash(), name, sso_id, now_us() / MS],
+        params![id, email, password_hash, name, sso_id, now_us() / MS],
     )?;
     Ok(id)
 }
@@ -71,7 +124,8 @@ fn unusable_password_hash() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::migrations;
+    use crate::contract::Dashboard;
+    use crate::db::{migrations, state};
 
     fn claims(user_id: &str, email: &str) -> Claims {
         Claims { user_id: user_id.into(), email: email.into(), username: None }
@@ -106,6 +160,20 @@ mod tests {
         .unwrap();
         assert_eq!(resolve_sso(&mut db, &claims("sso-1", "a@example.com")).unwrap().as_deref(), Some("old"));
         assert_eq!(resolve_sso(&mut db, &claims("sso-2", "a@example.com")).unwrap(), None);
+    }
+
+    #[test]
+    fn registers_an_email_once() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrations::apply(&mut db).unwrap();
+        let ann = register(&mut db, "ann@example.com", Some("Ann"), "hash", "t1").unwrap().unwrap();
+        assert_eq!(by_email(&db, "ann@example.com").unwrap(), Some((ann.clone(), "hash".to_owned())));
+        assert_eq!(register(&mut db, "ann@example.com", None, "other", "t2").unwrap(), None);
+        let count = |table: &str| {
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(["users", "sessions", "dashboards", "groups", "widgets"].map(count), [1, 1, 1, 1, 6]);
+        assert_eq!(state::list::<Dashboard>(&db, &ann.id).unwrap().len(), 1);
     }
 
     #[test]

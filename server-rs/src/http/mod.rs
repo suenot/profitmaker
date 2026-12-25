@@ -1,5 +1,6 @@
 //! The HTTP side of the server.
 
+mod auth;
 mod gate;
 mod reply;
 mod stream;
@@ -31,6 +32,7 @@ pub fn router(app: Arc<App>) -> Result<Router, String> {
         .route("/health", get(health))
         .route(RUNTIME_PATH, get(runtime))
         .route(stream::PATH, get(stream::open))
+        .merge(auth::routes())
         .merge(v2::routes())
         .fallback(unknown)
         .method_not_allowed_fallback(unknown)

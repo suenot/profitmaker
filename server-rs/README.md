@@ -8,11 +8,13 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 |---|---|
 | `GET /health`, `GET /api/runtime` | works |
 | Sign-in with a token of auth.marketmaker.cc, `API_TOKEN` | works |
+| Sign-in with an email and a password, registration, the limit on failed sign-ins | works |
 | `GET /api/v2/providers`, `GET /api/v2/market/*` and the same commands, demo market | works |
 | `/api/v2/stream` | works; it runs the commands that the HTTP routes run |
 | Market data of 22 real exchanges, see [below](#exchanges) | works |
 | Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
-| Accounts, orders, modules, local mode | later |
+| Accounts, orders, modules | later |
+| Local mode, and with it the tokens of agents | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
 
@@ -55,7 +57,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime market stream state page storage
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page storage
 ```
 
 The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.
@@ -73,4 +75,5 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider; the open pages of a person |
 | `src/providers` | the providers: the demo market and `tradersdk`, the real exchanges |
 | `src/demo` | the invented market |
-| `src/sso.rs`, `src/db` | sign-in and stored data |
+| `src/sso.rs`, `src/sign_in.rs` | sign-in with a token of auth.marketmaker.cc; passwords and the limit on failed sign-ins |
+| `src/db` | stored data |

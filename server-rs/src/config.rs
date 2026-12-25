@@ -53,6 +53,8 @@ pub struct Config {
     /// An access token without a user of its own.
     pub api_token: Option<String>,
     pub allowed_origins: Vec<String>,
+    /// Anybody may make an account with an email.
+    pub registration_open: bool,
     pub database: Database,
     pub sso: SsoSettings,
 }
@@ -81,6 +83,10 @@ impl Config {
             demo: demo(&text)?,
             api_token: text("API_TOKEN"),
             allowed_origins: if allowed_origins.is_empty() { dev_origins(port) } else { allowed_origins },
+            registration_open: matches!(
+                text("ALLOW_REGISTRATION").map(|raw| raw.to_lowercase()).as_deref(),
+                Some("1" | "true" | "yes" | "on")
+            ),
             database: database(text("DATABASE_URL").as_deref())?,
             sso: SsoSettings {
                 auth_url: text("AUTH_URL")
@@ -170,6 +176,13 @@ mod tests {
     #[test]
     fn a_blank_token_is_no_token() {
         assert_eq!(read(&[("API_TOKEN", "  ")]).unwrap().api_token, None);
+    }
+
+    #[test]
+    fn registration_is_closed_unless_opened() {
+        let open = |raw: &str| read(&[("ALLOW_REGISTRATION", raw)]).unwrap().registration_open;
+        assert!(["1", "true", "Yes", " on "].into_iter().all(open));
+        assert!(!["", "0", "no", "maybe"].into_iter().any(open));
     }
 
     #[test]

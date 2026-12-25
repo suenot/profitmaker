@@ -1,8 +1,10 @@
 //! The server's data in one SQLite file, with the schema and migrations of packages/server.
 
 mod migrations;
+pub mod sessions;
 pub mod state;
 pub mod users;
+mod workspace;
 
 use std::fs::DirBuilder;
 use std::path::Path;

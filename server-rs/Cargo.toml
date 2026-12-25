@@ -18,6 +18,7 @@ path = "src/main.rs"
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 base64 = "0.22"
+bcrypt = "0.19"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 regex-lite = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
