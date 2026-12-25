@@ -112,9 +112,9 @@ jobs:
       - name: Install the contract tests
         run: bun install --frozen-lockfile
 
-      # Two tests of the stream ask for dashboards, which this server does not serve yet (#380).
+      # The groups this server passes so far (#380).
       - name: Contract tests
-        run: bun run test runtime market stream -t '^(?!.*(keeps the person it has|over the socket as over HTTP))'
+        run: bun run test runtime market stream state page storage
         working-directory: packages/contract-tests
         env:
           CONTRACT_SERVER_CMD: server-rs/target/release/profitmaker-server

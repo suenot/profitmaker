@@ -2,6 +2,8 @@
 
 mod catalog;
 mod market;
+mod state;
+mod ui;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -28,7 +30,14 @@ fn answer<T: Serialize>(value: &T, provider: Option<&str>) -> Result<Answered, A
 }
 
 /// Checks the caller and the input against the catalog, then runs the command.
-pub async fn run(app: &App, caller: &Caller, name: &str, mut input: Value) -> Result<Answered, ApiError> {
+/// `client` is the page that sent it: it finds its own changes by this name.
+pub async fn run(
+    app: &App,
+    caller: &Caller,
+    client: Option<&str>,
+    name: &str,
+    mut input: Value,
+) -> Result<Answered, ApiError> {
     let Some(spec) = app.catalog.get(name) else {
         return Err(ApiError::with(ErrorCode::NotFound, format!("unknown command '{name}'")));
     };
@@ -40,8 +49,10 @@ pub async fn run(app: &App, caller: &Caller, name: &str, mut input: Value) -> Re
         "runtime.info" => answer(&app.runtime_info(), None),
         "providers.list" => answer(&app.registry.info(), None),
         _ if name.starts_with("market.") => market::run(app, name, input).await,
-        // No page connects to this server yet.
-        _ if spec.target == Target::Ui => Err(ApiError::new(ErrorCode::NoUiClient)),
+        _ if spec.target == Target::Ui => ui::run(app, caller, name, &input).await,
+        _ if ["dashboards.", "widgets.", "groups.", "settings."].iter().any(|area| name.starts_with(area)) => {
+            state::run(app, caller, client, name, input).await
+        }
         _ => Err(not_served(name)),
     }
 }

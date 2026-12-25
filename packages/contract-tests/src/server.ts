@@ -44,21 +44,25 @@ async function signIn(auth: AuthStub, name: string): Promise<string> {
   return ((await res.json()) as { token: string }).token;
 }
 
-/** The command that starts the server under test and the folder it runs in. */
-function startCommand(): { cmd: string[]; cwd: string } {
+/** The server that CONTRACT_SERVER_CMD starts, or the Bun server of this repository. Without the variable both are the same. */
+export type ServerChoice = 'under test' | 'bun';
+
+/** The command that starts the server and the folder it runs in. */
+function startCommand(server: ServerChoice): { cmd: string[]; cwd: string } {
   const own = Bun.env.CONTRACT_SERVER_CMD?.trim();
-  if (own) return { cmd: own.split(/\s+/), cwd: REPO };
+  if (own && server === 'under test') return { cmd: own.split(/\s+/), cwd: REPO };
   return { cmd: [BUN, '--no-env-file', 'src/index.ts'], cwd: join(REPO, 'packages/server') };
 }
 
 export interface TargetOptions {
+  server?: ServerChoice;
   /** Real exchanges and the internet in place of demo mode: for the load run, never for the tests. */
   real?: boolean;
   /** More settings for the server. */
   env?: Record<string, string>;
 }
 
-export async function openTarget(mode: TargetMode = 'selfhost', { real = false, env = {} }: TargetOptions = {}): Promise<Target> {
+export async function openTarget(mode: TargetMode = 'selfhost', { server = 'under test', real = false, env = {} }: TargetOptions = {}): Promise<Target> {
   if (!STARTS_SERVER) {
     return {
       url: required('CONTRACT_URL').replace(/\/$/, ''),
@@ -79,7 +83,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { real = false, 
   const proxyUrl = `http://127.0.0.1:${proxy.port}`;
   mkdirSync(join(root, 'modules'));
   const log = join(root, 'server.log');
-  const { cmd, cwd } = startCommand();
+  const { cmd, cwd } = startCommand(server);
   const child = spawnLogged(cmd, {
     cwd,
     label: 'server under test',

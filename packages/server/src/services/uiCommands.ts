@@ -8,6 +8,7 @@ export interface UiCommandResult {
 }
 
 interface PendingCommand {
+  userId: string;
   resolve: (result: UiCommandResult) => void;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -26,11 +27,11 @@ export function setUiCommandsV2(bridge: UiCommandsV2Bridge): void {
 /** In-flight commands awaiting a client ack, keyed by command id. */
 const pending = new Map<string, PendingCommand>();
 
-/** Settle a pending command with the first page's answer (ui:result on the stream). */
-export function resolveUiCommand(result: UiCommandResult): void {
+/** Settle a pending command with the first answer (ui:result on the stream) from a page of the user it was sent to. */
+export function resolveUiCommand(userId: string, result: UiCommandResult): void {
   if (!result || typeof result.id !== 'string') return;
   const entry = pending.get(result.id);
-  if (!entry) return; // already resolved or timed out
+  if (!entry || entry.userId !== userId) return; // already resolved, timed out, or somebody else's
   clearTimeout(entry.timer);
   pending.delete(result.id);
   entry.resolve({
@@ -71,7 +72,7 @@ export async function dispatchUiCommand(params: {
       resolve({ id, ok: false, error: `ui:command timed out after ${timeoutMs}ms` });
     }, timeoutMs);
 
-    pending.set(id, { resolve, timer });
+    pending.set(id, { userId: params.userId, resolve, timer });
 
     bridge.send(params.userId, { id, type: params.type, payload: params.payload });
   });

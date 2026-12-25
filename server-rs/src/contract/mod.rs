@@ -5,10 +5,12 @@ mod errors;
 mod market;
 mod providers;
 mod runtime;
+mod state;
 mod stream;
 
 pub use errors::{ApiError, ErrorCode};
 pub use market::*;
 pub use providers::*;
 pub use runtime::*;
+pub use state::*;
 pub use stream::*;

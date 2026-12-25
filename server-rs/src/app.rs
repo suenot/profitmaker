@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use ring::digest::{SHA256, digest};
 use subtle::ConstantTimeEq;
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
 
 use crate::commands::{Access, Catalog};
 use crate::config::Config;
@@ -15,7 +15,7 @@ use crate::db::{Db, users};
 use crate::market::{MarketProvider, Registry};
 use crate::providers::{DemoProvider, TradersdkProvider};
 use crate::sso::{Claims, Sso};
-use crate::stream::Hub;
+use crate::stream::{Hub, Pages};
 
 /// The release of the whole product, not of this package.
 pub const VERSION: &str = env!("PROFITMAKER_VERSION");
@@ -23,8 +23,8 @@ pub const VERSION: &str = env!("PROFITMAKER_VERSION");
 /// Who sent a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Caller {
-    /// The access token of the server; it stands for no person.
-    ApiToken,
+    /// The access token of the server. It acts as an account of its own, given by its local id.
+    ApiToken(String),
     /// A signed-in person, by their local id.
     User(String),
 }
@@ -37,10 +37,8 @@ impl Caller {
 
     /// The id that clients see.
     pub fn user_id(&self) -> &str {
-        match self {
-            Self::ApiToken => "api-token",
-            Self::User(id) => id,
-        }
+        let (Self::ApiToken(id) | Self::User(id)) = self;
+        id
     }
 }
 
@@ -50,10 +48,13 @@ pub struct App {
     pub registry: Arc<Registry>,
     pub hub: Arc<Hub>,
     pub db: Db,
+    pub pages: Arc<Pages>,
     pub started: Instant,
     sso: Sso,
     /// Local ids of the people who signed in, by their SSO id.
     people: Mutex<HashMap<String, String>>,
+    /// The local id of the account behind the access token.
+    bootstrap: OnceCell<String>,
     /// Tells the open connections to close.
     stopping: watch::Sender<bool>,
 }
@@ -70,9 +71,11 @@ impl App {
             hub: Hub::new(Arc::clone(&registry)),
             registry,
             db: Db::open(&config.database)?,
+            pages: Arc::default(),
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),
+            bootstrap: OnceCell::new(),
             stopping: watch::Sender::new(false),
             config,
         })
@@ -81,7 +84,8 @@ impl App {
     /// `None`: the token is not known here.
     pub async fn authenticate(&self, token: &str) -> Option<Caller> {
         if self.config.api_token.as_deref().is_some_and(|expected| same_secret(expected, token)) {
-            return Some(Caller::ApiToken);
+            let id = self.bootstrap.get_or_try_init(|| self.db.run(users::bootstrap)).await.ok()?;
+            return Some(Caller::ApiToken(id.clone()));
         }
         let claims = self.sso.verify(token).await?;
         self.person(claims).await.map(Caller::User)

@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::app::{App, Caller, VERSION};
 use crate::commands;
 use crate::contract::{ApiError, ClientMessage, ErrorCode, ServerMessage};
-use crate::stream::{Client, Frame, Outbox};
+use crate::stream::{Client, Frame, OpenPage, Outbox, UiAnswer};
 
 pub const PATH: &str = "/api/v2/stream";
 
@@ -118,6 +118,8 @@ async fn write(mut sink: SplitSink<WebSocket, Message>, mut queue: Receiver<Fram
 
 /// What the server knows about a connection.
 struct Session {
+    /// Also names the changes that this client makes.
+    connection_id: String,
     app: Arc<App>,
     out: Outbox,
     topics: Client,
@@ -128,14 +130,16 @@ struct SignedIn {
     /// The newest one: every command is checked with it.
     token: String,
     caller: Caller,
+    /// Until the connection ends it hears what changes for the person.
+    _page: OpenPage,
 }
 
 impl Session {
     fn new(app: Arc<App>, out: Outbox) -> Self {
         let contract_version = &app.catalog.contract_version;
-        let connection_id = &Uuid::new_v4().to_string();
-        out.send(&ServerMessage::Hello { server_version: VERSION, contract_version, connection_id });
-        Self { topics: app.hub.connect(out.clone()), signed_in: None, app, out }
+        let connection_id = Uuid::new_v4().to_string();
+        out.send(&ServerMessage::Hello { server_version: VERSION, contract_version, connection_id: &connection_id });
+        Self { connection_id, topics: app.hub.connect(out.clone()), signed_in: None, app, out }
     }
 
     /// Answers the client until it leaves or has to.
@@ -165,10 +169,15 @@ impl Session {
                 Ok(ClientMessage::Ping { id }) => self.out.send(&ServerMessage::Pong { id: id.as_deref() }),
                 Ok(ClientMessage::Command { id, name, input }) => {
                     let token = self.signed_in.as_ref().map(|person| person.token.clone());
-                    commands.push(answer(Arc::clone(&self.app), self.out.clone(), token, id, name, input));
+                    let (app, out, client) = (Arc::clone(&self.app), self.out.clone(), self.connection_id.clone());
+                    commands.push(answer(app, out, client, token, id, name, input));
                 }
-                // This server sends no commands to pages yet.
-                Ok(ClientMessage::UiResult {}) => {}
+                Ok(ClientMessage::UiResult { command_id, ok, error, data }) => {
+                    if let Some(person) = &self.signed_in {
+                        let answer = UiAnswer { ok, error, data };
+                        self.app.pages.answer(person.caller.user_id(), &command_id, answer);
+                    }
+                }
                 Err(error) => self.refuse(&error, false),
             }
         }
@@ -177,7 +186,7 @@ impl Session {
     /// `false`: the connection is over.
     async fn sign_in(&mut self, token: String) -> bool {
         let caller = self.app.authenticate(&token).await;
-        match (&self.signed_in, caller) {
+        match (&mut self.signed_in, caller) {
             (None, None) => {
                 self.refuse(&invalid_token(), true);
                 self.out.push(Frame::Close(INVALID_TOKEN, "invalid token"));
@@ -188,9 +197,15 @@ impl Session {
                 let message = "signed in as another user: open a new connection";
                 self.refuse(&ApiError::with(ErrorCode::Conflict, message), false);
             }
-            (_, Some(caller)) => {
+            (Some(person), Some(_)) => {
+                person.token = token;
+                self.out.send(&ServerMessage::Authenticated { user_id: person.caller.user_id() });
+            }
+            (None, Some(caller)) => {
+                // First the page, then the message: from then on nothing passes it by.
+                let page = self.app.pages.join(caller.user_id(), &self.connection_id, self.out.clone());
                 self.out.send(&ServerMessage::Authenticated { user_id: caller.user_id() });
-                self.signed_in = Some(SignedIn { token, caller });
+                self.signed_in = Some(SignedIn { token, caller, _page: page });
             }
         }
         true
@@ -209,6 +224,7 @@ fn invalid_token() -> ApiError {
 async fn answer(
     app: Arc<App>,
     out: Outbox,
+    client: String,
     token: Option<String>,
     id: String,
     name: String,
@@ -218,7 +234,7 @@ async fn answer(
         None => Err(ApiError::with(ErrorCode::Unauthorized, "sign in with an auth message first")),
         Some(token) => match app.authenticate(token).await {
             None => Err(invalid_token()),
-            Some(caller) => commands::run(&app, &caller, &name, Value::Object(input)).await,
+            Some(caller) => commands::run(&app, &caller, Some(&client), &name, Value::Object(input)).await,
         },
     };
     let (result, error) = match &result {

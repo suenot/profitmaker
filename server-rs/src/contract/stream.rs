@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{
     ApiError, Candles, DataType, ErrorCode, FOOTPRINT_TIMEFRAMES, Footprint, Instrument, Market, OrderBook,
-    OrderBookDelta, StreamMode, Ticker, Timeframe, Trades,
+    OrderBookDelta, StateChanged, StreamMode, Ticker, Timeframe, Trades,
 };
 use crate::time::MINUTE;
 
@@ -177,7 +177,13 @@ pub enum ClientMessage {
     },
     /// The answer of a terminal page to a `ui:command`.
     #[serde(rename = "ui:result")]
-    UiResult {},
+    UiResult {
+        #[serde(deserialize_with = "text::<_, { usize::MAX }>")]
+        command_id: String,
+        ok: bool,
+        error: Option<String>,
+        data: Option<Value>,
+    },
 }
 
 impl ClientMessage {
@@ -279,6 +285,19 @@ pub enum ServerMessage<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<&'a str>,
     },
+    /// A change of the stored state of the person, in every open page.
+    #[serde(rename = "state:changed")]
+    StateChanged {
+        event: StateChanged<'a>,
+    },
+    /// Asks the terminal page to do something; it answers with `ui:result`.
+    #[serde(rename = "ui:command")]
+    UiCommand {
+        command_id: &'a str,
+        #[serde(rename = "type")]
+        kind: &'a str,
+        payload: &'a Value,
+    },
     #[serde(rename = "command:result")]
     CommandResult {
         id: &'a str,
@@ -347,7 +366,7 @@ mod tests {
     fn reads_messages() {
         assert!(matches!(ClientMessage::parse(r#"{"op":"ping"}"#), Ok(ClientMessage::Ping { id: None })));
         let result = r#"{"op":"ui:result","command_id":"1","ok":true}"#;
-        assert!(matches!(ClientMessage::parse(result), Ok(ClientMessage::UiResult {})));
+        assert!(matches!(ClientMessage::parse(result), Ok(ClientMessage::UiResult { ok: true, .. })));
         let command = r#" {"op":"command","id":"1","name":"runtime.info"}"#;
         assert!(matches!(ClientMessage::parse(command), Ok(ClientMessage::Command { input, .. }) if input.is_empty()));
     }
