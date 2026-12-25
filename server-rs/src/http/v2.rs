@@ -12,11 +12,12 @@ use serde_json::{Map, Number, Value};
 
 use super::reply;
 use crate::app::{App, Caller};
-use crate::commands::{self, CATALOG_JSON};
+use crate::commands::{self, CATALOG_JSON, Page};
 use crate::contract::{ApiError, ErrorCode};
 
 /// Reads that have a path of their own; each is a command with its input in the query string.
-const READS: [(&str, &str); 10] = [
+const READS: [(&str, &str); 11] = [
+    ("/api/v2/account/list", "accounts.list"),
     ("/api/v2/providers", "providers.list"),
     ("/api/v2/market/exchanges", "market.exchanges"),
     ("/api/v2/market/symbols", "market.symbols"),
@@ -33,7 +34,7 @@ pub fn routes() -> Router<Arc<App>> {
     let routes = Router::new()
         .route("/api/v2/commands", get(|| async { reply::json(CATALOG_JSON) }))
         .route("/api/v2/commands/{name}", post(command))
-        .route("/api/v2/account/{*read}", any(|| async { reply::error(commands::not_served("exchange accounts")) }));
+        .route("/api/v2/account/{*read}", any(account));
     READS.into_iter().fold(routes, |routes, (path, name)| {
         routes.route(path, get(move |state, caller, query| read(name, state, caller, query)))
     })
@@ -56,7 +57,20 @@ async fn command(
         Err(rejection) => return reply::error(ApiError::with(ErrorCode::BadRequest, rejection.body_text())),
     };
     let client = headers.get("x-client-id").and_then(|id| id.to_str().ok()).filter(|id| !id.is_empty());
-    reply::answer(commands::run(&app, &caller, client, &name, input).await)
+    // Text that no header may hold is not a mode either.
+    let expected_mode = headers.get("x-profitmaker-expect-mode").map(|mode| mode.to_str().unwrap_or_default());
+    let page = Page { client, expected_mode };
+    reply::answer(commands::run(&app, &caller, page, &name, input).await)
+}
+
+/// Reads of one exchange account.
+async fn account(Extension(caller): Extension<Caller>) -> Response {
+    if caller.owner().is_none() {
+        let reason = "an access token uses no exchange accounts: sign in as yourself, or use the page of a local \
+                      install";
+        return reply::error(ApiError::with(ErrorCode::Unauthorized, reason));
+    }
+    reply::error(commands::not_served("the state of exchange accounts"))
 }
 
 async fn read(
@@ -75,7 +89,7 @@ async fn read(
         (field, value)
     });
     let input = Value::Object(input.collect());
-    reply::answer(commands::run(&app, &caller, None, name, input).await)
+    reply::answer(commands::run(&app, &caller, Page::default(), name, input).await)
 }
 
 /// Text that is no number stays text, and the check of the input names the field.

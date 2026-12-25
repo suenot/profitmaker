@@ -28,13 +28,15 @@ async function enter(route: 'register' | 'login', email: string, on: Target): Pr
   return body.token;
 }
 
+/** Sends a command with a token of one's own. */
+const as = (token: string, on: Target) => ({ on, headers: { authorization: `Bearer ${token}` } });
+
 /** The workspace behind a token, without its ids and times. */
 async function workspace(token: string, on: Target) {
-  const as = { on, headers: { authorization: `Bearer ${token}` } };
-  const { dashboards } = await run('nobody', 'dashboards.list', {}, as);
+  const { dashboards } = await run('nobody', 'dashboards.list', {}, as(token, on));
   const all = {
-    dashboards: await Promise.all(dashboards.map(({ id }) => run('nobody', 'dashboards.get', { dashboard_id: id }, as))),
-    ...(await run('nobody', 'groups.list', {}, as)),
+    dashboards: await Promise.all(dashboards.map(({ id }) => run('nobody', 'dashboards.get', { dashboard_id: id }, as(token, on)))),
+    ...(await run('nobody', 'groups.list', {}, as(token, on))),
   };
   const plain = (key: string, value: unknown) => {
     if (key === 'group_id') return value === all.groups[0]!.id;
@@ -57,8 +59,8 @@ describe.skipIf(!Bun.env.CONTRACT_SERVER_CMD)('one database file', () => {
 
   const opener =
     (name: string) =>
-    async <T>(server: ServerChoice, work: (on: Target) => Promise<T>): Promise<T> => {
-      const on = await openTarget('selfhost', { server, env: { DATABASE_URL: `file:${join(folder, name)}` } });
+    async <T>(server: ServerChoice, work: (on: Target) => Promise<T>, env: Record<string, string> = {}): Promise<T> => {
+      const on = await openTarget('selfhost', { server, env: { DATABASE_URL: `file:${join(folder, name)}`, ...env } });
       return work(on).finally(() => on.stop());
     };
 
@@ -113,6 +115,90 @@ describe.skipIf(!Bun.env.CONTRACT_SERVER_CMD)('one database file', () => {
         expect(await workspace(later, on)).toEqual(await workspace(token, on));
         await enter('login', 'ben@example.com', on);
       });
+    },
+    60_000,
+  );
+
+  it.each(ORDERS)(
+    'keeps exchange accounts that both servers open, %s',
+    async (_name, first, second) => {
+      const open = opener(`keys-${first.replace(' ', '-')}.sqlite`);
+      const [old, current] = ['0a'.repeat(32), Buffer.alloc(32, 7).toString('base64')];
+      const keys = { source: 'db', exchange: 'okx', api_key: 'key', secret: 'секрет 🔑', password: 'pass' };
+      const list = async (token: string, on: Target) => (await run('nobody', 'accounts.list', {}, as(token, on))).accounts;
+      /** A change of the access seals the keys again, so the server must open them first. */
+      const flip = async (token: string, on: Target) => {
+        for (const { id, read_only } of await list(token, on)) {
+          const changed = await run('nobody', 'accounts.update', { account_id: id, read_only: !read_only }, as(token, on));
+          expect(changed.read_only).toBe(!read_only);
+        }
+        return list(token, on);
+      };
+
+      const { token, made } = await open(
+        first,
+        async (on) => {
+          const token = await enter('register', 'ann@example.com', on);
+          await run('nobody', 'accounts.create', { ...keys, label: 'One' }, as(token, on));
+          await run('nobody', 'accounts.create', { ...keys, label: 'Two', read_only: true }, as(token, on));
+          return { token, made: await list(token, on) };
+        },
+        { KEYS_MASTER_KEY: old },
+      );
+      expect(made.map((account) => [account.label, account.read_only])).toEqual([['One', false], ['Two', true]]);
+
+      const flipped = await open(
+        second,
+        async (on) => {
+          expect(await list(token, on)).toEqual(made);
+          return flip(token, on);
+        },
+        { KEYS_MASTER_KEY: current, KEYS_MASTER_KEY_PREVIOUS: old },
+      );
+      await open(
+        first,
+        async (on) => {
+          expect(await list(token, on)).toEqual(flipped);
+          expect(await flip(token, on)).toEqual(made);
+        },
+        { KEYS_MASTER_KEY: current },
+      );
+    },
+    60_000,
+  );
+
+  it.each(ORDERS)(
+    'gives the accounts of the settings to their owner, %s',
+    async (_name, first, second) => {
+      const open = opener(`settings-${first.replace(' ', '-')}.sqlite`);
+      const tokens = await open(first, async (on) => [await enter('register', 'ann@example.com', on), await enter('register', 'ben@example.com', on)]);
+      const env = {
+        EXCHANGE_ACCOUNTS_OWNER: 'Ann@example.com',
+        EXCHANGE__OKX_MAIN__EXCHANGE: 'OKX',
+        EXCHANGE__OKX_MAIN__API_KEY: 'key',
+        EXCHANGE__OKX_MAIN__SECRET: 'secret',
+        EXCHANGE__BYBIT__EXCHANGE: 'bybit',
+        EXCHANGE__BYBIT__API_KEY: 'key',
+        EXCHANGE__BYBIT__SECRET: 'secret',
+        EXCHANGE__BYBIT__OWNER: 'ben@example.com',
+        EXCHANGE__BYBIT__READ_ONLY: 'false',
+      };
+      const seen = (server: ServerChoice) =>
+        open(
+          server,
+          (on) =>
+            Promise.all(
+              tokens.map(async (token) => ({
+                ...(await run('nobody', 'accounts.sources', {}, as(token, on))),
+                ...(await run('nobody', 'accounts.list', {}, as(token, on))),
+              })),
+            ),
+          env,
+        );
+      const [ann, ben] = await seen(first);
+      expect(ann!.accounts).toMatchObject([{ id: 'env:okx-main', exchange: 'okx', label: 'okx main', read_only: true, source: 'env' }]);
+      expect(ben!.accounts).toMatchObject([{ id: 'env:bybit', read_only: false }]);
+      expect(await seen(second)).toEqual([ann!, ben!]);
     },
     60_000,
   );

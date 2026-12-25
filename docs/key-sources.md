@@ -66,6 +66,8 @@ Keep a copy of `KEYS_MASTER_KEY` apart from the backups of the database. If it i
    bun run --cwd packages/server keys:rotate
    # in Docker
    docker compose exec profitmaker bun run --cwd packages/server keys:rotate
+   # the server in Rust
+   profitmaker-server keys:rotate
    ```
 
 3. When it says so, remove `KEYS_MASTER_KEY_PREVIOUS` and restart.
