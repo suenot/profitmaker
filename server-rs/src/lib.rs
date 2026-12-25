@@ -14,12 +14,18 @@ mod market;
 mod providers;
 mod schema;
 mod sso;
+mod stream;
 mod time;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use config::Config;
 use tokio::net::TcpListener;
+use tokio::time::timeout;
+
+/// How long open streams may take to close when the server stops.
+const CLOSING: Duration = Duration::from_secs(2);
 
 /// Serves the API until the process is told to stop.
 pub async fn serve(config: Config) -> Result<(), String> {
@@ -31,7 +37,17 @@ pub async fn serve(config: Config) -> Result<(), String> {
         .map_err(|error| format!("cannot listen on {host}:{port}: {error}"))?;
     let demo = if app.config.demo.is_some() { ", demo data" } else { "" };
     tracing::info!("profitmaker {} listens on {host}:{port}{demo}", app::VERSION);
-    axum::serve(listener, router).with_graceful_shutdown(stopped()).await.map_err(|error| error.to_string())
+    let stop = {
+        let app = Arc::clone(&app);
+        async move {
+            stopped().await;
+            app.stop();
+        }
+    };
+    axum::serve(listener, router).with_graceful_shutdown(stop).await.map_err(|error| error.to_string())?;
+    // It does not wait for WebSockets.
+    let _ = timeout(CLOSING, app.connections_closed()).await;
+    Ok(())
 }
 
 async fn stopped() {

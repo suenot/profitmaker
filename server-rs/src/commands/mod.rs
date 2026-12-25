@@ -39,7 +39,7 @@ pub async fn run(app: &App, caller: &Caller, name: &str, mut input: Value) -> Re
     match name {
         "runtime.info" => answer(&app.runtime_info(), None),
         "providers.list" => answer(&app.registry.info(), None),
-        _ if name.starts_with("market.") => market::run(&app.registry, name, input).await,
+        _ if name.starts_with("market.") => market::run(app, name, input).await,
         // No page connects to this server yet.
         _ if spec.target == Target::Ui => Err(ApiError::new(ErrorCode::NoUiClient)),
         _ => Err(not_served(name)),
