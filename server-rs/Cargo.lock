@@ -2075,7 +2075,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-binance"
 version = "0.3.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2091,7 +2091,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-bingx"
 version = "0.2.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2107,8 +2107,8 @@ dependencies = [
 
 [[package]]
 name = "tradersdk-bitfinex"
-version = "0.2.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+version = "0.3.0"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2127,7 +2127,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-bitflyer"
 version = "0.1.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2143,7 +2143,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-bitget"
 version = "0.3.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2159,7 +2159,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-bithumb"
 version = "0.1.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2176,7 +2176,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-bybit"
 version = "0.3.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2191,8 +2191,8 @@ dependencies = [
 
 [[package]]
 name = "tradersdk-core"
-version = "0.10.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+version = "0.11.0"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2220,7 +2220,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-cryptocom"
 version = "0.1.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2236,7 +2236,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-deribit"
 version = "0.2.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2252,7 +2252,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-gate"
 version = "0.3.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2271,7 +2271,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-gemini"
 version = "0.1.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2290,8 +2290,8 @@ dependencies = [
 
 [[package]]
 name = "tradersdk-htx"
-version = "0.2.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+version = "0.3.0"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2307,7 +2307,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-hyperliquid"
 version = "0.2.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2326,7 +2326,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-kraken"
 version = "0.2.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2344,8 +2344,8 @@ dependencies = [
 
 [[package]]
 name = "tradersdk-kucoin"
-version = "0.3.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+version = "0.4.0"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2361,7 +2361,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-lbank"
 version = "0.2.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2379,7 +2379,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-mexc"
 version = "0.2.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2396,7 +2396,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-okx"
 version = "0.3.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2412,7 +2412,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-ourbit"
 version = "0.2.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2427,7 +2427,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-phemex"
 version = "0.2.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2441,7 +2441,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-providers"
 version = "0.4.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "tradersdk-binance",
@@ -2474,7 +2474,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-upbit"
 version = "0.1.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2494,7 +2494,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-weex"
 version = "0.2.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2510,7 +2510,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-whitebit"
 version = "0.1.1"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2530,7 +2530,7 @@ dependencies = [
 [[package]]
 name = "tradersdk-xt"
 version = "0.2.0"
-source = "git+https://github.com/suenot/tradersdk?tag=v0.11.1#22deffc3d394132ac2e973b73b5bf38b73e77d0d"
+source = "git+https://github.com/suenot/tradersdk?tag=v0.12.0#0830304d7c560f167b19b97d9f87055d8cc16d6d"
 dependencies = [
  "anyhow",
  "async-trait",

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::keys::KeySettings;
+use crate::providers::KucoinPartners;
 use crate::secret::Secret;
 use crate::time::{DAY, now_us, parse_clock};
 
@@ -63,6 +64,8 @@ pub struct Config {
     pub database: Database,
     pub sso: SsoSettings,
     pub(crate) keys: KeySettings,
+    /// The broker that KuCoin counts the orders for.
+    pub(crate) kucoin_partners: KucoinPartners,
     /// How long a conditional order may work while its person is signed out. 0: not at all.
     pub without_sign_in_us: i64,
 }
@@ -108,6 +111,7 @@ impl Config {
                 audience: text("AUTH_AUDIENCE"),
             },
             keys: KeySettings::read(vars)?,
+            kucoin_partners: KucoinPartners::read(&text)?,
             without_sign_in_us: without_sign_in(text("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS").as_deref())?,
         })
     }

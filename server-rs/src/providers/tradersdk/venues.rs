@@ -7,6 +7,7 @@ use tradersdk_providers::Credentials;
 use tradersdk_providers::exchange::{Exchange, ExchangeConfig, ExchangeResult, MarketType};
 use tradersdk_providers::tradersdk_core::traits::MarketDataStream;
 
+use super::partners::KucoinPartners;
 use crate::exchange_ids::ALIASES;
 use crate::keys::ExchangeKeys;
 
@@ -70,18 +71,22 @@ pub trait Connector: Send + Sync {
 pub struct Real {
     spot: ExchangeConfig,
     swap: ExchangeConfig,
+    partners: KucoinPartners,
 }
 
 impl Real {
-    pub fn new() -> Self {
-        Self { spot: ExchangeConfig::new(MarketType::Spot), swap: ExchangeConfig::new(MarketType::Swap) }
+    pub fn new(partners: KucoinPartners) -> Self {
+        let [spot, swap] = [MarketType::Spot, MarketType::Swap].map(ExchangeConfig::new);
+        Self { spot, swap, partners }
     }
 
-    fn config(&self, market: MarketType) -> ExchangeConfig {
-        match market {
+    fn config(&self, id: &str, market: MarketType) -> ExchangeConfig {
+        let mut config = match market {
             MarketType::Spot => self.spot.clone(),
             MarketType::Swap => self.swap.clone(),
-        }
+        };
+        config.partner = self.partners.of(id, market).cloned();
+        config
     }
 }
 
@@ -100,17 +105,12 @@ impl Connector for Real {
         market: MarketType,
         keys: Option<&ExchangeKeys>,
     ) -> ExchangeResult<Arc<dyn Exchange>> {
-        let config = self.config(market);
-        sdk::create_exchange(
-            id,
-            match keys {
-                Some(keys) => config.credentials(credentials(keys)),
-                None => config,
-            },
-        )
+        let mut config = self.config(id, market);
+        config.credentials = keys.map(credentials);
+        sdk::create_exchange(id, config)
     }
 
     fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn MarketDataStream>> {
-        sdk::create_market_stream(id, self.config(market))
+        sdk::create_market_stream(id, self.config(id, market))
     }
 }

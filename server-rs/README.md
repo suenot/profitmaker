@@ -85,9 +85,9 @@ On real exchanges:
 - **What an exchange does not have is refused before anything is sent.** The answer is `NOT_SUPPORTED` and says what is missing: a type of order, a trigger, a take profit in the same order, a time in force.
 - **Every order has a client order id,** the one of the caller or one that the server makes. bitFlyer keeps no such ids, so an order without an answer cannot be looked for there.
 - **A take profit or a stop loss that the exchange did not take is missing in the answer.** This happens on Hyperliquid, which gets them as separate orders. The log has the reason.
-- **Leverage is a whole number,** and it is set for one symbol after another. Bitfinex, Crypto.com, Deribit, Gemini and WhiteBIT have no such setting; orders on Bitfinex go with the 10x of the exchange. On isolated margin KuCoin takes the leverage from each order: the server remembers it while the connection of the account is open, and after that an order goes with 1x.
+- **Leverage is a whole number,** and it is set for one symbol after another. Bitfinex, Crypto.com, Deribit, Gemini and WhiteBIT have no such setting; orders on Bitfinex go with the 10x of the exchange. On isolated margin KuCoin takes the leverage from each order: the server remembers it while the connection of the account is open, and after that an order goes with 1x. An order cannot name its leverage yet (#428).
 - **The status of an order is read over REST** when somebody asks for it (#420).
-- **Orders on KuCoin do not name a partner.** The Bun server does that with `KUCOIN_BROKER_*`; the library cannot yet.
+- **Orders on KuCoin name your broker** when `KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME}` are set, as in the Bun server. A market needs all three values: with a part of them the server does not start. KuCoin does not document the signature for orders over the WebSocket, so that part is not verified with a real broker.
 
 ## Test
 

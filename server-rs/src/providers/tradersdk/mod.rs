@@ -6,6 +6,7 @@ mod accounts;
 mod convert;
 mod live;
 mod order_id;
+mod partners;
 mod records;
 mod stats;
 #[cfg(test)]
@@ -26,6 +27,7 @@ use tradersdk_providers::exchange::{Exchange, ExchangeResult, MarketType};
 
 use self::accounts::SignedAdapters;
 use self::convert::refused;
+pub use self::partners::KucoinPartners;
 use self::venues::{Connector, Real, VENUES};
 use crate::contract::{
     ApiError, Candles, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Market, MarketInfo, OrderBook,
@@ -57,8 +59,8 @@ pub struct TradersdkProvider {
 }
 
 impl TradersdkProvider {
-    pub fn new() -> Self {
-        Self::with(Box::new(Real::new()))
+    pub fn new(partners: KucoinPartners) -> Self {
+        Self::with(Box::new(Real::new(partners)))
     }
 
     fn with(connector: Box<dyn Connector>) -> Self {
