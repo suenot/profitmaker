@@ -73,8 +73,8 @@ export function autoMultiplier(tick: number, bids: readonly BookLevel[], asks: r
  */
 export class PrintWindow {
   private prints: Trade[] = [];
-  private lastTs = -Infinity;
-  private idsAtLast = new Set<string>();
+  private seen = new Set<string>();
+  private floor = { ts_us: -Infinity, id: '' };
   private total = 0;
 
   constructor(
@@ -82,22 +82,41 @@ export class PrintWindow {
     private readonly cap: number = Infinity,
   ) {}
 
-  /** Adds the prints of a tape snapshot (oldest first) not seen yet; returns the window. */
+  /**
+   * Adds the prints of a tape snapshot not seen yet; returns the window.
+   * Late history that arrives after newer prints is merged in time order (and
+   * by id when times match) instead of being dropped, then the window and the
+   * cap keep the newest prints.
+   */
   ingest(tape: readonly Trade[]): readonly Trade[] {
+    const fresh: Trade[] = [];
+    const batch = new Set<string>();
     for (const t of tape) {
-      if (t.ts_us < this.lastTs || (t.ts_us === this.lastTs && this.idsAtLast.has(t.id))) continue;
-      if (t.ts_us > this.lastTs) {
-        this.lastTs = t.ts_us;
-        this.idsAtLast = new Set();
-      }
-      this.idsAtLast.add(t.id);
-      this.prints.push(t);
-      this.total++;
+      if (this.seen.has(t.id) || batch.has(t.id)) continue;
+      if (t.ts_us < this.floor.ts_us || (t.ts_us === this.floor.ts_us && t.id <= this.floor.id)) continue;
+      batch.add(t.id);
+      fresh.push(t);
     }
-    const since = this.lastTs - this.windowUs;
-    let drop = Math.max(0, this.prints.length - this.cap);
-    while (drop < this.prints.length && this.prints[drop]!.ts_us < since) drop++;
-    if (drop) this.prints = this.prints.slice(drop);
+    if (!fresh.length) return this.prints;
+    this.total += fresh.length;
+    const ordered = fresh.every((t, i) => {
+      const prev = i ? fresh[i - 1]! : this.prints[this.prints.length - 1];
+      return !prev || prev.ts_us < t.ts_us || (prev.ts_us === t.ts_us && prev.id <= t.id);
+    });
+    const merged = ordered
+      ? this.prints.concat(fresh)
+      : this.prints.concat(fresh).sort((a, b) => a.ts_us - b.ts_us || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const since = merged[merged.length - 1]!.ts_us - this.windowUs;
+    let start = 0;
+    while (start < merged.length && merged[start]!.ts_us < since) start++;
+    if (merged.length - start > this.cap) start = merged.length - this.cap;
+    for (const t of fresh) this.seen.add(t.id);
+    for (let i = 0; i < start; i++) this.seen.delete(merged[i]!.id);
+    if (start) {
+      const dropped = merged[start - 1]!;
+      this.floor = { ts_us: dropped.ts_us, id: dropped.id };
+    }
+    this.prints = start ? merged.slice(start) : merged;
     return this.prints;
   }
 
