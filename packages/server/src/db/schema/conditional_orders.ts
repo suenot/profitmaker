@@ -1,5 +1,5 @@
 import type { DistanceStep } from '@profitmaker/types/contract';
-import { bigint, boolean, doublePrecision, index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 /**
@@ -10,6 +10,7 @@ import { users } from './users';
  * to grant_until_us (services/standingGrants.ts); it goes once that is revoked.
  * steps change the distance with time, counted from created_at: trigger_price
  * (from entry_price) or trail_percent then hold what is in force.
+ * leverage goes with the order on the exchanges whose orders carry their own.
  */
 export const conditionalOrders = pgTable(
   'conditional_orders',
@@ -42,6 +43,7 @@ export const conditionalOrders = pgTable(
     grantUntilUs: bigint('grant_until_us', { mode: 'number' }),
     steps: jsonb('steps').$type<DistanceStep[]>(),
     entryPrice: doublePrecision('entry_price'),
+    leverage: integer('leverage'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     firedAt: timestamp('fired_at', { withTimezone: true }),

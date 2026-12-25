@@ -47,6 +47,12 @@ describe('order proposals', () => {
     expect(card.textContent).toContain('Placed: order o-9.');
   });
 
+  it('names the leverage the order goes out with', () => {
+    const bus = { proposals: () => [{ ...P, order: { ...P.order, market: 'futures', leverage: 20 } }], accounts: () => [], holdProposal: () => undefined, dismissProposal: () => undefined, query: vi.fn() } as never;
+    render(() => <OrderProposals bus={bus} />);
+    expect(document.querySelector('[data-pm-proposal="p1"]')!.textContent).toContain('88000 · GTC · 20x');
+  });
+
   it('keeps the answer when the server announces the end of the proposal first', async () => {
     const { bus, list, settle } = fakeBus(async () => {
       // As the page gets it: proposal_settled over the stream, then the answer of the command.

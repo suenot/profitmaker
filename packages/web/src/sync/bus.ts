@@ -865,6 +865,8 @@ export interface ProposalView {
     /** Kept by the exchange as a trigger order, and an attached take profit and stop loss (contract 1.9.0). */
     trigger_price?: number;
     trigger_when?: 'above' | 'below';
+    /** The leverage of the order, where the exchange takes it with each one (1.29.0). */
+    leverage?: number;
     take_profit?: { trigger_price: number };
     stop_loss?: { trigger_price: number };
   };

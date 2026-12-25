@@ -288,6 +288,7 @@ async fn send(app: &App, stored: &Stored) -> Result<String, ApiError> {
             "amount": order.amount,
             "price": order.limit_price,
             "reduce_only": order.reduce_only,
+            "leverage": order.leverage,
             "client_order_id": client_order_id(&order.id),
         });
         let input = serde_json::from_value(input).map_err(|error| {
@@ -482,6 +483,7 @@ pub mod testing {
                 without_sign_in_until_ts_us: None,
                 steps: None,
                 entry_price: None,
+                leverage: None,
             },
         }
     }

@@ -4,6 +4,7 @@ import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Tick
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
 import type { FootprintView } from '../data/structures';
 import type { Portfolio } from '../portfolio/service';
+import type { TzValue } from '../lib/tz';
 import { createDeals, type Deals } from '../state/deals';
 import { createConnection } from '../state/connection';
 import { createPicks, type Picks } from '../state/picks';
@@ -11,7 +12,7 @@ import type { SystemEnv } from './env';
 import { memoryBackend } from '../persist/backend';
 import { createDocHost } from '../persist/host';
 import { createHotkeys } from '../state/hotkeys';
-import type { Prefs } from '../state/prefs';
+import { createPrefs, type Prefs } from '../state/prefs';
 import type { Bus } from '../sync/bus';
 import type { WidgetEnv } from './env';
 import { DEFAULT_LOOK } from './look';
@@ -159,7 +160,7 @@ export function envFor(
   type: string,
   config: Record<string, unknown>,
   data: DataClient,
-  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio; deals?: Deals; system?: SystemEnv; picks?: Picks } = {},
+  opts: { instrument?: boolean; bus?: Partial<Bus>; tz?: string; group?: Partial<Group>; portfolio?: Portfolio; deals?: Deals; system?: SystemEnv; picks?: Picks; prefs?: Prefs } = {},
 ) {
   const [cfg, setCfg] = createSignal(config);
   const writes: Record<string, unknown>[] = [];
@@ -170,14 +171,17 @@ export function envFor(
     position: { x: 0, y: 0, width: 500, height: 600, z_index: 1 }, pre_collapse_position: null, config: cfg(),
     group_id: 'gT', show_group_selector: true, is_visible: true, is_minimized: false, created_ts_us: T, updated_ts_us: T,
   });
+  const prefs = opts.prefs ?? createPrefs(createDocHost({ backend: memoryBackend() }));
+  if (opts.tz) prefs.set('tz', opts.tz as TzValue);
   const env: WidgetEnv = {
     widget,
     group: () => g,
     instrument: () => (opts.instrument === false ? null : { exchange: g.exchange ?? 'binance', market: (g.market ?? 'spot') as never, symbol: g.trading_pair ?? 'BTC/USDT' }),
     look: () => DEFAULT_LOOK,
     data,
-    bus: { conditionals: () => [], registerChart: () => () => undefined, ...opts.bus } as Bus,
-    prefs: { state: { tz: opts.tz ?? 'utc', time_unit: 'us' } } as unknown as Prefs,
+    // A widget reads the trading rules by itself; a test that needs an answer passes its own query.
+    bus: { query: () => Promise.reject(new Error('this test answers no queries')), conditionals: () => [], registerChart: () => () => undefined, ...opts.bus } as Bus,
+    prefs,
     setConfig: (patch) => {
       writes.push(patch);
       setCfg((c) => ({ ...c, ...patch }));

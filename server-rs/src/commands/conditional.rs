@@ -16,7 +16,7 @@ use crate::contract::{
 };
 use crate::db::conditional::{self as table, Stored};
 use crate::keys::{Owner, Permit, Proof};
-use crate::market::OpenAccount;
+use crate::market::{OpenAccount, check_leverage};
 use crate::time::{DAY, MS, now_us};
 
 const WIDEST_TRAIL: f64 = 50.0;
@@ -44,10 +44,11 @@ struct NewOrder {
     without_sign_in_us: Option<TsUs>,
     steps: Option<Vec<DistanceStep>>,
     entry_price: Option<f64>,
+    leverage: Option<u32>,
 }
 
 impl NewOrder {
-    /// What the JSON Schema of the command cannot say.
+    /// What the JSON Schema of the command cannot say, and what the exchange has no place for.
     fn check(&self) -> Result<(), ApiError> {
         let has_level = match self.kind {
             ConditionalKind::TrailingStop => self.trail_percent.is_some() != self.trail_amount.is_some(),
@@ -60,7 +61,7 @@ impl NewOrder {
         } else if self.order_type == FiredType::Limit && self.limit_price.is_none() {
             "a limit order needs limit_price"
         } else {
-            return Ok(());
+            return check_leverage(&self.exchange, &self.symbol, self.leverage);
         };
         Err(ApiError::with(ErrorCode::BadRequest, problem))
     }
@@ -128,6 +129,7 @@ impl NewOrder {
             without_sign_in_until_ts_us: None,
             steps: self.steps,
             entry_price,
+            leverage: self.leverage,
         }
     }
 }

@@ -12,6 +12,7 @@ import { ContractError, keysRefused, sentOnceError, toContractError } from './er
 import { carriesClientOrderId, newClientOrderId } from './clientOrderId';
 import type { Footprints } from './footprints';
 import { marketRegistry } from './index';
+import { checkOrderLeverage } from './leverage';
 import { placeAndFind } from './orderLookup';
 import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
 import type { ResolveRequest } from './registry';
@@ -320,6 +321,7 @@ const CLOCK_SKEW_US = 60_000_000;
  * elsewhere). When the exchange does not answer, the order is looked for there.
  */
 function placeWith(req: AccountRequest, q: OrderInput) {
+  checkOrderLeverage(q);
   const order: OrderRequest = {
     symbol: q.symbol,
     side: q.side,
@@ -333,6 +335,7 @@ function placeWith(req: AccountRequest, q: OrderInput) {
     ...(q.trigger_price !== undefined && q.trigger_when ? { trigger_price: q.trigger_price, trigger_when: q.trigger_when } : {}),
     ...(q.take_profit ? { take_profit: { trigger_price: q.take_profit.trigger_price } } : {}),
     ...(q.stop_loss ? { stop_loss: { trigger_price: q.stop_loss.trigger_price } } : {}),
+    ...(q.leverage !== undefined ? { leverage: q.leverage } : {}),
   };
   return sendOnce('orders.place', req, scope(q, 'orders', 'spot'), (p) => {
     const { placeOrder } = tradingOf(p, 'placeOrder');

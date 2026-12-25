@@ -32,6 +32,11 @@ describe('conditional orders as the widgets show them', () => {
     expect(conditionalLabel(cond({ kind: 'trailing_stop', trigger_price: null, trail_percent: 2, peak_price: 104 }), String, String)).toBe('Trailing stop: sell 0.5, 2% behind 104');
   });
 
+  it('names the leverage an entry goes out with', () => {
+    expect(conditionalLabel(cond({ kind: 'trigger', side: 'buy', when: 'above', leverage: 5 }), String, String)).toBe('Stop: buy 0.5 at ≥ 96.4, 5x');
+    expect(conditionalLabel(cond({ leverage: null }), String, String)).toBe('Stop loss: sell 0.5 at ≤ 96.4');
+  });
+
   it('names the steps of a distance by time after the level in force', () => {
     const steps = [{ after_us: 0, percent: 10 }, { after_us: 30_000_000, percent: 2 }];
     expect(conditionalLabel(cond({ steps }), String, String)).toBe('Stop loss: sell 0.5 at ≤ 96.4 (10%, 2% after 30s)');

@@ -84,7 +84,7 @@ impl Desk {
     pub async fn submit(&self, order: &sdk::PreparedOrder) -> ExchangeResult<sdk::OrderAck> {
         let text = |number: Option<Decimal>| number.map_or("-".to_owned(), |number| number.normalize().to_string());
         self.saw(format!(
-            "send {:?} {:?} {} at {} when {} {:?}{}",
+            "send {:?} {:?} {} at {} when {} {:?}{}{}",
             order.side,
             order.order_type,
             text(order.quantity()),
@@ -92,6 +92,7 @@ impl Desk {
             text(order.trigger_price),
             order.time_in_force,
             if order.reduce_only { " reduce-only" } else { "" },
+            order.leverage.map(|leverage| format!(" {leverage}x")).unwrap_or_default(),
         ));
         self.ids.lock().unwrap().push(order.client_order_id.clone());
         sleep(self.silent).await;
@@ -150,6 +151,7 @@ pub fn buy() -> OrderRequest {
         post_only: false,
         reduce_only: false,
         client_order_id: None,
+        leverage: None,
     }
 }
 
@@ -177,6 +179,19 @@ async fn an_order_is_sent_as_it_was_asked() {
     assert_eq!(seen.len(), 4);
     // An order without an id gets one, so that it can be found when its answer is lost.
     assert!(script.desk.ids.lock().unwrap().iter().all(Option::is_some));
+}
+
+#[tokio::test]
+async fn an_order_carries_its_leverage_where_the_exchange_takes_one() {
+    let order = OrderRequest { market: Market::Futures, symbol: SWAP.into(), leverage: Some(3), ..buy() };
+    let rules = OrderRules { leverage: &[sdk::InstrumentKind::Linear], ..OrderRules::BASIC };
+    let (provider, script) = with(Desk { rules: Some(rules), ..Desk::default() });
+    place(&provider, &order).await.unwrap();
+    assert!(script.desk.seen.lock().unwrap()[0].ends_with(" 3x"));
+
+    let (provider, script) = with(Desk::default());
+    assert_eq!(place(&provider, &order).await.unwrap_err().code, ErrorCode::NotSupported);
+    assert_eq!(script.desk.count("send"), 0);
 }
 
 #[tokio::test]
@@ -344,6 +359,7 @@ async fn leverage_that_the_exchange_would_forget_is_refused() {
     let (provider, script) = with(Desk { name: Some("bitfinex"), ..Desk::default() });
     let refused = provider.set_leverage(&account(), &[SWAP.to_owned()], Some(2.0)).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotSupported);
+    assert!(refused.message.contains("in each order"), "{}", refused.message);
     assert!(script.desk.seen.lock().unwrap().is_empty());
 }
 

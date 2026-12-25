@@ -73,4 +73,6 @@ pub struct ConditionalOrder {
     pub without_sign_in_until_ts_us: Option<TsUs>,
     pub steps: Option<Vec<DistanceStep>>,
     pub entry_price: Option<f64>,
+    /// The leverage the order goes out with, where an order carries one.
+    pub leverage: Option<u32>,
 }

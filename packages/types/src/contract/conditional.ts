@@ -125,6 +125,7 @@ export const conditionalOrderSchema = z
       .describe("While active: until when the order works also with its owner signed out, as asked for with without_sign_in_us (the key service may have cut it). null: it needs the sign-in, or needs none at all. Since contract 1.24.0."),
     steps: z.array(distanceStepSchema).nullable().optional().describe('How the distance changes with time, counted from created_ts_us; null: it does not. Since contract 1.25.0.'),
     entry_price: z.number().positive().nullable().optional().describe('With the steps of a take profit or a stop loss: the price their distances are counted from. Since contract 1.25.0.'),
+    leverage: z.number().int().positive().nullable().optional().describe('The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.'),
   })
   .meta({ id: 'ConditionalOrder' });
 export type ConditionalOrder = z.infer<typeof conditionalOrderSchema>;

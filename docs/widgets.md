@@ -55,11 +55,15 @@ transfers and leverage need an account with the right to trade.
   profit and a stop loss, which the server keeps as [conditional orders](conditional-orders.md); their distance can
   change with time after the entry ([distance by time](conditional-orders.md#distance-by-time)). Amounts and prices are put on the exchange's lot and tick grid before sending: the amount down, a buy price
   down, a sell price up. Settings hold the defaults of a new order (post only, reduce only) and a confirmation step. A
-  click on a price in the Order Book of the same group fills the price field.
+  click on a price in the Order Book of the same group fills the price field. On exchanges where each order carries its
+  own leverage (KuCoin futures, Bitfinex perpetuals, HTX coin-margined contracts) the form has a Leverage field. It is
+  remembered in this browser for the account and the pair, and the DOM Ladder and the Scalper use the same one. Left
+  empty, the exchange takes its default: 1x on KuCoin and HTX, 10x on Bitfinex.
 
 - **DOM Ladder.** A fixed price grid with the book, your orders and recent prints per row. A click on a bid cell places
   a limit buy at that row, on an ask cell a limit sell; a click on your own size cancels those orders. Conditional orders
-  that the server keeps (take profit, stop loss, trailing stop, stop) show as a tag on the row where they fire.
+  that the server keeps (take profit, stop loss, trailing stop, stop) show as a tag on the row where they fire. The
+  leverage next to the quantity shows where each order carries its own.
 
 - **Scalper.** Several views of one instrument on one shared price axis, so a price sits at the same height in all of
   them. Clusters, bubbles and the book are on by default; tick candles and the tape are off. The keys 1 to 5 toggle the

@@ -10,11 +10,13 @@ import { Icon } from '../../ui/Icon';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped, formatSize, sizeDecimals } from '../format';
+import { createLeverageTerms, createOrderLeverage } from '../leverage';
 import { shownMarket, useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep } from '../orderbook/book';
 import { NoMarket, WidgetErrorLine } from '../parts';
 import { MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, readDomConfig } from './config';
 import { createTradeActions } from './actions';
+import { LeverageInput } from './LeverageInput';
 import { createPriceGrid } from './grid';
 import { PrintWindow, buildLadder, type CondCell, type LadderRow } from './ladder';
 
@@ -118,6 +120,7 @@ export default function DomLadder(props: WidgetEnv) {
   // ---- trading -----------------------------------------------------------------
 
   const [qty, setQty] = createSignal(() => String(cfg().quantity));
+  const leverage = createOrderLeverage({ env: props, target, terms: createLeverageTerms(props.bus, target) });
   const { busy, status, place, cancelRow, cancelAll, closePosition, flatten } = createTradeActions({
     env: props,
     target,
@@ -125,6 +128,7 @@ export default function DomLadder(props: WidgetEnv) {
     quantity: () => Number(qty()),
     price,
     position,
+    leverage,
   });
 
   const onKey = createHotkeyHandler(
@@ -191,7 +195,7 @@ export default function DomLadder(props: WidgetEnv) {
       <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view the order book" />}>
         {(inst) => (
           <>
-            <div class="mb-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <div class="mb-1 flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-nowrap">
               <span class="font-medium text-terminal-text">{inst().symbol}</span>
               <button
                 type="button"
@@ -237,52 +241,55 @@ export default function DomLadder(props: WidgetEnv) {
                   </select>
                 )}
               </Show>
-              <div class="flex-1" />
-              <label class="flex items-center gap-1 text-terminal-muted">
-                qty
-                <input
-                  value={qty()}
-                  inputmode="decimal"
-                  aria-label="Order quantity"
-                  onInput={(e) => setQty(e.currentTarget.value)}
-                  onChange={(e) => {
-                    const v = Number(e.currentTarget.value);
-                    if (v > 0 && Number.isFinite(v)) props.setConfig({ quantity: v });
-                    else setQty(String(cfg().quantity));
-                  }}
-                  class="w-16 rounded border border-terminal-border bg-terminal-accent/30 px-1 py-0.5 text-terminal-text outline-none"
-                />
-              </label>
-              <button
-                type="button"
-                tabindex={-1}
-                class={[tradeButton, 'bg-[var(--price-up)] text-[var(--price-up-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
-                aria-disabled={blocked() ? 'true' : undefined}
-                title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey('Buy at market', props.hotkeys.state.bindings.buyMarket)}
-                onClick={() => void place('buy', 'market')}
-              >
-                Buy
-              </button>
-              <button
-                type="button"
-                tabindex={-1}
-                class={[tradeButton, 'bg-[var(--price-down)] text-[var(--price-down-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
-                aria-disabled={blocked() ? 'true' : undefined}
-                title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey('Sell at market', props.hotkeys.state.bindings.sellMarket)}
-                onClick={() => void place('sell', 'market')}
-              >
-                Sell
-              </button>
-              <button
-                type="button"
-                tabindex={-1}
-                class={['rounded border border-terminal-border px-2 py-0.5 text-terminal-muted hover:bg-terminal-accent/30', { 'opacity-40': !!blocked() }]}
-                aria-disabled={blocked() ? 'true' : undefined}
-                title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey(`Cancel all orders of ${inst().symbol}`, props.hotkeys.state.bindings.cancelAll)}
-                onClick={() => void cancelAll()}
-              >
-                Cancel all
-              </button>
+              {/* In a narrow window these go to a second line together, so none of them is cut off. */}
+              <div class="ml-auto flex items-center gap-1.5">
+                <label class="flex items-center gap-1 text-terminal-muted">
+                  qty
+                  <input
+                    value={qty()}
+                    inputmode="decimal"
+                    aria-label="Order quantity"
+                    onInput={(e) => setQty(e.currentTarget.value)}
+                    onChange={(e) => {
+                      const v = Number(e.currentTarget.value);
+                      if (v > 0 && Number.isFinite(v)) props.setConfig({ quantity: v });
+                      else setQty(String(cfg().quantity));
+                    }}
+                    class="w-16 rounded border border-terminal-border bg-terminal-accent/30 px-1 py-0.5 text-terminal-text outline-none"
+                  />
+                </label>
+                <LeverageInput leverage={leverage} />
+                <button
+                  type="button"
+                  tabindex={-1}
+                  class={[tradeButton, 'bg-[var(--price-up)] text-[var(--price-up-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                  aria-disabled={blocked() ? 'true' : undefined}
+                  title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey('Buy at market', props.hotkeys.state.bindings.buyMarket)}
+                  onClick={() => void place('buy', 'market')}
+                >
+                  Buy
+                </button>
+                <button
+                  type="button"
+                  tabindex={-1}
+                  class={[tradeButton, 'bg-[var(--price-down)] text-[var(--price-down-ink,#fff)] hover:opacity-90', { 'opacity-40': !!blocked() }]}
+                  aria-disabled={blocked() ? 'true' : undefined}
+                  title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey('Sell at market', props.hotkeys.state.bindings.sellMarket)}
+                  onClick={() => void place('sell', 'market')}
+                >
+                  Sell
+                </button>
+                <button
+                  type="button"
+                  tabindex={-1}
+                  class={['rounded border border-terminal-border px-2 py-0.5 text-terminal-muted hover:bg-terminal-accent/30', { 'opacity-40': !!blocked() }]}
+                  aria-disabled={blocked() ? 'true' : undefined}
+                  title={blocked() ? TRADE_BLOCK_NOTICE[blocked()!].title : withHotkey(`Cancel all orders of ${inst().symbol}`, props.hotkeys.state.bindings.cancelAll)}
+                  onClick={() => void cancelAll()}
+                >
+                  Cancel all
+                </button>
+              </div>
             </div>
 
             <div class="mb-1 flex shrink-0 items-center gap-3 whitespace-nowrap text-[10px] text-terminal-muted" data-pm-dom-status="">
