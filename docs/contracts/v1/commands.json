@@ -4945,7 +4945,7 @@
     {
       "name": "assetfeed.mentions",
       "title": "Social mentions of a coin",
-      "description": "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about six hours. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
+      "description": "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about six hours, or one hour when the sentiment request failed. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
       "access": "read",
       "target": "server",
       "destructive": false,
