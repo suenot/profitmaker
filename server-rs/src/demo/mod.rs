@@ -12,5 +12,5 @@ mod venue;
 
 pub use data::Feed;
 pub use markets::{DemoMarket, MarketType, listed_symbols, market_for};
-pub use paper::{Asked, Wallet, Window};
+pub use paper::{Asked, NewOrder, Wallet, Window};
 pub use venue::{PaperAt, Venue};

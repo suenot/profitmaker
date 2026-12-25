@@ -4,14 +4,19 @@ mod account;
 mod accounts;
 mod catalog;
 mod market;
+mod proposals;
 mod state;
+mod trade;
 mod ui;
+
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 
 pub use catalog::{Access, Catalog, JSON as CATALOG_JSON, Target};
+pub use trade::OrderInput;
 
 use crate::app::{App, Caller};
 use crate::contract::{ApiError, ErrorCode};
@@ -46,7 +51,7 @@ pub struct Page<'a> {
 
 /// Checks the caller and the input against the catalog, then runs the command.
 pub async fn run(
-    app: &App,
+    app: &Arc<App>,
     caller: &Caller,
     page: Page<'_>,
     name: &str,
@@ -66,6 +71,12 @@ pub async fn run(
         "runtime.info" => answer(&app.runtime_info(), None),
         "providers.list" => answer(&app.registry.info(), None),
         _ if name.starts_with("market.") => market::run(app, name, input).await,
+        "orders.propose" | "orders.confirmProposal" | "orders.rejectProposal" => {
+            proposals::run(app, caller, name, input).await
+        }
+        "orders.place" | "orders.cancel" | "orders.cancelAll" | "account.setLeverage" | "account.transfer" => {
+            trade::run(app, caller, name, input).await
+        }
         _ if spec.target == Target::Ui => ui::run(app, caller, name, &input).await,
         _ if ["dashboards.", "widgets.", "groups.", "settings."].iter().any(|area| name.starts_with(area)) => {
             state::run(app, caller, page.client, name, input).await

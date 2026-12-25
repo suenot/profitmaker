@@ -15,10 +15,12 @@ use crate::db::{Db, sessions, users};
 use crate::hash::sha256;
 use crate::keys::{Keys, Owner, SsoSignIn};
 use crate::market::{MarketProvider, Registry};
+use crate::proposals::Proposals;
 use crate::providers::{DemoProvider, TradersdkProvider};
 use crate::sign_in::{Attempts, Passwords};
 use crate::sso::{Claims, Sso};
 use crate::stream::{Hub, Pages};
+use crate::time::now_us;
 
 /// The release of the whole product, not of this package.
 pub const VERSION: &str = env!("PROFITMAKER_VERSION");
@@ -70,6 +72,7 @@ pub struct App {
     pub pages: Arc<Pages>,
     pub attempts: Attempts,
     pub passwords: Passwords,
+    pub proposals: Proposals,
     pub started: Instant,
     sso: Sso,
     /// Local ids of the people who signed in, by their SSO id.
@@ -97,6 +100,7 @@ impl App {
             pages: Arc::default(),
             attempts: Attempts::default(),
             passwords: Passwords::default(),
+            proposals: Proposals::default(),
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),
@@ -161,6 +165,7 @@ impl App {
         self.attempts.sweep();
         self.keys.sweep();
         self.registry.sweep();
+        self.proposals.sweep(now_us());
         // The database logs its own failures; the next sweep tries again.
         let _ = self.db.run(|db| sessions::delete_expired(db)).await;
     }

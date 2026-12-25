@@ -9,6 +9,7 @@ mod providers;
 mod runtime;
 mod state;
 mod stream;
+mod trading;
 
 pub use accounts::*;
 pub use errors::{ApiError, ErrorCode};
@@ -18,3 +19,4 @@ pub use providers::*;
 pub use runtime::*;
 pub use state::*;
 pub use stream::*;
+pub use trading::*;

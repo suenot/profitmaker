@@ -136,6 +136,12 @@ impl Pages {
         }
     }
 
+    /// Sends a command to the pages of the person. Nobody waits for an answer.
+    pub fn tell(&self, user: &str, kind: &str, payload: &Value) {
+        let id = Uuid::new_v4().to_string();
+        self.open().tell(user, &ServerMessage::UiCommand { command_id: &id, kind, payload });
+    }
+
     /// Takes the answer of a page. Only the person who was asked can give one.
     pub fn answer(&self, user: &str, command_id: &str, answer: UiAnswer) {
         let mut open = self.open();

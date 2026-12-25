@@ -16,7 +16,9 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
 | What an account holds: balances, positions, orders, own trades, leverage | works |
 | The ledger of an account and its transfers between wallets | in the demo market |
-| Placing orders, changing leverage, modules | later |
+| Placing and canceling orders, setting leverage, moving funds between wallets | in the demo market; a real exchange answers `NOT_SUPPORTED` |
+| Orders that an agent proposes and the person confirms in the terminal page | works, for the accounts that can trade |
+| Conditional orders, modules | later |
 | Local mode, and with it the tokens of agents and the key sources `keychain` and `keybook` | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
@@ -64,6 +66,12 @@ Every read of an account is one signed request at the moment somebody asks. What
 
 The adapter that signs for an account stays in memory for five minutes after its last use, at most 32 of them. Keys that a sign-in service gives out are kept for a minute.
 
+### Orders
+
+- **An order is sent once, to one provider.** When the provider fails, no other one is asked.
+- **What was started is finished.** The server places or cancels an order to the end even if the client is gone.
+- **A proposal is decided once.** It waits ten minutes for the person, in the memory of the process: a restart forgets it. A second confirmation places nothing.
+
 ## Test
 
 ```bash
@@ -72,7 +80,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts trading
 ```
 
 The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.
@@ -92,5 +100,6 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/demo` | the invented market and its paper accounts |
 | `src/sso.rs`, `src/sign_in.rs` | sign-in with a token of auth.marketmaker.cc; passwords and the limit on failed sign-ins |
 | `src/keys` | where exchange keys are kept: auth.marketmaker.cc, the database, the settings; how they are encrypted, who used them |
+| `src/proposals.rs` | orders that wait for the decision of a person |
 | `src/secret.rs` | the type of a key, a password or a token: it is never printed and no answer can hold it |
 | `src/db` | stored data |

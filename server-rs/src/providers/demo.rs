@@ -14,7 +14,7 @@ use crate::contract::{
     TsUs,
 };
 use crate::demo::{DemoMarket, Feed, MarketType, listed_symbols, market_for};
-use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Update};
+use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Trader, Update};
 
 const DEFAULT_BOOK_DEPTH: usize = 50;
 const DEFAULT_TRADES: usize = 100;
@@ -298,6 +298,10 @@ impl MarketProvider for DemoProvider {
     }
 
     fn accounts(&self) -> Option<&dyn AccountReader> {
+        Some(&self.accounts)
+    }
+
+    fn trader(&self) -> Option<&dyn Trader> {
         Some(&self.accounts)
     }
 
