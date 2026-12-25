@@ -4,16 +4,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use ring::digest::{SHA256, digest};
 use subtle::ConstantTimeEq;
 use tokio::sync::{OnceCell, watch};
 
 use crate::commands::{Access, Catalog};
-use crate::config::Config;
+use crate::config::{Config, Mode};
 use crate::contract::{ContractInfo, Features, RuntimeInfo};
-use crate::db::{Db, users};
+use crate::db::{Db, sessions, users};
+use crate::hash::sha256;
 use crate::market::{MarketProvider, Registry};
 use crate::providers::{DemoProvider, TradersdkProvider};
+use crate::sign_in::{Attempts, Passwords};
 use crate::sso::{Claims, Sso};
 use crate::stream::{Hub, Pages};
 
@@ -49,6 +50,8 @@ pub struct App {
     pub hub: Arc<Hub>,
     pub db: Db,
     pub pages: Arc<Pages>,
+    pub attempts: Attempts,
+    pub passwords: Passwords,
     pub started: Instant,
     sso: Sso,
     /// Local ids of the people who signed in, by their SSO id.
@@ -72,6 +75,8 @@ impl App {
             registry,
             db: Db::open(&config.database)?,
             pages: Arc::default(),
+            attempts: Attempts::default(),
+            passwords: Passwords::default(),
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),
@@ -86,6 +91,11 @@ impl App {
         if self.config.api_token.as_deref().is_some_and(|expected| same_secret(expected, token)) {
             let id = self.bootstrap.get_or_try_init(|| self.db.run(users::bootstrap)).await.ok()?;
             return Some(Caller::ApiToken(id.clone()));
+        }
+        if sessions::is_token(token) {
+            let token = token.to_owned();
+            let person = self.db.run(move |db| sessions::person(db, &token)).await.ok()??;
+            return Some(Caller::User(person.id));
         }
         let claims = self.sso.verify(token).await?;
         self.person(claims).await.map(Caller::User)
@@ -108,13 +118,27 @@ impl App {
     pub fn runtime_info(&self) -> RuntimeInfo {
         let version = self.catalog.contract_version.clone();
         let major = version.split('.').next().and_then(|major| major.parse().ok()).unwrap_or_default();
+        let by_email = self.config.mode == Mode::Selfhost;
         RuntimeInfo {
             mode: self.config.mode,
             version: VERSION,
             contract: ContractInfo { version, major },
             demo: self.config.demo.is_some(),
-            features: Features { sso: true, stream_v2: true, ..Features::default() },
+            features: Features {
+                sso: true,
+                email_sign_in: by_email,
+                email_sign_up: by_email && self.config.registration_open,
+                stream_v2: true,
+                ..Features::default()
+            },
         }
+    }
+
+    /// Drops what is of no use any more: old sessions and counts of failed sign-ins.
+    pub async fn sweep(&self) {
+        self.attempts.sweep();
+        // The database logs its own failures; the next sweep tries again.
+        let _ = self.db.run(|db| sessions::delete_expired(db)).await;
     }
 
     /// Becomes `true` when open connections have to close.
@@ -134,6 +158,5 @@ impl App {
 
 /// Compares digests in constant time: neither the length nor a common start shows.
 fn same_secret(expected: &str, given: &str) -> bool {
-    let hash = |text: &str| digest(&SHA256, text.as_bytes());
-    hash(expected).as_ref().ct_eq(hash(given).as_ref()).into()
+    sha256(expected).ct_eq(&sha256(given)).into()
 }

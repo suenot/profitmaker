@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
@@ -28,10 +28,7 @@ pub async fn gate(State(app): State<Arc<App>>, mut request: Request, next: Next)
         let status = StatusCode::from_u16(code.status()).unwrap_or(StatusCode::FORBIDDEN);
         (status, Json(json!({ "error": message }))).into_response()
     };
-    let header = request.headers().get(AUTHORIZATION).and_then(|value| value.to_str().ok());
-    let Some(token) =
-        header.and_then(|value| value.strip_prefix("Bearer ")).map(str::trim).filter(|token| !token.is_empty())
-    else {
+    let Some(token) = bearer(request.headers()) else {
         return refuse(ErrorCode::Unauthorized, "Access token required");
     };
     let Some(caller) = app.authenticate(token).await else {
@@ -39,4 +36,10 @@ pub async fn gate(State(app): State<Arc<App>>, mut request: Request, next: Next)
     };
     request.extensions_mut().insert(caller);
     next.run(request).await
+}
+
+/// The token of an `Authorization: Bearer` header.
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let token = headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty()).then_some(token)
 }
