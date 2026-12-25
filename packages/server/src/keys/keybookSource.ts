@@ -1,6 +1,6 @@
 import type { ExchangeAccount } from '@profitmaker/types/contract';
 import { KeybookRefused, type Keybook, type KeybookEntry } from './keybookClient';
-import { exchangeId, keyPair, labelOf } from './shape';
+import { exchangeId, keyPair, labelOf, onlyOf } from './shape';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyOwner, type KeySource } from './types';
 
 /**
@@ -168,14 +168,18 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
         : (await accounts(LIST_FRESH_MS, LIST_FRESH_MS).catch(lastKnown)).map(
             (a): ExchangeAccount => ({ id: `keybook:${a.id}`, exchange: a.exchange, label: a.label, read_only: a.readOnly, access_level: null, shared: false, source: 'keybook' }),
           ),
-    async resolve(owner, localId, want) {
+    async resolve(owner, localId, want, exchange) {
       const find = (list: Account[]) => (accepts(owner) ? list.find((x) => x.id === localId) : undefined);
       // While the keys are in hand the vault is left alone: a locked one would ask for its password.
       const last = find(known?.accounts ?? []);
       const ready = last && !(want === 'trade' && last.readOnly) && inHand(last, want);
-      if (ready) return ready;
+      if (ready) {
+        onlyOf(last.exchange, exchange);
+        return ready;
+      }
       const a = accepts(owner) ? find(await accounts(LIST_KNOWN_MS, want === 'trade' ? 0 : LOCKED_MS).catch(lastKnown)) : undefined;
       if (!a) throw new KeyError('NOT_FOUND', `no such account in the folder "${deps.folder}" of KeyBook`);
+      onlyOf(a.exchange, exchange);
       if (want === 'trade' && a.readOnly) throw new KeyError('FORBIDDEN', 'this account can only read');
       if (!a.complete) throw new KeyError('BAD_REQUEST', `"${a.label}" in KeyBook needs the API key as its user name and the secret as its password`);
       const keys = inHand(a, want);

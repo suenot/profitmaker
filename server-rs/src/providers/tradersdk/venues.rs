@@ -7,6 +7,7 @@ use tradersdk_providers::Credentials;
 use tradersdk_providers::exchange::{Exchange, ExchangeConfig, ExchangeResult, MarketType};
 use tradersdk_providers::tradersdk_core::traits::MarketDataStream;
 
+use crate::exchange_ids::ALIASES;
 use crate::keys::ExchangeKeys;
 
 /// Sorted: this is the order `exchanges` answers in.
@@ -37,21 +38,11 @@ pub const VENUES: [&str; 24] = [
     "xt",
 ];
 
-/// Other ids that saved accounts and widgets use for the same exchanges. The
-/// last three name only the futures of an exchange.
-pub const ALIASES: [(&str, &str, Option<MarketType>); 5] = [
-    ("gateio", "gate", None),
-    ("huobi", "htx", None),
-    ("binanceusdm", "binance", Some(MarketType::Swap)),
-    ("krakenfutures", "kraken", Some(MarketType::Swap)),
-    ("kucoinfutures", "kucoin", Some(MarketType::Swap)),
-];
-
 /// The library's id of an exchange, if it has this market.
 pub fn find(exchange: &str, market: MarketType) -> Option<&'static str> {
     let exchange = exchange.to_lowercase();
-    if let Some((_, id, only)) = ALIASES.iter().find(|(alias, ..)| *alias == exchange) {
-        return only.is_none_or(|only| only == market).then_some(*id);
+    if let Some((_, id, only_futures)) = ALIASES.into_iter().find(|(alias, ..)| *alias == exchange) {
+        return (!only_futures || market == MarketType::Swap).then_some(id);
     }
     VENUES.into_iter().find(|id| *id == exchange)
 }

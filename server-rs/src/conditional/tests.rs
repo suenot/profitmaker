@@ -165,7 +165,7 @@ async fn an_account_that_is_gone_fails_the_order() {
     start(&app).await.unwrap();
     let failed = finished(&app, &stored).await;
     assert_eq!((failed.status, failed.order_id), (ConditionalStatus::Failed, None));
-    assert!(app.keys.resolve(&owner, &account, AccessLevel::Trade).await.is_err());
+    assert!(app.keys.resolve(&owner, &account, AccessLevel::Trade, "binance").await.is_err());
 }
 
 #[tokio::test]

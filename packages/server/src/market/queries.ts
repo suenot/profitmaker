@@ -154,7 +154,7 @@ const NO_SIGN_IN = 'When the price was reached, the server had no valid sign-in 
 /** The account's keys from its key source, as a provider config. Key material never reaches an error text. */
 export async function accountRequestForOwner(owner: KeyOwner, q: AccountScope, want: 'read' | 'trade' = 'read'): Promise<AccountRequest> {
   try {
-    const creds = await resolveKeys(owner, q.account_id, want);
+    const creds = await resolveKeys(owner, q.account_id, want, q.exchange);
     // One identity per account whatever its spelling: a provider keys its state (a paper account) on it.
     const accountId = canonicalAccountId(q.account_id);
     const config = withCentralAccount({ exchangeId: q.exchange, marketType: q.market, apiKey: creds.apiKey, secret: creds.secret, password: creds.password }, accountId);

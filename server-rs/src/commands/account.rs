@@ -85,7 +85,7 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
         return Err(ApiError::with(ErrorCode::Unauthorized, reason));
     };
     let query: Query = parse(input)?;
-    let (id, keys) = app.keys.resolve(owner, &query.account_id, AccessLevel::Read).await?;
+    let (id, keys) = app.keys.resolve(owner, &query.account_id, AccessLevel::Read, &query.exchange).await?;
     let account = &OpenAccount { id, exchange: query.exchange, keys };
     let provider = query.provider.as_deref();
     let on = |usual| Reading { app, account, market: query.market.unwrap_or(usual), provider };

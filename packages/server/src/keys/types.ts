@@ -54,7 +54,8 @@ export interface KeySource {
   /** Whether accounts can be added, edited and removed from the terminal. */
   writable(owner: KeyOwner): boolean;
   list(owner: KeyOwner): Promise<ExchangeAccount[]>;
-  resolve(owner: KeyOwner, localId: string, want: KeyAccess): Promise<ExchangeKeys>;
+  /** `exchange` is the one the request goes to: a source refuses one that the account is not of (onlyOf in shape.ts), before it opens or asks for the keys. */
+  resolve(owner: KeyOwner, localId: string, want: KeyAccess, exchange?: string): Promise<ExchangeKeys>;
   create?(owner: KeyOwner, input: NewKeyAccount): Promise<ExchangeAccount>;
   update?(owner: KeyOwner, localId: string, edit: KeyAccountEdit): Promise<ExchangeAccount>;
   remove?(owner: KeyOwner, localId: string): Promise<void>;

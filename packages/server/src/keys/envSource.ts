@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import type { ExchangeAccount } from '@profitmaker/types/contract';
-import { exchangeId, keyPair, labelOf } from './shape';
+import { exchangeId, keyPair, labelOf, onlyOf } from './shape';
 import { KeyError, type ExchangeKeys, type KeyOwner, type KeySource } from './types';
 
 /**
@@ -187,9 +187,10 @@ export function createEnvSource(accounts: readonly EnvAccount[]): KeySource {
     accepts: (owner) => mine(owner).length > 0,
     writable: () => false,
     list: async (owner) => mine(owner).map(toAccount),
-    async resolve(owner, localId, want) {
+    async resolve(owner, localId, want, exchange) {
       const account = mine(owner).find((a) => a.id === localId);
       if (!account) throw new KeyError('NOT_FOUND', "no such account in this server's settings");
+      onlyOf(account.exchange, exchange);
       if (want === 'trade' && account.readOnly) throw new KeyError('FORBIDDEN', 'this account can only read');
       return account.keys;
     },

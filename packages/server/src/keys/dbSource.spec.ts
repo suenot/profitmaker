@@ -49,6 +49,17 @@ describe('accounts in the database of the server', () => {
     }
   });
 
+  it('are for their own exchange only, whatever its spelling and market', async () => {
+    const { source } = make();
+    const id = local((await source.create!(me, NEW_ACCOUNT)).id);
+    for (const want of ['read', 'trade'] as const) {
+      await expect(source.resolve(me, id, want, 'bybit')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'this account is of binance' });
+      for (const exchange of ['binance', 'Binance', 'binanceusdm']) expect(await source.resolve(me, id, want, exchange)).toMatchObject({ apiKey: KEY });
+    }
+    // Another person learns nothing about the account.
+    await expect(source.resolve(other, id, 'read', 'bybit')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('refuse trade on a read-only account, also when the row alone was changed', async () => {
     const { source, store } = make();
     const id = local((await source.create!(me, { ...NEW_ACCOUNT, readOnly: true })).id);

@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import ccxt from 'ccxt';
+import { canonicalExchangeId } from './exchangeIds';
+
+export { canonicalExchangeId };
 
 let ccxtPro: any = null;
 try {
@@ -80,17 +83,6 @@ const CCXT_DEFAULT_TYPE: Record<string, string> = {
   delivery: 'delivery',
   option: 'option',
 };
-
-/** Legacy CCXT ids removed in 4.5.74 but still present in saved accounts/groups. */
-const CCXT_EXCHANGE_ALIASES = new Map<string, string>([
-  ['coinbaseadvanced', 'coinbase'],
-  ['gateio', 'gate'],
-  ['huobi', 'htx'],
-]);
-
-export const canonicalExchangeId = (exchangeId: string): string => (
-  CCXT_EXCHANGE_ALIASES.get(exchangeId) ?? exchangeId
-);
 
 interface KucoinPartnerLeg {
   id: string;

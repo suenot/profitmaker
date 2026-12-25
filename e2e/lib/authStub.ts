@@ -281,6 +281,7 @@ export async function startAuthStub(opts: { internalSecret: string; keyServiceSe
             api_secret: 'e2e-paper-secret',
             credential_id: account.id,
             owner_user_id: account.owner_user_id,
+            exchange: account.exchange,
             access_level: account.access_level,
             read_only: account.read_only,
           });

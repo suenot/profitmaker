@@ -3,7 +3,7 @@ import type { CredentialRow, Repositories } from '../db/repositories';
 import { open, seal } from '../services/sealed';
 import { KeyCache } from './keyCache';
 import { keyById, type MasterKeys } from './masterKeys';
-import { exchangeId, keyPair, labelOf, readKeys, writeKeys } from './shape';
+import { exchangeId, keyPair, labelOf, onlyOf, readKeys, writeKeys } from './shape';
 import { KeyError, type ExchangeKeys, type KeyOwner, type KeySource } from './types';
 
 /**
@@ -91,9 +91,10 @@ export function createDbSource(
       const userId = owner.kind === 'local' ? owner.userId : await userOfSso(owner.ssoUserId);
       return userId ? (await store.list(userId)).map(toAccount) : [];
     },
-    async resolve(owner, localId, want) {
+    async resolve(owner, localId, want, exchange) {
       need();
       const row = await load(await userOf(owner), localId);
+      onlyOf(row.exchange, exchange);
       if (want === 'trade' && row.readOnly) throw new KeyError('FORBIDDEN', 'this account can only read');
       // The sealed text names the version of the keys: another process may have changed them.
       return cache.get(`${row.id}|${row.sealed}`, async () => opened(row));

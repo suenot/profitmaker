@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use serde_json::{Map, Value};
 
 use super::shape::{self, ExchangeKeys};
-use super::{Account, KeySource, Kind, Owner, only_reads};
+use super::{Account, KeySource, Kind, Owner, only_of, only_reads};
 use crate::contract::{AccessLevel, ApiError, ErrorCode};
 use crate::db::{Db, users};
 
@@ -212,10 +212,17 @@ impl KeySource for EnvSource {
         Ok(self.of(owner).map(|account| account.shown.clone()).collect())
     }
 
-    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+    async fn resolve(
+        &self,
+        owner: &Owner,
+        id: &str,
+        want: AccessLevel,
+        exchange: &str,
+    ) -> Result<ExchangeKeys, ApiError> {
         let account = self.of(owner).find(|account| Kind::of_account(&account.shown.id).1 == id);
         let missing = || ApiError::with(ErrorCode::NotFound, "no such account in this server's settings");
         let account = account.ok_or_else(missing)?;
+        only_of(&account.shown.exchange, exchange)?;
         if want == AccessLevel::Trade && account.shown.read_only {
             return Err(only_reads());
         }
@@ -324,12 +331,16 @@ mod tests {
         assert!(source.accepts(&owner(&person.id)) && !source.accepts(&owner("somebody")));
         assert_eq!(source.list(&owner(&person.id)).await.unwrap()[0].id, "env:main");
         let code = async |id: &str, account: &str, want| {
-            source.resolve(&owner(id), account, want).await.map(|keys| keys.api_key).map_err(|error| error.code)
+            let keys = source.resolve(&owner(id), account, want, "okx").await;
+            keys.map(|keys| keys.api_key).map_err(|error| error.code)
         };
         assert_eq!(code(&person.id, "main", AccessLevel::Read).await, Ok("the-key".into()));
         assert_eq!(code(&person.id, "main", AccessLevel::Trade).await, Err(ErrorCode::Forbidden));
         assert_eq!(code("somebody", "main", AccessLevel::Read).await, Err(ErrorCode::NotFound));
         assert_eq!(code(&person.id, "other", AccessLevel::Read).await, Err(ErrorCode::NotFound));
+        let elsewhere = source.resolve(&owner(&person.id), "main", AccessLevel::Read, "bybit").await.unwrap_err();
+        let said = (elsewhere.code, elsewhere.message.as_str());
+        assert_eq!(said, (ErrorCode::BadRequest, "this account is of okx"));
         assert!(EnvSource::bind(&[account(None)], &db).await.is_err());
         let error = EnvSource::bind(&[account(Some("carol@example.test"))], &db).await.err().unwrap();
         assert!(error.contains("nobody on this server") && !error.contains("carol"));

@@ -117,6 +117,7 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/demo` | the invented market and its paper accounts |
 | `src/sso.rs`, `src/sign_in.rs` | sign-in with a token of auth.marketmaker.cc; passwords and the limit on failed sign-ins |
 | `src/keys` | where exchange keys are kept: auth.marketmaker.cc, the database, the settings; how they are encrypted, who used them |
+| `src/exchange_ids.rs` | the other names of an exchange, such as `binanceusdm` for `binance` |
 | `src/proposals.rs` | orders that wait for the decision of a person |
 | `src/secret.rs` | the type of a key, a password or a token: it is never printed and no answer can hold it |
 | `src/db` | stored data |
