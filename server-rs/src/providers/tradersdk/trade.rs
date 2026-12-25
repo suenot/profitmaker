@@ -3,7 +3,8 @@
 //! An order goes over the WebSocket of its exchange, which is opened in
 //! advance, and over HTTP where the exchange has no such way or the connection
 //! is down. An order is sent once. When the exchange is silent about it, it is
-//! looked for there by its client order id.
+//! looked for by its client order id: in the private stream of the account and
+//! over HTTP.
 
 use std::pin::pin;
 use std::time::Duration;
@@ -15,7 +16,9 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tradersdk_providers::exchange::{self as sdk, Capability, Exchange};
 use tradersdk_providers::{ErrorKind, ExchangeError};
 
+use super::accounts::Adapter;
 use super::convert::{refused, with_reason};
+use super::open_orders::OpenOrders;
 use super::order_id::{client_id, is_same};
 use super::{PATIENCE, TradersdkProvider, in_time, records, within};
 use crate::contract::{
@@ -46,11 +49,16 @@ enum Sent {
 #[async_trait]
 impl Trader for TradersdkProvider {
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
-        let exchange = self.signed(account, order.market)?;
+        let Adapter { exchange, orders, .. } = self.adapter(account, order.market)?;
         let request = request_of(exchange.as_ref(), order)?;
         // A failure here says for sure that nothing was sent.
         within(exchange.instrument(&order.symbol)).await?;
-        let placed = match send(exchange.as_ref(), &request).await? {
+        let sent = send(exchange.as_ref(), &orders, &request).await?;
+        orders.placed(match &sent {
+            Sent::Taken(ack) => &ack.order_id,
+            Sent::Found(found) => &found.order_id,
+        });
+        let placed = match sent {
             Sent::Taken(ack) => records::placed(&account.exchange, order, request, ack),
             Sent::Found(found) => Order {
                 take_profit_price: order.take_profit,
@@ -65,9 +73,12 @@ impl Trader for TradersdkProvider {
     }
 
     async fn cancel(&self, account: &OpenAccount, market: Market, symbol: &str, id: &str) -> Answer<Option<Order>> {
-        let exchange = self.signed(account, market)?;
+        let Adapter { exchange, orders, .. } = self.adapter(account, market)?;
         let order_id = sdk::OrderId::Exchange(id.to_owned());
-        match in_time(exchange.cancel_order(symbol, &order_id)).await? {
+        let answer = in_time(exchange.cancel_order(symbol, &order_id)).await;
+        // Whatever the answer is, the order may have ended.
+        orders.cancelled(id);
+        match answer? {
             Ok(()) => Ok(None),
             Err(error) if error.kind() == ErrorKind::OrderNotFound => {
                 Err(ApiError::with(ErrorCode::NotFound, format!("no open order {id}")))
@@ -230,16 +241,30 @@ fn request_of(exchange: &dyn Exchange, order: &OrderRequest) -> Answer<sdk::Orde
     Ok(request)
 }
 
-/// Sends an order once. The exchange is asked for it when it says nothing for a
+/// Sends an order once. It is looked for when the exchange says nothing for a
 /// while, and again when the answer is lost for good.
-async fn send(exchange: &dyn Exchange, request: &sdk::OrderRequest) -> Answer<Sent> {
+async fn send(exchange: &dyn Exchange, orders: &OpenOrders, request: &sdk::OrderRequest) -> Answer<Sent> {
     // A trigger order is not among the usual ones, so not finding it would say nothing.
-    let id = request.client_order_id.clone().filter(|_| request.trigger_price.is_none());
-    let id = id.filter(|_| exchange.capabilities().has(Capability::GetOrder)).map(sdk::OrderId::Client);
-    let look = |id, time| look_for(exchange, &request.symbol, id, time);
+    let can_ask = request.trigger_price.is_none() && exchange.capabilities().has(Capability::GetOrder);
+    let id = request.client_order_id.as_deref().filter(|_| can_ask || orders.is_live());
+    let sent = Instant::now();
+    let look = |id, time| async move {
+        let told = pin!(orders.told(id, sent));
+        let asked = pin!(async {
+            if can_ask {
+                return look_for(exchange, &request.symbol, id, time).await;
+            }
+            sleep(time).await;
+            Err(Absent(false))
+        });
+        match select(told, asked).await {
+            Either::Left((order, _)) => Ok(order),
+            Either::Right((found, _)) => found,
+        }
+    };
 
     let mut placing = pin!(timeout(PATIENCE, exchange.place_order(request)));
-    let answer = match &id {
+    let answer = match id {
         None => placing.await,
         Some(id) => {
             let looking = pin!(async {
@@ -262,7 +287,7 @@ async fn send(exchange: &dyn Exchange, request: &sdk::OrderRequest) -> Answer<Se
         }
         Err(_) => (ErrorCode::Timeout, "The exchange did not answer in time.".to_owned()),
     };
-    if let Some(id) = &id {
+    if let Some(id) = id {
         match look(id, LOOKED_FOR).await {
             Ok(found) => return Ok(Sent::Found(found)),
             Err(Absent(true)) => what.push_str(" The server looked for the order there and did not find it."),
@@ -275,16 +300,12 @@ async fn send(exchange: &dyn Exchange, request: &sdk::OrderRequest) -> Answer<Se
 /// Whether the exchange said that it has no such order. It may still get it.
 struct Absent(bool);
 
-async fn look_for(
-    exchange: &dyn Exchange,
-    symbol: &str,
-    id: &sdk::OrderId,
-    time: Duration,
-) -> Result<sdk::Order, Absent> {
+async fn look_for(exchange: &dyn Exchange, symbol: &str, id: &str, time: Duration) -> Result<sdk::Order, Absent> {
+    let id = sdk::OrderId::Client(id.to_owned());
     let ends = Instant::now() + time;
     let (mut pause, mut absent) = (FIRST_PAUSE, false);
     loop {
-        match timeout_at(ends, exchange.order(symbol, id)).await {
+        match timeout_at(ends, exchange.order(symbol, &id)).await {
             Ok(Ok(found)) => return Ok(found),
             Ok(Err(error)) => absent |= error.kind() == ErrorKind::OrderNotFound,
             Err(_) => return Err(Absent(absent)),

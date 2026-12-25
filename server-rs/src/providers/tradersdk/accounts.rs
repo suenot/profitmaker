@@ -10,6 +10,7 @@ use tokio::time::timeout;
 use tradersdk_providers::ErrorKind;
 use tradersdk_providers::exchange::{Capability, Exchange, ExchangeResult, MarketType, Position};
 
+use super::open_orders::OpenOrders;
 use super::{PATIENCE, TradersdkProvider, answered, count, in_time, records, within};
 use crate::contract::{
     ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Orders,
@@ -34,9 +35,15 @@ struct Signed {
     id: &'static str,
     market: MarketType,
     keys: ExchangeKeys,
-    exchange: Arc<dyn Exchange>,
-    socket: Arc<Socket>,
+    adapter: Adapter,
     used: Instant,
+}
+
+#[derive(Clone)]
+pub(super) struct Adapter {
+    pub exchange: Arc<dyn Exchange>,
+    socket: Arc<Socket>,
+    pub orders: Arc<OpenOrders>,
 }
 
 impl Signed {
@@ -86,32 +93,30 @@ impl SignedAdapters {
         id: &'static str,
         market: MarketType,
         make: impl FnOnce() -> Answer<Arc<dyn Exchange>>,
-    ) -> Answer<(Arc<dyn Exchange>, Arc<Socket>)> {
+    ) -> Answer<Adapter> {
         let mut open = self.open();
         let now = Instant::now();
         let same = |one: &Signed| one.is_for(&account.id, id, market);
         if let Some(found) = open.iter_mut().find(|one| same(one) && one.keys == account.keys) {
             found.used = now;
-            return Ok((Arc::clone(&found.exchange), Arc::clone(&found.socket)));
+            return Ok(found.adapter.clone());
         }
-        let exchange = make()?;
+        let adapter = Adapter { exchange: make()?, socket: Arc::default(), orders: Arc::default() };
         open.retain(|one| !same(one) && one.used.elapsed() < IDLE);
         if open.len() >= MAX_SIGNED
             && let Some(oldest) = (0..open.len()).min_by_key(|index| open[*index].used)
         {
             open.swap_remove(oldest);
         }
-        let socket = Arc::<Socket>::default();
         open.push(Signed {
             account: account.id.clone(),
             id,
             market,
             keys: account.keys.clone(),
-            exchange: Arc::clone(&exchange),
-            socket: Arc::clone(&socket),
+            adapter: adapter.clone(),
             used: now,
         });
-        Ok((exchange, socket))
+        Ok(adapter)
     }
 
     /// Keeps an adapter from being dropped. `false`: there is none, or nobody has opened its connection.
@@ -119,7 +124,7 @@ impl SignedAdapters {
         let mut open = self.open();
         let Some(found) = open.iter_mut().find(|one| one.is_for(account, id, market)) else { return false };
         found.used = Instant::now();
-        *found.socket.state() != SocketState::Closed
+        *found.adapter.socket.state() != SocketState::Closed
     }
 
     /// Drops those that nobody uses, and the keys in them.
@@ -142,7 +147,7 @@ async fn open_for_orders(exchange: &dyn Exchange) -> ExchangeResult<()> {
 }
 
 /// The exchange would say the same to these keys again.
-fn is_final(kind: ErrorKind) -> bool {
+pub(super) fn is_final(kind: ErrorKind) -> bool {
     matches!(kind, ErrorKind::Authentication | ErrorKind::PermissionDenied | ErrorKind::Unsupported)
 }
 
@@ -189,23 +194,24 @@ fn market_of(market: Market, wallet: Option<&str>) -> Answer<Market> {
 }
 
 impl TradersdkProvider {
-    fn adapter(&self, account: &OpenAccount, market: Market) -> Answer<(Arc<dyn Exchange>, Arc<Socket>)> {
+    pub(super) fn adapter(&self, account: &OpenAccount, market: Market) -> Answer<Adapter> {
         let (id, market) = Self::venue(&account.exchange, market)?;
         let make = || answered(self.connector.exchange(id, market, Some(&account.keys)));
         self.signed.get(account, id, market, make)
     }
 
     pub(super) fn signed(&self, account: &OpenAccount, market: Market) -> Answer<Arc<dyn Exchange>> {
-        Ok(self.adapter(account, market)?.0)
+        Ok(self.adapter(account, market)?.exchange)
     }
 
     pub(super) fn keep(&self, account_id: &str, exchange: &str, market: Market) -> bool {
         Self::venue(exchange, market).is_ok_and(|(id, market)| self.signed.keep(account_id, id, market))
     }
 
-    /// Opens the connection for orders in the background, unless that is done already.
+    /// Opens the connection for orders and the private stream in the background, unless that is done already.
     pub(super) fn connect(&self, account: &OpenAccount, market: Market) {
-        let Ok((exchange, socket)) = self.adapter(account, market) else { return };
+        let Ok(Adapter { exchange, socket, orders }) = self.adapter(account, market) else { return };
+        orders.watch(&exchange);
         if !socket.claim() {
             return;
         }
@@ -255,10 +261,14 @@ impl AccountReader for TradersdkProvider {
     }
 
     async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders> {
-        let exchange = self.signed(account, query.market)?;
+        let Adapter { exchange, orders, .. } = self.adapter(account, query.market)?;
         let symbol = query.symbol.as_deref();
         let open = (Capability::OpenOrders, "open orders");
-        let mut found = listed(exchange.as_ref(), query, open, exchange.open_orders(symbol)).await?;
+        let mut found = if open_only {
+            listed(exchange.as_ref(), query, open, orders.list(exchange.as_ref(), symbol)).await?
+        } else {
+            listed(exchange.as_ref(), query, open, orders.read(exchange.as_ref(), symbol)).await?
+        };
         if !open_only {
             // Asked second: an order that ends in between is in both lists, not in neither.
             let past = (Capability::OrderHistory, "past orders");

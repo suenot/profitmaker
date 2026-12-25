@@ -78,7 +78,7 @@ fn position(symbol: &str, side: sdk::PositionSide, quantity: &str) -> sdk::Posit
     }
 }
 
-fn order(id: &str, status: sdk::OrderStatus, created_us: i64) -> sdk::Order {
+pub fn order(id: &str, status: sdk::OrderStatus, created_us: i64) -> sdk::Order {
     let mut order = sdk::Order::new(id, "BTC/USDT", OrderSide::Buy, status, "as the exchange says");
     order.order_type = Some(sdk::OrderType::Limit);
     order.price = Some(dec("50000"));

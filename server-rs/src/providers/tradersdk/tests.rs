@@ -1,6 +1,7 @@
 //! The provider against an exchange that answers what a test tells it.
 
 mod accounts;
+mod open_orders;
 mod orders;
 
 use std::sync::Mutex;
@@ -85,6 +86,10 @@ impl Exchange for Fake {
 
     async fn connect_orders(&self) -> ExchangeResult<()> {
         self.script.desk.connect()
+    }
+
+    async fn account_events(&self, _buffer: usize) -> ExchangeResult<sdk::AccountStream> {
+        self.script.desk.events()
     }
 
     async fn submit_order(&self, order: &sdk::PreparedOrder) -> ExchangeResult<sdk::OrderAck> {

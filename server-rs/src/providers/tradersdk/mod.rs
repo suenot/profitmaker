@@ -5,6 +5,7 @@
 mod accounts;
 mod convert;
 mod live;
+mod open_orders;
 mod order_id;
 mod partners;
 mod records;
