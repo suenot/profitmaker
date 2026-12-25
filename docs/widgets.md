@@ -187,8 +187,8 @@ may be behind, so the newest day can be the day before yesterday; the count is s
 count is not read as zero. The buttons ask for up to 365 days; more than 7 needs a key that includes it. A refused
 request shows what happened and what to do.
 
-- **Key.** The widget asks for an AssetFeed API key on first use. AssetFeed is a paid API: a free account gets
-  100 credits a month, and the widget says so next to the key field. The terminal server keeps the key for the signed-in
+- **Key.** The widget asks for an AssetFeed API key on first use. AssetFeed limits how many requests a key can
+  make, and the widget says so next to the key field. The terminal server keeps the key for the signed-in
   user, in the keychain, its database or its memory ([user secrets](configuration.md#user-secrets)), and never sends it
   back. The widget only knows whether a key is set, and offers Replace key and Remove key. A key that an earlier version
   left in the browser's `localStorage` moves to the server once and is deleted there.
