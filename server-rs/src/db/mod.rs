@@ -1,5 +1,6 @@
 //! The server's data in one SQLite file, with the schema and migrations of packages/server.
 
+pub mod conditional;
 pub mod credentials;
 mod migrations;
 pub mod sessions;
@@ -66,12 +67,23 @@ impl Db {
         &self,
         work: impl FnOnce(&Transaction<'_>) -> Done<T> + Send + 'static,
     ) -> Result<T, ApiError> {
+        self.write_then(work, |_| {}).await
+    }
+
+    /// Like `write`. Then `tell` hears of the change, still under the lock of the database: in the order of the
+    /// commits.
+    pub async fn write_then<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Transaction<'_>) -> Done<T> + Send + 'static,
+        tell: impl FnOnce(&T) + Send + 'static,
+    ) -> Result<T, ApiError> {
         let work = |connection: &mut Connection| {
             // A write that starts as a read could find that another process wrote in between.
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             match work(&transaction) {
                 Ok(done) => {
                     transaction.commit()?;
+                    tell(&done);
                     Ok(Ok(done))
                 }
                 Err(Failure::Refused(error)) => Ok(Err(error)),

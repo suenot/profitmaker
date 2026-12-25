@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::config::SsoSettings;
+use crate::contract::TsUs;
 use crate::time::{SECOND, now_us};
 
 const KEYS_LIVE: Duration = Duration::from_secs(600);
@@ -148,6 +149,12 @@ fn public_keys(jwks: &[u8]) -> HashMap<String, Arc<PublicKey>> {
 
 fn decode_json(part: &str) -> Option<Value> {
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
+}
+
+/// When a token that was checked before ends.
+pub fn ends_at(token: &str) -> Option<TsUs> {
+    let expires = decode_json(token.split('.').nth(1)?)?.get("exp")?.as_f64()?;
+    Some((expires * SECOND as f64) as TsUs)
 }
 
 fn claims_of(payload: &Value, settings: &SsoSettings, now_us: i64) -> Option<Claims> {

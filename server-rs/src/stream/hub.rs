@@ -62,7 +62,7 @@ impl Hub {
     }
 
     /// Follows a topic from inside the server.
-    pub(super) fn watch(self: &Arc<Self>, channel: Channel) -> Answer<Watch> {
+    pub fn watch(self: &Arc<Self>, channel: Channel) -> Answer<Watch> {
         let (sender, events) = unbounded_channel();
         let watch = Watch { hub: Arc::clone(self), id: self.next_id(), events };
         self.join(watch.id, channel, Sink::Watcher(sender))?;

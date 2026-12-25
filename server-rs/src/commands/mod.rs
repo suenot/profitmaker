@@ -3,6 +3,7 @@
 mod account;
 mod accounts;
 mod catalog;
+mod conditional;
 mod market;
 mod proposals;
 mod state;
@@ -16,7 +17,7 @@ use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 
 pub use catalog::{Access, Catalog, JSON as CATALOG_JSON, Target};
-pub use trade::OrderInput;
+pub use trade::{OrderInput, place};
 
 use crate::app::{App, Caller};
 use crate::contract::{ApiError, ErrorCode};
@@ -77,6 +78,7 @@ pub async fn run(
         "orders.place" | "orders.cancel" | "orders.cancelAll" | "account.setLeverage" | "account.transfer" => {
             trade::run(app, caller, name, input).await
         }
+        _ if name.starts_with("conditional.") => conditional::run(app, caller, page.client, name, input).await,
         _ if spec.target == Target::Ui => ui::run(app, caller, name, &input).await,
         _ if ["dashboards.", "widgets.", "groups.", "settings."].iter().any(|area| name.starts_with(area)) => {
             state::run(app, caller, page.client, name, input).await

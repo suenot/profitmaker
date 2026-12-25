@@ -2,6 +2,7 @@
 //! these types against the JSON Schemas exported from there.
 
 mod accounts;
+mod conditional;
 mod errors;
 mod market;
 mod portfolio;
@@ -12,6 +13,7 @@ mod stream;
 mod trading;
 
 pub use accounts::*;
+pub use conditional::*;
 pub use errors::{ApiError, ErrorCode};
 pub use market::*;
 pub use portfolio::*;

@@ -2,7 +2,7 @@
 
 **Short answer: with eight real exchanges open, the Bun server held 643 MB of memory and the server in Rust 65 MB.** On the demo market, where both send about the same, it was 161 MB against 23 MB, and the Rust server used about a third of the CPU time.
 
-The [Rust server](../server-rs/README.md) is not finished: it has no conditional orders, no orders on real exchanges and no modules yet. These numbers compare market data and the live stream, which both have. The plan is in [#380](https://github.com/suenot/profitmaker/issues/380).
+The [Rust server](../server-rs/README.md) is not finished: it has no orders on real exchanges and no modules yet. These numbers compare market data and the live stream, which both have. The plan is in [#380](https://github.com/suenot/profitmaker/issues/380).
 
 ## Demo market
 

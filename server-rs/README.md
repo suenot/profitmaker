@@ -18,7 +18,9 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | The ledger of an account and its transfers between wallets | in the demo market |
 | Placing and canceling orders, setting leverage, moving funds between wallets | in the demo market; a real exchange answers `NOT_SUPPORTED` |
 | Orders that an agent proposes and the person confirms in the terminal page | works, for the accounts that can trade |
-| Conditional orders, modules | later |
+| Conditional orders: take profit, stop loss, trailing stop, trigger, with steps in time and groups | works; the order that fires is placed in the demo market only |
+| Permission for a conditional order to fire while its owner is signed out | works |
+| Modules | later |
 | Local mode, and with it the tokens of agents and the key sources `keychain` and `keybook` | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
@@ -71,6 +73,8 @@ The adapter that signs for an account stays in memory for five minutes after its
 
 - **An order is sent once, to one provider.** When the provider fails, no other one is asked.
 - **What was started is finished.** The server places or cancels an order to the end even if the client is gone.
+- **A conditional order is sent once, also across a restart.** When the server stops while an order is on its way, the next start looks for it on the exchange by its client order id. It becomes `placed` if the exchange has it, and `failed` with an explanation if not. It is not sent again.
+- **Of a group, one order is on its way at a time.** The others wait for its result: they are canceled when it is placed, and stay on guard when it fails.
 - **A proposal is decided once.** It waits ten minutes for the person, in the memory of the process: a restart forgets it. A second confirmation places nothing.
 
 ## Test
@@ -81,7 +85,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts trading
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts trading conditional
 ```
 
 The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.
