@@ -67,6 +67,16 @@ describe('POST /api/auth/login throttle', () => {
     expect(mocks.verifyPassword).not.toHaveBeenCalled();
   });
 
+  it('counts attempts sent at the same time', async () => {
+    const all = await Promise.all(Array.from({ length: 25 }, () => login(USER.email, 'wrong')));
+    expect(all.filter((res) => res.status === 401)).toHaveLength(10);
+    expect(mocks.verifyPassword).toHaveBeenCalledTimes(10);
+  });
+
+  it('counts no successful login against the IP', async () => {
+    for (let i = 0; i < 35; i++) expect((await login(USER.email, 'right')).status).toBe(200);
+  });
+
   it('locks an unknown email the same way, so a lock does not reveal an account', async () => {
     mocks.rows = [];
     for (let i = 0; i < 10; i++) expect((await login('nobody@example.com', 'x')).status).toBe(401);

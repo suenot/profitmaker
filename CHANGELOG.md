@@ -10,6 +10,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 - **The first part of a server in Rust, for less memory and CPU (#380, #395, #402).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 22 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about an eighth of the memory of the Bun server: 81 MB against 658 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. It keeps dashboards, widgets, groups and settings in the SQLite file of the Bun server, tells every open page of a person what changed, and passes commands on to an open page. Nothing runs on it yet: it has no accounts and orders.
 
+## [4.7.3] - 2026-12-25
+
+Server 0.38.3, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Fixed
+
+- The limit on failed sign-ins with an email and a password counts an attempt from its start. Before, it counted after the password was checked, so attempts sent at the same time passed it together. Update a server that people can reach from the internet (#406).
+
 ## [4.7.2] - 2026-12-25
 
 Server 0.38.2, web client 1.26.0, CLI 2.17.0, contract 1.27.0.

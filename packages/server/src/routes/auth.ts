@@ -14,9 +14,8 @@ import { defaultWorkspace } from '../services/defaultDashboard';
 import { registrationOpen } from '../services/registration';
 import {
   clientIp,
-  loginRetryAfterMs,
-  recordLoginFailure,
   recordLoginSuccess,
+  startLoginAttempt,
 } from '../services/loginThrottle';
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -101,7 +100,7 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       const ip = clientIp(request, server?.requestIP(request)?.address);
 
       // Brute-force guard: refuse before any DB or bcrypt work while locked.
-      const waitMs = loginRetryAfterMs(emailKey, ip);
+      const waitMs = startLoginAttempt(emailKey, ip);
       if (waitMs > 0) {
         set.status = 429;
         set.headers['retry-after'] = String(Math.ceil(waitMs / 1000));
@@ -114,7 +113,6 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
         // Spend the same work as the found-user path before answering, so the
         // response time does not reveal whether this email is registered.
         await verifyPassword(password, DUMMY_PASSWORD_HASH);
-        recordLoginFailure(emailKey, ip);
         set.status = 401;
         return { error: 'Invalid email or password' };
       }
@@ -122,12 +120,11 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
       const valid = await verifyPassword(password, user.passwordHash);
 
       if (!valid) {
-        recordLoginFailure(emailKey, ip);
         set.status = 401;
         return { error: 'Invalid email or password' };
       }
 
-      recordLoginSuccess(emailKey);
+      recordLoginSuccess(emailKey, ip);
       const token = await createSession(user.id);
 
       return {

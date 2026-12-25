@@ -75,6 +75,13 @@ describe.skipIf(!STARTS_SERVER)('email sign-in', () => {
     expect((await post('login', { email: other, password: PASSWORD })).status).toBe(200);
   }, 60_000);
 
+  it('counts attempts that come at the same time', async () => {
+    const address = email('burst');
+    const all = await Promise.all(Array.from({ length: 15 }, () => post('login', { email: address, password: 'wrong' })));
+    expect(all.filter(({ status }) => status === 401)).toHaveLength(10);
+    expect(all.filter(({ status }) => status === 429)).toHaveLength(5);
+  }, 60_000);
+
   it('gives a session of its own no exchange accounts of the central service', async () => {
     const { body } = await post('register', { email: email('plain'), password: PASSWORD });
     const res = await send('nobody', '/api/v2/account/balances?account_id=x&exchange=binance', as(body.token!));
