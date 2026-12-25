@@ -77,6 +77,15 @@ describe('/api/v2/stream socket', () => {
     expect(calls).toEqual(['sub:w1:s1:b1']);
   });
 
+  it('says that it does not stream the orders of an account', async () => {
+    const { socket, calls } = setup();
+    const ws = fakeWs();
+    await msg(socket, ws, { op: 'auth', token: 'good' });
+    await msg(socket, ws, { op: 'subscribe', id: 'o1', channel: { type: 'orders', account_id: 'env:main', exchange: 'binance', market: 'spot' } });
+    expect(ws.sent.at(-1)).toMatchObject({ op: 'error', id: 'o1', topic: 'account:env:main:binance:spot::orders', fatal: true, error: { code: 'NOT_SUPPORTED' } });
+    expect(calls).toEqual([]);
+  });
+
   it('takes a newer token of the same user on a signed-in socket', async () => {
     const { socket } = setup({ userId: 'u1', billingUserId: 'b1' }, { newer: { userId: 'u1', billingUserId: 'b1' }, other: { userId: 'u2', billingUserId: 'b2' } });
     const ws = fakeWs();

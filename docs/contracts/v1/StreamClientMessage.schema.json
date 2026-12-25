@@ -34,7 +34,14 @@
           "description": "Chosen by the client, echoed in the answer."
         },
         "channel": {
-          "$ref": "StreamChannel.schema.json"
+          "oneOf": [
+            {
+              "$ref": "StreamChannel.schema.json"
+            },
+            {
+              "$ref": "OrdersChannel.schema.json"
+            }
+          ]
         }
       },
       "required": [

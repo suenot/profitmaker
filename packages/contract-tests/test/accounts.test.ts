@@ -57,6 +57,8 @@ describe('what an account holds', () => {
       expect(ascending(orders.map((o) => o.ts_us))).toBe(true);
       if (status === 'open') expect(orders.every((o) => o.status === 'open')).toBe(true);
     }
+    const { orders: byDefault } = await get(ordersSchema, '/api/v2/account/orders', instrument(), 'alice');
+    expect(byDefault.every((o) => o.status === 'open')).toBe(true);
     const { trades } = await get(myTradesSchema, '/api/v2/account/my-trades', instrument(), 'alice');
     expect(ascending(trades.map((t) => t.ts_us))).toBe(true);
     const { entries } = await get(ledgerSchema, '/api/v2/account/ledger', account, 'alice');

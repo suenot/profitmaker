@@ -82,15 +82,7 @@ impl Hub {
     fn join(self: &Arc<Self>, client: ClientId, channel: Channel, sink: Sink) -> Answer<()> {
         let key = channel.topic();
         let mut state = self.lock();
-        if let Some(own) = state.clients.get(&client) {
-            if own.contains(&key) {
-                return Err(ApiError::with(ErrorCode::Conflict, "already subscribed to this topic"));
-            }
-            if own.len() >= MAX_TOPICS_PER_CLIENT {
-                let message = format!("subscription limit reached (max {MAX_TOPICS_PER_CLIENT} per connection)");
-                return Err(ApiError::with(ErrorCode::RateLimited, message));
-            }
-        }
+        state.admit(client, &key)?;
         if let Some(entry) = state.topics.get(&key) {
             entry.topic.join(client, sink);
         } else {
@@ -152,6 +144,19 @@ impl Hub {
 }
 
 impl State {
+    /// A client follows a topic once, and no more than so many.
+    fn admit(&self, client: ClientId, key: &str) -> Answer<()> {
+        let Some(own) = self.clients.get(&client) else { return Ok(()) };
+        if own.contains(key) {
+            return Err(ApiError::with(ErrorCode::Conflict, "already subscribed to this topic"));
+        }
+        if own.len() >= MAX_TOPICS_PER_CLIENT {
+            let message = format!("subscription limit reached (max {MAX_TOPICS_PER_CLIENT} per connection)");
+            return Err(ApiError::with(ErrorCode::RateLimited, message));
+        }
+        Ok(())
+    }
+
     fn leave(&mut self, client: ClientId, key: &str) {
         if self.topics.get(key).is_some_and(|entry| entry.topic.leave(client)) {
             self.topics.remove(key);
@@ -199,6 +204,19 @@ impl Client {
         } else {
             self.refuse(topic, ErrorCode::NotFound, "not subscribed to this topic");
         }
+    }
+
+    /// Counts a topic that belongs to this connection alone and is not served from here.
+    pub fn reserve(&self, topic: &str) -> Answer<()> {
+        let mut state = self.hub.lock();
+        state.admit(self.id, topic)?;
+        state.clients.entry(self.id).or_default().insert(topic.to_owned());
+        Ok(())
+    }
+
+    /// Such a topic has ended by itself.
+    pub fn release(&self, topic: &str) {
+        self.hub.leave(self.id, topic);
     }
 
     /// Sends the whole state of an order book or a footprint again.

@@ -1,8 +1,11 @@
 //! Exchange accounts of the demo venue: every account of a person is a paper account of its own.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::sync::watch;
 
 use super::demo::exchange_id;
 use crate::config::DemoSettings;
@@ -13,12 +16,18 @@ use crate::contract::{
 };
 use crate::demo::{Asked, MarketType, NewOrder, PaperAt, Venue, Wallet, Window, listed_symbols, market_for};
 use crate::market::{
-    AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest, find_listed,
+    AccountReader, Answer, HistoryQuery, OpenAccount, OrderKey, OrderRequest, OrderSignal, OrdersNow, Trader,
+    TransferRequest, find_listed,
 };
+
+/// A paper account moves only when it is asked.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 pub struct DemoAccounts {
     settings: DemoSettings,
     venue: Arc<Mutex<Venue>>,
+    /// Nobody calls: the accounts do not know that a price has moved.
+    silent: watch::Sender<()>,
 }
 
 fn default_wallet(market: Market) -> Wallet {
@@ -86,7 +95,7 @@ fn leverage_of(at: &mut PaperAt<'_>, symbol: String, asked: Option<f64>) -> Leve
 
 impl DemoAccounts {
     pub fn new(settings: DemoSettings) -> Self {
-        Self { settings, venue: Arc::new(Mutex::new(Venue::new(settings))) }
+        Self { settings, venue: Arc::new(Mutex::new(Venue::new(settings))), silent: watch::Sender::default() }
     }
 
     /// Works on a paper account away from the async threads: catching up with a week of prices
@@ -128,6 +137,28 @@ impl AccountReader for DemoAccounts {
         let query = query.clone();
         let read = move |at: &mut PaperAt<'_>| Ok(at.paper.orders(at.floor.exchange(), &asked(&query), open_only));
         Ok(Orders { account_id: account.id.clone(), orders: self.on(account, read).await? })
+    }
+
+    fn order_signal(&self, _account: &OpenAccount, _market: Market) -> Answer<OrderSignal> {
+        Ok(OrderSignal { changed: self.silent.subscribe(), look_every: LOOK_EVERY })
+    }
+
+    async fn orders_now(
+        &self,
+        account: &OpenAccount,
+        query: &HistoryQuery,
+        known: &HashMap<OrderKey, Order>,
+    ) -> Answer<OrdersNow> {
+        let (query, mut known) = (query.clone(), known.keys().map(|(_, id)| id.clone()).collect::<HashSet<_>>());
+        let read = move |at: &mut PaperAt<'_>| {
+            let open = at.paper.orders(at.floor.exchange(), &asked(&query), true);
+            for order in &open {
+                known.remove(&order.id);
+            }
+            let end = |id: String| at.paper.order(at.floor.exchange(), query.market, id.parse().ok()?);
+            Ok(OrdersNow { open, ended: known.into_iter().filter_map(end).collect() })
+        };
+        self.on(account, read).await
     }
 
     async fn positions(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Positions> {

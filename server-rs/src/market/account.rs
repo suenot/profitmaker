@@ -1,9 +1,13 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
 use async_trait::async_trait;
+use tokio::sync::watch;
 
 use super::provider::Answer;
 use crate::contract::{
-    Balances, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Orders, Positions,
-    TransferBalances, TransferWallets, TsUs,
+    ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Order,
+    Orders, Positions, TransferBalances, TransferWallets, TsUs,
 };
 use crate::keys::ExchangeKeys;
 
@@ -24,12 +28,50 @@ pub struct HistoryQuery {
     pub limit: Option<usize>,
 }
 
+/// How a live topic learns that the orders of an account may have changed.
+pub struct OrderSignal {
+    pub changed: watch::Receiver<()>,
+    /// Look again after this time when nothing was heard.
+    pub look_every: Duration,
+}
+
+/// Symbol and id: some exchanges count the orders of each symbol by themselves.
+pub type OrderKey = (String, String);
+
+/// The orders of an account for somebody who follows them.
+#[derive(Debug, Default)]
+pub struct OrdersNow {
+    pub open: Vec<Order>,
+    /// How the known orders ended that are no longer open, as far as that is known.
+    pub ended: Vec<Order>,
+}
+
+fn follows_no_orders<T>() -> Answer<T> {
+    Err(ApiError::with(ErrorCode::NotSupported, "the orders of this account cannot be followed live"))
+}
+
 /// Reads what an exchange account holds and did.
 #[async_trait]
 pub trait AccountReader: Send + Sync {
     /// `wallet` is a name the exchange uses; without it the wallet of the market is read.
     async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances>;
     async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders>;
+
+    /// `NOT_SUPPORTED`: only a request for the list tells what happened to the orders.
+    fn order_signal(&self, _account: &OpenAccount, _market: Market) -> Answer<OrderSignal> {
+        follows_no_orders()
+    }
+
+    /// The open orders, and what became of those that were open when the caller looked last.
+    async fn orders_now(
+        &self,
+        _account: &OpenAccount,
+        _query: &HistoryQuery,
+        _known: &HashMap<OrderKey, Order>,
+    ) -> Answer<OrdersNow> {
+        follows_no_orders()
+    }
+
     async fn positions(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Positions>;
     async fn my_trades(&self, account: &OpenAccount, query: &HistoryQuery) -> Answer<MyTrades>;
     /// The movements of a wallet. The symbol of the query is not used.

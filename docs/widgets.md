@@ -44,7 +44,8 @@ The server and the MCP tools take the list from `packages/types/src/widgetTypes.
 ## Trading widgets
 
 Market data arrives over the stream of the server (`/api/v2/stream`), with REST polling while the stream is down.
-Account data goes through the commands of the server, which holds the keys; a widget names only the account. Orders,
+Account data goes through the commands of the server, which holds the keys; a widget names only the account. Where the
+server streams own orders ([Stream](api-v2.md#stream)), the ladders hear of a change at once; elsewhere they ask for the list. Orders,
 transfers and leverage need an account with the right to trade.
 
 - **Chart, Order Book, Trades.** Public data of the group's instrument. The chart draws with NightVision or TradingView

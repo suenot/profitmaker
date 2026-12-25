@@ -76,7 +76,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { server = 'unde
 
   const root = mkdtempSync(join(tmpdir(), 'pm-contract-'));
   const [internalSecret, keyServiceSecret, apiToken, pageToken] = [1, 2, 3, 4].map(() => crypto.randomUUID()) as [string, string, string, string];
-  const auth = await startAuthStub({ internalSecret, keyServiceSecret });
+  const auth = await startAuthStub({ internalSecret, keyServiceSecret, ownAccountIds: true });
   const proxy = startBlockingProxy();
   const port = freePort();
   const url = `http://127.0.0.1:${port}`;

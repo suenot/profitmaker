@@ -107,7 +107,16 @@ function isLoopbackOrigin(origin: string | null): origin is string {
   }
 }
 
-export async function startAuthStub(opts: { internalSecret: string; keyServiceSecret?: string }): Promise<AuthStub> {
+export async function startAuthStub(opts: {
+  internalSecret: string;
+  keyServiceSecret?: string;
+  /**
+   * Every user's first account has an id of its own, as with auth. Without it
+   * they all have the ids of E2E_ACCOUNTS, which the browser run looks for, and
+   * so one paper account, because a paper account is known by that id.
+   */
+  ownAccountIds?: boolean;
+}): Promise<AuthStub> {
   const keys = (await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
@@ -125,7 +134,8 @@ export async function startAuthStub(opts: { internalSecret: string; keyServiceSe
   const accountsOf = (userId: string): StubAccount[] => {
     let own = accounts.get(userId);
     if (!own) {
-      own = E2E_ACCOUNTS.map(({ access_level: _access, shared: _shared, ...a }) => ({ ...a, owner_user_id: userId, grants: [] }));
+      const idOf = (id: string) => (opts.ownAccountIds ? `${id.slice(0, 19)}a0${id.slice(-2)}${userId.slice(23)}` : id);
+      own = E2E_ACCOUNTS.map(({ access_level: _access, shared: _shared, ...a }) => ({ ...a, id: idOf(a.id), owner_user_id: userId, grants: [] }));
       accounts.set(userId, own);
     }
     return own;
