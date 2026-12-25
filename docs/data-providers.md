@@ -54,13 +54,14 @@ other missing methods throw.
 | Trades | `watchTrades`, `fetchTrades` | 1 s |
 | Candles | `watchOHLCV`, `fetchOHLCV` | 5 s |
 | Order book | `watchOrderBook`, `fetchOrderBook` | 0.5 s |
-| Ticker | `watchTicker`, `fetchTicker` | 10 min |
+| Ticker | `watchTicker`, `fetchTicker` | 5 s |
 
 The page opens one WebSocket and subscribes to topics on it ([Stream](api-v2.md#stream)
 in the API). Widgets on the same exchange, market, symbol and data type share one
 topic; the last one to close ends it. The server keeps one source per topic for all
 its clients. It takes pushes from the exchange when the provider can stream that
-data, and polls at the pace above when it cannot.
+data, and polls at the pace above when it cannot. An exchange that answers with a
+waiting time (`RATE_LIMITED`) is not asked again before it is over.
 
 **Data Provider Settings** has the choice between two methods:
 
@@ -195,6 +196,9 @@ that uses it.
 
 ccxt supports more than 100 exchanges. `market.exchanges` (`GET /api/v2/market/exchanges`)
 lists them. An exchange without a stream for a data type is polled.
+
+Bitvavo wants a number with every order that tells traders and bots of one account
+apart (`operatorId`). Orders of the terminal carry 4001.
 
 The Rust server reads 24 exchanges by itself and asks ccxt for the others. ccxt runs in
 a Bun process that starts at the first request and stops when nobody needs it, see

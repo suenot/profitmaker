@@ -26,8 +26,11 @@ export const CONNECTION_VERSION = 1;
 export const DEFAULT_FETCH: FetchSettings = {
   method: 'websocket',
   provider: null,
-  rest_intervals_ms: { trades: 1000, candles: 5000, orderbook: 500, balance: 30_000, ticker: 600_000 },
+  rest_intervals_ms: { trades: 1000, candles: 5000, orderbook: 500, balance: 30_000, ticker: 5000 },
 };
+
+/** The ticker interval saved by older versions. No setting ever changed it, so it follows the default. */
+const OLD_TICKER_MS = 600_000;
 
 const interval = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 100 ? Math.round(v) : fallback);
 
@@ -43,7 +46,7 @@ export function sanitizeFetch(v: unknown): FetchSettings {
       candles: interval(intervals.candles, d.candles),
       orderbook: interval(intervals.orderbook, d.orderbook),
       balance: interval(intervals.balance, d.balance),
-      ticker: interval(intervals.ticker, d.ticker),
+      ticker: intervals.ticker === OLD_TICKER_MS ? d.ticker : interval(intervals.ticker, d.ticker),
     },
   };
 }

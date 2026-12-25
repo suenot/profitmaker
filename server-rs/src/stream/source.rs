@@ -70,8 +70,7 @@ fn poll_every(kind: StreamKind) -> Duration {
     match kind {
         StreamKind::Orderbook => Duration::from_millis(500),
         StreamKind::Trades => Duration::from_secs(1),
-        StreamKind::Candles(_) => Duration::from_secs(5),
-        StreamKind::Ticker => Duration::from_secs(600),
+        StreamKind::Candles(_) | StreamKind::Ticker => Duration::from_secs(5),
     }
 }
 

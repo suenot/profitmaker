@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import ccxt from 'ccxt';
+import { describe, it, expect, vi } from 'vitest';
 import {
   canonicalExchangeId,
   createCacheKey,
@@ -143,4 +144,19 @@ describe('getCCXTInstance — exchangeId validation', () => {
       await expect(getCCXTInstance({ ...base, exchangeId })).rejects.toThrow(/not found in CCXT/);
     },
   );
+});
+
+describe('getCCXTInstance: what an exchange wants with every order', () => {
+  it('gives Bitvavo the number of the terminal, without which ccxt sends no order (#445)', async () => {
+    const markets = vi.spyOn(ccxt.bitvavo.prototype, 'loadMarkets').mockResolvedValue({});
+    try {
+      const bitvavo = await getCCXTInstance({ ...base, exchangeId: 'bitvavo' });
+      bitvavo.setMarkets([{ id: 'BTC-EUR', symbol: 'BTC/EUR', base: 'BTC', quote: 'EUR', type: 'spot', spot: true, precision: { amount: 1e-8, price: 1 }, limits: {} }]);
+      const operatorId = expect.any(Number);
+      expect(bitvavo.createOrderRequest('BTC/EUR', 'limit', 'buy', 1, 40_000)).toMatchObject({ market: 'BTC-EUR', operatorId });
+      expect(bitvavo.cancelOrderRequest('1', 'BTC/EUR')).toMatchObject({ orderId: '1', operatorId });
+    } finally {
+      markets.mockRestore();
+    }
+  });
 });

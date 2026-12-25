@@ -112,7 +112,7 @@ describe('moving the React client state', () => {
     expect(stores.deals.state.deals.map((d) => d.id)).toEqual(['deal1']);
     expect(stores.connection.state).toEqual({
       server_url: 'https://api.example.com',
-      fetch: { method: 'rest', provider: null, rest_intervals_ms: { trades: 2000, candles: 5000, orderbook: 500, balance: 30000, ticker: 600000 } },
+      fetch: { method: 'rest', provider: null, rest_intervals_ms: { trades: 2000, candles: 5000, orderbook: 500, balance: 30000, ticker: 5000 } },
     });
     expect(stores.hotkeys.state.bindings).toMatchObject({ buyMarket: 'B', sellMarket: 'S', cancelAll: 'Space' });
     expect(stores.notifications.state.items).toEqual([{ id: 'n1', type: 'error', title: 'Order failed', message: 'x', ts_us: US, read: false, persistent: true }]);

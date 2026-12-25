@@ -68,7 +68,9 @@ impl<'a> Upstream<'a> {
             if !error.code.counts_against_health() {
                 return error;
             }
-            let wait_ms = RETRY_BASE_MS.saturating_mul(1 << self.attempt.min(16)).min(RETRY_MAX_MS);
+            let usual_ms = RETRY_BASE_MS.saturating_mul(1 << self.attempt.min(16)).min(RETRY_MAX_MS);
+            // An exchange that says when to come back is not asked before.
+            let wait_ms = error.retry_after_ms.map_or(usual_ms, |asked_ms| usual_ms.max(asked_ms));
             self.attempt += 1;
             let state = StreamState::Retrying;
             self.topic.retry(Status { state, provider: None, retry_in_ms: Some(wait_ms), error: Some(error) });
