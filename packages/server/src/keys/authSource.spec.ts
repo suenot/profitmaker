@@ -72,6 +72,15 @@ describe('central accounts (auth)', () => {
     await expect(createAccount(owner, 'auth', NEW)).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE', message: expect.not.stringContaining('secret') });
   });
 
+  it('does not take a step in the address for the id of an account', async () => {
+    answer = () => ({ status: 200, body: { ok: true } });
+    for (const id of ['', '.', '..']) {
+      await expect(authSource.remove!(owner, id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(authSource.sharing!.revoke(owner, 'c1', id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    expect(seen).toEqual([]);
+  });
+
   it('sends only what an edit changes', async () => {
     answer = () => ({ status: 200, body: { id: 'c/1', exchange: 'okx', label: 'Desk', read_only: true, has_ro_keys: true, api_key_suffix: null } });
     const account = await updateAccount(owner, 'c/1', { label: ' Desk ', readOnly: true });

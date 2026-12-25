@@ -109,7 +109,7 @@ describe.skipIf(!STARTS_SERVER)('exchange accounts', () => {
   });
 
   it('that nobody has are not found', async () => {
-    for (const account_id of [NOWHERE, `db:${NOWHERE}`]) {
+    for (const account_id of [NOWHERE, `db:${NOWHERE}`, '.', '..']) {
       await refused('alice', 'accounts.update', { account_id, label: 'x' }, 'NOT_FOUND', { on });
       await refused('alice', 'accounts.remove', { account_id }, 'NOT_FOUND', { on });
     }
