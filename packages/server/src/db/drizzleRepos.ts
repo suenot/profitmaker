@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { aliasedTable, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notExists, notInArray } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as pgSchema from './schema';
 import {
@@ -201,7 +201,9 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
         const [row] = await db.insert(t.conditionalOrders).values(values).returning();
         return row!;
       },
+      get: async (id) => first(await db.select().from(t.conditionalOrders).where(eq(t.conditionalOrders.id, id)).limit(1)),
       listActive: () => db.select().from(t.conditionalOrders).where(eq(t.conditionalOrders.status, 'active')),
+      listTriggered: () => db.select().from(t.conditionalOrders).where(eq(t.conditionalOrders.status, 'triggered')),
       list: (userId, all) =>
         db
           .select()
@@ -218,11 +220,25 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
       },
       async claim(id) {
         // One statement: of two processes (or two price ticks) only one moves it.
+        const other = aliasedTable(t.conditionalOrders, 'other');
+        const groupIsBusy = db
+          .select({ id: other.id })
+          .from(other)
+          .where(and(eq(other.userId, t.conditionalOrders.userId), eq(other.ocoGroup, t.conditionalOrders.ocoGroup), eq(other.status, 'triggered')));
         return first(
           await db
             .update(t.conditionalOrders)
             .set({ status: 'triggered', firedAt: new Date(), updatedAt: new Date() })
-            .where(and(eq(t.conditionalOrders.id, id), eq(t.conditionalOrders.status, 'active')))
+            .where(and(eq(t.conditionalOrders.id, id), eq(t.conditionalOrders.status, 'active'), notExists(groupIsBusy)))
+            .returning(),
+        );
+      },
+      async settle(id, patch) {
+        return first(
+          await db
+            .update(t.conditionalOrders)
+            .set({ ...patch, updatedAt: new Date() })
+            .where(and(eq(t.conditionalOrders.id, id), eq(t.conditionalOrders.status, 'triggered')))
             .returning(),
         );
       },
@@ -259,11 +275,8 @@ export function drizzleRepositories(db: Db, t: Tables, hooks: DialectHooks): Rep
             and(
               isNotNull(t.conditionalOrders.grantId),
               gt(t.conditionalOrders.grantUntilUs, nowUs),
-              or(
-                notInArray(t.conditionalOrders.status, ['active', 'triggered']),
-                // Still being placed after ten minutes: the server went down in the middle of it.
-                and(eq(t.conditionalOrders.status, 'triggered'), lt(t.conditionalOrders.firedAt, new Date(nowUs / 1000 - 600_000))),
-              ),
+              // A triggered order still needs its grant: the server places it, or looks for it after a restart.
+              notInArray(t.conditionalOrders.status, ['active', 'triggered']),
             ),
           )
           .limit(200),

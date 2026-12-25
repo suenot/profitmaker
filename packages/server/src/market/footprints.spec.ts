@@ -160,8 +160,9 @@ describe('Footprints', () => {
     await reads[0]!.answer(tape([1, 61]));
     await expect(first).resolves.toMatchObject({ provider: 'listing', value: { bars: [{ ts_us: T + 60_000_000 }] } });
 
-    const none = footprints.read(ch({ symbol: 'ETH/USDT' }));
+    // Expected before the feed fails: on a busy machine the read is refused first, by its own time limit.
+    const none = expect(footprints.read(ch({ symbol: 'ETH/USDT' }))).rejects.toMatchObject({ body: { code: 'UPSTREAM_UNAVAILABLE' } });
     await reads[1]!.fail();
-    await expect(none).rejects.toMatchObject({ body: { code: 'UPSTREAM_UNAVAILABLE' } });
+    await none;
   });
 });

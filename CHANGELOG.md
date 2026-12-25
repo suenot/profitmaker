@@ -10,6 +10,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 - **The first part of a server in Rust, for less memory and CPU (#380, #395, #402, #415).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 24 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about a tenth of the memory of the Bun server: 65 MB against 643 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. It keeps dashboards, widgets, groups and settings in the SQLite file of the Bun server, tells every open page of a person what changed, and passes commands on to an open page. People sign in with an email and a password too, and an account made on one server works on the other. They add, change, remove and share exchange accounts, and keys that the Bun server encrypted open in it, so nobody enters them again. It reads what an account holds: balances, positions, orders, own trades and leverage, on paper accounts of the demo market and on real exchanges. It places and cancels orders and sets leverage, over the WebSocket of a real exchange first and over REST where there is none, and handles the orders that an agent proposes. An order whose answer is lost is looked for by its client order id and is never sent twice. On paper accounts it moves funds between wallets too. It keeps conditional orders and places them when the price is there, also after a restart and, with the owner's permission, while the owner is signed out. Nothing runs on it yet.
 
+## [4.7.5] - 2026-12-25
+
+Server 0.38.5, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Fixed
+
+- Two conditional orders of one OCO group can no longer both go to the exchange. Before, a take profit and a stop loss reached within the same second were both placed. Now the second one waits for the outcome of the first (#414).
+- A conditional order that was cut off by a stop of the server no longer stays `triggered` for good. At the next start the server looks it up on the exchange by its client order id and marks it placed or failed. It never sends the order twice (#418).
+- A conditional order whose price came while the database did not answer stays on watch. Before, the server forgot it until the next restart (#418).
+- The server stops cleanly. It waits up to 8 seconds for the orders on their way to the exchange, and the Docker container now passes the stop signal to it. Before, `docker stop` ended with a kill after 10 seconds (#418).
+
 ## [4.7.4] - 2026-12-25
 
 Server 0.38.4, web client 1.26.0, CLI 2.17.0, contract 1.27.0.

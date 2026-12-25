@@ -31,6 +31,7 @@ const conditional = {
   },
   list: async () => Array.from(rows.values(), (r) => ({ ...r })),
   listActive: async () => Array.from(rows.values(), (r) => ({ ...r })).filter((r) => r.status === 'active'),
+  listTriggered: async () => Array.from(rows.values(), (r) => ({ ...r })).filter((r) => r.status === 'triggered'),
   claim: async (id: string) => change(id, { status: 'triggered', firedAt: new Date() }, true),
   update: async (id: string, patch: Partial<ConditionalRow>) => change(id, patch),
   cancel: async (_user: string, id: string) => change(id, { status: 'canceled' }, true),
@@ -94,6 +95,7 @@ const start = async () => {
       await accountRequestFor(row.ssoUserId, { account_id: row.accountId, exchange: row.exchange, market: 'spot' }, 'trade', row.grantId);
       return { id: `ex-${row.id}` };
     },
+    find: async () => null,
     notify: () => undefined,
     hold: (row) => holdSignIn(row.ssoUserId),
     ended: (row) => void endGrant(conditional as never, row),
