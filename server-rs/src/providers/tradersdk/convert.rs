@@ -145,26 +145,34 @@ pub fn trades(at: &Instrument, from: Vec<sdk::PublicTrade>) -> Trades {
     Trades { instrument: at.clone(), ts_precision: precision(trades.iter().map(|trade| trade.ts_us)), trades }
 }
 
-/// The interval of the library to ask for and how many of them make one candle.
-/// `None`: no exchange of the library has candles this short.
-pub fn interval(timeframe: Timeframe) -> Option<(sdk::Interval, u32)> {
+/// The intervals of the library that give candles of a timeframe, best first,
+/// and how many of them make one candle. An exchange may lack any but the last.
+/// Empty: no exchange has candles this short.
+pub fn intervals(timeframe: Timeframe) -> &'static [(sdk::Interval, u32)] {
     use sdk::Interval;
-    Some(match timeframe {
-        Timeframe::S5 | Timeframe::S15 | Timeframe::S30 => return None,
-        Timeframe::M1 => (Interval::M1, 1),
-        Timeframe::M3 => (Interval::M1, 3),
-        Timeframe::M5 => (Interval::M5, 1),
-        Timeframe::M15 => (Interval::M15, 1),
-        Timeframe::M30 => (Interval::M30, 1),
-        Timeframe::H1 => (Interval::H1, 1),
-        Timeframe::H2 => (Interval::H1, 2),
-        Timeframe::H4 => (Interval::H4, 1),
-        Timeframe::H6 => (Interval::H1, 6),
-        Timeframe::H12 => (Interval::H4, 3),
-        Timeframe::D1 => (Interval::D1, 1),
-        Timeframe::W1 => (Interval::W1, 1),
-        Timeframe::Month => (Interval::D1, 31),
-    })
+    match timeframe {
+        Timeframe::S5 | Timeframe::S15 | Timeframe::S30 => &[],
+        Timeframe::M1 => &[(Interval::M1, 1)],
+        Timeframe::M3 => &[(Interval::M3, 1), (Interval::M1, 3)],
+        Timeframe::M5 => &[(Interval::M5, 1)],
+        Timeframe::M15 => &[(Interval::M15, 1)],
+        Timeframe::M30 => &[(Interval::M30, 1)],
+        Timeframe::H1 => &[(Interval::H1, 1)],
+        Timeframe::H2 => &[(Interval::H2, 1), (Interval::H1, 2)],
+        Timeframe::H4 => &[(Interval::H4, 1), (Interval::H1, 4)],
+        Timeframe::H6 => &[(Interval::H6, 1), (Interval::H1, 6)],
+        Timeframe::H12 => &[(Interval::H12, 1), (Interval::H4, 3), (Interval::H1, 12)],
+        Timeframe::D1 => &[(Interval::D1, 1)],
+        Timeframe::W1 => &[(Interval::W1, 1)],
+        Timeframe::Month => &[(Interval::D1, 31)],
+    }
+}
+
+/// Whether the candles are counted from midnight UTC. Some exchanges count
+/// those of several hours from another hour.
+pub fn in_step(candles: &[sdk::Candle], interval: sdk::Interval) -> bool {
+    let length = TsUs::try_from(interval.to_seconds()).unwrap_or(TsUs::MAX).saturating_mul(1_000_000);
+    candles.iter().all(|candle| candle.open_us.rem_euclid(length) == 0)
 }
 
 /// Start of the candle that a time belongs to. Only for the timeframes that
@@ -200,11 +208,13 @@ fn merged(candles: Vec<Candle>, timeframe: Timeframe) -> Vec<Candle> {
     merged
 }
 
+/// `parts`: how many of the candles make one.
 /// `from_start`: the first `limit` candles are wanted, not the last.
 pub fn candles(
     at: &Instrument,
     timeframe: Timeframe,
     from: Vec<sdk::Candle>,
+    parts: u32,
     limit: usize,
     from_start: bool,
 ) -> Candles {
@@ -220,7 +230,7 @@ pub fn candles(
         })
         .collect();
     candles.sort_by_key(|candle| candle.ts_us);
-    if interval(timeframe).is_some_and(|(_, parts)| parts > 1) {
+    if parts > 1 {
         candles = merged(candles, timeframe);
     }
     if from_start {
