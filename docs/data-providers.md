@@ -204,4 +204,6 @@ The Rust server reads 24 exchanges by itself and asks ccxt for the others. ccxt 
 a Bun process that starts at the first request and stops when nobody needs it, see
 [Exchanges through ccxt](../server-rs/README.md#exchanges-through-ccxt). After an update
 of ccxt run `bun run exchanges:list` in `packages/server`: it writes the list of
-exchanges that the Rust server carries, and a test compares the two.
+exchanges that the Rust server carries, with what ccxt can do for an account on each,
+and a test compares the two. The ledgers, the transfers and the leverage of contracts
+without a position come from ccxt on the 24 exchanges too.

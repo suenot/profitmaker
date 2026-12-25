@@ -258,7 +258,7 @@ async fn set_leverage(app: &App, owner: &Owner, input: LeverageInput) -> Result<
     let market = target.market.unwrap_or(Market::Futures);
     let acting = Acting { app, account, market, provider: target.provider.as_deref() };
     let (results, by) =
-        acting.ask(DataType::Leverage, |_, trader| trader.set_leverage(account, symbols, leverage)).await?;
+        acting.ask(DataType::Orders, |_, trader| trader.set_leverage(account, symbols, leverage)).await?;
     answer(&LeverageResults { account_id: account.id.clone(), results }, Some(by))
 }
 

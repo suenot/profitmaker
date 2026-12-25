@@ -4,18 +4,22 @@
 
 mod account;
 mod calls;
+mod extras;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::stream::{self, BoxStream};
 use futures_util::{StreamExt, TryStreamExt};
+use serde::Deserialize;
 use serde_json::json;
 
 use self::calls::Calls;
+pub use self::extras::CcxtAccounts;
 use super::tradersdk;
 use crate::contract::{
     Candles, DataSupport, DataType, FuturesStats, Instrument, Market, MarketInfo, OrderBook, ProviderCapabilities,
@@ -24,12 +28,30 @@ use crate::contract::{
 use crate::host::Program;
 use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Trader, Update};
 
-/// Every exchange of the ccxt that the TypeScript server installs. A test of that server keeps the file true.
+/// Every exchange of the ccxt that the TypeScript server installs, and what it can do there for an account. A test
+/// of that server keeps the file true.
 const KNOWN_TO_CCXT: &str = include_str!("../../../ccxt-exchanges.json");
+
+/// What is asked of ccxt on the exchanges of the library too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Ability {
+    Ledger,
+    /// Of contracts without a position.
+    Leverages,
+    Transfers,
+}
+
+type Abilities = BTreeMap<String, Vec<Ability>>;
+
+fn known_to_ccxt() -> Abilities {
+    serde_json::from_str(KNOWN_TO_CCXT).expect("exchanges with their abilities")
+}
 
 pub struct CcxtProvider {
     capabilities: ProviderCapabilities,
-    calls: Calls,
+    /// Shared with the provider of the account data: there is one process.
+    calls: Arc<Calls>,
 }
 
 impl CcxtProvider {
@@ -57,15 +79,20 @@ impl CcxtProvider {
             data,
             trading: true,
         };
-        Self { capabilities, calls: Calls::new(program, idle) }
+        Self { capabilities, calls: Arc::new(Calls::new(program, idle)) }
+    }
+
+    /// The provider of what the library does not read about an account on its own exchanges.
+    pub fn account_data(&self) -> CcxtAccounts {
+        let exchanges = tradersdk::served().map(str::to_owned).collect();
+        CcxtAccounts::new(exchanges, known_to_ccxt(), Arc::clone(&self.calls))
     }
 }
 
 /// Never one with a typed connector. The two count amounts differently, contracts here and coins there, so
 /// one must not stand in for the other.
 fn exchanges() -> Vec<String> {
-    let known: Vec<String> = serde_json::from_str(KNOWN_TO_CCXT).expect("a list of ids");
-    known.into_iter().filter(|id| !tradersdk::serves(id)).collect()
+    known_to_ccxt().into_keys().filter(|id| !tradersdk::serves(id)).collect()
 }
 
 #[async_trait]
@@ -136,11 +163,11 @@ impl MarketProvider for CcxtProvider {
     }
 
     fn accounts(&self) -> Option<&dyn AccountReader> {
-        Some(self)
+        Some(&*self.calls)
     }
 
     fn trader(&self) -> Option<&dyn Trader> {
-        Some(self)
+        Some(&*self.calls)
     }
 
     fn stream<'a>(&'a self, request: &'a StreamRequest) -> Option<BoxStream<'a, Answer<Update>>> {

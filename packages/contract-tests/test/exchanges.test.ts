@@ -95,4 +95,43 @@ describe.skipIf(!STARTS_SERVER)('an exchange through ccxt', () => {
       expect(await open()).toHaveLength(1);
     }, 60_000);
   });
+
+  // The Rust server reads this exchange with its own library, which has none of the data below.
+  describe('the account data of an exchange with a typed connector', () => {
+    let account = { account_id: '', exchange: 'binance' };
+    const free = async (wallet: string) =>
+      (await run('alice', 'account.transferBalances', { ...account, wallet }, { on })).balances.find((balance) => balance.currency === 'USDT')?.free ?? 0;
+
+    beforeAll(async () => {
+      const added = await run('alice', 'accounts.create', { source: 'db', exchange: 'binance', label: 'Typed', api_key: 'contract-key', secret: 'contract-secret' }, { on });
+      account = { ...account, account_id: added.id };
+    });
+
+    it('has a ledger', async () => {
+      const ledger = await run('alice', 'account.ledger', { ...account, wallet: 'spot' }, { on });
+      expect(ledger).toMatchObject({ exchange: 'binance', entries: [{ id: '7', currency: 'USDT', amount: 1.5 }] });
+    });
+
+    it('knows the leverage of a contract without a position', async () => {
+      const { leverages } = await run('alice', 'account.leverages', { ...account, symbols: ['BTC/USDT:USDT'] }, { on });
+      expect(leverages).toMatchObject([{ symbol: 'BTC/USDT:USDT', leverage: 20 }]);
+    });
+
+    it('moves funds between its wallets, once', async () => {
+      const { supported, wallets } = await run('alice', 'account.transferWallets', account, { on });
+      expect(supported).toBe(true);
+      expect(wallets.map((wallet) => wallet.id)).toEqual(expect.arrayContaining(['spot', 'funding']));
+      expect([await free('spot'), await free('funding')]).toEqual([1000, 0]);
+
+      const between = { ...account, currency: 'USDT', from: 'spot', to: 'funding' };
+      const { transfer } = await run('alice', 'account.transfer', { ...between, amount: 10 }, { on });
+      expect(transfer).toMatchObject({ currency: 'USDT', amount: 10, from: 'spot', to: 'funding' });
+      expect([await free('spot'), await free('funding')]).toEqual([990, 10]);
+
+      // Taken, but the answer was lost.
+      const { error } = apiErrorSchema.parse(await (await sendCommand('alice', 'account.transfer', { ...between, amount: 2 }, { on })).json());
+      expect(error).toMatchObject({ outcome: 'unknown', retryable: false });
+      expect([await free('spot'), await free('funding')]).toEqual([988, 12]);
+    });
+  });
 });

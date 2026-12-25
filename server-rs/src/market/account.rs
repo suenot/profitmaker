@@ -50,6 +50,11 @@ fn follows_no_orders<T>() -> Answer<T> {
     Err(ApiError::with(ErrorCode::NotSupported, "the orders of this account cannot be followed live"))
 }
 
+/// Of a provider that does not name the data among its capabilities, so nobody asks it.
+pub(super) fn has_none<T>(what: &str) -> Answer<T> {
+    Err(ApiError::with(ErrorCode::NotSupported, format!("this provider has no {what}")))
+}
+
 /// Reads what an exchange account holds and did.
 #[async_trait]
 pub trait AccountReader: Send + Sync {
@@ -74,14 +79,18 @@ pub trait AccountReader: Send + Sync {
 
     async fn positions(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Positions>;
     async fn my_trades(&self, account: &OpenAccount, query: &HistoryQuery) -> Answer<MyTrades>;
+
     /// The movements of a wallet. The symbol of the query is not used.
     async fn ledger(
         &self,
-        account: &OpenAccount,
-        query: &HistoryQuery,
-        wallet: Option<&str>,
-        currency: Option<&str>,
-    ) -> Answer<Ledger>;
+        _account: &OpenAccount,
+        _query: &HistoryQuery,
+        _wallet: Option<&str>,
+        _currency: Option<&str>,
+    ) -> Answer<Ledger> {
+        has_none("ledger")
+    }
+
     async fn leverage_markets(
         &self,
         account: &OpenAccount,
@@ -90,6 +99,12 @@ pub trait AccountReader: Send + Sync {
     /// Without symbols: the contracts the account is known to use. `refresh`: from the exchange, whatever the
     /// provider remembers.
     async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>, refresh: bool) -> Answer<Leverages>;
-    async fn transfer_wallets(&self, account: &OpenAccount) -> Answer<TransferWallets>;
-    async fn transfer_balances(&self, account: &OpenAccount, wallet: &str) -> Answer<TransferBalances>;
+
+    async fn transfer_wallets(&self, _account: &OpenAccount) -> Answer<TransferWallets> {
+        has_none("transfers")
+    }
+
+    async fn transfer_balances(&self, _account: &OpenAccount, _wallet: &str) -> Answer<TransferBalances> {
+        has_none("transfers")
+    }
 }

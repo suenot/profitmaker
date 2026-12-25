@@ -272,15 +272,11 @@ async fn a_long_and_a_short_held_at_once_have_a_leverage_each() {
 }
 
 #[tokio::test]
-async fn says_what_it_cannot_do_with_an_account() {
+async fn lists_the_contracts_that_have_a_leverage() {
     let (provider, _) = with(Books::default());
     let account = account("k1");
     let futures = provider.leverage_markets(&account, Some(LeverageMarketType::Future)).await.unwrap();
     assert!(futures.markets.is_empty());
     let swaps = provider.leverage_markets(&account, Some(LeverageMarketType::Swap)).await.unwrap().markets;
     assert!(swaps.len() == 3 && swaps.is_sorted_by(|a, b| a.symbol < b.symbol));
-    assert!(!provider.transfer_wallets(&account).await.unwrap().supported);
-    let ledger = provider.ledger(&account, &query(Market::Spot), None, None).await.unwrap_err();
-    assert_eq!((ledger.code, ledger.message.as_str()), (ErrorCode::NotSupported, "provider tradersdk reads no ledger"));
-    assert_eq!(provider.transfer_balances(&account, "spot").await.unwrap_err().code, ErrorCode::NotSupported);
 }

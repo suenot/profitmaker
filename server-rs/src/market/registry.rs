@@ -32,7 +32,7 @@ impl Pick<'_> {
         can.exchanges.includes(self.exchange)
             && can.markets.contains(&self.market)
             && match self.data {
-                None => can.data.values().any(|support| self.is_met_by(support)),
+                None => can.data.iter().any(|(data, support)| data.is_public() && self.is_met_by(support)),
                 Some(data) => can.data.get(&data).is_some_and(|support| self.is_met_by(support)),
             }
     }

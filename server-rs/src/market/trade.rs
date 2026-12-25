@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use super::account::{AccountReader, HistoryQuery, OpenAccount};
+use super::account::{AccountReader, HistoryQuery, OpenAccount, has_none};
 use super::provider::Answer;
 use crate::contract::{LeverageResult, Market, Order, Reach, Side, TimeInForce, Transfer, TsUs};
 
@@ -52,7 +52,9 @@ pub trait Trader: Send + Sync {
         leverage: Option<f64>,
     ) -> Answer<Vec<LeverageResult>>;
 
-    async fn transfer(&self, account: &OpenAccount, asked: &TransferRequest) -> Answer<Transfer>;
+    async fn transfer(&self, _account: &OpenAccount, _asked: &TransferRequest) -> Answer<Transfer> {
+        has_none("transfers")
+    }
 
     /// An order by the id that its sender gave it, open or not, among those since a time.
     async fn find(

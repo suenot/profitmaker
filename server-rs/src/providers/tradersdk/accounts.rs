@@ -13,8 +13,8 @@ use tradersdk_providers::exchange::{Capability, Exchange, ExchangeResult, Market
 use super::open_orders::OpenOrders;
 use super::{PATIENCE, TradersdkProvider, answered, count, in_time, records, within};
 use crate::contract::{
-    ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Order,
-    Orders, Positions, TransferBalances, TransferWallets, TsPrecision, TsUs,
+    ApiError, Balances, ErrorCode, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Order, Orders,
+    Positions, TsPrecision, TsUs,
 };
 use crate::keys::ExchangeKeys;
 use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount, OrderKey, OrderSignal, OrdersNow};
@@ -327,16 +327,6 @@ impl AccountReader for TradersdkProvider {
         Ok(MyTrades { account_id: account.id.clone(), trades: window(trades, query, |trade| trade.ts_us) })
     }
 
-    async fn ledger(
-        &self,
-        _account: &OpenAccount,
-        _query: &HistoryQuery,
-        _wallet: Option<&str>,
-        _currency: Option<&str>,
-    ) -> Answer<Ledger> {
-        Err(ApiError::with(ErrorCode::NotSupported, "provider tradersdk reads no ledger"))
-    }
-
     /// Public data: the same for every account.
     async fn leverage_markets(
         &self,
@@ -356,15 +346,5 @@ impl AccountReader for TradersdkProvider {
     async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>, _: bool) -> Answer<Leverages> {
         let leverages = records::leverages(self.held(account, Market::Futures, symbols).await?);
         Ok(Leverages { account_id: account.id.clone(), exchange: account.exchange.clone(), leverages })
-    }
-
-    async fn transfer_wallets(&self, account: &OpenAccount) -> Answer<TransferWallets> {
-        let (account_id, exchange) = (account.id.clone(), account.exchange.clone());
-        Ok(TransferWallets { account_id, exchange, supported: false, wallets: Vec::new() })
-    }
-
-    async fn transfer_balances(&self, _account: &OpenAccount, _wallet: &str) -> Answer<TransferBalances> {
-        let message = "provider tradersdk does not move funds between wallets";
-        Err(ApiError::with(ErrorCode::NotSupported, message))
     }
 }

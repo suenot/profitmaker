@@ -16,9 +16,9 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
 | Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
 | What an account holds: balances, positions, orders, own trades, leverage | works |
-| The ledger of an account and its transfers between wallets | in the demo market and through ccxt; the 24 exchanges answer `NOT_SUPPORTED` ([#443](https://github.com/suenot/profitmaker/issues/443)) |
+| The ledger of an account | works, on the 24 exchanges [through ccxt](#account-data-of-the-24-exchanges) |
 | Placing and canceling orders, setting leverage | works |
-| Moving funds between wallets | the same |
+| Moving funds between wallets | works, on the 24 exchanges [through ccxt](#account-data-of-the-24-exchanges) |
 | Orders that an agent proposes and the person confirms in the terminal page | works, for the accounts that can trade |
 | Conditional orders: take profit, stop loss, trailing stop, trigger, with steps in time and groups | works |
 | Permission for a conditional order to fire while its owner is signed out | works |
@@ -75,21 +75,27 @@ When an exchange refuses a call, the client gets a fixed text and the log has th
 
 ### Exchanges through ccxt
 
-The provider `ccxt` serves every exchange that ccxt knows and the library does not. The two never serve the same exchange: they count amounts in different units, so one cannot stand in for the other.
+The provider `ccxt` serves every exchange that ccxt knows and the library does not. The two never share the prices, orders and positions of an exchange: they count amounts in different units, so one cannot stand in for the other.
 
 ccxt is JavaScript, so it runs in a Bun process: `packages/server/src/host.ts exchanges`, with the code that the Bun server uses. It is not the process of the [modules](#modules), so the keys of an exchange account never enter a process where the code of a module runs. The rules are the same: it listens on the loopback only, answers nobody but the server, starts with the first request and stops after two minutes without one. An open stream keeps it running. The process takes 155 to 170 MB, the first answer comes a second later than the next ones.
 
-- **The list of exchanges starts nothing.** It is in `ccxt-exchanges.json`, and a test of the Bun server compares it with the installed ccxt.
+- **The list of exchanges starts nothing.** It is in `ccxt-exchanges.json`, with what ccxt can do for an account on each of them, and a test of the Bun server compares it with the installed ccxt.
 - **Its environment has no keys and tokens:** neither those of the server nor any other variable whose name ends in `_KEY`, `_SECRET`, `_TOKEN` or `_PASSWORD`. The keys of an account come with each request that needs them.
 - **Orders go over REST,** as in the Bun server ([#444](https://github.com/suenot/profitmaker/issues/444)). An order whose answer is lost is looked for by its client order id on exchanges that have one, and not sent again.
 - **Amounts of futures are in contracts,** and `contract_size` tells how much one is.
+
+#### Account data of the 24 exchanges
+
+The library has no ledgers and no transfers between wallets, and it knows the leverage of contracts with a position only. The provider `ccxt-accounts` reads these three through the same process, and nothing else: prices, orders and positions of the 24 exchanges never start it.
+
+- **Not every exchange has them in ccxt.** What is missing there is answered without a start: `NOT_SUPPORTED` for a ledger, `supported: false` for the wallets, and for the leverage the library steps in with the contracts that have a position.
+- **A transfer is sent once.** When its answer is lost, the error says `outcome: "unknown"`, and the person has to look at the balances.
 
 ### Accounts
 
 Every read of an account is one signed request at the moment somebody asks. What differs from the Bun server:
 
-- **The library reads no ledger and no transfers.** Those commands answer `NOT_SUPPORTED` on its exchanges, and a widget shows that the exchange does not offer them.
-- **Leverage is known for contracts with a position,** not for every contract of the exchange.
+- **Ledgers, transfers and the leverage of contracts without a position** come [through ccxt](#account-data-of-the-24-exchanges).
 - **Some exchanges list orders and trades of one symbol at a time.** Without a symbol the answer is `BAD_REQUEST`, and its message says so.
 - **`account.orders` with `status: all` asks twice:** for the open orders, then for the finished ones. An order that ends in between is in the answer once.
 
@@ -142,7 +148,7 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/market` | the choice of a provider, its health, the switch to the next one |
 | `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider; the open pages of a person |
 | `src/order_feed` | the own orders of an account for one page: the open ones first, then each change |
-| `src/providers` | the providers: the demo market, `tradersdk` and `ccxt`, the real exchanges |
+| `src/providers` | the providers: the demo market, `tradersdk` and `ccxt`, the real exchanges, and `ccxt-accounts`, what the library does not read about an account |
 | `src/host` | a Bun process that runs on demand: its start and stop, its token, what of the environment it gets |
 | `src/modules` | the installed modules, their files, the way of a request to them |
 | `src/demo` | the invented market and its paper accounts |

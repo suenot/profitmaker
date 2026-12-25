@@ -4,8 +4,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::CcxtProvider;
-use super::calls::Failure;
+use super::calls::{Calls, Failure};
 use crate::contract::{
     ApiError, Balances, Ledger, LeverageMarketType, LeverageMarkets, LeverageResult, LeverageResults, Leverages,
     Market, MyTrades, Order, Orders, Positions, Transfer, TransferBalances, TransferResult, TransferWallets, TsUs,
@@ -68,9 +67,9 @@ fn order_of(order: &OrderRequest) -> Value {
 }
 
 #[async_trait]
-impl AccountReader for CcxtProvider {
+impl AccountReader for Calls {
     async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances> {
-        self.calls.ask("balances", &signed(account, market, json!({ "wallet": wallet }))).await
+        self.ask("balances", &signed(account, market, json!({ "wallet": wallet }))).await
     }
 
     async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders> {
@@ -80,16 +79,16 @@ impl AccountReader for CcxtProvider {
             "since_us": query.since_us,
             "limit": query.limit,
         });
-        self.calls.ask("orders", &signed(account, query.market, rest)).await
+        self.ask("orders", &signed(account, query.market, rest)).await
     }
 
     async fn positions(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Positions> {
-        self.calls.ask("positions", &signed(account, market, json!({ "symbols": symbols }))).await
+        self.ask("positions", &signed(account, market, json!({ "symbols": symbols }))).await
     }
 
     async fn my_trades(&self, account: &OpenAccount, query: &HistoryQuery) -> Answer<MyTrades> {
         let rest = json!({ "symbol": query.symbol, "since_us": query.since_us, "limit": query.limit });
-        self.calls.ask("myTrades", &signed(account, query.market, rest)).await
+        self.ask("myTrades", &signed(account, query.market, rest)).await
     }
 
     async fn ledger(
@@ -102,7 +101,7 @@ impl AccountReader for CcxtProvider {
         let rest = json!({
             "wallet": wallet, "currency": currency, "since_us": query.since_us, "limit": query.limit,
         });
-        self.calls.ask("ledger", &signed(account, query.market, rest)).await
+        self.ask("ledger", &signed(account, query.market, rest)).await
     }
 
     async fn leverage_markets(
@@ -111,28 +110,28 @@ impl AccountReader for CcxtProvider {
         market_type: Option<LeverageMarketType>,
     ) -> Answer<LeverageMarkets> {
         let rest = json!({ "market_type": market_type });
-        self.calls.ask("leverageMarkets", &signed(account, Market::Futures, rest)).await
+        self.ask("leverageMarkets", &signed(account, Market::Futures, rest)).await
     }
 
     async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>, refresh: bool) -> Answer<Leverages> {
         let rest = json!({ "symbols": symbols, "refresh": refresh });
-        self.calls.ask("leverages", &signed(account, Market::Futures, rest)).await
+        self.ask("leverages", &signed(account, Market::Futures, rest)).await
     }
 
     async fn transfer_wallets(&self, account: &OpenAccount) -> Answer<TransferWallets> {
-        self.calls.ask("transferWallets", &signed(account, Market::Spot, json!({}))).await
+        self.ask("transferWallets", &signed(account, Market::Spot, json!({}))).await
     }
 
     async fn transfer_balances(&self, account: &OpenAccount, wallet: &str) -> Answer<TransferBalances> {
-        self.calls.ask("transferBalances", &signed(account, Market::Spot, json!({ "wallet": wallet }))).await
+        self.ask("transferBalances", &signed(account, Market::Spot, json!({ "wallet": wallet }))).await
     }
 }
 
 #[async_trait]
-impl Trader for CcxtProvider {
+impl Trader for Calls {
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
         let request = signed(account, order.market, json!({ "order": order_of(order) }));
-        self.calls.send("placeOrder", &request).await.map_err(|failure| match failure {
+        self.send("placeOrder", &request).await.map_err(|failure| match failure {
             Failure::Refused(error) => error,
             Failure::Lost(code, what_happened) => ApiError::unknown_order(code, &what_happened),
         })
@@ -140,7 +139,7 @@ impl Trader for CcxtProvider {
 
     async fn cancel(&self, account: &OpenAccount, market: Market, symbol: &str, id: &str) -> Answer<Option<Order>> {
         let rest = json!({ "symbol": symbol, "order_id": id });
-        self.calls.ask("cancelOrder", &signed(account, market, rest)).await
+        self.ask("cancelOrder", &signed(account, market, rest)).await
     }
 
     async fn set_leverage(
@@ -151,7 +150,7 @@ impl Trader for CcxtProvider {
     ) -> Answer<Vec<LeverageResult>> {
         let leverage = leverage.map_or_else(|| json!("max"), |leverage| json!(leverage));
         let rest = json!({ "symbols": symbols, "leverage": leverage });
-        let set: LeverageResults = self.calls.ask("setLeverage", &signed(account, Market::Futures, rest)).await?;
+        let set: LeverageResults = self.ask("setLeverage", &signed(account, Market::Futures, rest)).await?;
         Ok(set.results)
     }
 
@@ -159,7 +158,7 @@ impl Trader for CcxtProvider {
         let TransferRequest { currency, amount, from, to } = asked;
         let rest = json!({ "currency": currency, "amount": amount, "from": from, "to": to });
         let request = signed(account, Market::Spot, rest);
-        let sent: Result<TransferResult, _> = self.calls.send("transfer", &request).await;
+        let sent: Result<TransferResult, _> = self.send("transfer", &request).await;
         sent.map(|sent| sent.transfer).map_err(|failure| match failure {
             Failure::Refused(error) => error,
             Failure::Lost(code, what_happened) => ApiError::unknown_transfer(code, &what_happened),
@@ -175,6 +174,6 @@ impl Trader for CcxtProvider {
         since_us: TsUs,
     ) -> Answer<Option<Order>> {
         let rest = json!({ "symbol": symbol, "client_order_id": client_order_id, "since_us": since_us });
-        self.calls.ask("findOrder", &signed(account, market, rest)).await
+        self.ask("findOrder", &signed(account, market, rest)).await
     }
 }
