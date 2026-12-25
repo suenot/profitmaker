@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
 import { basename, join, isAbsolute, normalize, sep } from 'path';
 import { pathToFileURL } from 'url';
 
@@ -825,8 +825,8 @@ export class ModuleManager {
    * is served without auth, so that would be an anonymous arbitrary-file read.
    * Both ends are resolved through realpath and re-checked.
    *
-   * Returns null when the target does not exist — callers already treat null as
-   * a 404.
+   * Returns null when the target is not a file that exists — callers already
+   * treat null as a 404.
    */
   private safeJoin(base: string, rel: string): string | null {
     const target = normalize(join(base, rel));
@@ -835,8 +835,8 @@ export class ModuleManager {
     try {
       const realBase = realpathSync(baseNorm);
       const realTarget = realpathSync(target);
-      if (realTarget !== realBase && !realTarget.startsWith(realBase + sep)) return null;
-      return realTarget;
+      if (!realTarget.startsWith(realBase + sep)) return null;
+      return statSync(realTarget).isFile() ? realTarget : null;
     } catch {
       // ENOENT (or an unreadable path) — nothing safe to serve.
       return null;

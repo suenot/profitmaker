@@ -58,6 +58,8 @@ interface StubAccount {
 }
 
 const ROLES = { profitmaker: 'user' } as const;
+/** The scenario user with this name runs the server: it may install and remove modules. */
+const ADMIN_NAME = 'admin';
 const KID = 'e2e-stub';
 const USER_COOKIE = 'pm_e2e_user';
 const USER_NAME = /^[a-z0-9-]{1,40}$/;
@@ -259,17 +261,18 @@ export async function startAuthStub(opts: {
           const now = Math.floor(Date.now() / 1000);
           const name = cookieValue(request.headers.get('cookie'), USER_COOKIE);
           const user: StubUser = name && USER_NAME.test(name) ? await scenarioUser(name) : E2E_USER;
+          const roles = name === ADMIN_NAME ? { profitmaker: 'admin' } : ROLES;
           const token = await sign({
             sub: user.id,
             email: user.email,
             username: user.username,
-            roles: ROLES,
+            roles,
             iss: url.origin,
             iat: now,
             exp: now + 3600,
           });
           issued.set(token, user.id);
-          return json(200, { token, user_id: user.id, email: user.email, username: user.username, roles: ROLES });
+          return json(200, { token, user_id: user.id, email: user.email, username: user.username, roles });
         }
         case 'POST /api/v1/auth/logout':
           return json(200, { ok: true });

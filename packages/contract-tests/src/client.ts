@@ -24,7 +24,7 @@ export function target(): Target {
 }
 
 /** Who sends a request. */
-export type Caller = 'alice' | 'bob' | 'api' | 'nobody';
+export type Caller = 'alice' | 'bob' | 'admin' | 'api' | 'nobody';
 
 export function tokenOf(caller: Caller, t: Target = target()): string | null {
   if (caller === 'nobody') return null;
