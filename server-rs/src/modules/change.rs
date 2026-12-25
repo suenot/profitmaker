@@ -104,7 +104,7 @@ impl Modules {
             };
             let request = process.own_request(method, path).timeout(CHANGE_TIMEOUT);
             let answer = ask(body.iter().fold(request, RequestBuilder::json)).await;
-            self.refresh(&process).await;
+            self.told.refresh(&process).await;
             answer
         };
         if wants_restart(&answer.body) && self.restart().await {
@@ -117,7 +117,7 @@ impl Modules {
     async fn restart(&self) -> bool {
         match self.host.restart().await {
             Ok(process) => {
-                self.refresh(&process).await;
+                self.meet(&process).await;
                 true
             }
             Err(reason) => {

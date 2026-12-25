@@ -17,7 +17,7 @@ use crate::keys::{Keys, Owner, SsoSignIn};
 use crate::market::{MarketProvider, Registry};
 use crate::modules::Modules;
 use crate::proposals::Proposals;
-use crate::providers::{CcxtProvider, DemoProvider, TradersdkProvider};
+use crate::providers::{DemoProvider, HostedProvider, TradersdkProvider, ccxt};
 use crate::secret::Secret;
 use crate::sign_in::{Attempts, Passwords};
 use crate::sso::{Claims, Sso};
@@ -94,19 +94,19 @@ pub struct App {
 
 impl App {
     pub async fn new(config: Config) -> Result<Self, String> {
-        let providers: Vec<Arc<dyn MarketProvider>> = match config.demo {
-            Some(settings) => vec![Arc::new(DemoProvider::new(settings))],
+        let modules = Arc::new(Modules::new(config.modules.clone()));
+        let registry = Arc::new(match config.demo {
+            // Modules bring none: all data is invented there.
+            Some(settings) => Registry::new(vec![Arc::new(DemoProvider::new(settings))]),
             None => {
                 let (program, idle) = config.exchange_host.clone();
-                let ccxt = CcxtProvider::new(program, idle);
-                vec![
-                    Arc::new(ccxt.account_data()),
-                    Arc::new(TradersdkProvider::new(config.kucoin_partners.clone())),
-                    Arc::new(ccxt),
-                ]
+                let (ccxt, ccxt_accounts) = ccxt(program, idle);
+                let typed = TradersdkProvider::new(config.kucoin_partners.clone());
+                let own: Vec<Arc<dyn MarketProvider>> = vec![Arc::new(ccxt_accounts), Arc::new(typed), Arc::new(ccxt)];
+                let modules = Arc::clone(&modules);
+                Registry::with_guests(own, move || HostedProvider::all_of(&modules))
             }
-        };
-        let registry = Arc::new(Registry::new(providers));
+        });
         let db = Db::open(&config.database)?;
         Ok(Self {
             catalog: Catalog::load(),
@@ -119,7 +119,7 @@ impl App {
             passwords: Passwords::default(),
             proposals: Proposals::default(),
             conditional: Conditional::default(),
-            modules: Arc::new(Modules::new(config.modules.clone())),
+            modules,
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),

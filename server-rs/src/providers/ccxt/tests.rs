@@ -1,24 +1,29 @@
 //! Against a stand-in for Bun: a shell that names the port of a server in this process.
 
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use axum::body::{Body, Bytes};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
-use serde_json::Value;
+use futures_util::{StreamExt, stream};
+use serde_json::{Value, json};
 
 use super::*;
-use crate::contract::{DataType, ErrorCode, Outcome, Reach, Side, TimeInForce};
+use crate::contract::{ErrorCode, Instrument, Outcome, Reach, Side, StreamKind, TimeInForce, Timeframe};
 use crate::host::{Environment, Role};
 use crate::keys::ExchangeKeys;
-use crate::market::{HistoryQuery, OpenAccount, OrderRequest, Pick, Registry, TransferRequest};
+use crate::market::{
+    AccountReader, HistoryQuery, MarketProvider, OpenAccount, OrderRequest, Pick, Registry, StreamRequest, Trader,
+    TransferRequest, Update,
+};
 use crate::providers::{KucoinPartners, TradersdkProvider};
 use crate::secret::Secret;
 
 struct Ccxt {
-    provider: CcxtProvider,
+    provider: HostedProvider,
+    accounts: CcxtAccounts,
     /// The path and the body of each request.
     asked: Arc<Mutex<Vec<(String, Value)>>>,
 }
@@ -35,7 +40,8 @@ impl Ccxt {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(listener, router).await });
         let ready = format!("read token; echo '@profitmaker-host {{\"port\":{port}}}'; read end");
-        Self { provider: provider(&ready), asked }
+        let (provider, accounts) = started_by(&ready);
+        Self { provider, accounts, asked }
     }
 
     fn asked(&self) -> (String, Value) {
@@ -45,11 +51,11 @@ impl Ccxt {
     }
 }
 
-fn provider(script: &str) -> CcxtProvider {
+fn started_by(script: &str) -> (HostedProvider, CcxtAccounts) {
     let mut environment = Environment::default();
     environment.set("PATH", std::env::var("PATH").unwrap());
     let args = vec!["-c".into(), script.into()];
-    CcxtProvider::new(Program { role: Role::Exchanges, path: "sh".into(), args, environment }, Duration::from_secs(600))
+    ccxt(Program { role: Role::Exchanges, path: "sh".into(), args, environment }, Duration::from_secs(600))
 }
 
 fn at() -> Instrument {
@@ -105,7 +111,7 @@ fn without_nulls(value: Value) -> Value {
 #[tokio::test]
 async fn it_serves_the_exchanges_without_a_typed_connector() {
     // Nothing runs for the list: a page that opens must not start Bun.
-    let provider = provider("exit 1");
+    let (provider, _) = started_by("exit 1");
     let served = provider.exchanges().await.unwrap();
     for id in ["bitvavo", "binanceus", "okxus", "coinbase"] {
         assert!(served.iter().any(|served| served == id), "{id}");
@@ -184,7 +190,7 @@ async fn a_stream_the_exchange_does_not_have_is_refused_at_once() {
 async fn an_order_brings_the_account_along() {
     let error = json!({ "code": "INSUFFICIENT_FUNDS", "message": "Too little.", "retryable": false });
     let ccxt = Ccxt::answering(move |_| refusal(StatusCode::UNPROCESSABLE_ENTITY, error.clone())).await;
-    let error = ccxt.provider.calls.place(&account(), &order()).await.unwrap_err();
+    let error = ccxt.provider.trader().unwrap().place(&account(), &order()).await.unwrap_err();
     assert_eq!((error.code, error.outcome), (ErrorCode::InsufficientFunds, None));
 
     let (path, body) = ccxt.asked();
@@ -215,20 +221,20 @@ async fn an_order_brings_the_account_along() {
 async fn nobody_knows_what_became_of_an_order_without_an_answer() {
     // The connection breaks after the request arrived.
     let ccxt = Ccxt::answering(|_| panic!("the process ends")).await;
-    let error = ccxt.provider.calls.place(&account(), &order()).await.unwrap_err();
+    let error = ccxt.provider.trader().unwrap().place(&account(), &order()).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert!(error.message.contains("The order may still have been placed"), "{}", error.message);
     ccxt.asked();
 
     let transfer = TransferRequest { currency: "EUR".into(), amount: 1.0, from: "a".into(), to: "b".into() };
-    let error = ccxt.provider.calls.transfer(&account(), &transfer).await.unwrap_err();
+    let error = ccxt.provider.trader().unwrap().transfer(&account(), &transfer).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert!(error.message.contains("The funds may still have moved"), "{}", error.message);
 }
 
 #[tokio::test]
 async fn an_order_is_not_in_doubt_when_there_was_nobody_to_take_it() {
-    let error = provider("exit 1").calls.place(&account(), &order()).await.unwrap_err();
+    let error = started_by("exit 1").0.trader().unwrap().place(&account(), &order()).await.unwrap_err();
     assert_eq!((error.code, error.outcome), (ErrorCode::UpstreamUnavailable, None));
 }
 
@@ -241,9 +247,9 @@ async fn a_lost_question_may_be_asked_again() {
 
 #[test]
 fn an_exchange_of_the_library_asks_ccxt_for_account_data_only() {
-    let ccxt = provider("exit 1");
+    let (ccxt, accounts) = started_by("exit 1");
     let registry = Registry::new(vec![
-        Arc::new(ccxt.account_data()),
+        Arc::new(accounts),
         Arc::new(TradersdkProvider::new(KucoinPartners::default())),
         Arc::new(ccxt),
     ]);
@@ -264,8 +270,7 @@ fn an_exchange_of_the_library_asks_ccxt_for_account_data_only() {
 async fn ccxt_gets_its_own_name_of_the_exchange_and_the_account_keeps_its_own() {
     let leverages = json!({ "account_id": "server:1", "exchange": "krakenfutures", "leverages": [] });
     let ccxt = Ccxt::answering(move |_| Json(leverages.clone()).into_response()).await;
-    let provider = ccxt.provider.account_data();
-    let leverages = provider.leverages(&account_on("kraken"), None, true).await.unwrap();
+    let leverages = ccxt.accounts.leverages(&account_on("kraken"), None, true).await.unwrap();
     assert_eq!(leverages.exchange, "kraken");
     let (path, body) = ccxt.asked();
     assert_eq!(path, "/exchanges/leverages");
@@ -273,15 +278,14 @@ async fn ccxt_gets_its_own_name_of_the_exchange_and_the_account_keeps_its_own() 
 
     let ledger = json!({ "account_id": "server:1", "exchange": "gate", "entries": [] });
     let ccxt = Ccxt::answering(move |_| Json(ledger.clone()).into_response()).await;
-    let provider = ccxt.provider.account_data();
-    let ledger = provider.ledger(&account_on("gateio"), &of(Market::Spot), None, None).await.unwrap();
+    let ledger = ccxt.accounts.ledger(&account_on("gateio"), &of(Market::Spot), None, None).await.unwrap();
     assert_eq!(ledger.exchange, "gateio");
     assert_eq!(ccxt.asked().1["exchange"], "gate");
 }
 
 #[tokio::test]
 async fn what_ccxt_cannot_do_is_known_without_starting_it() {
-    let provider = provider("exit 1").account_data();
+    let (_, provider) = started_by("exit 1");
     let wallets = provider.transfer_wallets(&account_on("kraken")).await.unwrap();
     assert_eq!((wallets.supported, wallets.exchange.as_str()), (false, "kraken"));
     let transfer = TransferRequest { currency: "USDT".into(), amount: 1.0, from: "a".into(), to: "b".into() };
@@ -303,7 +307,7 @@ async fn what_ccxt_cannot_do_is_known_without_starting_it() {
 async fn a_transfer_is_sent_once_on_an_exchange_of_the_library_too() {
     let ccxt = Ccxt::answering(|_| panic!("the process ends")).await;
     let transfer = TransferRequest { currency: "USDT".into(), amount: 1.0, from: "spot".into(), to: "swap".into() };
-    let error = ccxt.provider.account_data().transfer(&account_on("okx"), &transfer).await.unwrap_err();
+    let error = ccxt.accounts.transfer(&account_on("okx"), &transfer).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert_eq!(ccxt.asked().0, "/exchanges/transfer");
 }

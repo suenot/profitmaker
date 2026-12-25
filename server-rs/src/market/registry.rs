@@ -57,11 +57,14 @@ pub struct Registry {
 
 impl Registry {
     pub fn new(own: Vec<Arc<dyn MarketProvider>>) -> Self {
-        Self::with_guests(own, Box::new(Vec::new))
+        Self::with_guests(own, Vec::new)
     }
 
-    pub fn with_guests(own: Vec<Arc<dyn MarketProvider>>, guests: Guests) -> Self {
-        Self { own: Arc::new(Lineup::new(own, Arc::default())), guests }
+    pub fn with_guests(
+        own: Vec<Arc<dyn MarketProvider>>,
+        guests: impl Fn() -> Vec<Arc<dyn MarketProvider>> + Send + Sync + 'static,
+    ) -> Self {
+        Self { own: Arc::new(Lineup::new(own, Arc::default())), guests: Box::new(guests) }
     }
 
     /// Who is there now. A request, and each round of a live topic, stays with one lineup.

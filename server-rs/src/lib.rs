@@ -53,9 +53,9 @@ pub async fn serve(config: Config) -> Result<(), String> {
         .map_err(|error| format!("cannot listen on {host}:{port}: {error}"))?;
     let demo = if app.config.demo.is_some() { ", demo data" } else { "" };
     tracing::info!("profitmaker {} listens on {host}:{port}{demo}", app::VERSION);
+    app.modules.start().await;
     conditional::start(&app).await?;
     tokio::spawn(sweep(Arc::clone(&app)));
-    app.modules.start();
     let stop = {
         let app = Arc::clone(&app);
         async move {

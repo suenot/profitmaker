@@ -3,8 +3,10 @@
 mod ccxt;
 mod demo;
 mod demo_accounts;
+mod hosted;
 mod tradersdk;
 
-pub use ccxt::CcxtProvider;
+pub use ccxt::ccxt;
 pub use demo::DemoProvider;
+pub use hosted::HostedProvider;
 pub use tradersdk::{KucoinPartners, TradersdkProvider};

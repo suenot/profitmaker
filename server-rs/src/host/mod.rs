@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::sleep;
 
 pub use environment::Environment;
-pub use process::{Lease, Process, Program, Role};
+pub use process::{Lease, Process, Program, ProviderDescription, Role};
 pub use settings::HostSettings;
 
 /// A process that ran this long was well: its end starts a new count.

@@ -54,6 +54,12 @@ impl Module {
             && self.manifest("/backend/entry").and_then(Value::as_str).is_some()
     }
 
+    /// Whether its manifest lets it bring providers of market data.
+    pub fn may_register_providers(&self) -> bool {
+        let permissions = self.manifest("/permissions").and_then(Value::as_array);
+        self.has_routes() && permissions.into_iter().flatten().any(|permission| permission == "provider")
+    }
+
     pub fn widgets(&self) -> impl Iterator<Item = ModuleWidget> {
         let text = |widget: &Value, name: &str| widget.get(name).and_then(Value::as_str).map(str::to_owned);
         self.manifest("/frontend/widgets").and_then(Value::as_array).into_iter().flatten().filter_map(move |widget| {
