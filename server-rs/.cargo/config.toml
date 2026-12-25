@@ -1,0 +1,5 @@
+# Built into the server on Linux. Exchanges send lists of several megabytes: the
+# memory goes back to the system a second after they are parsed. Two arenas are
+# enough for two worker threads. Measured in docs/server-load.md.
+[env]
+JEMALLOC_SYS_WITH_MALLOC_CONF = "background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0,narenas:2"

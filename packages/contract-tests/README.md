@@ -35,6 +35,16 @@ CONTRACT_SERVER_CMD="server-rs/target/release/profitmaker-server" bun run test r
 
 Only a server in demo mode will do. The tests place orders, move money between wallets and delete what they made, and both users need a paper account on Binance.
 
+## Load
+
+`bun run load` puts the same load on a server and prints its memory, CPU time and answer times: 200 people with live topics open and 50 HTTP reads a second. `CONTRACT_SERVER_CMD` chooses the server, as for the tests.
+
+```bash
+bun run load --clients 80 --requests 2 --seconds 60 --real okx,kraken
+```
+
+The flags, the numbers and what they mean are in [Server load](../../docs/server-load.md).
+
 ## Add a test
 
 - Use the helpers of `src/client.ts`: `get` parses an answer, `run` runs a command, `refused` expects an error code, `StreamClient` listens to the stream.

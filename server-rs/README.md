@@ -1,6 +1,6 @@
 # Profitmaker server in Rust
 
-The terminal API of [packages/server](../packages/server) written again in Rust, to use less memory and CPU. Both servers speak the same contract, so the web client, the CLI and agents do not notice which one answers.
+The terminal API of [packages/server](../packages/server) written again in Rust, to use less memory and CPU: 81 MB against 658 MB with eight real exchanges open, see [the measurements](../docs/server-load.md). Both servers speak the same contract, so the web client, the CLI and agents do not notice which one answers.
 
 It is not finished, and nothing runs on it yet. The plan is in [#380](https://github.com/suenot/profitmaker/issues/380).
 
@@ -64,6 +64,7 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 
 | Path | What |
 |---|---|
+| `.cargo/config.toml` | the settings of jemalloc, the allocator on Linux |
 | `build.rs` | embeds the command catalog of `docs/contracts/v1`, the migrations and the release version |
 | `src/contract` | the types of the contract |
 | `src/commands` | the commands; the input is checked against the catalog |
