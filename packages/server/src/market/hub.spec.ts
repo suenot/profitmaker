@@ -127,9 +127,9 @@ describe('StreamHub, push', () => {
     const a = client('a');
     hub.subscribe(a, 'k', ch({ type: 'ticker' }));
     await tick();
-    expect(a.got[0]).toMatchObject({ op: 'subscribed', transport: 'pull', interval_ms: 600_000 });
+    expect(a.got[0]).toMatchObject({ op: 'subscribed', transport: 'pull', interval_ms: 5_000 });
     expect(ops(a)).toContain('ticker');
-    expect(sleep.waits()).toEqual([600_000]);
+    expect(sleep.waits()).toEqual([5_000]);
   });
 });
 
@@ -261,6 +261,21 @@ describe('StreamHub, pull and failover', () => {
     fail = false;
     await sleep.release();
     expect(ops(a).slice(2)).toEqual(['subscribed', 'status', 'ticker']);
+  });
+
+  it('waits as long as the exchange asks', async () => {
+    const p = fakeProvider({
+      id: 'only',
+      capabilities: caps({ data: { ticker: { fetch: true, stream: 'pull' } } }),
+      onFetch: () => {
+        throw ContractError.of('RATE_LIMITED', 'busy', { retry_after_ms: 30_000 });
+      },
+    });
+    const { hub, client } = setup([p]);
+    const a = client('a');
+    hub.subscribe(a, 'k', ch({ type: 'ticker' }));
+    await tick();
+    expect(a.got[0]).toMatchObject({ op: 'status', state: 'retrying', retry_in_ms: 30_000, error: { code: 'RATE_LIMITED' } });
   });
 
   it('a symbol nobody lists ends the topic for good', async () => {

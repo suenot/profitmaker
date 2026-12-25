@@ -125,6 +125,13 @@ const applyKucoinBroker = (exchangeId: string, instanceConfig: any): void => {
 };
 
 /**
+ * Bitvavo asks every order and cancel for a whole number that the owner of the
+ * account chooses to tell traders and bots apart, and ccxt refuses to send one
+ * without it. All orders of the terminal carry this number (#445).
+ */
+const BITVAVO_OPERATOR_ID = 4001;
+
+/**
  * Collision-free fingerprint of a full credential tuple. Length-prefixes each
  * field so ('ab','c') and ('a','bc') cannot fingerprint alike, and returns only
  * a digest — no fragment of a secret ever reaches the cache key.
@@ -300,6 +307,10 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   // marketmaker broker (kucoin = spot, kucoinfutures = futures).
   if (exchangeId.startsWith('kucoin')) {
     applyKucoinBroker(exchangeId, instanceConfig);
+  }
+
+  if (exchangeId === 'bitvavo') {
+    instanceConfig.options = { ...instanceConfig.options, operatorId: BITVAVO_OPERATOR_ID };
   }
 
   const exchangeInstance = new ExchangeClass(instanceConfig);

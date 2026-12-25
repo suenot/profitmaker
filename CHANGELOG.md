@@ -12,6 +12,8 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Fixed
 
+- The live ticker of an exchange that does not push it is read every 5 seconds. It was read every 10 minutes, so the price in the order form could be that old (#442).
+- Orders on Bitvavo can be placed and canceled. The exchange wants a number for the trader or bot with each of them, and the server did not send one, so every order was refused before it left (#445).
 - A live subscription reports the failure of its exchange, and the server goes over to polling or to another provider, also when the connection to the exchange is gone. Before, the page could wait for data for ever (#441).
 - A request for a folder below `/modules/<id>/assets/` answers 404. Before, it answered 500 (#439).
 
