@@ -87,8 +87,9 @@ pub trait AccountReader: Send + Sync {
         account: &OpenAccount,
         market_type: Option<LeverageMarketType>,
     ) -> Answer<LeverageMarkets>;
-    /// Without symbols: the contracts the account is known to use.
-    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>) -> Answer<Leverages>;
+    /// Without symbols: the contracts the account is known to use. `refresh`: from the exchange, whatever the
+    /// provider remembers.
+    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>, refresh: bool) -> Answer<Leverages>;
     async fn transfer_wallets(&self, account: &OpenAccount) -> Answer<TransferWallets>;
     async fn transfer_balances(&self, account: &OpenAccount, wallet: &str) -> Answer<TransferBalances>;
 }

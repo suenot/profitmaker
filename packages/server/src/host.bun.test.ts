@@ -38,8 +38,8 @@ const started: Array<{ kill(): void }> = [];
 afterEach(() => { for (const host of started.splice(0)) host.kill(); });
 
 /** Start the host as the Rust server does. */
-async function startHost() {
-  const child = Bun.spawn([process.execPath, join(import.meta.dir, 'host.ts')], {
+async function startHost(...role: string[]) {
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, 'host.ts'), ...role], {
     env: { ...process.env, MODULES_DIR: dir }, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore',
   });
   started.push(child);
@@ -117,6 +117,22 @@ describe('the module host', () => {
     expect(await child.exited).toBe(0);
     expect(existsSync(join(dir, 'state', 'keeper.json'))).toBe(true);
     expect(JSON.parse(readFileSync(join(dir, 'state', 'keeper.json'), 'utf8'))).toEqual({ last: 'kept' });
+  }, 20_000);
+
+  it('runs no module in the role of the exchanges', async () => {
+    const { child, call, own, port } = await startHost('exchanges');
+    expect((await fetch(`http://127.0.0.1:${port}/exchanges/ticker`, { method: 'POST', body: '{}' })).status).toBe(403);
+    expect(await (await own('/host/state')).json()).toEqual({ modules: [], jobs: 0 });
+    expect((await call('/api/modules/echo/x')).ok).toBe(false);
+    const unknown = await call('/exchanges/ticker', { method: 'POST', body: JSON.stringify({ exchange: 'nosuch', market: 'spot', symbol: 'BTC/USDT' }) });
+    expect(((await unknown.json()) as { error: { provider: string } }).error.provider).toBe('ccxt');
+    child.stdin.end();
+    expect(await child.exited).toBe(0);
+  }, 20_000);
+
+  it('does not start in a role it does not know', async () => {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'host.ts'), 'other'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+    expect(await child.exited).toBe(1);
   }, 20_000);
 
   it('does not start without a token', async () => {

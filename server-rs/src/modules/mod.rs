@@ -154,10 +154,11 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+    use crate::host::HostSettings;
 
     fn modules(vars: &[(&str, &str)]) -> Modules {
         let vars: HashMap<_, _> = vars.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
-        Modules::new(ModuleSettings::read(&vars).unwrap())
+        Modules::new(ModuleSettings::read(&vars, &HostSettings::read(&vars).unwrap()).unwrap())
     }
 
     #[test]

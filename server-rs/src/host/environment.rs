@@ -40,6 +40,13 @@ impl Environment {
         )
     }
 
+    /// The server's environment without anything that is named like a secret, whoever it belongs to.
+    pub fn without_keys(vars: &HashMap<String, String>) -> Self {
+        let Self(mut kept) = Self::without_secrets(vars, &[]);
+        kept.retain(|name, _| !["_KEY", "_SECRET", "_TOKEN", "_PASSWORD"].iter().any(|end| name.ends_with(end)));
+        Self(kept)
+    }
+
     pub fn set(&mut self, name: &str, value: String) {
         self.0.insert(name.to_owned(), value);
     }
@@ -70,6 +77,8 @@ mod tests {
     fn secrets_stay_in_the_server_unless_they_are_handed_over() {
         let names = ["AUTH_INTERNAL_SECRET", "API_TOKEN", "EXCHANGE__MAIN__SECRET", "LISTINGAPIS_API_KEY", "PATH"];
         assert_eq!(environment(&names, &[]), ["LISTINGAPIS_API_KEY", "PATH"]);
+        let vars = names.iter().map(|name| ((*name).to_owned(), String::new())).collect();
+        assert_eq!(Environment::without_keys(&vars).0.into_keys().collect::<Vec<_>>(), ["PATH"]);
         let handed_over = environment(&names, &["AUTH_INTERNAL_SECRET"]);
         assert_eq!(handed_over, ["AUTH_INTERNAL_SECRET", "LISTINGAPIS_API_KEY", "PATH"]);
     }

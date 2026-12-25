@@ -76,9 +76,9 @@ interface Schema<T> {
 }
 
 /** GET an /api/v2 path that must answer 200 with this shape. */
-export async function get<T>(schema: Schema<T>, path: string, query: Record<string, string | number> = {}, caller: Caller = 'api'): Promise<T> {
+export async function get<T>(schema: Schema<T>, path: string, query: Record<string, string | number> = {}, caller: Caller = 'api', on?: Target): Promise<T> {
   const search = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString();
-  const res = await send(caller, search ? `${path}?${search}` : path);
+  const res = await send(caller, search ? `${path}?${search}` : path, { on });
   const body: unknown = await res.json();
   expect(res.status, JSON.stringify(body)).toBe(200);
   return schema.parse(body);

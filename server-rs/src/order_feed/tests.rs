@@ -154,7 +154,7 @@ impl AccountReader for Arc<Exchange> {
         not_asked()
     }
 
-    async fn leverages(&self, _: &OpenAccount, _: Option<&[String]>) -> Answer<Leverages> {
+    async fn leverages(&self, _: &OpenAccount, _: Option<&[String]>, _: bool) -> Answer<Leverages> {
         not_asked()
     }
 

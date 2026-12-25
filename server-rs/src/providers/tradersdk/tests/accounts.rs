@@ -263,7 +263,7 @@ async fn a_long_and_a_short_held_at_once_have_a_leverage_each() {
     unknown.leverage = None;
     let held = vec![short, long, unknown, position(INVERSE, sdk::PositionSide::Long, "100")];
     let (provider, _) = with(Books { held, ..Books::default() });
-    let leverages = provider.leverages(&account("k1"), None).await.unwrap().leverages;
+    let leverages = provider.leverages(&account("k1"), None, false).await.unwrap().leverages;
     let read: Vec<_> = leverages
         .iter()
         .map(|one| (one.symbol.as_str(), one.leverage, one.long_leverage, one.short_leverage))

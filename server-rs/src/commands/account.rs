@@ -24,6 +24,8 @@ struct Query {
     currency: Option<String>,
     market_type: Option<LeverageMarketType>,
     #[serde(default)]
+    refresh: bool,
+    #[serde(default)]
     status: Status,
     since_us: Option<TsUs>,
     limit: Option<usize>,
@@ -138,7 +140,8 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
             on(Market::Futures).ask(DataType::Leverage, |reader| reader.leverage_markets(account, kind)).await
         }
         "account.leverages" => {
-            on(Market::Futures).ask(DataType::Leverage, |reader| reader.leverages(account, symbols)).await
+            let refresh = query.refresh;
+            on(Market::Futures).ask(DataType::Leverage, |reader| reader.leverages(account, symbols, refresh)).await
         }
         "account.transferWallets" => {
             on(Market::Spot).ask(DataType::Transfers, |reader| reader.transfer_wallets(account)).await

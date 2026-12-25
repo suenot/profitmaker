@@ -1,68 +1,46 @@
 /**
- * The module host: third-party modules in a process of their own.
+ * A process of its own for JavaScript that the Rust server (server-rs) cannot
+ * run. The Rust server starts it when somebody needs it and stops it when
+ * nobody does. The Bun server (index.ts) does all of this itself and does not
+ * use this file.
  *
- * The Rust server (server-rs) cannot run JavaScript, so it starts this process
- * when somebody needs a module and stops it when nobody does. The Bun server
- * (index.ts) runs modules itself and does not use this file.
+ * The first argument names the role:
+ * - `modules` (without an argument too): third-party modules, host/modules.ts.
+ * - `exchanges`: exchanges through ccxt, host/exchanges.ts.
+ * The roles never share a process: keys of exchange accounts go to `exchanges`,
+ * where no code of a module runs.
  *
  * How the two talk:
  * - The parent writes one line to stdin: a random token. Every request must
  *   carry it in the header `x-pm-host-token`.
- * - When the modules are up, the host prints `@profitmaker-host {"port":N}`.
- *   Any other line of its output is a log line of the host or of a module.
+ * - When the host is ready, it prints `@profitmaker-host {"port":N}`. Any other
+ *   line of its output is a log line of the host or of a module.
  * - The end of stdin asks the host to stop. It also comes when the parent dies,
  *   so a host never outlives its server.
- *
- * The host serves the module routes of the server. The parent has signed the
- * caller in; it names the caller in `x-pm-user-id` and `x-pm-user-auth-id` and
- * tells no role. The lifecycle routes and `/host/state` answer only calls that
- * the parent makes itself, marked with `x-pm-host-operator`.
+ * - The parent marks the calls that it makes itself, not on behalf of a caller,
+ *   with `x-pm-host-operator`. `/host/state` answers only those.
  */
 
-import { Elysia } from 'elysia';
-
-import { moduleManager } from './modules/manager';
-import { HOST_OPERATOR_HEADER, HOST_TOKEN_HEADER, recordRequestIdentity } from './modules/requestIdentity';
-import { createModuleRoutes, secretsMatch } from './routes/modules';
+import type { HostRole } from './host/role';
+import { HOST_OPERATOR_HEADER, HOST_TOKEN_HEADER } from './modules/requestIdentity';
+import { secretsMatch } from './services/secretsMatch';
 
 /** Starts the one line of the output that is meant for the parent. */
 export const READY_MARK = '@profitmaker-host ';
 
-/** How long the modules may take to stop. The parent kills the host a little later. */
+/** How long the role may take to stop. The parent kills the host a little later. */
 const STOP_WAIT_MS = 4_000;
 
-const byOperator = (request: Request) => request.headers.get(HOST_OPERATOR_HEADER) === '1';
-
-const routes = new Elysia().use(
-  createModuleRoutes((request, set) => {
-    if (byOperator(request)) return null;
-    set.status = 403;
-    return { error: 'operator credential required', details: 'the server makes this call itself' };
-  }),
-);
-
-/** What the parent keeps of the modules while the host does not run. */
-function state() {
-  return {
-    modules: moduleManager.list().map((m) => ({ ...m, dir: moduleManager.dirOf(m.id) })),
-    jobs: moduleManager.liveJobs(),
-  };
-}
-
-/** Answer one request of the parent. */
-export function hostFetch(token: string): (request: Request) => Response | Promise<Response> {
-  return (request) => {
-    if (!secretsMatch(request.headers.get(HOST_TOKEN_HEADER) ?? '', token)) {
-      return Response.json({ error: 'this address belongs to a Profitmaker server' }, { status: 403 });
-    }
-    if (byOperator(request) && new URL(request.url).pathname === '/host/state') return Response.json(state());
-    const userId = request.headers.get('x-pm-user-id');
-    if (userId) recordRequestIdentity(request, { userId, authUserId: request.headers.get('x-pm-user-auth-id'), roles: null });
-    return routes.handle(request);
-  };
+/** Loads only what the role needs: a role that is not wanted costs memory. */
+async function roleOf(name: string): Promise<HostRole> {
+  if (name === 'modules') return (await import('./host/modules')).moduleRole();
+  if (name === 'exchanges') return (await import('./host/exchanges')).exchangeRole();
+  throw new Error(`no such role: ${name}`);
 }
 
 async function main(): Promise<void> {
+  const role = await roleOf(process.argv[2] ?? 'modules');
+
   const stdin = Bun.stdin.stream().getReader();
   const decoder = new TextDecoder();
   let token = '';
@@ -76,22 +54,34 @@ async function main(): Promise<void> {
 
   for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
     process.on(event, (err: unknown) => {
-      const id = moduleManager.blame(err);
-      console.error(id ? `[modules] ${id} stopped after an error it did not catch:` : `[host] ${event}:`, err);
-      if (id === null) process.exit(1);
+      if (role.survives(err)) return;
+      console.error(`[host] ${event}:`, err);
+      process.exit(1);
     });
   }
   // Ctrl-C reaches the whole process group. The parent decides when the host stops.
   process.on('SIGINT', () => {});
 
-  await moduleManager.init();
-  // 255 seconds is the longest silence Bun allows; an event stream of a module sends more often.
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 255, fetch: hostFetch(token) });
+  await role.start();
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    // 255 seconds is the longest silence Bun allows; an event stream of a module sends more often.
+    idleTimeout: 255,
+    fetch(request, server) {
+      if (!secretsMatch(request.headers.get(HOST_TOKEN_HEADER) ?? '', token)) {
+        return Response.json({ error: 'this address belongs to a Profitmaker server' }, { status: 403 });
+      }
+      const byParent = request.headers.get(HOST_OPERATOR_HEADER) === '1';
+      if (byParent && new URL(request.url).pathname === '/host/state') return Response.json(role.state());
+      return role.handle(request, { byParent, keepOpen: () => server.timeout(request, 0) });
+    },
+  });
   console.log(`${READY_MARK}${JSON.stringify({ port: server.port })}`);
 
   while (!(await stdin.read()).done);
   void server.stop();
-  await Promise.race([moduleManager.close(), Bun.sleep(STOP_WAIT_MS)]);
+  await Promise.race([role.stop(), Bun.sleep(STOP_WAIT_MS)]);
 }
 
 if (import.meta.main) {

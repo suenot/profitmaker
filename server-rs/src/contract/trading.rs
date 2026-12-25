@@ -56,7 +56,7 @@ pub struct CanceledOrders {
     pub failed: Vec<FailedCancel>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LeverageResult {
     pub symbol: String,
     /// The leverage that was asked for; 0 if the highest was, and there is none.
@@ -67,14 +67,14 @@ pub struct LeverageResult {
     pub message: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LeverageResults {
     pub account_id: String,
     pub results: Vec<LeverageResult>,
 }
 
 /// A move of funds between two wallets of an account.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transfer {
     pub id: Option<String>,
     pub status: Option<String>,
@@ -85,7 +85,7 @@ pub struct Transfer {
     pub ts_us: Option<TsUs>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TransferResult {
     pub account_id: String,
     pub transfer: Transfer,

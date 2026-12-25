@@ -6,6 +6,7 @@
 
 mod environment;
 mod process;
+mod settings;
 
 use std::fmt;
 use std::sync::Arc;
@@ -15,7 +16,8 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::sleep;
 
 pub use environment::Environment;
-pub use process::{Lease, Process, Program};
+pub use process::{Lease, Process, Program, Role};
+pub use settings::HostSettings;
 
 /// A process that ran this long was well: its end starts a new count.
 const STEADY: Duration = Duration::from_secs(60);
@@ -133,7 +135,8 @@ impl Shared {
         }
         if let Some(pause) = slot.failures.pause(Instant::now()) {
             let reason = format!(
-                "the module host failed {} times in a row; it may start again in {} s",
+                "{} failed {} times in a row; it may start again in {} s",
+                self.program.role,
                 slot.failures.count,
                 pause.as_secs() + 1
             );
@@ -142,7 +145,7 @@ impl Shared {
         let asked = Instant::now();
         match Process::start(&self.program).await {
             Ok(process) => {
-                tracing::info!("the module host started in {} ms", asked.elapsed().as_millis());
+                tracing::info!("{} started in {} ms", self.program.role, asked.elapsed().as_millis());
                 let process = Arc::new(process);
                 slot.running = Some(Arc::clone(&process));
                 let lease = Lease::new(Arc::clone(&process));
@@ -150,9 +153,10 @@ impl Shared {
                 Ok(lease)
             }
             Err(reason) => {
-                tracing::error!("the module host did not start: {reason}");
+                let reason = format!("{} did not start: {reason}", self.program.role);
+                tracing::error!("{reason}");
                 slot.failures.add(Instant::now());
-                Err(Unavailable(format!("the module host did not start: {reason}")))
+                Err(Unavailable(reason))
             }
         }
     }
@@ -176,7 +180,7 @@ impl Shared {
             }
             if is_unused() {
                 slot.stop().await;
-                tracing::info!("the module host stopped: nobody needs it");
+                tracing::info!("{} stopped: nobody needs it", self.program.role);
                 return;
             }
         }
@@ -191,7 +195,8 @@ mod tests {
     fn host(script: &str, idle: Duration) -> Host {
         let mut environment = Environment::default();
         environment.set("PATH", std::env::var("PATH").unwrap());
-        let program = Program { path: "sh".into(), args: vec!["-c".into(), script.into()], environment };
+        let program =
+            Program { role: Role::Modules, path: "sh".into(), args: vec!["-c".into(), script.into()], environment };
         Host::new(program, idle)
     }
 

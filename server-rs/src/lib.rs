@@ -72,8 +72,9 @@ pub async fn serve(config: Config) -> Result<(), String> {
     if timeout(PLACING, app.conditional.all_placed()).await.is_err() {
         tracing::warn!("stopped while orders were on their way: the next start looks for them");
     }
-    // The modules save what they hold. The process itself bounds the wait.
-    app.modules.close().await;
+    // Not sooner: a provider may have sent an order for one of the above. The modules save what they hold. The
+    // processes themselves bound the wait.
+    tokio::join!(app.modules.close(), app.registry.close());
     Ok(())
 }
 

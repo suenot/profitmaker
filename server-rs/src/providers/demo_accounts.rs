@@ -218,7 +218,7 @@ impl AccountReader for DemoAccounts {
         Ok(LeverageMarkets { account_id: account.id.clone(), exchange: account.exchange.clone(), markets })
     }
 
-    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>) -> Answer<Leverages> {
+    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>, _: bool) -> Answer<Leverages> {
         let symbols = symbols.map(<[String]>::to_vec);
         let leverages = self.on(account, move |at| at.paper.leverages(symbols.as_deref(), at.t_us)).await?;
         Ok(Leverages { account_id: account.id.clone(), exchange: account.exchange.clone(), leverages })

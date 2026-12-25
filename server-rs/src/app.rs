@@ -17,7 +17,7 @@ use crate::keys::{Keys, Owner, SsoSignIn};
 use crate::market::{MarketProvider, Registry};
 use crate::modules::Modules;
 use crate::proposals::Proposals;
-use crate::providers::{DemoProvider, TradersdkProvider};
+use crate::providers::{CcxtProvider, DemoProvider, TradersdkProvider};
 use crate::secret::Secret;
 use crate::sign_in::{Attempts, Passwords};
 use crate::sso::{Claims, Sso};
@@ -94,11 +94,17 @@ pub struct App {
 
 impl App {
     pub async fn new(config: Config) -> Result<Self, String> {
-        let provider: Box<dyn MarketProvider> = match config.demo {
-            Some(settings) => Box::new(DemoProvider::new(settings)),
-            None => Box::new(TradersdkProvider::new(config.kucoin_partners.clone())),
+        let providers: Vec<Box<dyn MarketProvider>> = match config.demo {
+            Some(settings) => vec![Box::new(DemoProvider::new(settings))],
+            None => {
+                let (program, idle) = config.exchange_host.clone();
+                vec![
+                    Box::new(TradersdkProvider::new(config.kucoin_partners.clone())),
+                    Box::new(CcxtProvider::new(program, idle)),
+                ]
+            }
         };
-        let registry = Arc::new(Registry::new(vec![provider]));
+        let registry = Arc::new(Registry::new(providers));
         let db = Db::open(&config.database)?;
         Ok(Self {
             catalog: Catalog::load(),
