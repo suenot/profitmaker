@@ -83,7 +83,7 @@ describe('runCommand', () => {
     await expect(runCommand('ui.getState', {}, req())).rejects.toMatchObject({ body: { code: 'NO_UI_CLIENT' } });
     setUiCommandsV2({
       count: () => 1,
-      send: (_user, command) => queueMicrotask(() => resolveUiCommand({ id: command.id, ok: true, data: { activeDashboardId: 'd1' } })),
+      send: (user, command) => queueMicrotask(() => resolveUiCommand(user, { id: command.id, ok: true, data: { activeDashboardId: 'd1' } })),
     });
     const out = await runCommand('ui.getState', {}, req());
     expect(out.value).toMatchObject({ ok: true, data: { activeDashboardId: 'd1' } });

@@ -12,7 +12,7 @@ bun run test                  # everything
 bun run test market stream    # only these groups
 ```
 
-A group is a file in `test/`: `runtime`, `auth`, `market`, `state`, `accounts`, `trading`, `stream`, `local`.
+A group is a file in `test/`: `runtime`, `auth`, `market`, `state`, `page`, `accounts`, `trading`, `stream`, `storage`, `local`.
 
 Without settings the suite starts the server from source by itself: demo mode, a fresh SQLite file, a stand-in for the sign-in service, and no way to the internet.
 
@@ -21,8 +21,10 @@ Without settings the suite starts the server from source by itself: demo mode, a
 **Let the suite start it.** `CONTRACT_SERVER_CMD` is the command, run from the root of the repository. The server gets its settings from the environment, the same ones as the Bun server (`PORT`, `DATABASE_URL`, `PROFITMAKER_DEMO` and so on; the list is in `src/server.ts`), and must answer `GET /health` within a minute.
 
 ```bash
-CONTRACT_SERVER_CMD="server-rs/target/release/profitmaker-server" bun run test runtime market stream
+CONTRACT_SERVER_CMD="server-rs/target/release/profitmaker-server" bun run test runtime market stream state page storage
 ```
+
+The group `storage` needs this variable: it opens one database file with that server and with the Bun server in turn.
 
 **Point it at a running server.** The groups `auth` and `local` are skipped then: they use up the sign-in limit and need a server in another mode.
 

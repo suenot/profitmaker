@@ -9,7 +9,8 @@ describe('ui:command and state:changed reach v2 stream sockets', () => {
     const pending = dispatchUiCommand({ userId: 'u1', type: 'add_widget', payload: { type: 'chart' }, timeoutMs: 1000 });
     await new Promise((r) => setTimeout(r, 0));
     expect(sent).toHaveLength(1);
-    resolveUiCommand({ id: sent[0]!.id, ok: true, data: { widgetId: 'w' } });
+    resolveUiCommand('u2', { id: sent[0]!.id, ok: false, error: 'from a stranger' });
+    resolveUiCommand('u1', { id: sent[0]!.id, ok: true, data: { widgetId: 'w' } });
     expect(await pending).toEqual({ id: sent[0]!.id, ok: true, error: undefined, data: { widgetId: 'w' } });
     expect(await dispatchUiCommand({ userId: 'nobody', type: 'x', payload: null })).toMatchObject({ ok: false, error: 'No UI client connected' });
   });

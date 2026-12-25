@@ -30,18 +30,33 @@ pub fn resolve_sso(connection: &mut Connection, claims: &Claims) -> rusqlite::Re
             )?;
             id
         }
-        None => {
-            let id = uuid::Uuid::new_v4().to_string();
-            tx.execute(
-                "INSERT INTO users (id, email, password_hash, name, sso_user_id, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-                params![id, claims.email, unusable_password_hash(), claims.username, claims.user_id, now_ms],
-            )?;
-            id
-        }
+        None => create(&tx, &claims.email, claims.username.as_deref(), Some(&claims.user_id))?,
     };
     tx.commit()?;
     Ok(Some(id))
+}
+
+/// The account that the access token of the server acts as. Nobody signs in to it.
+pub fn bootstrap(connection: &mut Connection) -> rusqlite::Result<String> {
+    const EMAIL: &str = "default@local";
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let known = tx.query_row("SELECT id FROM users WHERE email = ?1", [EMAIL], |row| row.get(0)).optional()?;
+    let id = match known {
+        Some(id) => id,
+        None => create(&tx, EMAIL, Some("Default"), None)?,
+    };
+    tx.commit()?;
+    Ok(id)
+}
+
+fn create(db: &Connection, email: &str, name: Option<&str>, sso_id: Option<&str>) -> rusqlite::Result<String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    db.execute(
+        "INSERT INTO users (id, email, password_hash, name, sso_user_id, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+        params![id, email, unusable_password_hash(), name, sso_id, now_us() / MS],
+    )?;
+    Ok(id)
 }
 
 /// A well-formed bcrypt hash of no known password: such an account signs in through SSO only.
@@ -60,6 +75,14 @@ mod tests {
 
     fn claims(user_id: &str, email: &str) -> Claims {
         Claims { user_id: user_id.into(), email: email.into(), username: None }
+    }
+
+    #[test]
+    fn the_access_token_has_one_account() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrations::apply(&mut db).unwrap();
+        let id = bootstrap(&mut db).unwrap();
+        assert_eq!(bootstrap(&mut db).unwrap(), id);
     }
 
     #[test]

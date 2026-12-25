@@ -4,6 +4,7 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::{Extension, Router};
@@ -42,6 +43,7 @@ async fn command(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
+    headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let input = match body {
@@ -53,7 +55,8 @@ async fn command(
         },
         Err(rejection) => return reply::error(ApiError::with(ErrorCode::BadRequest, rejection.body_text())),
     };
-    reply::answer(commands::run(&app, &caller, &name, input).await)
+    let client = headers.get("x-client-id").and_then(|id| id.to_str().ok()).filter(|id| !id.is_empty());
+    reply::answer(commands::run(&app, &caller, client, &name, input).await)
 }
 
 async fn read(
@@ -72,7 +75,7 @@ async fn read(
         (field, value)
     });
     let input = Value::Object(input.collect());
-    reply::answer(commands::run(&app, &caller, name, input).await)
+    reply::answer(commands::run(&app, &caller, None, name, input).await)
 }
 
 /// Text that is no number stays text, and the check of the input names the field.

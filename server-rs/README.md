@@ -11,7 +11,8 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | `GET /api/v2/providers`, `GET /api/v2/market/*` and the same commands, demo market | works |
 | `/api/v2/stream` | works; it runs the commands that the HTTP routes run |
 | Market data of 22 real exchanges, see [below](#exchanges) | works |
-| Dashboards, accounts, orders, modules, local mode | later |
+| Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
+| Accounts, orders, modules, local mode | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
 
@@ -27,7 +28,6 @@ The settings are those of the Bun server, see [configuration](../docs/configurat
 
 - The database is SQLite: `DATABASE_URL=file:<path>`. The tables and migrations are those of `packages/server/drizzle-sqlite`, so both servers can open the same file.
 - `PROFITMAKER_MODE=local` is refused for now.
-- A person who signs in to the stream with `API_TOKEN` gets the user id `api-token` until the server has accounts.
 - `TOKIO_WORKER_THREADS` sets the number of threads that serve requests. The default is 2.
 
 Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no keys.
@@ -55,10 +55,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime market stream
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime market stream state page storage
 ```
 
-The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. Two of the `stream` group fail until the server has dashboards: they use `dashboards.list` as their command.
+The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.
 
 ## Where things are
 
@@ -70,7 +70,7 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/commands` | the commands; the input is checked against the catalog |
 | `src/http` | routes, the access gate, error answers |
 | `src/market` | the choice of a provider, its health, the switch to the next one |
-| `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider |
+| `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider; the open pages of a person |
 | `src/providers` | the providers: the demo market and `tradersdk`, the real exchanges |
 | `src/demo` | the invented market |
 | `src/sso.rs`, `src/db` | sign-in and stored data |

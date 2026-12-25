@@ -41,7 +41,7 @@ function setup(identity: Identity | null = { userId: 'u1', billingUserId: 'b1' }
     serverVersion: '9.9.9',
     allowedOrigins: ['https://terminal.example'],
     authenticate: async (token) => (token === 'good' ? identity : (more[token] ?? null)),
-    onUiResult: (r) => results.push(r),
+    onUiResult: (userId, r) => results.push({ userId, ...r }),
     runCommand: async (token, connectionId, name, input) =>
       name === 'widgets.move'
         ? { ok: true, result: { token, connectionId, input } }
@@ -120,7 +120,7 @@ describe('/api/v2/stream socket', () => {
     await msg(socket, ws, { op: 'auth', token: 'good' });
     await msg(socket, ws, { op: 'ui:result', command_id: 'c2', ok: false, error: 'no' });
     socket.websocket.close!(ws as unknown as ServerWebSocket<StreamSocketData>, 1000, '');
-    expect(results).toEqual([{ id: 'c2', ok: false, error: 'no', data: undefined }]);
+    expect(results).toEqual([{ userId: 'u1', id: 'c2', ok: false, error: 'no', data: undefined }]);
     expect(calls).toEqual(['drop:w1']);
   });
 

@@ -5,6 +5,7 @@ mod follow;
 mod footprints;
 mod hub;
 mod outbox;
+mod pages;
 mod seen;
 mod source;
 mod tape;
@@ -14,3 +15,4 @@ mod topic;
 
 pub use hub::{Client, Hub};
 pub use outbox::{Frame, Outbox};
+pub use pages::{Change, OpenPage, Pages, UiAnswer};
