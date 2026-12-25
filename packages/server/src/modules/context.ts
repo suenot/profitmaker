@@ -8,8 +8,8 @@ import type {
   ModuleStorage,
 } from '@profitmaker/module-sdk';
 
-import { getCCXTInstance } from '../services/ccxtCache';
-import { isDemoMode, providerRegistry } from '../providers';
+import { isDemoMode } from '../providers/demoMode';
+import { providerRegistry } from '../providers/registry';
 
 /**
  * Directory holding installed-module state files (`<id>.json`). One file per
@@ -91,6 +91,15 @@ class FileStorage implements ModuleStorage {
   async all(): Promise<Record<string, unknown>> {
     return { ...this.load() };
   }
+
+  /** Write what still waits for its turn: the module or the process is about to stop. */
+  async settle(): Promise<void> {
+    if (this.writeTimer) {
+      clearTimeout(this.writeTimer);
+      this.writeTimer = null;
+      await this.flush();
+    }
+  }
 }
 
 /**
@@ -101,13 +110,31 @@ class FileStorage implements ModuleStorage {
 class JobRegistry implements ModuleJobs {
   private readonly intervals = new Set<ReturnType<typeof setInterval>>();
   private readonly timeouts = new Set<ReturnType<typeof setTimeout>>();
+  private running = 0;
+
+  /** Timers that are set and jobs that run right now. */
+  get live(): number {
+    return this.intervals.size + this.timeouts.size + this.running;
+  }
+
+  private run(fn: () => void | Promise<void>): void {
+    this.running += 1;
+    const done = () => {
+      this.running -= 1;
+    };
+    let result: void | Promise<void>;
+    try {
+      result = fn();
+    } catch (err) {
+      done();
+      throw err;
+    }
+    // A rejected job is the module's problem; swallow it to keep the loop alive.
+    void Promise.resolve(result).then(done, done);
+  }
 
   every(ms: number, fn: () => void | Promise<void>, _name?: string): Disposable {
-    const handle = setInterval(() => {
-      void Promise.resolve(fn()).catch(() => {
-        /* module job error is the module's problem; swallow to keep loop alive */
-      });
-    }, ms);
+    const handle = setInterval(() => this.run(fn), ms);
     this.intervals.add(handle);
     return {
       dispose: () => {
@@ -120,9 +147,7 @@ class JobRegistry implements ModuleJobs {
   once(ms: number, fn: () => void | Promise<void>): Disposable {
     const handle = setTimeout(() => {
       this.timeouts.delete(handle);
-      void Promise.resolve(fn()).catch(() => {
-        /* swallow */
-      });
+      this.run(fn);
     }, ms);
     this.timeouts.add(handle);
     return {
@@ -179,6 +204,10 @@ export interface BuiltContext {
   clearJobs(): void;
   /** Unregister every provider this module registered (called on stop/disable). */
   clearProviders(): void;
+  /** How many jobs of this module are set or run right now. */
+  liveJobs(): number;
+  /** Write the storage changes that still wait for the debounce. */
+  settleStorage(): Promise<void>;
 }
 
 /**
@@ -219,21 +248,21 @@ export function buildBackendModuleContext(
     log,
     routesPrefix: `/api/modules/${id}`,
     ccxt: {
-      getInstance: (config) => {
+      getInstance: async (config) => {
         // Demo mode serves invented data only; a real exchange stays out of reach.
         if (isDemoMode()) {
-          return Promise.reject(Object.assign(new Error('ctx.ccxt is not available in demo mode'), { name: 'NotSupported' }));
+          throw Object.assign(new Error('ctx.ccxt is not available in demo mode'), { name: 'NotSupported' });
         }
         const withKeys = !!(config.apiKey || config.secret || config.password);
         if (withKeys ? !(granted.has('private-data') || granted.has('orders')) : !granted.has('market-data')) {
-          return Promise.reject(
-            new ModulePermissionError(
-              id,
-              withKeys ? 'private-data' : 'market-data',
-              withKeys ? 'ctx.ccxt.getInstance() with API credentials' : 'ctx.ccxt.getInstance()',
-            ),
+          throw new ModulePermissionError(
+            id,
+            withKeys ? 'private-data' : 'market-data',
+            withKeys ? 'ctx.ccxt.getInstance() with API credentials' : 'ctx.ccxt.getInstance()',
           );
         }
+        // Loaded on the first use: ccxt takes more memory than the rest of a module host.
+        const { getCCXTInstance } = await import('../services/ccxtCache');
         return getCCXTInstance({
           exchangeId: config.exchangeId,
           marketType: config.marketType,
@@ -284,5 +313,11 @@ export function buildBackendModuleContext(
     if (removed.length > 0) log.info(`unregistered ${removed.length} provider(s): ${removed.join(', ')}`);
   };
 
-  return { ctx, clearJobs: () => jobs.clearAll(), clearProviders };
+  return {
+    ctx,
+    clearJobs: () => jobs.clearAll(),
+    clearProviders,
+    liveJobs: () => jobs.live,
+    settleStorage: () => storage.settle(),
+  };
 }

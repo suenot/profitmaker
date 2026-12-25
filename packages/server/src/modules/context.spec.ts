@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../services/ccxtCache', () => ({
   getCCXTInstance: vi.fn(async (config: { exchangeId: string }) => ({ id: config.exchangeId })),
 }));
-vi.mock('../providers', () => ({
-  isDemoMode: vi.fn(() => false),
+vi.mock('../providers/demoMode', () => ({ isDemoMode: vi.fn(() => false) }));
+vi.mock('../providers/registry', () => ({
   providerRegistry: {
     register: vi.fn(),
     unregister: vi.fn(() => true),
@@ -18,7 +18,8 @@ vi.mock('../providers', () => ({
 import type { ModulePermission, ServerProviderFactory } from '@profitmaker/module-sdk';
 import { buildBackendModuleContext, ModulePermissionError } from './context';
 import { getCCXTInstance } from '../services/ccxtCache';
-import { isDemoMode, providerRegistry } from '../providers';
+import { isDemoMode } from '../providers/demoMode';
+import { providerRegistry } from '../providers/registry';
 
 let dir: string;
 
@@ -46,6 +47,25 @@ describe('module context permissions (#101)', () => {
     const job = ctx.jobs.every(60_000, () => {});
     job.dispose();
     clearJobs();
+  });
+
+  it('counts the jobs that are set or run', async () => {
+    const { ctx, clearJobs, liveJobs } = build(['jobs']);
+    expect(liveJobs()).toBe(0);
+    const every = ctx.jobs.every(60_000, () => {});
+    let finish = () => {};
+    let started = () => {};
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    ctx.jobs.once(0, () => { started(); return new Promise<void>((resolve) => { finish = resolve; }); });
+    expect(liveJobs()).toBe(2);
+    await running;
+    every.dispose();
+    expect(liveJobs()).toBe(1);
+    finish();
+    await vi.waitFor(() => expect(liveJobs()).toBe(0));
+    ctx.jobs.once(60_000, () => {});
+    clearJobs();
+    expect(liveJobs()).toBe(0);
   });
 
   it('gates public ccxt access on market-data', async () => {

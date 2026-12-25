@@ -20,6 +20,9 @@ export interface RequestIdentity {
   roles: Record<string, string> | null;
 }
 
+/** Carries the token that opens a module host (host.ts) to the server that started it. */
+export const HOST_TOKEN_HEADER = 'x-pm-host-token';
+
 const identities = new WeakMap<Request, RequestIdentity>();
 
 export function recordRequestIdentity(request: Request, identity: RequestIdentity): void {
