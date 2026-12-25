@@ -8,9 +8,9 @@ use tokio::sync::mpsc::Receiver;
 use super::*;
 use crate::config::tests::read as config;
 use crate::contract::{
-    Balances, Candles, DataSupport, FuturesStats, Instrument, Ledger, LeverageMarketType, LeverageMarkets, Leverages,
-    Market, MarketInfo, MyTrades, OrderBook, OrderStatus, Positions, ProviderCapabilities, ServedExchanges, Side,
-    Ticker, Timeframe, Trades, TransferBalances, TransferWallets, TsPrecision, TsUs,
+    Balances, Candles, DataSupport, FuturesStats, Instrument, LeverageMarketType, LeverageMarkets, Leverages, Market,
+    MarketInfo, MyTrades, OrderBook, OrderStatus, Positions, ProviderCapabilities, ServedExchanges, Side, Ticker,
+    Timeframe, Trades, TsPrecision, TsUs,
 };
 use crate::db::{sessions, users};
 use crate::keys::{ExchangeKeys, NewAccount, Owner, master_key};
@@ -146,23 +146,11 @@ impl AccountReader for Arc<Exchange> {
         not_asked()
     }
 
-    async fn ledger(&self, _: &OpenAccount, _: &HistoryQuery, _: Option<&str>, _: Option<&str>) -> Answer<Ledger> {
-        not_asked()
-    }
-
     async fn leverage_markets(&self, _: &OpenAccount, _: Option<LeverageMarketType>) -> Answer<LeverageMarkets> {
         not_asked()
     }
 
     async fn leverages(&self, _: &OpenAccount, _: Option<&[String]>, _: bool) -> Answer<Leverages> {
-        not_asked()
-    }
-
-    async fn transfer_wallets(&self, _: &OpenAccount) -> Answer<TransferWallets> {
-        not_asked()
-    }
-
-    async fn transfer_balances(&self, _: &OpenAccount, _: &str) -> Answer<TransferBalances> {
         not_asked()
     }
 }

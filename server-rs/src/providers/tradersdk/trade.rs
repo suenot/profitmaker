@@ -22,9 +22,9 @@ use super::open_orders::OpenOrders;
 use super::order_id::{client_id, is_same};
 use super::{PATIENCE, TradersdkProvider, in_time, records, within};
 use crate::contract::{
-    ApiError, ErrorCode, LeverageResult, Market, Order, OrderStatus, Reach, Side, TimeInForce, Transfer, TsUs,
+    ApiError, ErrorCode, LeverageResult, Market, Order, OrderStatus, Reach, Side, TimeInForce, TsUs,
 };
-use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest, find_listed};
+use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, find_listed};
 
 /// The page waits 15 s for an answer, so an order that is found has to be back
 /// well before that.
@@ -118,11 +118,6 @@ impl Trader for TradersdkProvider {
             results.push(LeverageResult { symbol: symbol.clone(), leverage, success, unchanged: false, message });
         }
         Ok(results)
-    }
-
-    async fn transfer(&self, _account: &OpenAccount, _asked: &TransferRequest) -> Answer<Transfer> {
-        let message = "provider tradersdk does not move funds between wallets";
-        Err(ApiError::with(ErrorCode::NotSupported, message))
     }
 
     fn ready(&self, account: &OpenAccount, market: Market) {

@@ -10,10 +10,11 @@ use axum::{Json, Router};
 use serde_json::Value;
 
 use super::*;
-use crate::contract::{ErrorCode, Outcome, Reach, Side, TimeInForce};
+use crate::contract::{DataType, ErrorCode, Outcome, Reach, Side, TimeInForce};
 use crate::host::{Environment, Role};
 use crate::keys::ExchangeKeys;
-use crate::market::{OpenAccount, OrderRequest, TransferRequest};
+use crate::market::{HistoryQuery, OpenAccount, OrderRequest, Pick, Registry, TransferRequest};
+use crate::providers::{KucoinPartners, TradersdkProvider};
 use crate::secret::Secret;
 
 struct Ccxt {
@@ -56,8 +57,16 @@ fn at() -> Instrument {
 }
 
 fn account() -> OpenAccount {
+    account_on("bitvavo")
+}
+
+fn account_on(exchange: &str) -> OpenAccount {
     let keys = ExchangeKeys::new(Secret::from("key"), Secret::from("secret"), None).unwrap();
-    OpenAccount { id: "server:1".into(), exchange: "bitvavo".into(), keys }
+    OpenAccount { id: "server:1".into(), exchange: exchange.into(), keys }
+}
+
+fn of(market: Market) -> HistoryQuery {
+    HistoryQuery { market, symbol: None, since_us: None, limit: None }
 }
 
 fn order() -> OrderRequest {
@@ -175,7 +184,7 @@ async fn a_stream_the_exchange_does_not_have_is_refused_at_once() {
 async fn an_order_brings_the_account_along() {
     let error = json!({ "code": "INSUFFICIENT_FUNDS", "message": "Too little.", "retryable": false });
     let ccxt = Ccxt::answering(move |_| refusal(StatusCode::UNPROCESSABLE_ENTITY, error.clone())).await;
-    let error = ccxt.provider.place(&account(), &order()).await.unwrap_err();
+    let error = ccxt.provider.calls.place(&account(), &order()).await.unwrap_err();
     assert_eq!((error.code, error.outcome), (ErrorCode::InsufficientFunds, None));
 
     let (path, body) = ccxt.asked();
@@ -206,20 +215,20 @@ async fn an_order_brings_the_account_along() {
 async fn nobody_knows_what_became_of_an_order_without_an_answer() {
     // The connection breaks after the request arrived.
     let ccxt = Ccxt::answering(|_| panic!("the process ends")).await;
-    let error = ccxt.provider.place(&account(), &order()).await.unwrap_err();
+    let error = ccxt.provider.calls.place(&account(), &order()).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert!(error.message.contains("The order may still have been placed"), "{}", error.message);
     ccxt.asked();
 
     let transfer = TransferRequest { currency: "EUR".into(), amount: 1.0, from: "a".into(), to: "b".into() };
-    let error = ccxt.provider.transfer(&account(), &transfer).await.unwrap_err();
+    let error = ccxt.provider.calls.transfer(&account(), &transfer).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert!(error.message.contains("The funds may still have moved"), "{}", error.message);
 }
 
 #[tokio::test]
 async fn an_order_is_not_in_doubt_when_there_was_nobody_to_take_it() {
-    let error = provider("exit 1").place(&account(), &order()).await.unwrap_err();
+    let error = provider("exit 1").calls.place(&account(), &order()).await.unwrap_err();
     assert_eq!((error.code, error.outcome), (ErrorCode::UpstreamUnavailable, None));
 }
 
@@ -228,4 +237,73 @@ async fn a_lost_question_may_be_asked_again() {
     let ccxt = Ccxt::answering(|_| panic!("the process ends")).await;
     let error = ccxt.provider.ticker(&at()).await.unwrap_err();
     assert_eq!((error.code, error.outcome, error.retryable), (ErrorCode::UpstreamUnavailable, None, true));
+}
+
+#[test]
+fn an_exchange_of_the_library_asks_ccxt_for_account_data_only() {
+    let ccxt = provider("exit 1");
+    let registry = Registry::new(vec![
+        Box::new(ccxt.account_data()),
+        Box::new(TradersdkProvider::new(KucoinPartners::default())),
+        Box::new(ccxt),
+    ]);
+    let asked = |exchange, data| {
+        let pick = Pick { exchange, market: Market::Futures, data, pinned: None, live: false };
+        registry.candidates(&pick).unwrap().iter().map(|provider| provider.id().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(asked("bybit", Some(DataType::Ledger)), ["ccxt-accounts"]);
+    assert_eq!(asked("bybit", Some(DataType::Transfers)), ["ccxt-accounts"]);
+    assert_eq!(asked("bybit", Some(DataType::Leverage)), ["ccxt-accounts", "tradersdk"]);
+    for data in [None, Some(DataType::Ticker), Some(DataType::Orders), Some(DataType::Positions)] {
+        assert_eq!(asked("bybit", data), ["tradersdk"], "{data:?}");
+    }
+    assert_eq!(asked("binanceus", Some(DataType::Ledger)), ["ccxt"]);
+}
+
+#[tokio::test]
+async fn ccxt_gets_its_own_name_of_the_exchange_and_the_account_keeps_its_own() {
+    let leverages = json!({ "account_id": "server:1", "exchange": "krakenfutures", "leverages": [] });
+    let ccxt = Ccxt::answering(move |_| Json(leverages.clone()).into_response()).await;
+    let provider = ccxt.provider.account_data();
+    let leverages = provider.leverages(&account_on("kraken"), None, true).await.unwrap();
+    assert_eq!(leverages.exchange, "kraken");
+    let (path, body) = ccxt.asked();
+    assert_eq!(path, "/exchanges/leverages");
+    assert_eq!((&body["exchange"], &body["config"]["exchangeId"]), (&json!("krakenfutures"), &json!("krakenfutures")));
+
+    let ledger = json!({ "account_id": "server:1", "exchange": "gate", "entries": [] });
+    let ccxt = Ccxt::answering(move |_| Json(ledger.clone()).into_response()).await;
+    let provider = ccxt.provider.account_data();
+    let ledger = provider.ledger(&account_on("gateio"), &of(Market::Spot), None, None).await.unwrap();
+    assert_eq!(ledger.exchange, "gateio");
+    assert_eq!(ccxt.asked().1["exchange"], "gate");
+}
+
+#[tokio::test]
+async fn what_ccxt_cannot_do_is_known_without_starting_it() {
+    let provider = provider("exit 1").account_data();
+    let wallets = provider.transfer_wallets(&account_on("kraken")).await.unwrap();
+    assert_eq!((wallets.supported, wallets.exchange.as_str()), (false, "kraken"));
+    let transfer = TransferRequest { currency: "USDT".into(), amount: 1.0, from: "a".into(), to: "b".into() };
+    let refused = [
+        provider.ledger(&account_on("bitflyer"), &of(Market::Spot), None, None).await.unwrap_err(),
+        provider.leverages(&account_on("upbit"), None, false).await.unwrap_err(),
+        provider.transfer_balances(&account_on("kraken"), "spot").await.unwrap_err(),
+        provider.transfer(&account_on("kraken"), &transfer).await.unwrap_err(),
+    ];
+    for error in refused {
+        assert_eq!(error.code, ErrorCode::NotSupported, "{}", error.message);
+    }
+    // Asked where it can, it does not start here.
+    let error = provider.ledger(&account_on("bybit"), &of(Market::Spot), None, None).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
+}
+
+#[tokio::test]
+async fn a_transfer_is_sent_once_on_an_exchange_of_the_library_too() {
+    let ccxt = Ccxt::answering(|_| panic!("the process ends")).await;
+    let transfer = TransferRequest { currency: "USDT".into(), amount: 1.0, from: "spot".into(), to: "swap".into() };
+    let error = ccxt.provider.account_data().transfer(&account_on("okx"), &transfer).await.unwrap_err();
+    assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
+    assert_eq!(ccxt.asked().0, "/exchanges/transfer");
 }

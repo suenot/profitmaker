@@ -53,7 +53,7 @@ const PARTS: u32 = 1500;
 type Adapters = HashMap<(&'static str, bool), Arc<dyn Exchange>>;
 
 /// The ids of the exchanges with an adapter, the other names among them.
-fn served() -> impl Iterator<Item = &'static str> {
+pub fn served() -> impl Iterator<Item = &'static str> {
     VENUES.into_iter().chain(ALIASES.into_iter().map(|(alias, ..)| alias))
 }
 
@@ -88,9 +88,6 @@ impl TradersdkProvider {
             (DataType::Positions, asked),
             (DataType::MyTrades, asked),
             (DataType::Leverage, asked),
-            // Asked too, to be told that it cannot.
-            (DataType::Ledger, asked),
-            (DataType::Transfers, asked),
         ]);
         let capabilities = ProviderCapabilities {
             exchanges: ServedExchanges::Listed(served().map(str::to_owned).collect()),

@@ -2,6 +2,9 @@
  * Binance US without Binance US, for the contract tests: preloaded into the
  * server or its exchange process, it answers in place of the exchange. Everything
  * around it is real: ccxt, the cache of its instances, the adapter.
+ *
+ * Binance is made up too, but only for its account data: the Rust server reads
+ * the rest of it without ccxt.
  */
 import ccxt from 'ccxt';
 import type { Exchange } from 'ccxt';
@@ -10,7 +13,7 @@ type Params = Record<string, unknown>;
 
 const AT = 1_790_000_000_000;
 const PRICE = 50_000;
-/** Orders of this size get no answer; the first one is taken all the same. */
+/** Orders of this size get no answer; the first one is taken all the same. So is a transfer. */
 const ANSWER_LOST = 2;
 const NEVER_ARRIVED = 3;
 
@@ -88,6 +91,32 @@ const answers = {
   },
 };
 
+const free = new Map([['spot', 1000], ['funding', 0]]);
+
+const accountData = {
+  fetchCurrencies: answers.fetchCurrencies,
+  async fetchMarkets(this: Exchange) {
+    const swap = { id: 'BTCUSDT', symbol: 'BTC/USDT:USDT', settle: 'USDT', settleId: 'USDT', type: 'swap', spot: false, swap: true, contract: true, linear: true, inverse: false, contractSize: 1 };
+    return [market(this, 'BTC'), { ...market(this, 'BTC'), ...swap }];
+  },
+  async fetchBalance(this: Exchange, params: Params = {}) {
+    return this.safeBalance({ USDT: { free: free.get(String(params.type)) ?? 0, used: 0 }, info: {} });
+  },
+  async fetchLedger(this: Exchange) {
+    return [{ id: '7', type: 'fee', direction: 'out', currency: 'USDT', amount: 1.5, before: 1001.5, after: 1000, status: 'ok', timestamp: AT, datetime: this.iso8601(AT), info: {} }];
+  },
+  /** Of a contract without a position. */
+  async fetchLeverages() {
+    return { 'BTC/USDT:USDT': { symbol: 'BTC/USDT:USDT', marginMode: 'cross', longLeverage: 20, shortLeverage: 20, info: {} } };
+  },
+  async transfer(this: Exchange, currency: string, amount: number, fromAccount: string, toAccount: string) {
+    free.set(fromAccount, (free.get(fromAccount) ?? 0) - amount);
+    free.set(toAccount, (free.get(toAccount) ?? 0) + amount);
+    if (amount === ANSWER_LOST) throw new ccxt.RequestTimeout('binance: no answer');
+    return { id: '1', status: 'ok', currency, amount, fromAccount, toAccount, timestamp: AT, datetime: this.iso8601(AT), info: {} };
+  },
+};
+
 const pushed = {
   async watchTrades(this: Exchange) {
     await this.sleep(50);
@@ -107,3 +136,4 @@ const pushed = {
 
 Object.assign(ccxt.binanceus.prototype, answers);
 Object.assign(ccxt.pro.binanceus.prototype, answers, pushed);
+Object.assign(ccxt.binance.prototype, accountData);

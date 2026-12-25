@@ -98,9 +98,11 @@ impl App {
             Some(settings) => vec![Box::new(DemoProvider::new(settings))],
             None => {
                 let (program, idle) = config.exchange_host.clone();
+                let ccxt = CcxtProvider::new(program, idle);
                 vec![
+                    Box::new(ccxt.account_data()),
                     Box::new(TradersdkProvider::new(config.kucoin_partners.clone())),
-                    Box::new(CcxtProvider::new(program, idle)),
+                    Box::new(ccxt),
                 ]
             }
         };
