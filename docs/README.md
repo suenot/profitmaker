@@ -55,6 +55,7 @@ These files are also published at
 |---|---|
 | [Key sources](key-sources.md) | Where exchange keys are kept, and how to set that up on your server |
 | [Cloudflare Workers](cloudflare.md) | Why the server does not run on Workers, with measurements |
+| [Server load](server-load.md) | Memory and CPU of the Bun server and the coming Rust server under the same load |
 | [Security](security.md) | Threat model, auth paths, credential tiers |
 | [Known issues](known-issues.md) | What does not work yet |
 | [FAQ](faq.md) | Short answers |

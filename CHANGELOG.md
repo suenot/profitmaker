@@ -8,7 +8,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Added
 
-- **The first part of a server in Rust, for less memory and CPU (#380, #395).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 22 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Nothing runs on it yet: it has no accounts and orders.
+- **The first part of a server in Rust, for less memory and CPU (#380, #395).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 22 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about an eighth of the memory of the Bun server: 81 MB against 658 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. Nothing runs on it yet: it has no accounts and orders.
 
 ## [4.7.1] - 2026-12-25
 

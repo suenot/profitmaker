@@ -2,6 +2,11 @@ use std::process::ExitCode;
 
 use profitmaker_server::config::Config;
 
+/// Gives memory back after a big answer of an exchange; the system allocator keeps it.
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 /// The work is waiting for the network: two threads carry it. TOKIO_WORKER_THREADS overrides.
 const WORKER_THREADS: usize = 2;
 

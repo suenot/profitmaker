@@ -23,6 +23,8 @@ export interface Target {
   /** Sign-in tokens of two people; each has a paper account of their own. */
   alice: string;
   bob: string;
+  /** Process id of the server; null when the suite did not start it. */
+  pid: number | null;
   stop(): Promise<void>;
 }
 
@@ -49,13 +51,21 @@ function startCommand(): { cmd: string[]; cwd: string } {
   return { cmd: [BUN, '--no-env-file', 'src/index.ts'], cwd: join(REPO, 'packages/server') };
 }
 
-export async function openTarget(mode: TargetMode = 'selfhost'): Promise<Target> {
+export interface TargetOptions {
+  /** Real exchanges and the internet in place of demo mode: for the load run, never for the tests. */
+  real?: boolean;
+  /** More settings for the server. */
+  env?: Record<string, string>;
+}
+
+export async function openTarget(mode: TargetMode = 'selfhost', { real = false, env = {} }: TargetOptions = {}): Promise<Target> {
   if (!STARTS_SERVER) {
     return {
       url: required('CONTRACT_URL').replace(/\/$/, ''),
       apiToken: required('CONTRACT_API_TOKEN'),
       alice: required('CONTRACT_USER_TOKEN'),
       bob: required('CONTRACT_OTHER_USER_TOKEN'),
+      pid: null,
       stop: async () => undefined,
     };
   }
@@ -78,7 +88,6 @@ export async function openTarget(mode: TargetMode = 'selfhost'): Promise<Target>
       ...baseEnv(),
       PORT: String(port),
       LISTEN_HOST: '127.0.0.1',
-      PROFITMAKER_DEMO: '1',
       API_TOKEN: apiToken,
       ALLOWED_ORIGINS: url,
       MODULES_DIR: join(root, 'modules'),
@@ -94,12 +103,18 @@ export async function openTarget(mode: TargetMode = 'selfhost'): Promise<Target>
             EXCHANGE_KEYS_SECRET: keyServiceSecret,
             ALLOW_REGISTRATION: 'true',
           }),
-      HTTP_PROXY: proxyUrl,
-      HTTPS_PROXY: proxyUrl,
-      http_proxy: proxyUrl,
-      https_proxy: proxyUrl,
-      NO_PROXY: '127.0.0.1,localhost',
-      no_proxy: '127.0.0.1,localhost',
+      ...(real
+        ? {}
+        : {
+            PROFITMAKER_DEMO: '1',
+            HTTP_PROXY: proxyUrl,
+            HTTPS_PROXY: proxyUrl,
+            http_proxy: proxyUrl,
+            https_proxy: proxyUrl,
+            NO_PROXY: '127.0.0.1,localhost',
+            no_proxy: '127.0.0.1,localhost',
+          }),
+      ...env,
     },
   });
   let exited = false;
@@ -127,6 +142,6 @@ export async function openTarget(mode: TargetMode = 'selfhost'): Promise<Target>
     }
     await Bun.sleep(100);
   }
-  if (mode === 'local') return { url, apiToken, alice: pageToken, bob: pageToken, stop };
-  return { url, apiToken, alice: await signIn(auth, 'alice'), bob: await signIn(auth, 'bob'), stop };
+  if (mode === 'local') return { url, apiToken, alice: pageToken, bob: pageToken, pid: child.pid, stop };
+  return { url, apiToken, alice: await signIn(auth, 'alice'), bob: await signIn(auth, 'bob'), pid: child.pid, stop };
 }

@@ -35,6 +35,10 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 tradersdk-providers = { git = "https://github.com/suenot/tradersdk", rev = "70d52f7e3efbb2c2a345a96eea0f8efc43d4d9be" }
 uuid = { version = "1", features = ["v4"] }
 
+# Its settings are in .cargo/config.toml.
+[target.'cfg(target_os = "linux")'.dependencies]
+tikv-jemallocator = "0.8"
+
 [dev-dependencies]
 anyhow = "1"
 tokio = { version = "1", features = ["test-util"] }
