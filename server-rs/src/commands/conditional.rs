@@ -16,6 +16,7 @@ use crate::contract::{
 };
 use crate::db::conditional::{self as table, Stored};
 use crate::keys::{Owner, Permit, Proof};
+use crate::market::OpenAccount;
 use crate::time::{DAY, MS, now_us};
 
 const WIDEST_TRAIL: f64 = 50.0;
@@ -141,7 +142,7 @@ async fn create(app: &Arc<App>, owner: &Owner, page: Option<String>, input: NewO
         }
         hold
     });
-    let (account_id, _) = app.keys.resolve(owner, &input.account_id, AccessLevel::Trade).await?;
+    let (account_id, keys) = app.keys.resolve(owner, &input.account_id, AccessLevel::Trade).await?;
     let permit = permit(app, owner, &account_id, input.without_sign_in_us).await?;
     let stored = Stored { user: owner.id.clone(), owner: owner.key(), permit, order: input.order(account_id) };
     let new = stored.clone();
@@ -151,6 +152,10 @@ async fn create(app: &Arc<App>, owner: &Owner, page: Option<String>, input: NewO
         return Err(error);
     }
     let answered = answer(&shown(app, &stored), None);
+    let Instrument { exchange, market, .. } = stored.order.at.clone();
+    if let Some(trader) = app.registry.trader(&exchange, market) {
+        trader.ready(&OpenAccount { id: stored.order.account_id.clone(), exchange, keys }, market);
+    }
     add(app, stored);
     answered
 }
@@ -233,13 +238,13 @@ pub async fn run(
     input: Value,
 ) -> Result<Answered, ApiError> {
     let (app, owner) = (Arc::clone(app), trader_of(caller)?.clone());
-    let (page, name) = (page.map(str::to_owned), name.to_owned());
-    to_the_end(async move {
-        match name.as_str() {
+    let (page, command) = (page.map(str::to_owned), name.to_owned());
+    to_the_end(name, async move {
+        match command.as_str() {
             "conditional.create" => create(&app, &owner, page, parse(input)?).await,
             "conditional.cancel" => cancel(&app, &owner, page, parse(input)?).await,
             "conditional.list" => list(&app, &owner, parse(input)?).await,
-            _ => Err(not_served(&name)),
+            _ => Err(not_served(&command)),
         }
     })
     .await

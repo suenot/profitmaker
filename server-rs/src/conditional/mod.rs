@@ -6,7 +6,7 @@
 mod rules;
 mod settle;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::pending;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -22,12 +22,13 @@ pub use self::rules::{closes_when, level_at_distance};
 use crate::app::App;
 use crate::commands::place;
 use crate::contract::{
-    Action, ApiError, Channel, ChannelKind, ConditionalOrder, ConditionalStatus, Domain, ErrorCode, Instrument,
-    StreamKind, TsUs,
+    AccessLevel, Action, ApiError, Channel, ChannelKind, ConditionalOrder, ConditionalStatus, Domain, ErrorCode,
+    Instrument, StreamKind, TsUs,
 };
 use crate::db::Done;
 use crate::db::conditional::{self as table, Stored};
 use crate::keys::{Hold, Owner, Proof, SsoSignIn};
+use crate::market::OpenAccount;
 use crate::stream::{Change, Event, Watch};
 use crate::time::now_us;
 
@@ -401,6 +402,44 @@ pub async fn sweep(app: &App) {
     for stored in app.db.run(|db| table::spent_permits(db, now_us())).await.unwrap_or_default() {
         end_permit(app, &stored).await;
     }
+    keep_ready(app).await;
+}
+
+/// Orders that wait go over connections that are open before their time comes.
+async fn keep_ready(app: &App) {
+    let mut seen = HashSet::new();
+    let mut waiting: Vec<Stored> = Vec::new();
+    for row in app.conditional.topics().values().flat_map(|topic| topic.rows.values()) {
+        let order = &row.stored.order;
+        if seen.insert((order.account_id.clone(), order.at.exchange.clone(), order.at.market)) {
+            waiting.push(row.stored.clone());
+        }
+    }
+    for stored in waiting {
+        let Instrument { exchange, market, .. } = &stored.order.at;
+        let Some(trader) = app.registry.trader(exchange, *market) else { continue };
+        if trader.keep(&stored.order.account_id, exchange, *market) {
+            continue;
+        }
+        // Without a sign-in the next sweep tries again.
+        if let Ok(account) = open_account(app, &stored).await {
+            trader.ready(&account, *market);
+        }
+    }
+}
+
+/// The account of an order, opened with the first proof that its person has left here.
+async fn open_account(app: &App, stored: &Stored) -> Result<OpenAccount, ApiError> {
+    let order = &stored.order;
+    let mut refused = ApiError::new(ErrorCode::Unauthorized);
+    for owner in owners(app, stored) {
+        match app.keys.resolve(&owner, &order.account_id, AccessLevel::Trade).await {
+            Ok((id, keys)) => return Ok(OpenAccount { id, exchange: order.at.exchange.clone(), keys }),
+            Err(error) if error.code == ErrorCode::Unauthorized => refused = error,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(refused)
 }
 
 #[cfg(test)]

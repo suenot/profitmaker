@@ -287,21 +287,32 @@ pub fn trader_of(caller: &Caller) -> Result<&Owner, ApiError> {
     })
 }
 
+/// The error of a command that broke in the middle.
+pub fn broken(name: &str) -> ApiError {
+    match name {
+        "orders.place" | "orders.confirmProposal" => {
+            ApiError::unknown_order(ErrorCode::Internal, "The server failed while it sent the request.")
+        }
+        _ => ApiError::new(ErrorCode::Internal),
+    }
+}
+
 /// Runs to its end even if whoever asked is gone: half of it may be done already.
 pub async fn to_the_end<T: Send + 'static>(
+    name: &str,
     work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::spawn(work).await.unwrap_or_else(|failure| {
-        tracing::error!(%failure, "a trading command failed");
-        Err(ApiError::new(ErrorCode::Internal))
+        tracing::error!(%failure, name, "a trading command failed");
+        Err(broken(name))
     })
 }
 
 pub async fn run(app: &Arc<App>, caller: &Caller, name: &str, input: Value) -> Result<Answered, ApiError> {
-    let (app, owner, name) = (Arc::clone(app), trader_of(caller)?.clone(), name.to_owned());
-    to_the_end(async move {
+    let (app, owner, command) = (Arc::clone(app), trader_of(caller)?.clone(), name.to_owned());
+    to_the_end(name, async move {
         let (app, owner) = (&app, &owner);
-        match name.as_str() {
+        match command.as_str() {
             "orders.place" => {
                 let (order, by) = place(app, owner, parse(input)?).await?;
                 answer(&order, Some(&by))
@@ -310,7 +321,7 @@ pub async fn run(app: &Arc<App>, caller: &Caller, name: &str, input: Value) -> R
             "orders.cancelAll" => cancel_all(app, owner, parse(input)?).await,
             "account.setLeverage" => set_leverage(app, owner, parse(input)?).await,
             "account.transfer" => transfer(app, owner, parse(input)?).await,
-            _ => Err(not_served(&name)),
+            _ => Err(not_served(&command)),
         }
     })
     .await

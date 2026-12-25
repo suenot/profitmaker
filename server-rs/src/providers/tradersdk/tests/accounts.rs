@@ -44,9 +44,13 @@ fn with(account: Books) -> (TradersdkProvider, Arc<Script>) {
     provider(Script { account, ..Script::default() })
 }
 
-fn account(key: &str) -> OpenAccount {
+pub fn account_with(id: &str, key: &str) -> OpenAccount {
     let keys = ExchangeKeys::new(key.into(), "the-secret".into(), None).unwrap();
-    OpenAccount { id: "a1".to_owned(), exchange: "binance".to_owned(), keys }
+    OpenAccount { id: id.to_owned(), exchange: "binance".to_owned(), keys }
+}
+
+fn account(key: &str) -> OpenAccount {
+    account_with(&format!("account of {key}"), key)
 }
 
 fn query(market: Market) -> HistoryQuery {
@@ -124,6 +128,16 @@ async fn an_adapter_belongs_to_the_keys_it_signs_with() {
     provider.leverage_markets(&account("k1"), None).await.unwrap();
     let connected: Vec<_> = script.connected.lock().unwrap().clone();
     assert_eq!(connected, [Some("k1".to_owned()), Some("k2".to_owned()), Some("k1".to_owned()), None]);
+}
+
+#[tokio::test]
+async fn new_keys_of_an_account_replace_the_adapter_with_the_old_ones() {
+    let (provider, script) = with(Books::default());
+    for key in ["old", "new", "new", "old"] {
+        provider.balances(&account_with("a1", key), Market::Spot, None).await.unwrap();
+    }
+    let connected: Vec<_> = script.connected.lock().unwrap().iter().flatten().cloned().collect();
+    assert_eq!(connected, ["old", "new", "old"]);
 }
 
 #[tokio::test]

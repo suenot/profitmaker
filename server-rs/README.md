@@ -16,9 +16,10 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
 | What an account holds: balances, positions, orders, own trades, leverage | works |
 | The ledger of an account and its transfers between wallets | in the demo market |
-| Placing and canceling orders, setting leverage, moving funds between wallets | in the demo market; a real exchange answers `NOT_SUPPORTED` |
+| Placing and canceling orders, setting leverage | works |
+| Moving funds between wallets | in the demo market; a real exchange answers `NOT_SUPPORTED` |
 | Orders that an agent proposes and the person confirms in the terminal page | works, for the accounts that can trade |
-| Conditional orders: take profit, stop loss, trailing stop, trigger, with steps in time and groups | works; the order that fires is placed in the demo market only |
+| Conditional orders: take profit, stop loss, trailing stop, trigger, with steps in time and groups | works |
 | Permission for a conditional order to fire while its owner is signed out | works |
 | Modules | later |
 | Local mode, and with it the tokens of agents and the key sources `keychain` and `keybook` | later |
@@ -67,7 +68,7 @@ Every read of an account is one signed request at the moment somebody asks. What
 - **Some exchanges list orders and trades of one symbol at a time.** Without a symbol the answer is `BAD_REQUEST`, and its message says so.
 - **`account.orders` with `status: all` asks twice:** for the open orders, then for the finished ones. An order that ends in between is in the answer once.
 
-The adapter that signs for an account stays in memory for five minutes after its last use, at most 32 of them. Keys that a sign-in service gives out are kept for a minute.
+The adapter that signs for an account stays in memory for seven minutes after its last use, at most 32 of them. An account with a conditional order that waits counts as used. Keys that a sign-in service gives out are kept for a minute.
 
 ### Orders
 
@@ -75,7 +76,19 @@ The adapter that signs for an account stays in memory for five minutes after its
 - **What was started is finished.** The server places or cancels an order to the end even if the client is gone.
 - **A conditional order is sent once, also across a restart.** When the server stops while an order is on its way, the next start looks for it on the exchange by its client order id. It becomes `placed` if the exchange has it, and `failed` with an explanation if not. It is not sent again.
 - **Of a group, one order is on its way at a time.** The others wait for its result: they are canceled when it is placed, and stay on guard when it fails.
+- **An order whose answer is lost is looked for, not sent again.** When an exchange is silent for five seconds, the server asks for the order by its client order id. If it does not find the order, the error says `outcome: "unknown"` and is not retryable: the order may be there.
 - **A proposal is decided once.** It waits ten minutes for the person, in the memory of the process: a restart forgets it. A second confirmation places nothing.
+
+On real exchanges:
+
+- **Orders go over the WebSocket of the exchange first:** on Binance, Bitfinex, Bitget, Bybit, Crypto.com, Deribit, Gate, Gemini, HTX, Hyperliquid, Kraken, KuCoin, OKX and WhiteBIT. The connection opens when somebody reads the orders or positions of an account and when a conditional order begins to wait. It comes back by itself after a break. While it is closed, orders go over REST, but Kraken futures and market orders on Gemini are refused then. The other exchanges take orders over REST only, and so do Bitget, KuCoin and OKX for trigger orders and for orders with a take profit or a stop loss.
+- **What an exchange does not have is refused before anything is sent.** The answer is `NOT_SUPPORTED` and says what is missing: a type of order, a trigger, a take profit in the same order, a time in force.
+- **Every order has a client order id,** the one of the caller or one that the server makes. bitFlyer keeps no such ids, so an order without an answer cannot be looked for there.
+- **A take profit or a stop loss that the exchange did not take is missing in the answer.** This happens on Hyperliquid, which gets them as separate orders. The log has the reason.
+- **Leverage is a whole number,** and it is set for one symbol after another. Bitfinex, Crypto.com, Deribit, Gemini and WhiteBIT have no such setting; orders on Bitfinex go with the 10x of the exchange. On isolated margin KuCoin takes the leverage from each order: the server remembers it while the connection of the account is open, and after that an order goes with 1x.
+- **Orders on MEXC futures do not work yet:** the exchange answers 404 to every order, cancel and leverage request of tradersdk 0.10.0, because the header `Content-Type` is sent twice. Reads and MEXC spot are not affected.
+- **The status of an order is read over REST** when somebody asks for it (#420).
+- **Orders on KuCoin do not name a partner.** The Bun server does that with `KUCOIN_BROKER_*`; the library cannot yet.
 
 ## Test
 

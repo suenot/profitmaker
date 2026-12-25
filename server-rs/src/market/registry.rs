@@ -2,6 +2,7 @@ use std::pin::Pin;
 
 use super::health::HealthTracker;
 use super::provider::{Answer, MarketProvider};
+use super::trade::Trader;
 use crate::contract::{
     ApiError, DataSupport, DataType, ErrorCode, Market, ProviderInfo, ProviderKind, Providers, StreamMode,
 };
@@ -71,6 +72,12 @@ impl Registry {
             serving.partition(|provider| self.health.is_down(provider.id(), pick.exchange));
         up.extend(down);
         Ok(up)
+    }
+
+    /// Who trades on an exchange, if anybody does.
+    pub fn trader(&self, exchange: &str, market: Market) -> Option<&dyn Trader> {
+        let pick = Pick { exchange, market, data: Some(DataType::Orders), pinned: None, live: false };
+        self.candidates(&pick).ok()?.into_iter().find_map(MarketProvider::trader)
     }
 
     pub fn sweep(&self) {

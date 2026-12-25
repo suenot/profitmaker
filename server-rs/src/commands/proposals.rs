@@ -79,13 +79,13 @@ async fn confirm(app: &Arc<App>, caller: &Caller, id: String) -> Result<Answered
     let owner = trader_of(caller)?.clone();
     let order = app.proposals.claim(&owner.id, &id)?;
     let app = Arc::clone(app);
-    to_the_end(async move {
+    to_the_end("orders.confirmProposal", async move {
         let placing = {
             let (app, owner) = (Arc::clone(&app), owner.clone());
             async move { place(&app, &owner, order).await }
         };
         // On its own as well: a proposal must not stay undecided when the placing breaks down.
-        let (order, by) = match to_the_end(placing).await {
+        let (order, by) = match to_the_end("orders.confirmProposal", placing).await {
             Ok((order, by)) => (Ok(order), Some(by)),
             Err(error) => (Err(error), None),
         };

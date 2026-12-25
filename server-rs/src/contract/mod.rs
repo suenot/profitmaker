@@ -14,6 +14,8 @@ mod trading;
 
 pub use accounts::*;
 pub use conditional::*;
+#[cfg(test)]
+pub use errors::Outcome;
 pub use errors::{ApiError, ErrorCode};
 pub use market::*;
 pub use portfolio::*;

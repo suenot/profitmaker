@@ -81,6 +81,14 @@ impl ErrorCode {
 }
 
 /// The error object of the contract.
+/// How a command ended, when its error does not say that nothing was done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    /// Perhaps it was done all the same. Whoever sent it has to look before sending it again.
+    Unknown,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ApiError {
     pub code: ErrorCode,
@@ -90,6 +98,8 @@ pub struct ApiError {
     pub retry_after_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Outcome>,
 }
 
 impl ApiError {
@@ -99,7 +109,23 @@ impl ApiError {
     }
 
     pub fn with(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), retryable: code.retryable(), retry_after_ms: None, provider: None }
+        Self {
+            code,
+            message: message.into(),
+            retryable: code.retryable(),
+            retry_after_ms: None,
+            provider: None,
+            outcome: None,
+        }
+    }
+
+    /// An order was sent, and nobody knows whether the exchange has it.
+    pub fn unknown_order(code: ErrorCode, what_happened: &str) -> Self {
+        let message = format!(
+            "{what_happened} The order may still have been placed: check the open orders and positions before you \
+             place it again."
+        );
+        Self { retryable: false, outcome: Some(Outcome::Unknown), ..Self::with(code, message) }
     }
 
     /// The fixed message of the code with a reason after it.

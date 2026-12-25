@@ -10,6 +10,7 @@ use crate::contract::{
     Balance, Fee, Instrument, Leverage, LeverageMarket, LeverageMarketType, LeverageSource, LiquidityRole, MarginMode,
     Market, MyTrade, Order, OrderStatus, Position, PositionSide, Side, TsPrecision, TsUs,
 };
+use crate::market::OrderRequest;
 
 fn at(exchange: &str, market: Market, symbol: String) -> Instrument {
     Instrument { exchange: exchange.to_owned(), market, symbol }
@@ -114,6 +115,40 @@ pub fn order(exchange: &str, market: Market, from: sdk::Order) -> Order {
         ts_us,
         ts_precision,
         updated_ts_us: from.updated_us.filter(|ts_us| *ts_us > 0),
+    }
+}
+
+/// An order that the exchange took: what was asked for, with what the exchange said about it.
+pub fn placed(exchange: &str, asked: &OrderRequest, sent: sdk::OrderRequest, ack: sdk::OrderAck) -> Order {
+    let quantity = match sent.amount {
+        sdk::Amount::Base(quantity) => Some(quantity),
+        sdk::Amount::Quote(_) => None,
+    };
+    let taken = sdk::Order {
+        client_order_id: ack.client_order_id.or(sent.client_order_id),
+        order_type: Some(sent.order_type),
+        price: sent.price,
+        trigger_price: sent.trigger_price,
+        quantity: ack.quantity.or(quantity),
+        filled: ack.filled.unwrap_or_default(),
+        avg_price: ack.avg_price,
+        time_in_force: sent.time_in_force,
+        reduce_only: sent.reduce_only,
+        created_us: ack.ts_us,
+        ..sdk::Order::new(ack.order_id, sent.symbol, sent.side, ack.status, "")
+    };
+    // A price here means that the exchange keeps the exit, so one that it refused is not shown.
+    let kept = |leg: sdk::ExitLeg, price: Option<f64>, what| match leg {
+        sdk::ExitLeg::Failed { error } => {
+            tracing::warn!("{exchange}: the {what} of an order was not placed: {error}");
+            None
+        }
+        _ => price,
+    };
+    Order {
+        take_profit_price: kept(ack.take_profit, asked.take_profit, "take profit"),
+        stop_loss_price: kept(ack.stop_loss, asked.stop_loss, "stop loss"),
+        ..order(exchange, asked.market, taken)
     }
 }
 
