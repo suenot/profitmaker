@@ -6,6 +6,8 @@ use crate::contract::{
     Ticker, Timeframe, Trades, TsUs,
 };
 
+use super::AccountReader;
+
 pub type Answer<T> = Result<T, ApiError>;
 
 /// What a live topic asks a provider for.
@@ -51,6 +53,14 @@ pub trait MarketProvider: Send + Sync {
     ) -> Answer<Candles>;
     /// `None`: the exchange has no contract for the symbol.
     async fn futures_stats(&self, at: &Instrument) -> Answer<Option<FuturesStats>>;
+
+    /// `None`: it knows nothing about accounts.
+    fn accounts(&self) -> Option<&dyn AccountReader> {
+        None
+    }
+
+    /// Drops what it kept for accounts that nobody reads now.
+    fn sweep(&self) {}
 
     /// Data that the exchange pushes. `None`: it does not; the server asks for the data again and
     /// again instead. The first error ends the stream.

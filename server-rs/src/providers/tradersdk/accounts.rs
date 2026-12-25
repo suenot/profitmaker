@@ -1,0 +1,228 @@
+//! Exchange accounts, read with the keys of their owners.
+
+use std::collections::HashSet;
+use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use tradersdk_providers::ErrorKind;
+use tradersdk_providers::exchange::{Capability, Exchange, ExchangeResult, MarketType, Position};
+
+use super::{TradersdkProvider, answered, count, in_time, records, within};
+use crate::contract::{
+    ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Orders,
+    Positions, TransferBalances, TransferWallets, TsPrecision, TsUs,
+};
+use crate::keys::ExchangeKeys;
+use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount};
+use crate::time::now_us;
+
+/// Orders and trades of the past, when the caller does not say how many.
+const RECORDS: usize = 100;
+
+/// A page asks for the balances, orders and positions of an account every few
+/// seconds. An adapter reads the list of instruments first, about 2 MB, so it
+/// stays for the next question, but not for good.
+const IDLE: Duration = Duration::from_secs(5 * 60);
+const MAX_SIGNED: usize = 32;
+
+struct Signed {
+    id: &'static str,
+    market: MarketType,
+    keys: ExchangeKeys,
+    exchange: Arc<dyn Exchange>,
+    used: Instant,
+}
+
+/// The adapters that sign with the keys of an account.
+#[derive(Default)]
+pub struct SignedAdapters(Mutex<Vec<Signed>>);
+
+impl SignedAdapters {
+    /// New keys of the same account get an adapter of their own.
+    fn get(
+        &self,
+        id: &'static str,
+        market: MarketType,
+        keys: &ExchangeKeys,
+        make: impl FnOnce() -> Answer<Arc<dyn Exchange>>,
+    ) -> Answer<Arc<dyn Exchange>> {
+        let mut open = self.open();
+        let now = Instant::now();
+        if let Some(found) = open.iter_mut().find(|one| one.id == id && one.market == market && one.keys == *keys) {
+            found.used = now;
+            return Ok(Arc::clone(&found.exchange));
+        }
+        let exchange = make()?;
+        open.retain(|one| one.used.elapsed() < IDLE);
+        if open.len() >= MAX_SIGNED
+            && let Some(oldest) = (0..open.len()).min_by_key(|index| open[*index].used)
+        {
+            open.swap_remove(oldest);
+        }
+        open.push(Signed { id, market, keys: keys.clone(), exchange: Arc::clone(&exchange), used: now });
+        Ok(exchange)
+    }
+
+    /// Drops those that nobody uses, and the keys in them.
+    pub fn sweep(&self) {
+        self.open().retain(|one| one.used.elapsed() < IDLE);
+    }
+
+    fn open(&self) -> MutexGuard<'_, Vec<Signed>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Some exchanges list orders and trades of one symbol at a time.
+async fn listed<T>(
+    exchange: &dyn Exchange,
+    query: &HistoryQuery,
+    (capability, what): (Capability, &str),
+    call: impl Future<Output = ExchangeResult<T>>,
+) -> Answer<T> {
+    let answer = in_time(call).await?;
+    let needs_symbol = query.symbol.is_none() && exchange.capabilities().has(capability);
+    match answer {
+        Err(error) if needs_symbol && matches!(error.kind(), ErrorKind::Unsupported | ErrorKind::InvalidOrder) => {
+            let message = format!("{} lists {what} of one symbol at a time: name the symbol", exchange.name());
+            Err(ApiError::with(ErrorCode::BadRequest, message))
+        }
+        answer => answered(answer),
+    }
+}
+
+/// Rows with their times, the oldest first and as many as asked for: the first
+/// ones since a time, or else the last ones.
+fn window<T>(mut rows: Vec<T>, query: &HistoryQuery, time: impl Fn(&T) -> TsUs) -> Vec<T> {
+    rows.retain(|row| query.since_us.is_none_or(|since_us| time(row) >= since_us));
+    rows.sort_by_key(&time);
+    let limit = query.limit.unwrap_or(usize::MAX);
+    if query.since_us.is_some() {
+        rows.truncate(limit);
+    } else {
+        rows.drain(..rows.len().saturating_sub(limit));
+    }
+    rows
+}
+
+/// The market of a wallet. Exchanges name the wallets differently.
+fn market_of(market: Market, wallet: Option<&str>) -> Answer<Market> {
+    let Some(name) = wallet else { return Ok(market) };
+    match name.to_lowercase().as_str() {
+        "spot" | "trading" => Ok(Market::Spot),
+        "swap" | "future" | "futures" | "linear" => Ok(Market::Futures),
+        _ => Err(ApiError::with(ErrorCode::NotSupported, format!("provider tradersdk reads no {name} wallet"))),
+    }
+}
+
+impl TradersdkProvider {
+    fn signed(&self, account: &OpenAccount, market: Market) -> Answer<Arc<dyn Exchange>> {
+        let (id, market) = Self::venue(&account.exchange, market)?;
+        self.signed
+            .get(id, market, &account.keys, || answered(self.connector.exchange(id, market, Some(&account.keys))))
+    }
+
+    async fn held(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Vec<Position>> {
+        let exchange = self.signed(account, market)?;
+        // One symbol is a smaller question.
+        let only = symbols.and_then(|symbols| if let [symbol] = symbols { Some(symbol.as_str()) } else { None });
+        let mut positions = within(exchange.positions(only)).await?;
+        if let Some(symbols) = symbols {
+            positions.retain(|position| symbols.contains(&position.symbol));
+        }
+        Ok(positions)
+    }
+}
+
+#[async_trait]
+impl AccountReader for TradersdkProvider {
+    async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances> {
+        let exchange = self.signed(account, market_of(market, wallet)?)?;
+        let balances = records::balances(within(exchange.balances()).await?);
+        Ok(Balances {
+            account_id: account.id.clone(),
+            exchange: account.exchange.clone(),
+            wallet: wallet.map(str::to_owned),
+            ts_us: now_us(),
+            ts_precision: TsPrecision::Us,
+            balances,
+        })
+    }
+
+    async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders> {
+        let exchange = self.signed(account, query.market)?;
+        let symbol = query.symbol.as_deref();
+        let open = (Capability::OpenOrders, "open orders");
+        let mut found = listed(exchange.as_ref(), query, open, exchange.open_orders(symbol)).await?;
+        if !open_only {
+            // Asked second: an order that ends in between is in both lists, not in neither.
+            let past = (Capability::OrderHistory, "past orders");
+            let limit = count(query.limit.unwrap_or(RECORDS));
+            let history = exchange.order_history(symbol, query.since_us, limit);
+            let finished = listed(exchange.as_ref(), query, past, history).await?;
+            let ended: HashSet<&str> = finished.iter().map(|order| order.order_id.as_str()).collect();
+            found.retain(|order| !ended.contains(order.order_id.as_str()));
+            found.extend(finished);
+        }
+        let orders = found.into_iter().map(|order| records::order(&account.exchange, query.market, order)).collect();
+        Ok(Orders { account_id: account.id.clone(), orders: window(orders, query, |order| order.ts_us) })
+    }
+
+    async fn positions(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Positions> {
+        let held = self.held(account, market, symbols).await?;
+        let positions = held.into_iter().filter_map(|one| records::position(&account.exchange, market, one)).collect();
+        Ok(Positions { account_id: account.id.clone(), positions })
+    }
+
+    async fn my_trades(&self, account: &OpenAccount, query: &HistoryQuery) -> Answer<MyTrades> {
+        let exchange = self.signed(account, query.market)?;
+        let limit = count(query.limit.unwrap_or(RECORDS));
+        let fills = exchange.fills(query.symbol.as_deref(), query.since_us, limit);
+        let fills = listed(exchange.as_ref(), query, (Capability::Fills, "trades"), fills).await?;
+        let trades = fills.into_iter().map(|fill| records::my_trade(&account.exchange, query.market, fill)).collect();
+        Ok(MyTrades { account_id: account.id.clone(), trades: window(trades, query, |trade| trade.ts_us) })
+    }
+
+    async fn ledger(
+        &self,
+        _account: &OpenAccount,
+        _query: &HistoryQuery,
+        _wallet: Option<&str>,
+        _currency: Option<&str>,
+    ) -> Answer<Ledger> {
+        Err(ApiError::with(ErrorCode::NotSupported, "provider tradersdk reads no ledger"))
+    }
+
+    /// Public data: the same for every account.
+    async fn leverage_markets(
+        &self,
+        account: &OpenAccount,
+        market_type: Option<LeverageMarketType>,
+    ) -> Answer<LeverageMarkets> {
+        let mut markets = Vec::new();
+        if market_type != Some(LeverageMarketType::Future) {
+            let book = within(self.exchange(&account.exchange, Market::Futures)?.instruments()).await?;
+            markets.extend(book.all().iter().filter(|one| one.active).map(|one| records::leverage_market(one)));
+            markets.sort_unstable_by(|a, b| a.symbol.cmp(&b.symbol));
+        }
+        Ok(LeverageMarkets { account_id: account.id.clone(), exchange: account.exchange.clone(), markets })
+    }
+
+    /// Of the contracts with a position: the library does not read the setting itself.
+    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>) -> Answer<Leverages> {
+        let leverages = records::leverages(self.held(account, Market::Futures, symbols).await?);
+        Ok(Leverages { account_id: account.id.clone(), exchange: account.exchange.clone(), leverages })
+    }
+
+    async fn transfer_wallets(&self, account: &OpenAccount) -> Answer<TransferWallets> {
+        let (account_id, exchange) = (account.id.clone(), account.exchange.clone());
+        Ok(TransferWallets { account_id, exchange, supported: false, wallets: Vec::new() })
+    }
+
+    async fn transfer_balances(&self, _account: &OpenAccount, _wallet: &str) -> Answer<TransferBalances> {
+        let message = "provider tradersdk does not move funds between wallets";
+        Err(ApiError::with(ErrorCode::NotSupported, message))
+    }
+}

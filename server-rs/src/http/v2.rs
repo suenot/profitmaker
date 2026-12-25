@@ -6,7 +6,7 @@ use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use axum::routing::{any, get, post};
+use axum::routing::{get, post};
 use axum::{Extension, Router};
 use serde_json::{Map, Number, Value};
 
@@ -16,8 +16,17 @@ use crate::commands::{self, CATALOG_JSON, Page};
 use crate::contract::{ApiError, ErrorCode};
 
 /// Reads that have a path of their own; each is a command with its input in the query string.
-const READS: [(&str, &str); 11] = [
+const READS: [(&str, &str); 20] = [
     ("/api/v2/account/list", "accounts.list"),
+    ("/api/v2/account/balances", "account.balances"),
+    ("/api/v2/account/orders", "account.orders"),
+    ("/api/v2/account/positions", "account.positions"),
+    ("/api/v2/account/my-trades", "account.myTrades"),
+    ("/api/v2/account/ledger", "account.ledger"),
+    ("/api/v2/account/leverage-markets", "account.leverageMarkets"),
+    ("/api/v2/account/leverages", "account.leverages"),
+    ("/api/v2/account/transfer-wallets", "account.transferWallets"),
+    ("/api/v2/account/transfer-balances", "account.transferBalances"),
     ("/api/v2/providers", "providers.list"),
     ("/api/v2/market/exchanges", "market.exchanges"),
     ("/api/v2/market/symbols", "market.symbols"),
@@ -33,8 +42,7 @@ const READS: [(&str, &str); 11] = [
 pub fn routes() -> Router<Arc<App>> {
     let routes = Router::new()
         .route("/api/v2/commands", get(|| async { reply::json(CATALOG_JSON) }))
-        .route("/api/v2/commands/{name}", post(command))
-        .route("/api/v2/account/{*read}", any(account));
+        .route("/api/v2/commands/{name}", post(command));
     READS.into_iter().fold(routes, |routes, (path, name)| {
         routes.route(path, get(move |state, caller, query| read(name, state, caller, query)))
     })
@@ -63,16 +71,6 @@ async fn command(
     reply::answer(commands::run(&app, &caller, page, &name, input).await)
 }
 
-/// Reads of one exchange account.
-async fn account(Extension(caller): Extension<Caller>) -> Response {
-    if caller.owner().is_none() {
-        let reason = "an access token uses no exchange accounts: sign in as yourself, or use the page of a local \
-                      install";
-        return reply::error(ApiError::with(ErrorCode::Unauthorized, reason));
-    }
-    reply::error(commands::not_served("the state of exchange accounts"))
-}
-
 async fn read(
     name: &'static str,
     State(app): State<Arc<App>>,
@@ -85,11 +83,25 @@ async fn read(
     };
     let is_numeric = |field: &str| app.catalog.get(name).is_some_and(|spec| spec.is_numeric(field));
     let input = query.into_iter().map(|(field, text)| {
-        let value = if is_numeric(&field) { number(text) } else { Value::String(text) };
+        let value = match field.as_str() {
+            "symbols" => listed(&text),
+            "refresh" => flag(text),
+            _ if is_numeric(&field) => number(text),
+            _ => Value::String(text),
+        };
         (field, value)
     });
     let input = Value::Object(input.collect());
     reply::answer(commands::run(&app, &caller, Page::default(), name, input).await)
+}
+
+/// Several symbols in one field, with commas between them.
+fn listed(text: &str) -> Value {
+    text.split(',').map(str::trim).filter(|symbol| !symbol.is_empty()).collect()
+}
+
+fn flag(text: String) -> Value {
+    text.parse().map_or(Value::String(text), Value::Bool)
 }
 
 /// Text that is no number stays text, and the check of the input names the field.

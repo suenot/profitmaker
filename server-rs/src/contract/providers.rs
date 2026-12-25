@@ -13,6 +13,13 @@ pub enum DataType {
     Trades,
     Candles,
     FuturesStats,
+    Balances,
+    Orders,
+    Positions,
+    MyTrades,
+    Ledger,
+    Leverage,
+    Transfers,
 }
 
 impl DataType {
@@ -23,6 +30,13 @@ impl DataType {
             Self::Trades => "trades",
             Self::Candles => "candles",
             Self::FuturesStats => "futures_stats",
+            Self::Balances => "balances",
+            Self::Orders => "orders",
+            Self::Positions => "positions",
+            Self::MyTrades => "my_trades",
+            Self::Ledger => "ledger",
+            Self::Leverage => "leverage",
+            Self::Transfers => "transfers",
         }
     }
 }

@@ -1,12 +1,13 @@
 //! Commands: one named action each, the same for HTTP routes, agents and the stream.
 
+mod account;
 mod accounts;
 mod catalog;
 mod market;
 mod state;
 mod ui;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 
@@ -28,6 +29,10 @@ fn answer<T: Serialize>(value: &T, provider: Option<&str>) -> Result<Answered, A
         ApiError::new(ErrorCode::Internal)
     })?;
     Ok(Answered { body, provider: provider.map(str::to_owned) })
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(input: Value) -> Result<T, ApiError> {
+    serde_json::from_value(input).map_err(|error| ApiError::because(ErrorCode::BadRequest, &error.to_string()))
 }
 
 /// The terminal page that sent a command, as it describes itself.
@@ -65,6 +70,7 @@ pub async fn run(
         _ if ["dashboards.", "widgets.", "groups.", "settings."].iter().any(|area| name.starts_with(area)) => {
             state::run(app, caller, page.client, name, input).await
         }
+        _ if name.starts_with("account.") => account::run(app, caller, name, input).await,
         _ if name.starts_with("accounts.") => accounts::run(app, caller, name, input).await,
         _ => Err(not_served(name)),
     }
