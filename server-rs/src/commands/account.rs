@@ -32,8 +32,8 @@ struct Query {
 #[derive(Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Status {
-    Open,
     #[default]
+    Open,
     All,
 }
 
@@ -78,15 +78,24 @@ impl<'a> Reading<'a> {
     }
 }
 
+fn no_accounts() -> ApiError {
+    let reason = "an access token uses no exchange accounts: sign in as yourself, or use the page of a local install";
+    ApiError::with(ErrorCode::Unauthorized, reason)
+}
+
+/// The account of the caller with the keys that read it.
+pub async fn open(app: &App, caller: &Caller, account_id: &str, exchange: &str) -> Answer<OpenAccount> {
+    let owner = caller.owner().ok_or_else(no_accounts)?;
+    let (id, keys) = app.keys.resolve(owner, account_id, AccessLevel::Read, exchange).await?;
+    Ok(OpenAccount { id, exchange: exchange.to_owned(), keys })
+}
+
 pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result<Answered, ApiError> {
-    let Some(owner) = caller.owner() else {
-        let reason = "an access token uses no exchange accounts: sign in as yourself, or use the page of a local \
-                      install";
-        return Err(ApiError::with(ErrorCode::Unauthorized, reason));
-    };
+    if caller.owner().is_none() {
+        return Err(no_accounts());
+    }
     let query: Query = parse(input)?;
-    let (id, keys) = app.keys.resolve(owner, &query.account_id, AccessLevel::Read, &query.exchange).await?;
-    let account = &OpenAccount { id, exchange: query.exchange, keys };
+    let account = &open(app, caller, &query.account_id, &query.exchange).await?;
     let provider = query.provider.as_deref();
     let on = |usual| Reading { app, account, market: query.market.unwrap_or(usual), provider };
 

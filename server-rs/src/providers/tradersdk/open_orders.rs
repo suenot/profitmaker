@@ -5,11 +5,10 @@
 //! to time, and after something that the stream has not told yet.
 
 use std::collections::{HashMap, VecDeque};
-use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use tokio::sync::Notify;
+use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, timeout};
 use tradersdk_providers::ExchangeError;
@@ -18,6 +17,7 @@ use tradersdk_providers::exchange::{AccountEvent, Capability, Exchange, Exchange
 use super::PATIENCE;
 use super::accounts::is_final;
 use super::order_id::is_same;
+use crate::market::OrderKey;
 
 /// How long a list of the exchange is believed. Some exchanges send no events
 /// of trigger orders, and the library says that a connection was lost only
@@ -35,7 +35,8 @@ const ENDED: usize = 256;
 #[derive(Default)]
 pub struct OpenOrders {
     book: Mutex<Book>,
-    changed: Notify,
+    /// Says that the answer of `list` or `ended` may differ from now on.
+    changed: watch::Sender<()>,
 }
 
 #[derive(Default)]
@@ -132,11 +133,33 @@ impl OpenOrders {
     /// An order was placed here. The list is asked for again unless the stream has told of it.
     pub fn placed(&self, id: &str) {
         self.book().changes(id, false);
+        self.changed.send_replace(());
     }
 
     /// An order was cancelled here.
     pub fn cancelled(&self, id: &str) {
         self.book().changes(id, true);
+        self.changed.send_replace(());
+    }
+
+    /// How these orders ended, as far as the stream has told.
+    pub fn ended<'a>(&self, gone: impl Iterator<Item = &'a OrderKey>) -> Vec<Order> {
+        let book = self.book();
+        let told = |(symbol, id): &OrderKey| {
+            let is_it = |kept: &&Kept| kept.order.order_id == *id && kept.order.symbol == *symbol;
+            book.ended.iter().find(is_it).map(|kept| kept.order.clone())
+        };
+        gone.filter_map(told).collect()
+    }
+
+    /// Hears of everything that happens to the orders from now on.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
+    /// The exchange tells nothing of the orders by itself.
+    pub fn is_refused(&self) -> bool {
+        matches!(self.book().stream, Stream::Refused)
     }
 
     pub fn is_live(&self) -> bool {
@@ -145,15 +168,25 @@ impl OpenOrders {
 
     /// Waits until the stream has told of an order with this id of its sender.
     pub async fn told(&self, client_id: &str, since: Instant) -> Order {
+        let mut changes = self.changes();
         loop {
-            let mut changed = pin!(self.changed.notified());
-            changed.as_mut().enable();
             let found = self.book().of_client(client_id, since);
-            match found {
-                Some(order) => return order,
-                None => changed.await,
+            if let Some(order) = found {
+                return order;
             }
+            // The sender lives as long as this.
+            let _ = changes.changed().await;
         }
+    }
+
+    fn start(&self) {
+        self.book().start();
+        self.changed.send_replace(());
+    }
+
+    fn stop(&self, name: &str, error: Option<&ExchangeError>) {
+        self.book().stop(name, error);
+        self.changed.send_replace(());
     }
 
     fn hears(&self, name: &str, event: AccountEvent) {
@@ -170,7 +203,7 @@ impl OpenOrders {
                 _ => return,
             }
         }
-        self.changed.notify_waiters();
+        self.changed.send_replace(());
     }
 }
 
@@ -180,10 +213,10 @@ async fn follow(orders: Weak<OpenOrders>, exchange: Arc<dyn Exchange>) {
     let Some(kept) = orders.upgrade() else { return };
     let mut events = match opened {
         Ok(Ok(events)) => events,
-        Ok(Err(error)) => return kept.book().stop(name, Some(&error)),
-        Err(_) => return kept.book().stop(name, None),
+        Ok(Err(error)) => return kept.stop(name, Some(&error)),
+        Err(_) => return kept.stop(name, None),
     };
-    kept.book().start();
+    kept.start();
     drop(kept);
     while let Some(event) = events.recv().await {
         let Some(kept) = orders.upgrade() else { return };
@@ -192,7 +225,7 @@ async fn follow(orders: Weak<OpenOrders>, exchange: Arc<dyn Exchange>) {
     if let Some(kept) = orders.upgrade()
         && kept.is_live()
     {
-        kept.book().stop(name, None);
+        kept.stop(name, None);
     }
 }
 

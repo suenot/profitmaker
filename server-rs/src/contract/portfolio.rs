@@ -42,7 +42,7 @@ pub enum OrderStatus {
     Rejected,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Order {
     #[serde(flatten)]
     pub instrument: Instrument,

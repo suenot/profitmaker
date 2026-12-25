@@ -10,7 +10,7 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Sign-in with a token of auth.marketmaker.cc, `API_TOKEN` | works |
 | Sign-in with an email and a password, registration, the limit on failed sign-ins | works |
 | `GET /api/v2/providers`, `GET /api/v2/market/*` and the same commands, demo market | works |
-| `/api/v2/stream` | works; it runs the commands that the HTTP routes run |
+| `/api/v2/stream` | works; it runs the commands that the HTTP routes run, and tells a signed-in page of its own orders |
 | Market data of 24 real exchanges, see [below](#exchanges) | works |
 | Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
 | Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
@@ -86,9 +86,9 @@ On real exchanges:
 - **Every order has a client order id,** the one of the caller or one that the server makes. bitFlyer keeps no such ids, so an order without an answer cannot be looked for there.
 - **A take profit or a stop loss that the exchange did not take is missing in the answer.** This happens on Hyperliquid, which gets them as separate orders. The log has the reason.
 - **Leverage is a whole number,** and it is set for one symbol after another. Bitfinex, Crypto.com, Deribit, Gemini and WhiteBIT have no such setting; orders on Bitfinex go with the 10x of the exchange. On isolated margin KuCoin takes the leverage from each order: the server remembers it while the connection of the account is open, and after that an order goes with 1x. An order cannot name its leverage yet (#428).
-- **Open orders come from the private stream of the account.** All the exchanges push them; WEEX does so for futures only. The server reads the list once over REST, then applies what the stream tells, so a fill shows without another request to the exchange. The list is read again when it is older than ten seconds, after a break of the stream, and after an own order or cancel that the stream has not confirmed.
+- **Open orders come from the private stream of the account.** All the exchanges push them; WEEX does so for futures only. The server reads the list once over REST, then applies what the stream tells, so a fill shows without another request to the exchange. A page that subscribed to its [own orders](../docs/api-v2.md#stream) hears of the change at once. The list is read again when it is older than ten seconds, after a break of the stream, and after an own order or cancel that the stream has not confirmed.
 - **Trigger orders may show up to ten seconds late.** Some exchanges do not push them, OKX among them.
-- **Without the stream, open orders are read over REST** at every request. If the stream does not open or ends, the server tries again after 30 seconds; it does not try again with keys that the exchange refused. Finished orders, own trades and positions are always read over REST (#420).
+- **Without the stream, open orders are read over REST** at every request. If the stream does not open or ends, the server tries again after 30 seconds; it does not try again with keys that the exchange refused. A page then gets `NOT_SUPPORTED` for its subscription and asks for the list, as it does with the Bun server. Finished orders, own trades and positions are always read over REST.
 - **Orders on KuCoin name your broker** when `KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME}` are set, as in the Bun server. A market needs all three values: with a part of them the server does not start. KuCoin does not document the signature for orders over the WebSocket, so that part is not verified with a real broker.
 
 ## Test
@@ -115,6 +115,7 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/http` | routes, the access gate, error answers |
 | `src/market` | the choice of a provider, its health, the switch to the next one |
 | `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider; the open pages of a person |
+| `src/order_feed` | the own orders of an account for one page: the open ones first, then each change |
 | `src/providers` | the providers: the demo market and `tradersdk`, the real exchanges |
 | `src/demo` | the invented market and its paper accounts |
 | `src/sso.rs`, `src/sign_in.rs` | sign-in with a token of auth.marketmaker.cc; passwords and the limit on failed sign-ins |

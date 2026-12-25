@@ -15,6 +15,7 @@ mod hash;
 mod http;
 mod keys;
 mod market;
+mod order_feed;
 mod proposals;
 mod providers;
 mod schema;

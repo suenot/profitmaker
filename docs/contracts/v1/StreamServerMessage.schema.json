@@ -258,6 +258,33 @@
       "properties": {
         "op": {
           "type": "string",
+          "const": "orders"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot": {
+          "type": "boolean",
+          "description": "true: every open order, in place of all received before. false: the orders that changed."
+        },
+        "data": {
+          "$ref": "Orders.schema.json"
+        }
+      },
+      "required": [
+        "op",
+        "topic",
+        "snapshot",
+        "data"
+      ],
+      "description": "Open orders of an account. Every order comes whole, by symbol and id. One that has ended comes a last time with its final status, or is missing in the next snapshot."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
           "const": "status"
         },
         "topic": {

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 
+pub use account::open as open_account;
 pub use catalog::{Access, Catalog, JSON as CATALOG_JSON, Target};
 pub use trade::{OrderInput, place};
 

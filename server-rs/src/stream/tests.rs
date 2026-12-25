@@ -15,8 +15,8 @@ use tokio::time::{Instant, interval, sleep, timeout};
 use super::{Client, Frame, Hub, Outbox};
 use crate::contract::{
     ApiError, Candles, ClientMessage, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Market, MarketInfo,
-    OrderBook, ProviderCapabilities, ServedExchanges, Side, StreamKind, StreamMode, Ticker, Timeframe, Trade, Trades,
-    TsPrecision, TsUs,
+    OrderBook, ProviderCapabilities, ServedExchanges, Side, StreamKind, StreamMode, Subscription, Ticker, Timeframe,
+    Trade, Trades, TsPrecision, TsUs,
 };
 use crate::market::{Answer, MarketProvider, Registry, StreamRequest, Update};
 use crate::time::SECOND;
@@ -197,7 +197,9 @@ impl Peer {
         asked.as_object_mut().unwrap().extend(channel.as_object().unwrap().clone());
         let message = json!({ "op": "subscribe", "id": id, "channel": asked }).to_string();
         match ClientMessage::parse(&message) {
-            Ok(ClientMessage::Subscribe { id, channel }) => self.client.subscribe(id, channel),
+            Ok(ClientMessage::Subscribe { id, channel: Subscription::Market(channel) }) => {
+                self.client.subscribe(id, channel)
+            }
             other => panic!("not a subscribe message: {other:?}"),
         }
     }
@@ -318,16 +320,22 @@ async fn limits_the_topics_of_a_connection() {
     let only = Fake::new("only", 1);
     let hub = hub(&[&only]);
     let mut peer = Peer::new(&hub);
-    for n in 0..50 {
+    for n in 0..49 {
         peer.subscribe("in", &format!("C{n}/USDT"), &ticker());
     }
+    // One that is not served from here counts too.
+    peer.client.reserve("account:1").unwrap();
+    assert_eq!(peer.client.reserve("account:1").unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(peer.client.reserve("account:2").unwrap_err().code, ErrorCode::RateLimited);
     peer.subscribe("again", "C0/USDT", &ticker());
     peer.subscribe("over", "C50/USDT", &ticker());
     let again = peer.op("error").await;
     assert_eq!((&again["id"], &again["error"]["code"]), (&json!("again"), &json!("CONFLICT")));
     let over = peer.op("error").await;
     assert_eq!((&over["id"], &over["error"]["code"]), (&json!("over"), &json!("RATE_LIMITED")));
-    assert_eq!(hub.running(), 50);
+    assert_eq!(hub.running(), 49);
+    peer.client.release("account:1");
+    peer.client.reserve("account:2").unwrap();
 }
 
 #[tokio::test(start_paused = true)]

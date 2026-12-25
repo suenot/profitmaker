@@ -1,5 +1,5 @@
 import { createSignal, type Accessor } from 'solid-js';
-import { FOOTPRINT_MAX_BARS, timeframeUs, topicOf } from '@profitmaker/types/contract';
+import { FOOTPRINT_MAX_BARS, ordersTopicOf, timeframeUs, topicOf } from '@profitmaker/types/contract';
 import type {
   Balances,
   BookLevel,
@@ -10,7 +10,9 @@ import type {
   Market,
   OrderBook,
   MyTrades,
+  Order,
   Orders,
+  OrdersChannel,
   Positions,
   StreamChannel,
   StreamServerMessage,
@@ -43,8 +45,10 @@ import { BookSide, FootprintBars, mergeCandles, TradeRing, type FootprintView } 
  *   and 4 s), or when the user chose REST, the client polls REST v2 at the
  *   old intervals; entries say is_fallback while that is a fallback. When the
  *   stream comes back (it retries every 60 s), every entry subscribes again.
- * - Account data (balances, orders) is polled over REST v2: the stream has
- *   no private channels yet.
+ * - Account data is polled over REST v2. Own open orders are read once, and
+ *   from then on a server that can stream them says what changed; their poll
+ *   comes back when it stops. A fill seen there reads the positions, fills and
+ *   balances of the account at once.
  */
 
 export type MarketKind = 'ticker' | 'orderbook' | 'trades' | 'candles' | 'footprint';
@@ -129,6 +133,8 @@ export interface AccountKey {
 export const TRADING_POLL_MS = 2000;
 /** Own fills change less often and cost an exchange more to read: they are polled this often, and read at once after an own order. */
 export const MY_TRADES_POLL_MS = 10_000;
+/** The pause between a fill and the reading of what it changed: fills that follow at once share one. */
+export const FILL_READ_MS = 200;
 /** The pause before history that failed for a passing reason is asked for again. */
 export const HISTORY_RETRY_MS = 5000;
 /** Most fills read at once (the server's limit). */
@@ -172,6 +178,8 @@ const NOT_FROM_IT: ReadonlySet<string> = new Set(['BAD_SYMBOL', 'NO_PROVIDER', '
 
 /** The contract that brought the footprint, and what to say to a server from before it. */
 const FOOTPRINT_CONTRACT = '>=1.19.0';
+/** Own orders came to the stream with this contract version. */
+const ORDERS_CONTRACT = '>=1.28.0';
 const FOOTPRINT_NEEDS = 'The footprint needs Profitmaker server 3.70.0 or later. Update the server to see it.';
 
 const reasonOf = (err: unknown) => ({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
@@ -246,6 +254,12 @@ interface AccountEntry {
   /** Fills read so far while more pages follow; shown once the last page is in. */
   staged: MyTrades['trades'] | null;
   span: { sent: number; read: number } | null;
+  /** The newest read or push: an older read that ends later does not write. */
+  ticket: number;
+  /** Open orders on the stream: what was asked for, and whether the server tells of changes (then they are not polled). */
+  follow: { channel: OrdersChannel; id: string; live: boolean } | null;
+  /** The server refused to stream these orders; asked again on the next connection or token. */
+  refused: boolean;
   /** One read now; the next poll is scheduled after it. */
   run: () => Promise<void>;
   set: { version: (fn: (v: number) => number) => void; status: (v: EntryStatus) => void; error: (v: { code: string; message: string } | null) => void };
@@ -271,6 +285,8 @@ export function createDataClient(opts: DataClientOptions) {
   const byRequest = new Map<string, MarketEntry>();
   const byTopic = new Map<string, MarketEntry>();
   const accounts = new Map<string, AccountEntry>();
+  /** The account entries that asked for their orders on the stream, by request until the server answers, then by topic. */
+  const following = new Map<string, AccountEntry>();
   const dirty = new Set<MarketEntry>();
   let framePending = false;
   let polling = false;
@@ -347,6 +363,7 @@ export function createDataClient(opts: DataClientOptions) {
   }
 
   function onMessage(m: StreamServerMessage) {
+    if (onOrdersMessage(m)) return;
     switch (m.op) {
       case 'subscribed': {
         const e = byRequest.get(m.id);
@@ -603,6 +620,7 @@ export function createDataClient(opts: DataClientOptions) {
   /** The open socket took a renewed token: the topics stay, a history refused to the old token is asked for again. */
   function onRenewed() {
     for (const e of entries.values()) if (e.historyRefusal && e.get.status() !== 'polling') loadHistory(e);
+    followAll();
   }
 
   function stopPoll(e: MarketEntry) {
@@ -647,8 +665,6 @@ export function createDataClient(opts: DataClientOptions) {
     type === 'balances' ? opts.fetchSettings().rest_intervals_ms.balance : type === 'myTrades' ? MY_TRADES_POLL_MS : TRADING_POLL_MS;
 
   function accountRunner(a: AccountEntry): () => Promise<void> {
-    // A read that a refresh overtook does not write: only the newest one does.
-    let ticket = 0;
     // An entry released and created again under the same key is a new object:
     // the old one's runner must not carry on next to it.
     const current = () => accounts.get(a.key) === a;
@@ -656,7 +672,7 @@ export function createDataClient(opts: DataClientOptions) {
       if (!current()) return;
       if (a.poll) clearTimeout(a.poll);
       a.poll = null;
-      const t = ++ticket;
+      const t = ++a.ticket;
       const c = a.channel;
       const symbol = c.symbol ? (c.type === 'positions' ? { symbols: c.symbol } : c.type === 'balances' ? {} : { symbol: c.symbol }) : {};
       // Fills are read on from the newest one already held (the same time
@@ -671,7 +687,7 @@ export function createDataClient(opts: DataClientOptions) {
         const out = await request<Balances | Orders | Positions | MyTrades>(target, 'GET', ACCOUNT_PATHS[c.type], undefined, {
           query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...symbol, ...fills },
         });
-        if (t !== ticket) return;
+        if (t !== a.ticket) return;
         if (c.type === 'balances') a.balances = out as Balances;
         else if (c.type === 'orders') a.orders = out as Orders;
         else if (c.type === 'positions') a.positions = out as Positions;
@@ -689,17 +705,145 @@ export function createDataClient(opts: DataClientOptions) {
           }
         }
         if (!more) a.span = { sent, read: Date.now() * 1000 };
-        a.set.error(null);
-        a.set.status('polling');
+        if (!a.follow?.live) {
+          a.set.error(null);
+          a.set.status('polling');
+        }
         // A full page of fills is shown with the pages that follow it at once, never a day in part.
         if (!more) a.set.version((v) => v + 1);
       } catch (err) {
-        if (t !== ticket) return;
+        // The stream still tells of these orders: a failed extra read changes nothing.
+        if (t !== a.ticket || a.follow?.live) return;
         a.set.error({ code: err instanceof ApiError ? err.code : 'INTERNAL', message: err instanceof Error ? err.message : String(err) });
         a.set.status('error');
       }
-      if (current() && t === ticket) a.poll = setTimeout(() => void a.run(), more ? 0 : accountPollMs(c.type));
+      if (current() && t === a.ticket && !a.follow?.live) a.poll = setTimeout(() => void a.run(), more ? 0 : accountPollMs(c.type));
     };
+  }
+
+  // ---- own orders on the stream -----------------------------------------------
+
+  const orderKey = (o: Order) => `${o.symbol}\n${o.id}`;
+
+  /** Asks the server to tell of these orders. Until it does, and wherever it cannot, they are polled. */
+  function followOrders(a: AccountEntry) {
+    if (a.channel.type !== 'orders' || a.follow || a.refused || !streamWanted() || !streamUp() || stream.userId() === null) return;
+    const spoken = stream.contractVersion();
+    // An older server would refuse the message without naming the request.
+    if (spoken === null || !satisfies(spoken, ORDERS_CONTRACT)) return;
+    const { account_id, exchange, market, symbol } = a.channel;
+    const channel: OrdersChannel = { type: 'orders', account_id, exchange, market: market ?? 'spot', ...(symbol ? { symbol } : {}) };
+    const id = randomId('o-');
+    if (!stream.send({ op: 'subscribe', id, channel })) return;
+    a.follow = { channel, id, live: false };
+    following.set(id, a);
+  }
+
+  /** Asks again for all that is not followed: on a new connection or with a new token the answer may be another. */
+  function followAll() {
+    for (const a of accounts.values()) {
+      a.refused = false;
+      followOrders(a);
+    }
+  }
+
+  /** Forgets the subscription; the poll goes on from here, at once where the stream had taken its place. */
+  function unfollow(a: AccountEntry, tell: boolean) {
+    if (!a.follow) return;
+    const { channel, id, live } = a.follow;
+    const topic = ordersTopicOf(channel);
+    if (tell) stream.send({ op: 'unsubscribe', topic });
+    following.delete(id);
+    if (following.get(topic) === a) following.delete(topic);
+    a.follow = null;
+    if (live) void a.run();
+  }
+
+  function unfollowAll(tell: boolean) {
+    for (const a of accounts.values()) unfollow(a, tell);
+  }
+
+  /** Whether the message was about own orders. */
+  function onOrdersMessage(m: StreamServerMessage): boolean {
+    switch (m.op) {
+      case 'subscribed': {
+        const a = following.get(m.id);
+        if (!a) return false;
+        following.delete(m.id);
+        following.set(m.topic, a);
+        return true;
+      }
+      case 'orders': {
+        const a = following.get(m.topic);
+        if (a?.follow) takeOrders(a, m.data, m.snapshot);
+        return true;
+      }
+      case 'status': {
+        const a = following.get(m.topic);
+        if (!a) return false;
+        // Before the first list the poll says how it is.
+        if (a.follow?.live) {
+          a.set.status(m.state === 'live' ? 'live' : 'retrying');
+          a.set.error(m.error ? { code: m.error.code, message: m.error.message } : null);
+        }
+        return true;
+      }
+      case 'error': {
+        const a = following.get(m.id ?? m.topic ?? '');
+        if (!a) return false;
+        if (m.fatal) {
+          a.refused = true;
+          unfollow(a, false);
+        }
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
+  /** The whole list, or the orders that changed. Only open ones are kept, as in the list the poll reads. */
+  function takeOrders(a: AccountEntry, news: Orders, whole: boolean) {
+    const before = a.orders && new Map(a.orders.orders.map((o) => [orderKey(o), o]));
+    const kept = new Map(whole ? [] : before);
+    for (const o of news.orders) {
+      if (o.status === 'open') kept.set(orderKey(o), o);
+      else kept.delete(orderKey(o));
+    }
+    // More of an order is filled, or it is gone and nobody could say how it ended.
+    const filled =
+      before !== null &&
+      (news.orders.some((o) => o.filled > (before.get(orderKey(o))?.filled ?? 0)) || (whole && [...before.keys()].some((k) => !kept.has(k))));
+    if (a.poll) clearTimeout(a.poll);
+    a.poll = null;
+    a.ticket++;
+    a.follow!.live = true;
+    a.orders = { account_id: news.account_id, orders: [...kept.values()] };
+    const now = Date.now() * 1000;
+    a.span = { sent: now, read: now };
+    a.set.error(null);
+    a.set.status('live');
+    a.set.version((v) => v + 1);
+    if (filled) readAfterFill(a.channel);
+  }
+
+  /** When an account was last read after a fill, and the reading that waits. */
+  const fillReads = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> | null }>();
+
+  /** Reads what a fill changed, soon after it, yet not more often than the poll reads own orders. */
+  function readAfterFill({ account_id, exchange }: AccountKey) {
+    const key = `${account_id}:${exchange}`;
+    const read = fillReads.get(key) ?? { at: 0, timer: null };
+    if (read.timer) return;
+    fillReads.set(key, read);
+    read.timer = setTimeout(() => {
+      read.timer = null;
+      read.at = Date.now();
+      for (const a of accounts.values()) {
+        const c = a.channel;
+        if (c.account_id === account_id && c.exchange === exchange && c.type !== 'orders') void a.run();
+      }
+    }, Math.max(FILL_READ_MS, read.at + TRADING_POLL_MS - Date.now()));
   }
 
   // ---- public ---------------------------------------------------------------
@@ -839,6 +983,9 @@ export function createDataClient(opts: DataClientOptions) {
         myTrades: null,
         staged: null,
         span: null,
+        ticket: 0,
+        follow: null,
+        refused: false,
         run: async () => {},
         set: { version: setVersion, status: setStatus, error: setError },
         get: { version, status, error },
@@ -847,6 +994,7 @@ export function createDataClient(opts: DataClientOptions) {
       a = created;
       accounts.set(key, a);
       void a.run();
+      followOrders(a);
     }
     a.refs++;
     const entry = a;
@@ -868,6 +1016,7 @@ export function createDataClient(opts: DataClientOptions) {
         entry.refs--;
         if (entry.refs > 0) return;
         accounts.delete(key);
+        unfollow(entry, true);
         if (entry.poll) clearTimeout(entry.poll);
       },
     };
@@ -885,6 +1034,8 @@ export function createDataClient(opts: DataClientOptions) {
     start() {
       offs.push(
         stream.on('hello', onHello),
+        stream.on('hello', () => unfollowAll(false)),
+        stream.on('authenticated', followAll),
         stream.onRenewed(onRenewed),
         stream.on('subscribed', onMessage),
         stream.on('book_snapshot', onMessage),
@@ -893,11 +1044,13 @@ export function createDataClient(opts: DataClientOptions) {
         stream.on('candles', onMessage),
         stream.on('footprint', onMessage),
         stream.on('ticker', onMessage),
+        stream.on('orders', onMessage),
         stream.on('status', onMessage),
         stream.on('error', onMessage),
       );
       // The stream has no close message: watch its state from its own retries.
       const watch = setInterval(() => {
+        if (!streamUp()) unfollowAll(false);
         if (!streamUp() && entries.size && !polling) onStreamDown();
       }, 500);
       offs.push(() => clearInterval(watch));
@@ -905,6 +1058,7 @@ export function createDataClient(opts: DataClientOptions) {
     /** The fetch method or the provider changed (settings): open entries move, their data stays on screen. */
     refresh() {
       if (!streamWanted()) {
+        unfollowAll(true);
         for (const e of entries.values()) leaveStream(e);
         startPollingAll(false);
         return;
@@ -915,6 +1069,7 @@ export function createDataClient(opts: DataClientOptions) {
         return;
       }
       polling = false;
+      for (const a of accounts.values()) followOrders(a);
       for (const e of entries.values()) {
         e.refusedBy = null;
         if (e.asked && e.asked.provider === providerFor(e)) continue;
@@ -928,6 +1083,7 @@ export function createDataClient(opts: DataClientOptions) {
       for (const off of offs.splice(0)) off();
       for (const e of entries.values()) stopPoll(e);
       for (const a of accounts.values()) if (a.poll) clearTimeout(a.poll);
+      for (const read of fillReads.values()) if (read.timer) clearTimeout(read.timer);
     },
   };
 }

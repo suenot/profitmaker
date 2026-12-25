@@ -76,6 +76,70 @@ describe('orders', () => {
   });
 });
 
+describe('own orders on the stream', () => {
+  let page: StreamClient;
+  afterEach(() => page?.close());
+
+  const channel = (extra: object = {}) => ({ ...spot(), type: 'orders' as const, ...extra });
+  function subscribe(asked = channel()) {
+    const id = page.id();
+    page.send({ op: 'subscribe', id, channel: asked });
+    return id;
+  }
+  async function refusal(caller: 'alice' | 'bob' | 'api' | 'nobody', asked = channel()) {
+    page?.close();
+    page = caller === 'nobody' ? await StreamClient.open() : await StreamClient.signedIn(caller);
+    const id = subscribe(asked);
+    const { error, fatal } = await page.next('error', (m) => m.id === id);
+    expect(fatal).toBe(true);
+    return error.code;
+  }
+
+  // The Bun server has no such stream; its clients ask for the list.
+  it.skipIf(!!Bun.env.CONTRACT_SERVER_CMD)('are refused by a server that does not stream them', async () => {
+    expect(await refusal('alice')).toBe('NOT_SUPPORTED');
+  });
+
+  describe.skipIf(!Bun.env.CONTRACT_SERVER_CMD)('of a server that streams them', () => {
+    it('come whole first, then each one that changed', async () => {
+      const before = await run('alice', 'orders.place', resting());
+      page = await StreamClient.signedIn('alice');
+      const id = subscribe();
+      const { topic, transport } = await page.next('subscribed', (m) => m.id === id);
+      expect(transport).toBe('push');
+      const first = await page.next('orders', (m) => m.topic === topic);
+      expect([first.snapshot, first.data.account_id]).toEqual([true, account.account_id]);
+      expect(first.data.orders).toContainEqual(expect.objectContaining({ id: before.id, status: 'open' }));
+
+      const { id: order_id } = await run('alice', 'orders.place', resting());
+      const told = (status: string) => page.next('orders', (m) => m.topic === topic && !m.snapshot && m.data.orders.some((o) => o.id === order_id && o.status === status));
+      await told('open');
+      await run('alice', 'orders.cancel', { ...spot(), order_id });
+      expect((await told('canceled')).data.orders.map((o) => o.id)).not.toContain(before.id);
+
+      page.send({ op: 'unsubscribe', topic });
+      await page.next('unsubscribed', (m) => m.topic === topic);
+      const from = page.messages.length;
+      await run('alice', 'orders.cancelAll', spot());
+      await Bun.sleep(2500);
+      expect(page.messages.slice(from).filter((m) => m.op === 'orders')).toEqual([]);
+    });
+
+    it('go only to the person whose account it is, once a connection', async () => {
+      expect(await refusal('nobody')).toBe('UNAUTHORIZED');
+      expect(await refusal('api')).toBe('UNAUTHORIZED');
+      expect(await refusal('bob')).toBe('NOT_FOUND');
+      expect(await refusal('alice', channel({ account_id: NOWHERE }))).toBe('NOT_FOUND');
+      page.close();
+      page = await StreamClient.signedIn('alice');
+      const [first, second] = [subscribe(), subscribe()];
+      expect((await page.next('error', (m) => m.id === second)).error.code).toBe('CONFLICT');
+      await page.next('subscribed', (m) => m.id === first);
+    });
+
+  });
+});
+
 describe('leverage and transfers', () => {
   it('sets leverage to a number and to the most the exchange allows', async () => {
     const symbols = ['BTC/USDT:USDT'];

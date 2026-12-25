@@ -1,6 +1,6 @@
 //! Exchange accounts, read with the keys of their owners.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -13,12 +13,16 @@ use tradersdk_providers::exchange::{Capability, Exchange, ExchangeResult, Market
 use super::open_orders::OpenOrders;
 use super::{PATIENCE, TradersdkProvider, answered, count, in_time, records, within};
 use crate::contract::{
-    ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Orders,
-    Positions, TransferBalances, TransferWallets, TsPrecision, TsUs,
+    ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Order,
+    Orders, Positions, TransferBalances, TransferWallets, TsPrecision, TsUs,
 };
 use crate::keys::ExchangeKeys;
-use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount};
+use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount, OrderKey, OrderSignal, OrdersNow};
 use crate::time::now_us;
+
+/// Whoever follows the orders of an account looks at them this often when the stream is silent. That asks the
+/// exchange only when the list in memory is no longer believed.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// Orders and trades of the past, when the caller does not say how many.
 const RECORDS: usize = 100;
@@ -281,6 +285,31 @@ impl AccountReader for TradersdkProvider {
         }
         let orders = found.into_iter().map(|order| records::order(&account.exchange, query.market, order)).collect();
         Ok(Orders { account_id: account.id.clone(), orders: window(orders, query, |order| order.ts_us) })
+    }
+
+    fn order_signal(&self, account: &OpenAccount, market: Market) -> Answer<OrderSignal> {
+        let orders = self.adapter(account, market)?.orders;
+        if orders.is_refused() {
+            let message = format!("{} does not tell of the orders of this account by itself", account.exchange);
+            return Err(ApiError::with(ErrorCode::NotSupported, message));
+        }
+        Ok(OrderSignal { changed: orders.changes(), look_every: LOOK_EVERY })
+    }
+
+    async fn orders_now(
+        &self,
+        account: &OpenAccount,
+        query: &HistoryQuery,
+        known: &HashMap<OrderKey, Order>,
+    ) -> Answer<OrdersNow> {
+        let Adapter { exchange, orders, .. } = self.adapter(account, query.market)?;
+        let open = orders.list(exchange.as_ref(), query.symbol.as_deref());
+        let open = listed(exchange.as_ref(), query, (Capability::OpenOrders, "open orders"), open).await?;
+        let still: HashSet<_> = open.iter().map(|order| (order.symbol.as_str(), order.order_id.as_str())).collect();
+        let ended = orders.ended(known.keys().filter(|(symbol, id)| !still.contains(&(symbol.as_str(), id.as_str()))));
+        let record = |order| records::order(&account.exchange, query.market, order);
+        let open = window(open.into_iter().map(record).collect(), query, |order| order.ts_us);
+        Ok(OrdersNow { open, ended: ended.into_iter().map(record).collect() })
     }
 
     async fn positions(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Positions> {
