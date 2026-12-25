@@ -73,6 +73,10 @@ impl Registry {
         Ok(up)
     }
 
+    pub fn sweep(&self) {
+        self.providers.iter().for_each(|provider| provider.sweep());
+    }
+
     /// The providers a live topic prefers to the one it follows, the best first, without those that are down.
     pub fn better(&self, pick: &Pick<'_>, than: &str) -> Vec<&dyn MarketProvider> {
         if pick.pinned.is_some() {

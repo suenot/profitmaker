@@ -1,8 +1,11 @@
 //! Real exchanges, through the tradersdk library: one adapter per exchange and
-//! market, made when it is first asked for. No keys: public data only.
+//! market for public data, made when it is first asked for, and others for a
+//! while that sign with the keys of an account.
 
+mod accounts;
 mod convert;
 mod live;
+mod records;
 mod stats;
 #[cfg(test)]
 mod tests;
@@ -19,13 +22,14 @@ use futures_util::{StreamExt, TryStreamExt};
 use tokio::time::timeout;
 use tradersdk_providers::exchange::{Exchange, ExchangeResult, MarketType};
 
+use self::accounts::SignedAdapters;
 use self::convert::refused;
 use self::venues::{ALIASES, Connector, Real, VENUES};
 use crate::contract::{
     ApiError, Candles, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Market, MarketInfo, OrderBook,
     ProviderCapabilities, ServedExchanges, StreamKind, StreamMode, Ticker, Timeframe, Trades, TsUs,
 };
-use crate::market::{Answer, MarketProvider, StreamRequest, Update};
+use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Update};
 
 /// The longest a call may take. The library gives up on one request sooner,
 /// but a call may need several.
@@ -46,6 +50,7 @@ pub struct TradersdkProvider {
     capabilities: ProviderCapabilities,
     connector: Box<dyn Connector>,
     open: Mutex<Adapters>,
+    signed: SignedAdapters,
 }
 
 impl TradersdkProvider {
@@ -56,12 +61,21 @@ impl TradersdkProvider {
     fn with(connector: Box<dyn Connector>) -> Self {
         let polled = DataSupport { fetch: true, stream: Some(StreamMode::Pull) };
         let pushed = DataSupport { fetch: true, stream: Some(StreamMode::Push) };
+        let asked = DataSupport { fetch: true, stream: None };
         let data = BTreeMap::from([
             (DataType::Ticker, polled),
             (DataType::Orderbook, pushed),
             (DataType::Trades, pushed),
             (DataType::Candles, polled),
-            (DataType::FuturesStats, DataSupport { fetch: true, stream: None }),
+            (DataType::FuturesStats, asked),
+            (DataType::Balances, asked),
+            (DataType::Orders, asked),
+            (DataType::Positions, asked),
+            (DataType::MyTrades, asked),
+            (DataType::Leverage, asked),
+            // Asked too, to be told that it cannot.
+            (DataType::Ledger, asked),
+            (DataType::Transfers, asked),
         ]);
         let served = VENUES.into_iter().chain(ALIASES.into_iter().map(|(alias, ..)| alias));
         let capabilities = ProviderCapabilities {
@@ -70,7 +84,7 @@ impl TradersdkProvider {
             data,
             trading: false,
         };
-        Self { capabilities, connector, open: Mutex::default() }
+        Self { capabilities, connector, open: Mutex::default(), signed: SignedAdapters::default() }
     }
 
     fn venue(exchange: &str, market: Market) -> Answer<(&'static str, MarketType)> {
@@ -90,7 +104,7 @@ impl TradersdkProvider {
         if let Some(found) = open.get(&key) {
             return Ok(Arc::clone(found));
         }
-        let made = self.connector.exchange(id, market).map_err(refused)?;
+        let made = answered(self.connector.exchange(id, market, None))?;
         open.insert(key, Arc::clone(&made));
         Ok(made)
     }
@@ -109,11 +123,16 @@ impl TradersdkProvider {
     }
 }
 
+async fn in_time<T>(call: impl Future<Output = T>) -> Answer<T> {
+    timeout(PATIENCE, call).await.map_err(|_| ApiError::new(ErrorCode::Timeout))
+}
+
+fn answered<T>(answer: ExchangeResult<T>) -> Answer<T> {
+    answer.map_err(refused)
+}
+
 async fn within<T>(call: impl Future<Output = ExchangeResult<T>>) -> Answer<T> {
-    match timeout(PATIENCE, call).await {
-        Ok(answer) => answer.map_err(refused),
-        Err(_) => Err(ApiError::new(ErrorCode::Timeout)),
-    }
+    answered(in_time(call).await?)
 }
 
 fn count(limit: usize) -> u32 {
@@ -136,6 +155,14 @@ impl MarketProvider for TradersdkProvider {
 
     fn capabilities(&self) -> &ProviderCapabilities {
         &self.capabilities
+    }
+
+    fn accounts(&self) -> Option<&dyn AccountReader> {
+        Some(self)
+    }
+
+    fn sweep(&self) {
+        self.signed.sweep();
     }
 
     async fn exchanges(&self) -> Answer<Vec<String>> {

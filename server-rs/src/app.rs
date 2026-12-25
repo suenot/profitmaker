@@ -13,7 +13,7 @@ use crate::config::{Config, Mode};
 use crate::contract::{ContractInfo, Features, RuntimeInfo};
 use crate::db::{Db, sessions, users};
 use crate::hash::sha256;
-use crate::keys::{Keys, Owner};
+use crate::keys::{Keys, Owner, SsoSignIn};
 use crate::market::{MarketProvider, Registry};
 use crate::providers::{DemoProvider, TradersdkProvider};
 use crate::sign_in::{Attempts, Passwords};
@@ -115,11 +115,12 @@ impl App {
         if sessions::is_token(token) {
             let token = token.to_owned();
             let person = self.db.run(move |db| sessions::person(db, &token)).await.ok()??;
-            return Some(Caller::User(Owner { id: person.id, sso_token: None }));
+            return Some(Caller::User(Owner { id: person.id, sso: None }));
         }
         let claims = self.sso.verify(token).await?;
+        let user_id = claims.user_id.clone();
         let id = self.person(claims).await?;
-        Some(Caller::User(Owner { id, sso_token: Some(token.into()) }))
+        Some(Caller::User(Owner { id, sso: Some(SsoSignIn { user_id, token: token.into() }) }))
     }
 
     async fn person(&self, claims: Claims) -> Option<String> {
@@ -155,9 +156,11 @@ impl App {
         }
     }
 
-    /// Drops what is of no use any more: old sessions and counts of failed sign-ins.
+    /// Drops what is of no use any more: keys that nobody uses now, old sessions and counts of failed sign-ins.
     pub async fn sweep(&self) {
         self.attempts.sweep();
+        self.keys.sweep();
+        self.registry.sweep();
         // The database logs its own failures; the next sweep tries again.
         let _ = self.db.run(|db| sessions::delete_expired(db)).await;
     }
@@ -189,7 +192,10 @@ mod tests {
     #[test]
     fn a_person_stays_the_same_with_a_new_token() {
         let person = |id: &str, token: Option<&str>| {
-            Caller::User(Owner { id: id.to_owned(), sso_token: token.map(crate::secret::Secret::from) })
+            Caller::User(Owner {
+                id: id.to_owned(),
+                sso: token.map(|token| SsoSignIn { user_id: "person".to_owned(), token: token.into() }),
+            })
         };
         assert_eq!(person("a", Some("old-token")), person("a", Some("new-token")));
         assert_eq!(person("a", Some("old-token")), person("a", None));

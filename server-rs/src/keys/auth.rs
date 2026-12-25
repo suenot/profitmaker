@@ -7,15 +7,17 @@ use reqwest::header::CONTENT_TYPE;
 use reqwest::{Client, Method, Url, redirect};
 use serde_json::{Map, Value, json};
 
-use super::{Account, Edit, Editor, Grant, KeySource, Kind, NewAccount, Owner, Sharing};
+use super::service::{KeyService, ServiceSettings};
+use super::{Account, Edit, Editor, ExchangeKeys, Grant, KeySource, Kind, NewAccount, Owner, Sharing};
 use crate::contract::{AccessLevel, ApiError, ErrorCode};
 use crate::secret::Secret;
 use crate::time::parse_iso;
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(10);
 const SUFFIX_CHARS: usize = 8;
 const LONGEST_REASON: usize = 200;
 
+pub(super) const SIGN_IN_AGAIN: &str = "The accounts service did not accept the sign-in. Sign in again.";
 const NOT_OWN: &str = "No such account among your own ones.";
 const NAME_TAKEN: &str = "You already have an account with this name on this exchange. Give it another name.";
 
@@ -25,10 +27,11 @@ type Say = &'static [(u16, &'static str)];
 pub struct AuthSource {
     accounts: Url,
     client: Client,
+    service: KeyService,
 }
 
 impl AuthSource {
-    pub fn new(auth_url: &str) -> Result<Self, String> {
+    pub fn new(auth_url: &str, service: &ServiceSettings) -> Result<Self, String> {
         let bad_url = || format!("AUTH_URL: not a web address: {auth_url}");
         let mut accounts = Url::parse(auth_url).map_err(|_| bad_url())?;
         accounts.path_segments_mut().map_err(|()| bad_url())?.pop_if_empty().extend(["api", "v1", "me", "exchanges"]);
@@ -40,7 +43,8 @@ impl AuthSource {
             .redirect(redirect::Policy::none())
             .build()
             .map_err(|error| format!("cannot set up the client of the accounts service: {error}"))?;
-        Ok(Self { accounts, client })
+        let service = KeyService::new(service, client.clone())?;
+        Ok(Self { accounts, client, service })
     }
 
     /// The address below the accounts. An id that the address would lose or read as a step up names nothing.
@@ -61,11 +65,11 @@ impl AuthSource {
         path: &[&str],
         body: Option<&Map<String, Value>>,
     ) -> Result<(u16, Value), ApiError> {
-        let Some(token) = &owner.sso_token else {
+        let Some(sso) = &owner.sso else {
             return Err(ApiError::with(ErrorCode::Unauthorized, "MarketMaker accounts need an SSO sign-in"));
         };
         let url = self.url(path).ok_or_else(|| ApiError::with(ErrorCode::NotFound, NOT_OWN))?;
-        let mut request = self.client.request(method, url).bearer_auth(token.expose());
+        let mut request = self.client.request(method, url).bearer_auth(sso.token.expose());
         if let Some(body) = body {
             request = request.header(CONTENT_TYPE, "application/json").body(json!(body).to_string());
         }
@@ -108,8 +112,7 @@ const SECRET_FIELDS: [&str; 6] =
 fn refusal(status: u16, answer: &Value, say: Say, secrets: &[&str]) -> ApiError {
     let code = match status {
         401 => {
-            let reason = "The accounts service did not accept the sign-in. Sign in again.";
-            return ApiError::with(ErrorCode::Unauthorized, reason);
+            return ApiError::with(ErrorCode::Unauthorized, SIGN_IN_AGAIN);
         }
         403 => ErrorCode::Forbidden,
         404 => ErrorCode::NotFound,
@@ -128,7 +131,7 @@ fn refusal(status: u16, answer: &Value, say: Say, secrets: &[&str]) -> ApiError 
 }
 
 /// The reason of the service, unless it could repeat a key.
-fn safe_words(said: &str, secrets: &[&str]) -> Option<String> {
+pub(super) fn safe_words(said: &str, secrets: &[&str]) -> Option<String> {
     let said = said.trim();
     let repeats = secrets.iter().any(|secret| !secret.is_empty() && said.contains(secret));
     let like_a_key = said
@@ -145,7 +148,7 @@ impl KeySource for AuthSource {
     }
 
     fn accepts(&self, owner: &Owner) -> bool {
-        owner.sso_token.is_some()
+        owner.sso.is_some()
     }
 
     async fn list(&self, owner: &Owner) -> Result<Vec<Account>, ApiError> {
@@ -164,6 +167,21 @@ impl KeySource for AuthSource {
                 Err(ApiError::with(ErrorCode::UpstreamUnavailable, reason))
             }
         }
+    }
+
+    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+        match &owner.sso {
+            Some(sso) => self.service.keys(sso, id, want).await,
+            None => Err(ApiError::with(ErrorCode::Forbidden, "MarketMaker accounts need an SSO sign-in")),
+        }
+    }
+
+    fn forget(&self, id: &str) {
+        self.service.forget(id);
+    }
+
+    fn sweep(&self) {
+        self.service.sweep();
     }
 
     fn editor(&self) -> Option<&dyn Editor> {
@@ -317,6 +335,7 @@ fn created(row: &Value) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
     use axum::Router;
@@ -324,6 +343,7 @@ mod tests {
     use axum::http::{HeaderMap, StatusCode, Uri};
     use tokio::net::TcpListener;
 
+    use super::super::SsoSignIn;
     use super::*;
 
     /// What the service was asked: method, path with query, sign-in and body.
@@ -342,11 +362,16 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, Router::new().fallback(handler)).await });
-        (AuthSource::new(&format!("http://{address}/base")).unwrap(), asked)
+        (source(&format!("http://{address}/base")).unwrap(), asked)
+    }
+
+    fn source(url: &str) -> Result<AuthSource, String> {
+        AuthSource::new(url, &ServiceSettings::read(&HashMap::new()))
     }
 
     fn owner() -> Owner {
-        Owner { id: "local".to_owned(), sso_token: Some("sign-in".into()) }
+        let sso = SsoSignIn { user_id: "person".to_owned(), token: "sign-in".into() };
+        Owner { id: "local".to_owned(), sso: Some(sso) }
     }
 
     fn keys() -> super::super::ExchangeKeys {
@@ -399,12 +424,12 @@ mod tests {
 
     #[tokio::test]
     async fn needs_a_sign_in_and_a_service_that_answers() {
-        let source = AuthSource::new("http://127.0.0.1:1").unwrap();
-        let without = Owner { id: "local".to_owned(), sso_token: None };
+        let source = source("http://127.0.0.1:1").unwrap();
+        let without = Owner { id: "local".to_owned(), sso: None };
         assert!(!source.accepts(&without));
         assert_eq!(source.remove(&without, "c1").await.unwrap_err().code, ErrorCode::Unauthorized);
         assert_eq!(source.list(&owner()).await.unwrap_err().message, "The accounts service answered 503.");
-        assert!(AuthSource::new("mailto:somebody").is_err() && AuthSource::new("nowhere").is_err());
+        assert!(self::source("mailto:somebody").is_err() && self::source("nowhere").is_err());
     }
 
     #[tokio::test]

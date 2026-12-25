@@ -14,7 +14,9 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Market data of 22 real exchanges, see [below](#exchanges) | works |
 | Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
 | Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
-| What an account holds, orders, modules | later |
+| What an account holds: balances, positions, orders, own trades, leverage | works |
+| The ledger of an account and its transfers between wallets | in the demo market |
+| Placing orders, changing leverage, modules | later |
 | Local mode, and with it the tokens of agents and the key sources `keychain` and `keybook` | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
@@ -51,6 +53,17 @@ What differs from the ccxt provider of the Bun server:
 
 When an exchange refuses a call, the client gets a fixed text and the log has the reason.
 
+### Accounts
+
+Every read of an account is one signed request at the moment somebody asks. What differs from the Bun server:
+
+- **The library reads no ledger and no transfers.** Those commands answer `NOT_SUPPORTED` on real exchanges, and a widget shows that the exchange does not offer them.
+- **Leverage is known for contracts with a position,** not for every contract of the exchange.
+- **Some exchanges list orders and trades of one symbol at a time.** Without a symbol the answer is `BAD_REQUEST`, and its message says so.
+- **`account.orders` with `status: all` asks twice:** for the open orders, then for the finished ones. An order that ends in between is in the answer once.
+
+The adapter that signs for an account stays in memory for five minutes after its last use, at most 32 of them. Keys that a sign-in service gives out are kept for a minute.
+
 ## Test
 
 ```bash
@@ -59,7 +72,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts
 ```
 
 The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.
@@ -76,8 +89,8 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/market` | the choice of a provider, its health, the switch to the next one |
 | `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider; the open pages of a person |
 | `src/providers` | the providers: the demo market and `tradersdk`, the real exchanges |
-| `src/demo` | the invented market |
+| `src/demo` | the invented market and its paper accounts |
 | `src/sso.rs`, `src/sign_in.rs` | sign-in with a token of auth.marketmaker.cc; passwords and the limit on failed sign-ins |
-| `src/keys` | where exchange keys are kept: auth.marketmaker.cc, the database, the settings; how they are encrypted |
+| `src/keys` | where exchange keys are kept: auth.marketmaker.cc, the database, the settings; how they are encrypted, who used them |
 | `src/secret.rs` | the type of a key, a password or a token: it is never printed and no answer can hold it |
 | `src/db` | stored data |

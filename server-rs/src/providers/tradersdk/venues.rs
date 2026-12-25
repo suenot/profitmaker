@@ -3,8 +3,11 @@
 use std::sync::Arc;
 
 use tradersdk_providers as sdk;
+use tradersdk_providers::Credentials;
 use tradersdk_providers::exchange::{Exchange, ExchangeConfig, ExchangeResult, MarketType};
 use tradersdk_providers::tradersdk_core::traits::MarketDataStream;
+
+use crate::keys::ExchangeKeys;
 
 /// Sorted: this is the order `exchanges` answers in.
 pub const VENUES: [&str; 22] = [
@@ -59,16 +62,42 @@ pub fn live_depth(id: &str) -> u32 {
 
 /// Makes the connections of the provider. The tests have their own.
 pub trait Connector: Send + Sync {
-    fn exchange(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn Exchange>>;
+    /// Without keys it reads public data only.
+    fn exchange(
+        &self,
+        id: &'static str,
+        market: MarketType,
+        keys: Option<&ExchangeKeys>,
+    ) -> ExchangeResult<Arc<dyn Exchange>>;
     fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Box<dyn MarketDataStream>>;
 }
 
 /// The exchanges themselves.
 pub struct Real;
 
+fn credentials(keys: &ExchangeKeys) -> Credentials {
+    let pair = Credentials::new(keys.api_key.expose(), keys.secret.expose());
+    match &keys.password {
+        Some(password) => pair.with_passphrase(password.expose()),
+        None => pair,
+    }
+}
+
 impl Connector for Real {
-    fn exchange(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn Exchange>> {
-        sdk::create_exchange(id, ExchangeConfig::new(market))
+    fn exchange(
+        &self,
+        id: &'static str,
+        market: MarketType,
+        keys: Option<&ExchangeKeys>,
+    ) -> ExchangeResult<Arc<dyn Exchange>> {
+        let config = ExchangeConfig::new(market);
+        sdk::create_exchange(
+            id,
+            match keys {
+                Some(keys) => config.credentials(credentials(keys)),
+                None => config,
+            },
+        )
     }
 
     fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Box<dyn MarketDataStream>> {

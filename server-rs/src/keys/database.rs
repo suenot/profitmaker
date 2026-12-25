@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::sealed::MasterKeys;
 use super::shape::{self, ExchangeKeys};
-use super::{Account, Edit, Editor, KeySource, Kind, NewAccount, Owner};
-use crate::contract::{ApiError, ErrorCode};
+use super::{Account, Edit, Editor, KeySource, Kind, NewAccount, Owner, only_reads};
+use crate::contract::{AccessLevel, ApiError, ErrorCode};
 use crate::db::credentials::{self, Credential};
 use crate::db::{Db, Done};
 use crate::time::now_us;
@@ -39,6 +39,15 @@ impl KeySource for DatabaseSource {
         let user = owner.id.clone();
         let rows = self.db.run(move |db| credentials::list(db, &user)).await?;
         Ok(rows.into_iter().map(shown).collect())
+    }
+
+    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+        let (user, id) = (owner.id.clone(), id.to_owned());
+        let row = self.db.run(move |db| credentials::get(db, &user, &id)).await?.ok_or_else(no_such_account)?;
+        if want == AccessLevel::Trade && row.read_only {
+            return Err(only_reads());
+        }
+        open(&self.master, &row).ok_or_else(does_not_open)
     }
 
     fn editor(&self) -> Option<&dyn Editor> {
@@ -101,12 +110,7 @@ fn change(db: &Connection, master: &MasterKeys, user: &str, id: &str, edit: Edit
             None => (None, None),
         };
         // A new key repairs an account that does not open any more.
-        let (api_key, secret) = edit.keys.or(kept_pair).ok_or_else(|| {
-            ApiError::with(
-                ErrorCode::UpstreamUnavailable,
-                "this server cannot open the keys of this account: its KEYS_MASTER_KEY changed. Enter the API key again",
-            )
-        })?;
+        let (api_key, secret) = edit.keys.or(kept_pair).ok_or_else(does_not_open)?;
         let keys = ExchangeKeys::new(api_key, secret, edit.password.or(kept_password))?;
         row.read_only = read_only;
         seal(master, &mut row, &keys);
@@ -178,6 +182,12 @@ fn shown(row: Credential) -> Account {
     }
 }
 
+fn does_not_open() -> ApiError {
+    let reason =
+        "this server cannot open the keys of this account: its KEYS_MASTER_KEY changed. Enter the API key again";
+    ApiError::with(ErrorCode::UpstreamUnavailable, reason)
+}
+
 fn no_such_account() -> ApiError {
     ApiError::with(ErrorCode::NotFound, "no such account")
 }
@@ -193,7 +203,7 @@ mod tests {
     async fn person(db: &Db, name: &str) -> Owner {
         let (email, token) = (format!("{name}@example.test"), format!("token-of-{name}"));
         let person = db.run(move |db| users::register(db, &email, None, "hash", &token)).await.unwrap();
-        Owner { id: person.expect("a new person").id, sso_token: None }
+        Owner { id: person.expect("a new person").id, sso: None }
     }
 
     async fn server(current: &str, previous: Option<&str>, db: &Db) -> DatabaseSource {
@@ -240,6 +250,12 @@ mod tests {
         source.update(&alice, id, edit).await.unwrap();
         assert_eq!(kept(&source, &alice).await.unwrap().password, None);
         assert!(source.update(&alice, id, Edit { read_key: Some(None), ..Edit::default() }).await.is_err());
+        let read = source.resolve(&alice, id, AccessLevel::Read).await.unwrap();
+        assert_eq!((read.api_key.expose(), read.secret.expose()), ("key", "secret"));
+        let trade = source.resolve(&alice, id, AccessLevel::Trade).await.unwrap_err();
+        assert_eq!((trade.code, trade.message.as_str()), (ErrorCode::Forbidden, "this account can only read"));
+        let foreign = source.resolve(&bob, id, AccessLevel::Read).await.unwrap_err();
+        assert_eq!(foreign.code, ErrorCode::NotFound);
         source.remove(&alice, id).await.unwrap();
         assert!(source.remove(&alice, id).await.is_err());
     }

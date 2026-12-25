@@ -6,6 +6,7 @@ use futures_util::StreamExt;
 use futures_util::stream::{self, BoxStream};
 use tokio::time::{Interval, MissedTickBehavior, interval};
 
+use super::demo_accounts::DemoAccounts;
 use crate::config::DemoSettings;
 use crate::contract::{
     ApiError, Candles, ContractKind, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Market, MarketInfo,
@@ -13,7 +14,7 @@ use crate::contract::{
     TsUs,
 };
 use crate::demo::{DemoMarket, Feed, MarketType, listed_symbols, market_for};
-use crate::market::{Answer, MarketProvider, StreamRequest, Update};
+use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Update};
 
 const DEFAULT_BOOK_DEPTH: usize = 50;
 const DEFAULT_TRADES: usize = 100;
@@ -48,22 +49,31 @@ const EXCHANGES: [&str; 18] = [
 /// Invented market data for any exchange and symbol, the same on every start.
 pub struct DemoProvider {
     settings: DemoSettings,
+    accounts: DemoAccounts,
     capabilities: ProviderCapabilities,
 }
 
 impl DemoProvider {
     pub fn new(settings: DemoSettings) -> Self {
         let live = DataSupport { fetch: true, stream: Some(StreamMode::Push) };
+        let read = DataSupport { fetch: true, stream: None };
         let data = BTreeMap::from([
             (DataType::Ticker, live),
             (DataType::Orderbook, live),
             (DataType::Trades, live),
             (DataType::Candles, live),
-            (DataType::FuturesStats, DataSupport { fetch: true, stream: None }),
+            (DataType::FuturesStats, read),
+            (DataType::Balances, read),
+            (DataType::Orders, read),
+            (DataType::Positions, read),
+            (DataType::MyTrades, read),
+            (DataType::Ledger, read),
+            (DataType::Leverage, read),
+            (DataType::Transfers, read),
         ]);
         let markets = vec![Market::Spot, Market::Futures];
         let capabilities = ProviderCapabilities { exchanges: ServedExchanges::All, markets, data, trading: false };
-        Self { settings, capabilities }
+        Self { settings, accounts: DemoAccounts::new(settings), capabilities }
     }
 
     /// The market of a symbol and its data. The symbol alone says whether it is a contract.
@@ -76,7 +86,7 @@ impl DemoProvider {
 }
 
 /// Lower case; only what can be an exchange id.
-fn exchange_id(raw: &str) -> Answer<String> {
+pub(super) fn exchange_id(raw: &str) -> Answer<String> {
     let id = raw.to_lowercase();
     let starts_well = id.starts_with(|c: char| c.is_ascii_alphanumeric());
     if starts_well && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) {
@@ -285,6 +295,10 @@ impl MarketProvider for DemoProvider {
             unsupported: Vec::new(),
             failed: Vec::new(),
         }))
+    }
+
+    fn accounts(&self) -> Option<&dyn AccountReader> {
+        Some(&self.accounts)
     }
 
     fn stream<'a>(&'a self, request: &'a StreamRequest) -> Option<BoxStream<'a, Answer<Update>>> {

@@ -32,7 +32,7 @@ use tokio::time::{interval, timeout};
 /// How long open streams may take to close when the server stops.
 const CLOSING: Duration = Duration::from_secs(2);
 
-const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+const SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Serves the API until the process is told to stop.
 pub async fn serve(config: Config) -> Result<(), String> {

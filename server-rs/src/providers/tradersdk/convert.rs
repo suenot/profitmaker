@@ -15,7 +15,7 @@ pub fn number(value: Decimal) -> f64 {
     value.to_string().parse().unwrap_or_default()
 }
 
-fn positive(value: Decimal) -> Option<f64> {
+pub fn positive(value: Decimal) -> Option<f64> {
     (value > Decimal::ZERO).then(|| number(value))
 }
 
@@ -29,12 +29,21 @@ pub fn time_or_now(ts_us: Option<TsUs>) -> TsUs {
     ts_us.filter(|ts_us| *ts_us > 0).unwrap_or_else(|| now_us() / MS * MS)
 }
 
+/// Whether the keys are good, but not from the address of this server.
+fn is_about_the_address(error: &ExchangeError) -> bool {
+    let text = error.to_string().to_lowercase();
+    ["unmatched ip", "bound ip", "ip address"].iter().any(|words| text.contains(words))
+}
+
 pub fn refused(error: ExchangeError) -> ApiError {
     let code = match error.kind() {
         ErrorKind::Timeout => ErrorCode::Timeout,
         ErrorKind::RateLimited => ErrorCode::RateLimited,
         ErrorKind::SymbolNotFound => ErrorCode::BadSymbol,
         ErrorKind::Unsupported => ErrorCode::NotSupported,
+        ErrorKind::Authentication | ErrorKind::PermissionDenied if is_about_the_address(&error) => {
+            ErrorCode::ExchangeIpNotAllowed
+        }
         ErrorKind::Authentication | ErrorKind::PermissionDenied => ErrorCode::ExchangeAccessDenied,
         _ => ErrorCode::UpstreamUnavailable,
     };

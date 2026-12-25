@@ -36,6 +36,27 @@ impl DemoMarket {
     pub fn contract(&self) -> bool {
         self.kind != MarketType::Spot
     }
+
+    /// What a contract pays and is paid in.
+    pub fn settle(&self) -> Option<&str> {
+        self.contract().then_some(self.quote.as_str())
+    }
+
+    pub fn maker(&self) -> f64 {
+        if self.contract() { 0.0002 } else { 0.001 }
+    }
+
+    pub fn taker(&self) -> f64 {
+        if self.contract() { 0.0005 } else { 0.001 }
+    }
+
+    pub fn max_leverage(&self) -> Option<f64> {
+        self.contract().then_some(match self.base.as_str() {
+            "BTC" => 125.0,
+            "ETH" => 100.0,
+            _ => 50.0,
+        })
+    }
 }
 
 const ANCHORS_USD: [(&str, f64); 10] = [

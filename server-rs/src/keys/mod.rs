@@ -1,9 +1,11 @@
 //! Exchange accounts and the places that keep their keys.
 
+mod audit;
 mod auth;
 mod database;
 mod env;
 mod sealed;
+mod service;
 mod shape;
 
 use std::collections::HashMap;
@@ -14,6 +16,8 @@ pub use database::rotate;
 pub use sealed::MasterKeys;
 pub use shape::ExchangeKeys;
 
+use audit::Audit;
+
 use crate::contract::{AccessLevel, Account, ApiError, ErrorCode, Grant, KeySourceInfo};
 use crate::db::Db;
 use crate::secret::Secret;
@@ -23,8 +27,16 @@ use crate::secret::Secret;
 pub struct Owner {
     /// The local id of the person.
     pub id: String,
-    /// The token of auth.marketmaker.cc, when the person signed in there.
-    pub sso_token: Option<Secret>,
+    /// `None`: the person signed in to this server alone.
+    pub sso: Option<SsoSignIn>,
+}
+
+/// A sign-in at auth.marketmaker.cc.
+#[derive(Clone, Debug)]
+pub struct SsoSignIn {
+    /// The id of the person there.
+    pub user_id: String,
+    pub token: Secret,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +102,7 @@ pub struct KeySettings {
     kinds: Vec<Kind>,
     pub master: Option<MasterKeys>,
     env_accounts: Vec<env::EnvAccount>,
+    service: service::ServiceSettings,
 }
 
 impl KeySettings {
@@ -119,7 +132,7 @@ impl KeySettings {
             return Err(format!("KEY_SOURCES: {} {}", kind.id(), kind.needs()));
         }
         let kinds = if named.is_empty() { Kind::ALL.into_iter().filter(is_here).collect() } else { named };
-        Ok(Self { kinds, master, env_accounts })
+        Ok(Self { kinds, master, env_accounts, service: service::ServiceSettings::read(vars) })
     }
 }
 
@@ -165,6 +178,15 @@ trait KeySource: Send + Sync {
 
     async fn list(&self, owner: &Owner) -> Result<Vec<Account>, ApiError>;
 
+    /// The keys of an account, for reading or for trading.
+    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError>;
+
+    /// Drops what is remembered of the keys of an account.
+    fn forget(&self, _id: &str) {}
+
+    /// Drops remembered keys whose time is over.
+    fn sweep(&self) {}
+
     fn editor(&self) -> Option<&dyn Editor> {
         None
     }
@@ -197,6 +219,7 @@ trait Sharing: Send + Sync {
 /// The key sources of this server.
 pub struct Keys {
     sources: Vec<Box<dyn KeySource>>,
+    audit: Audit,
 }
 
 impl Keys {
@@ -204,7 +227,7 @@ impl Keys {
         let mut sources: Vec<Box<dyn KeySource>> = Vec::new();
         for kind in &settings.kinds {
             match kind {
-                Kind::Auth => sources.push(Box::new(auth::AuthSource::new(auth_url)?)),
+                Kind::Auth => sources.push(Box::new(auth::AuthSource::new(auth_url, &settings.service)?)),
                 Kind::Env => sources.push(Box::new(env::EnvSource::bind(&settings.env_accounts, db).await?)),
                 Kind::Database => {
                     let master = settings.master.clone();
@@ -215,7 +238,7 @@ impl Keys {
                 Kind::Keychain | Kind::Keybook => {}
             }
         }
-        Ok(Self { sources })
+        Ok(Self { sources, audit: Audit::default() })
     }
 
     /// The sources this person has.
@@ -238,6 +261,37 @@ impl Keys {
         Ok(accounts)
     }
 
+    /// The keys of an account for a request to its exchange, and the id of the account in its shortest form.
+    pub async fn resolve(
+        &self,
+        owner: &Owner,
+        account_id: &str,
+        want: AccessLevel,
+    ) -> Result<(String, ExchangeKeys), ApiError> {
+        let (kind, id) = Kind::of_account(account_id);
+        let account_id = if kind == Kind::Auth { id.to_owned() } else { format!("{}:{id}", kind.id()) };
+        let keys = match self.source(kind, owner) {
+            Some(source) => source.resolve(owner, id, want).await,
+            None => {
+                let reason = format!("this sign-in cannot use exchange accounts kept in: {}", kind.label());
+                Err(ApiError::with(ErrorCode::Forbidden, reason))
+            }
+        };
+        self.audit.used(owner, kind, &account_id, want, keys.as_ref().err().map(|error| error.code));
+        Ok((account_id, keys?))
+    }
+
+    /// The keys of this account are asked for anew next time.
+    pub fn forget(&self, account_id: &str) {
+        let (kind, id) = Kind::of_account(account_id);
+        self.sources.iter().filter(|source| source.kind() == kind).for_each(|source| source.forget(id));
+    }
+
+    /// Drops remembered keys whose time is over.
+    pub fn sweep(&self) {
+        self.sources.iter().for_each(|source| source.sweep());
+    }
+
     pub async fn create(&self, owner: &Owner, source_id: &str, account: NewAccount) -> Result<Account, ApiError> {
         let source = Kind::by_id(source_id).and_then(|kind| self.source(kind, owner));
         match source.and_then(|source| source.editor()) {
@@ -251,12 +305,17 @@ impl Keys {
         if edit.is_empty() {
             return Err(ApiError::with(ErrorCode::BadRequest, "nothing to change"));
         }
-        editor.update(owner, id, edit).await
+        let updated = editor.update(owner, id, edit).await;
+        // Also after a failure: the change may have been made, and only its answer lost.
+        self.forget(account_id);
+        updated
     }
 
     pub async fn remove(&self, owner: &Owner, account_id: &str) -> Result<(), ApiError> {
         let (editor, id) = self.editor(owner, account_id, "removed")?;
-        editor.remove(owner, id).await
+        let removed = editor.remove(owner, id).await;
+        self.forget(account_id);
+        removed
     }
 
     pub async fn grants(&self, owner: &Owner, account_id: &str) -> Result<Vec<Grant>, ApiError> {
@@ -272,12 +331,16 @@ impl Keys {
         access: AccessLevel,
     ) -> Result<Grant, ApiError> {
         let (sharing, id) = self.sharing(owner, account_id)?;
-        sharing.share(owner, id, email, access).await
+        let shared = sharing.share(owner, id, email, access).await;
+        self.forget(account_id);
+        shared
     }
 
     pub async fn revoke(&self, owner: &Owner, account_id: &str, grant_id: &str) -> Result<(), ApiError> {
         let (sharing, id) = self.sharing(owner, account_id)?;
-        sharing.revoke(owner, id, grant_id).await
+        let revoked = sharing.revoke(owner, id, grant_id).await;
+        self.forget(account_id);
+        revoked
     }
 
     fn accepting<'a>(&'a self, owner: &'a Owner) -> impl Iterator<Item = &'a dyn KeySource> {
@@ -308,6 +371,10 @@ impl Keys {
             .map(|sharing| (sharing, id))
             .ok_or_else(|| refused(format!("accounts of {} cannot be shared", kind.label())))
     }
+}
+
+fn only_reads() -> ApiError {
+    ApiError::with(ErrorCode::Forbidden, "this account can only read")
 }
 
 fn refused(reason: String) -> ApiError {

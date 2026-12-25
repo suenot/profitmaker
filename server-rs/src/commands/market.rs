@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Answered, answer, not_served};
+use super::{Answered, answer, not_served, parse};
 use crate::app::App;
 use crate::contract::{
     ApiError, Channel, ChannelKind, DataType, ErrorCode, Exchanges, FOOTPRINT_MAX_BARS, Instrument, Market, Symbols,
@@ -28,10 +28,6 @@ struct Query {
     timeframe: Timeframe,
     since_us: Option<TsUs>,
     limit: Option<usize>,
-}
-
-fn parse<T: for<'de> Deserialize<'de>>(input: Value) -> Result<T, ApiError> {
-    serde_json::from_value(input).map_err(|error| ApiError::because(ErrorCode::BadRequest, &error.to_string()))
 }
 
 pub async fn run(app: &App, name: &str, input: Value) -> Result<Answered, ApiError> {

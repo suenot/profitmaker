@@ -4,6 +4,7 @@
 mod accounts;
 mod errors;
 mod market;
+mod portfolio;
 mod providers;
 mod runtime;
 mod state;
@@ -12,6 +13,7 @@ mod stream;
 pub use accounts::*;
 pub use errors::{ApiError, ErrorCode};
 pub use market::*;
+pub use portfolio::*;
 pub use providers::*;
 pub use runtime::*;
 pub use state::*;

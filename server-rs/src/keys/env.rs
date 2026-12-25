@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use serde_json::{Map, Value};
 
 use super::shape::{self, ExchangeKeys};
-use super::{Account, KeySource, Kind, Owner};
-use crate::contract::ApiError;
+use super::{Account, KeySource, Kind, Owner, only_reads};
+use crate::contract::{AccessLevel, ApiError, ErrorCode};
 use crate::db::{Db, users};
 
 const FILE: &str = "EXCHANGE_ACCOUNTS_FILE";
@@ -29,6 +29,7 @@ pub struct EnvAccount {
     exchange: String,
     label: Option<String>,
     read_only: bool,
+    keys: ExchangeKeys,
 }
 
 pub fn read(vars: &HashMap<String, String>) -> Result<Vec<EnvAccount>, String> {
@@ -130,12 +131,12 @@ fn account(name: &str, entry: &Map<String, Value>, default_owner: Option<&str>) 
     if exchange.is_empty() {
         return Err(format!("{name}: exchange is missing"));
     }
-    ExchangeKeys::new(api_key.into(), secret.into(), Some(password.into()))
+    let keys = ExchangeKeys::new(api_key.into(), secret.into(), Some(password.into()))
         .map_err(|_| format!("{name}: api_key and secret are both needed"))?;
     let exchange = shape::exchange_id(exchange)
         .ok_or_else(|| format!("{name}: exchange is not an exchange id, for example binance"))?;
     let owner = [Some(owner), default_owner].into_iter().flatten().find(|owner| !owner.is_empty());
-    Ok(EnvAccount { id, owner: owner.map(str::to_lowercase), exchange, label: shape::label(label), read_only })
+    Ok(EnvAccount { id, owner: owner.map(str::to_lowercase), exchange, label: shape::label(label), read_only, keys })
 }
 
 /// A label as a part of an id: `Binance main` is `binance-main`.
@@ -146,8 +147,14 @@ fn slug(label: &str) -> String {
 }
 
 pub struct EnvSource {
-    /// With the local id of the owner.
-    accounts: Vec<(String, Account)>,
+    accounts: Vec<Bound>,
+}
+
+struct Bound {
+    /// A local id.
+    owner: String,
+    shown: Account,
+    keys: ExchangeKeys,
 }
 
 impl EnvSource {
@@ -181,13 +188,13 @@ impl EnvSource {
                 has_read_key: None,
                 created_ts_us: None,
             };
-            bound.push((owner.id, shown));
+            bound.push(Bound { owner: owner.id, shown, keys: account.keys.clone() });
         }
         Ok(Self { accounts: bound })
     }
 
-    fn of<'a>(&'a self, owner: &'a Owner) -> impl Iterator<Item = &'a Account> {
-        self.accounts.iter().filter(|(id, _)| *id == owner.id).map(|(_, account)| account)
+    fn of<'a>(&'a self, owner: &'a Owner) -> impl Iterator<Item = &'a Bound> {
+        self.accounts.iter().filter(|account| account.owner == owner.id)
     }
 }
 
@@ -202,7 +209,17 @@ impl KeySource for EnvSource {
     }
 
     async fn list(&self, owner: &Owner) -> Result<Vec<Account>, ApiError> {
-        Ok(self.of(owner).cloned().collect())
+        Ok(self.of(owner).map(|account| account.shown.clone()).collect())
+    }
+
+    async fn resolve(&self, owner: &Owner, id: &str, want: AccessLevel) -> Result<ExchangeKeys, ApiError> {
+        let account = self.of(owner).find(|account| Kind::of_account(&account.shown.id).1 == id);
+        let missing = || ApiError::with(ErrorCode::NotFound, "no such account in this server's settings");
+        let account = account.ok_or_else(missing)?;
+        if want == AccessLevel::Trade && account.shown.read_only {
+            return Err(only_reads());
+        }
+        Ok(account.keys.clone())
     }
 }
 
@@ -300,11 +317,19 @@ mod tests {
             exchange: "okx".to_owned(),
             label: None,
             read_only: true,
+            keys: ExchangeKeys::new("the-key".into(), "the-secret".into(), None).unwrap(),
         };
         let source = EnvSource::bind(&[account(Some("alice@example.test"))], &db).await.unwrap();
-        let owner = |id: &str| Owner { id: id.to_owned(), sso_token: None };
+        let owner = |id: &str| Owner { id: id.to_owned(), sso: None };
         assert!(source.accepts(&owner(&person.id)) && !source.accepts(&owner("somebody")));
         assert_eq!(source.list(&owner(&person.id)).await.unwrap()[0].id, "env:main");
+        let code = async |id: &str, account: &str, want| {
+            source.resolve(&owner(id), account, want).await.map(|keys| keys.api_key).map_err(|error| error.code)
+        };
+        assert_eq!(code(&person.id, "main", AccessLevel::Read).await, Ok("the-key".into()));
+        assert_eq!(code(&person.id, "main", AccessLevel::Trade).await, Err(ErrorCode::Forbidden));
+        assert_eq!(code("somebody", "main", AccessLevel::Read).await, Err(ErrorCode::NotFound));
+        assert_eq!(code(&person.id, "other", AccessLevel::Read).await, Err(ErrorCode::NotFound));
         assert!(EnvSource::bind(&[account(None)], &db).await.is_err());
         let error = EnvSource::bind(&[account(Some("carol@example.test"))], &db).await.err().unwrap();
         assert!(error.contains("nobody on this server") && !error.contains("carol"));

@@ -1,12 +1,14 @@
 //! The provider against an exchange that answers what a test tells it.
 
+mod accounts;
+
 use std::sync::Mutex;
 
 use futures_util::StreamExt;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tradersdk_providers::exchange::{self as sdk, Capabilities, InstrumentCache, OrderRules, OrderSide};
+use tradersdk_providers::exchange::{self as sdk, Capabilities, Capability, InstrumentCache, OrderRules, OrderSide};
 use tradersdk_providers::tradersdk_core::models::{
     BookUpdate, BookUpdateKind, MarketDataEvent, MarketDataSubscription, OrderbookLevel, PublicTrade, TakerSide,
 };
@@ -15,6 +17,7 @@ use tradersdk_providers::{ErrorKind, ExchangeError};
 
 use super::*;
 use crate::contract::{Side, StatsSection, TsPrecision};
+use crate::keys::ExchangeKeys;
 use crate::time::{DAY, HOUR, MINUTE, SECOND, days_from_civil};
 
 const T0: TsUs = 1_800_000_000 * SECOND;
@@ -36,6 +39,10 @@ struct Script {
     newest_us: i64,
     events: Mutex<Option<mpsc::Receiver<MarketDataEvent>>>,
     subscribed: Mutex<Vec<MarketDataSubscription>>,
+    /// What the exchange holds for an account.
+    account: accounts::Books,
+    /// The API key of every adapter made, in order.
+    connected: Mutex<Vec<Option<String>>>,
 }
 
 struct Fake {
@@ -64,7 +71,7 @@ impl Exchange for Fake {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities::of(&[])
+        Capabilities::of(&[Capability::OpenOrders, Capability::OrderHistory, Capability::Fills])
     }
 
     fn order_rules(&self) -> OrderRules {
@@ -134,6 +141,34 @@ impl Exchange for Fake {
         let quantity = dec("20");
         self.answer(Some(sdk::OpenInterest { symbol: symbol.into(), quantity, value: None, ts_us: None }), "interest")
     }
+
+    async fn balances(&self) -> ExchangeResult<sdk::Balances> {
+        self.answer(Some(self.script.account.balances(self.market)), "balances")
+    }
+
+    async fn positions(&self, symbol: Option<&str>) -> ExchangeResult<Vec<sdk::Position>> {
+        self.answer(Some(self.script.account.positions(symbol)), "positions")
+    }
+
+    async fn open_orders(&self, symbol: Option<&str>) -> ExchangeResult<Vec<sdk::Order>> {
+        self.script.account.ask("open", symbol)?;
+        self.answer(Some(self.script.account.open.clone()), "open_orders")
+    }
+
+    async fn order_history(
+        &self,
+        symbol: Option<&str>,
+        _since_us: Option<i64>,
+        _limit: u32,
+    ) -> ExchangeResult<Vec<sdk::Order>> {
+        self.script.account.ask("history", symbol)?;
+        self.answer(Some(self.script.account.finished.clone()), "order_history")
+    }
+
+    async fn fills(&self, symbol: Option<&str>, _since_us: Option<i64>, _limit: u32) -> ExchangeResult<Vec<sdk::Fill>> {
+        self.script.account.ask("fills", symbol)?;
+        self.answer(Some(self.script.account.fills.clone()), "fills")
+    }
 }
 
 struct FakeStream(MarketType, Arc<Script>);
@@ -163,7 +198,13 @@ impl MarketDataStream for FakeStream {
 struct Fakes(Arc<Script>);
 
 impl Connector for Fakes {
-    fn exchange(&self, _id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn Exchange>> {
+    fn exchange(
+        &self,
+        _id: &'static str,
+        market: MarketType,
+        keys: Option<&ExchangeKeys>,
+    ) -> ExchangeResult<Arc<dyn Exchange>> {
+        self.0.connected.lock().unwrap().push(keys.map(|keys| keys.api_key.expose().to_owned()));
         Ok(Arc::new(Fake { market, cache: InstrumentCache::new(), script: Arc::clone(&self.0) }))
     }
 
@@ -248,6 +289,9 @@ async fn an_error_of_the_exchange_has_a_code_and_not_its_words() {
         assert_eq!(error.code, code);
         assert!(!error.message.contains("the words"), "{}", error.message);
     }
+    let address =
+        ExchangeError::new(ErrorKind::PermissionDenied, "bybit", "Unmatched IP, check your API key's bound IP");
+    assert_eq!(refused(address).code, ErrorCode::ExchangeIpNotAllowed);
     let error = refused(ExchangeError::rate_limited("binance", Some(Duration::from_millis(1500))));
     assert_eq!(error.retry_after_ms, Some(1500));
 }
