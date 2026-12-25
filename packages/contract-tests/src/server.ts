@@ -60,11 +60,13 @@ export interface TargetOptions {
   server?: ServerChoice;
   /** Real exchanges and the internet in place of demo mode: for the load run, never for the tests. */
   real?: boolean;
+  /** Live mode without the internet: `binanceus` is answered by the server's src/testing/fakeExchange.ts. */
+  fakeExchange?: boolean;
   /** More settings for the server. */
   env?: Record<string, string>;
 }
 
-export async function openTarget(mode: TargetMode = 'selfhost', { server = 'under test', real = false, env = {} }: TargetOptions = {}): Promise<Target> {
+export async function openTarget(mode: TargetMode = 'selfhost', { server = 'under test', real = false, fakeExchange = false, env = {} }: TargetOptions = {}): Promise<Target> {
   if (!STARTS_SERVER) {
     return {
       url: required('CONTRACT_URL').replace(/\/$/, ''),
@@ -113,7 +115,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { server = 'unde
       ...(real
         ? {}
         : {
-            PROFITMAKER_DEMO: '1',
+            ...(fakeExchange ? { BUN_OPTIONS: `--preload ${join(REPO, 'packages/server/src/testing/fakeExchange.ts')}` } : { PROFITMAKER_DEMO: '1' }),
             HTTP_PROXY: proxyUrl,
             HTTPS_PROXY: proxyUrl,
             http_proxy: proxyUrl,

@@ -195,3 +195,9 @@ that uses it.
 
 ccxt supports more than 100 exchanges. `market.exchanges` (`GET /api/v2/market/exchanges`)
 lists them. An exchange without a stream for a data type is polled.
+
+The Rust server reads 24 exchanges by itself and asks ccxt for the others. ccxt runs in
+a Bun process that starts at the first request and stops when nobody needs it, see
+[Exchanges through ccxt](../server-rs/README.md#exchanges-through-ccxt). After an update
+of ccxt run `bun run exchanges:list` in `packages/server`: it writes the list of
+exchanges that the Rust server carries, and a test compares the two.

@@ -145,20 +145,27 @@ const channelKey = ({ dataType, symbol, timeframe }: WatchChannel): string =>
  */
 const channelConsumers = new WeakMap<object, Map<string, number>>();
 
+/** How long an exchange may take to confirm that a channel is stopped. */
+const UNWATCH_PATIENCE_MS = 3_000;
+
 /**
  * Stop one exchange-side channel. Exchanges whose ccxt class has no unWatch*
  * for this type keep the channel until the instance closes; that is ccxt's
  * limit, not ours.
+ *
+ * ccxt waits for the exchange to confirm, for ever when the connection is
+ * gone. A stream that failed reports its error only after this, so the wait
+ * has an end.
  */
 async function unwatchChannel(ex: any, { dataType, symbol, timeframe }: WatchChannel): Promise<void> {
   const method = UNWATCH_METHOD[dataType];
   if (!method || !ex.has?.[method] || typeof ex[method] !== 'function') return;
-  try {
-    if (dataType === 'ohlcv') await ex.unWatchOHLCV(symbol, timeframe);
-    else await ex[method](symbol);
-  } catch (error) {
-    console.warn(`Failed to ${method} ${symbol} on ${ex.id}:`, error);
-  }
+  const stopped = (async () => (dataType === 'ohlcv' ? ex.unWatchOHLCV(symbol, timeframe) : ex[method](symbol)))().catch((error: unknown) =>
+    console.warn(`Failed to ${method} ${symbol} on ${ex.id}:`, error),
+  );
+  let patience: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([stopped, new Promise<void>((resolve) => (patience = setTimeout(resolve, UNWATCH_PATIENCE_MS)))]);
+  clearTimeout(patience);
 }
 
 /**

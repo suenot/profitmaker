@@ -12,12 +12,13 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | `GET /api/v2/providers`, `GET /api/v2/market/*` and the same commands, demo market | works |
 | `/api/v2/stream` | works; it runs the commands that the HTTP routes run, and tells a signed-in page of its own orders |
 | Market data of 24 real exchanges, see [below](#exchanges) | works |
+| The other 80 exchanges of ccxt: market data, streams, accounts, orders, in [a process of their own](#exchanges-through-ccxt) | works |
 | Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
 | Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
 | What an account holds: balances, positions, orders, own trades, leverage | works |
-| The ledger of an account and its transfers between wallets | in the demo market |
+| The ledger of an account and its transfers between wallets | in the demo market and through ccxt; the 24 exchanges answer `NOT_SUPPORTED` ([#443](https://github.com/suenot/profitmaker/issues/443)) |
 | Placing and canceling orders, setting leverage | works |
-| Moving funds between wallets | in the demo market; a real exchange answers `NOT_SUPPORTED` |
+| Moving funds between wallets | the same |
 | Orders that an agent proposes and the person confirms in the terminal page | works, for the accounts that can trade |
 | Conditional orders: take profit, stop loss, trailing stop, trigger, with steps in time and groups | works |
 | Permission for a conditional order to fire while its owner is signed out | works |
@@ -42,11 +43,11 @@ The settings are those of the Bun server, see [configuration](../docs/configurat
 - After a change of `KEYS_MASTER_KEY`, `profitmaker-server keys:rotate` encrypts the saved accounts with the new key. The format is the one of the Bun server, so nobody enters a key again.
 - `TOKIO_WORKER_THREADS` sets the number of threads that serve requests. The default is 2.
 
-Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no keys.
+Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no keys. For modules and for [exchanges through ccxt](#exchanges-through-ccxt) `bun` must be on the `PATH` and the packages of this repository installed.
 
 ## Modules
 
-Modules are JavaScript, so a Bun process runs them: `packages/server/src/host.ts`, with the module manager of the Bun server. The Rust server starts it when somebody first asks a module and stops it after two minutes without work. `bun` must be on the `PATH`, and the packages of this repository installed; a server without modules needs neither.
+Modules are JavaScript, so a Bun process runs them: `packages/server/src/host.ts`, with the module manager of the Bun server. The Rust server starts it when somebody first asks a module and stops it after two minutes without work. A server without modules does not start it.
 
 - **The process listens on the loopback only** and answers nobody but the server that started it: every request carries a token made for this one run, which the process gets through its input.
 - **Identity stays in Rust.** The server takes the credentials off a request before it passes it on, and adds the id of the signed-in person. Roles are not passed on.
@@ -72,11 +73,22 @@ What differs from the ccxt provider of the Bun server:
 
 When an exchange refuses a call, the client gets a fixed text and the log has the reason.
 
+### Exchanges through ccxt
+
+The provider `ccxt` serves every exchange that ccxt knows and the library does not. The two never serve the same exchange: they count amounts in different units, so one cannot stand in for the other.
+
+ccxt is JavaScript, so it runs in a Bun process: `packages/server/src/host.ts exchanges`, with the code that the Bun server uses. It is not the process of the [modules](#modules), so the keys of an exchange account never enter a process where the code of a module runs. The rules are the same: it listens on the loopback only, answers nobody but the server, starts with the first request and stops after two minutes without one. An open stream keeps it running. The process takes 155 to 170 MB, the first answer comes a second later than the next ones.
+
+- **The list of exchanges starts nothing.** It is in `ccxt-exchanges.json`, and a test of the Bun server compares it with the installed ccxt.
+- **Its environment has no keys and tokens:** neither those of the server nor any other variable whose name ends in `_KEY`, `_SECRET`, `_TOKEN` or `_PASSWORD`. The keys of an account come with each request that needs them.
+- **Orders go over REST,** as in the Bun server ([#444](https://github.com/suenot/profitmaker/issues/444)). An order whose answer is lost is looked for by its client order id on exchanges that have one, and not sent again.
+- **Amounts of futures are in contracts,** and `contract_size` tells how much one is.
+
 ### Accounts
 
 Every read of an account is one signed request at the moment somebody asks. What differs from the Bun server:
 
-- **The library reads no ledger and no transfers.** Those commands answer `NOT_SUPPORTED` on real exchanges, and a widget shows that the exchange does not offer them.
+- **The library reads no ledger and no transfers.** Those commands answer `NOT_SUPPORTED` on its exchanges, and a widget shows that the exchange does not offer them.
 - **Leverage is known for contracts with a position,** not for every contract of the exchange.
 - **Some exchanges list orders and trades of one symbol at a time.** Without a symbol the answer is `BAD_REQUEST`, and its message says so.
 - **`account.orders` with `status: all` asks twice:** for the open orders, then for the finished ones. An order that ends in between is in the answer once.
@@ -113,7 +125,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts trading conditional
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts trading conditional modules exchanges
 ```
 
 The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.
@@ -130,7 +142,9 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/market` | the choice of a provider, its health, the switch to the next one |
 | `src/stream` | live topics: one upstream for all followers of a topic, order book deltas, footprints, the switch to another provider; the open pages of a person |
 | `src/order_feed` | the own orders of an account for one page: the open ones first, then each change |
-| `src/providers` | the providers: the demo market and `tradersdk`, the real exchanges |
+| `src/providers` | the providers: the demo market, `tradersdk` and `ccxt`, the real exchanges |
+| `src/host` | a Bun process that runs on demand: its start and stop, its token, what of the environment it gets |
+| `src/modules` | the installed modules, their files, the way of a request to them |
 | `src/demo` | the invented market and its paper accounts |
 | `src/sso.rs`, `src/sign_in.rs` | sign-in with a token of auth.marketmaker.cc; passwords and the limit on failed sign-ins |
 | `src/keys` | where exchange keys are kept: auth.marketmaker.cc, the database, the settings; how they are encrypted, who used them |
