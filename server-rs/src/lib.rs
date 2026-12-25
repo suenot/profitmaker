@@ -13,6 +13,7 @@ mod hash;
 mod http;
 mod keys;
 mod market;
+mod proposals;
 mod providers;
 mod schema;
 mod secret;

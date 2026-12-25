@@ -10,7 +10,8 @@ use super::floor::Floor;
 use super::markets::{DemoMarket, MarketType};
 use crate::contract::{
     ApiError, Balance, ErrorCode, Fee, FreeBalance, Instrument, LedgerDirection, LedgerEntry, Leverage, LeverageSource,
-    LiquidityRole, MarginMode, Market, MyTrade, Order, OrderStatus, Position, PositionSide, Side, TsPrecision,
+    LiquidityRole, MarginMode, Market, MyTrade, Order, OrderStatus, Position, PositionSide, Reach, Side, TimeInForce,
+    TsPrecision,
 };
 use crate::time::DAY;
 
@@ -84,6 +85,40 @@ pub struct NewOrder<'a> {
     pub amount: f64,
     pub price: Option<f64>,
     pub reduce_only: bool,
+    pub post_only: bool,
+    pub time_in_force: TimeInForce,
+    pub client_order_id: Option<&'a str>,
+    /// The order waits outside the book until the market reaches this price.
+    pub trigger: Option<(f64, Reach)>,
+    /// Where the position is closed once the order is filled.
+    pub take_profit: Option<f64>,
+    pub stop_loss: Option<f64>,
+}
+
+impl<'a> NewOrder<'a> {
+    pub fn new(symbol: &'a str, side: Side, amount: f64, price: Option<f64>) -> Self {
+        Self {
+            symbol,
+            side,
+            amount,
+            price,
+            reduce_only: false,
+            post_only: false,
+            time_in_force: TimeInForce::Gtc,
+            client_order_id: None,
+            trigger: None,
+            take_profit: None,
+            stop_loss: None,
+        }
+    }
+}
+
+/// Funds that moved between two wallets.
+#[derive(Clone, Copy, Debug)]
+pub struct Moved {
+    pub id: u64,
+    pub amount: f64,
+    pub ts_us: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,6 +132,15 @@ struct Lock {
     wallet: Wallet,
     currency: String,
     amount: f64,
+    /// The value and the fee of a contract order: another leverage locks another amount.
+    margin: Option<(f64, f64)>,
+}
+
+struct Trigger {
+    price: f64,
+    when: Reach,
+    /// Not fired yet.
+    waits: bool,
 }
 
 struct PaperOrder {
@@ -112,6 +156,14 @@ struct PaperOrder {
     /// What the fee is paid in: the quote currency, or what the contract settles in.
     fee_currency: String,
     reduce_only: bool,
+    post_only: bool,
+    time_in_force: TimeInForce,
+    client_order_id: Option<String>,
+    trigger: Option<Trigger>,
+    take_profit: Option<f64>,
+    stop_loss: Option<f64>,
+    /// The other of two orders that close the same position: when one fires, the other is canceled.
+    sibling: Option<u64>,
     status: OrderStatus,
     lock: Option<Lock>,
     ts_us: i64,
@@ -204,6 +256,55 @@ fn invalid(message: impl Into<String>) -> ApiError {
     ApiError::with(ErrorCode::InvalidOrder, message)
 }
 
+fn bad(message: impl Into<String>) -> ApiError {
+    ApiError::with(ErrorCode::BadRequest, message)
+}
+
+/// The market, the price and the amount of an order, the way the market writes them.
+fn checked(
+    floor: &mut Floor,
+    order: &NewOrder<'_>,
+    t_us: i64,
+) -> Result<(Arc<DemoMarket>, Option<f64>, f64), ApiError> {
+    let market = floor.market(order.symbol, t_us)?;
+    if !market.active {
+        return Err(bad(format!("market {} has expired", market.symbol)));
+    }
+    if order.price.is_none() && order.post_only {
+        return Err(invalid("a market order cannot be post-only"));
+    }
+    if order.reduce_only && !market.contract() {
+        return Err(bad("reduce-only orders are for contracts only"));
+    }
+    settle_of(&market)?;
+    let price = order.price.map(|price| snap(price, market.price_decimals, Rounding::Nearest));
+    if price.is_some_and(|price| !(price > 0.0 && price.is_finite())) {
+        return Err(invalid(format!("order price must be at least {}", market.tick)));
+    }
+    let amount = snap(order.amount, market.amount_decimals, Rounding::Down);
+    if !(amount > 0.0 && amount.is_finite()) {
+        return Err(invalid(format!("order amount must be at least {}", market.step)));
+    }
+    Ok((Arc::new(market), price, amount))
+}
+
+/// A price that closes the position of an order: above the entry or below it.
+fn exit_level(
+    market: &DemoMarket,
+    (name, level): (&str, Option<f64>),
+    side: Side,
+    above: bool,
+    entry: f64,
+) -> Result<Option<f64>, ApiError> {
+    let Some(level) = level else { return Ok(None) };
+    let level = snap(level, market.price_decimals, Rounding::Nearest);
+    if level > 0.0 && level.is_finite() && if above { level > entry } else { level < entry } {
+        return Ok(Some(level));
+    }
+    let (side, place) = (if side == Side::Buy { "buy" } else { "sell" }, if above { "above" } else { "below" });
+    Err(invalid(format!("the {name} of a {side} must be {place} the entry price {entry}")))
+}
+
 #[derive(Default)]
 pub struct Paper {
     holdings: BTreeMap<(Wallet, String), Holding>,
@@ -228,6 +329,16 @@ impl Paper {
     }
 
     fn advance(&mut self, floor: &mut Floor, from_us: i64, to_us: i64) {
+        let mut from = from_us;
+        while let Some(again) = self.replay(floor, from, to_us) {
+            from = again;
+        }
+        self.prune();
+    }
+
+    /// Goes through what happened to the open orders. Stops where a new order appeared, or an order
+    /// changed what it waits for: the rest has to be looked at again from the returned time on.
+    fn replay(&mut self, floor: &mut Floor, from_us: i64, to_us: i64) -> Option<i64> {
         // The expiry of a contract comes before a fill at the same time.
         let mut events: Vec<(i64, bool, u64)> = Vec::new();
         for order in self.orders.iter().filter(|order| order.status == OrderStatus::Open) {
@@ -237,25 +348,40 @@ impl Paper {
             }
             let start = from_us.max(order.ts_us).max(to_us - FILL_LOOKBACK);
             let end = to_us.min(expiry - 1);
-            if let Some(price) = order.price
-                && let Some(at) = floor.first_cross(&order.market, order.side, price, start, end)
+            let level = match &order.trigger {
+                // The price that a seller gets rises to a level, the one that a buyer pays falls to it.
+                Some(Trigger { price, when: Reach::Above, waits: true }) => Some((Side::Sell, *price)),
+                Some(Trigger { price, when: Reach::Below, waits: true }) => Some((Side::Buy, *price)),
+                _ => order.price.map(|price| (order.side, price)),
+            };
+            if let Some((side, price)) = level
+                && let Some(at) = floor.first_cross(&order.market, side, price, start, end)
             {
                 events.push((at, true, order.id));
             }
         }
         events.sort_unstable();
-        for (at, filled, id) in events {
-            let Ok(index) = self.orders.binary_search_by_key(&id, |order| order.id) else { continue };
-            if self.orders[index].status != OrderStatus::Open {
-                continue;
-            }
-            if filled {
-                self.fill_resting(floor, index, at);
-            } else {
+        for (at, reached, id) in events {
+            let Some(index) = self.open_order(id) else { continue };
+            if !reached {
                 self.close(index, OrderStatus::Canceled, at);
+            } else if self.orders[index].trigger.as_ref().is_some_and(|trigger| trigger.waits) {
+                self.fire(floor, index, at);
+                return Some(at - 1);
+            } else {
+                let orders = self.orders.len();
+                self.fill_resting(floor, index, at);
+                if self.orders.len() > orders {
+                    return Some(at - 1);
+                }
             }
         }
-        self.prune();
+        None
+    }
+
+    fn open_order(&self, id: u64) -> Option<usize> {
+        let index = self.orders.binary_search_by_key(&id, |order| order.id).ok()?;
+        (self.orders[index].status == OrderStatus::Open).then_some(index)
     }
 
     fn fill_resting(&mut self, floor: &mut Floor, index: usize, t_us: i64) {
@@ -282,6 +408,99 @@ impl Paper {
         self.fill(floor, index, price, amount, t_us, LiquidityRole::Maker);
         if self.orders[index].status == OrderStatus::Open {
             self.close(index, OrderStatus::Canceled, t_us);
+        }
+    }
+
+    /// Keeps an order outside the book until the market reaches its trigger price. It locks no funds.
+    fn hold(
+        &mut self,
+        floor: &mut Floor,
+        request: &NewOrder<'_>,
+        (level, when): (f64, Reach),
+        t_us: i64,
+        may_fire_now: bool,
+    ) -> Result<usize, ApiError> {
+        if request.post_only {
+            return Err(invalid("a trigger order cannot be post-only"));
+        }
+        if request.take_profit.is_some() || request.stop_loss.is_some() {
+            return Err(ApiError::because(
+                ErrorCode::NotSupported,
+                "the demo venue attaches a take profit and a stop loss to plain orders only",
+            ));
+        }
+        let (market, price, amount) = checked(floor, request, t_us)?;
+        let level = snap(level, market.price_decimals, Rounding::Nearest);
+        if !(level > 0.0 && level.is_finite()) {
+            return Err(invalid(format!("trigger price must be at least {}", market.tick)));
+        }
+        let (bid, ask) = floor.best(&market, t_us);
+        let reached = match when {
+            Reach::Above => bid >= level,
+            Reach::Below => ask <= level,
+        };
+        if reached && !may_fire_now {
+            let message = format!("the market already reached the trigger price {level}: the order would fire at once");
+            return Err(invalid(message));
+        }
+        self.room_for_one_more()?;
+        let index = self.remember(floor, request, market, price, amount, t_us);
+        self.orders[index].trigger = Some(Trigger { price: level, when, waits: true });
+        if reached {
+            self.fire(floor, index, t_us);
+        }
+        Ok(index)
+    }
+
+    /// Sends an order that waited for its price to the book. One that cannot be placed now is canceled.
+    fn fire(&mut self, floor: &mut Floor, index: usize, t_us: i64) {
+        let order = &mut self.orders[index];
+        if let Some(trigger) = &mut order.trigger {
+            trigger.waits = false;
+        }
+        if let Some(sibling) = order.sibling.take().and_then(|id| self.open_order(id)) {
+            self.close(sibling, OrderStatus::Canceled, t_us);
+        }
+        let order = &self.orders[index];
+        let market = Arc::clone(&order.market);
+        let request = NewOrder {
+            reduce_only: order.reduce_only,
+            time_in_force: order.time_in_force,
+            ..NewOrder::new(&market.symbol, order.side, order.amount, order.price)
+        };
+        if self.submit(floor, &request, t_us, Some(index)).is_err() {
+            self.close(index, OrderStatus::Canceled, t_us);
+        }
+    }
+
+    /// Places the take profit and the stop loss of an order that was filled.
+    fn place_exits(&mut self, floor: &mut Floor, index: usize, t_us: i64) {
+        let order = &self.orders[index];
+        let (market, filled) = (Arc::clone(&order.market), order.filled);
+        let (side, profit, loss) = match order.side {
+            Side::Buy => (Side::Sell, Reach::Above, Reach::Below),
+            Side::Sell => (Side::Buy, Reach::Below, Reach::Above),
+        };
+        let exits = [(order.take_profit, profit), (order.stop_loss, loss)];
+        let request = NewOrder { reduce_only: market.contract(), ..NewOrder::new(&market.symbol, side, filled, None) };
+        let mut first: Option<usize> = None;
+        for (level, when) in exits {
+            let Some(level) = level else { continue };
+            // An account with too many open orders gets no exit.
+            let Ok(exit) = self.hold(floor, &request, (level, when), t_us, true) else { continue };
+            let fired = self.orders[exit].trigger.as_ref().is_some_and(|trigger| !trigger.waits);
+            if let Some(first) = first {
+                if fired {
+                    self.close(first, OrderStatus::Canceled, t_us);
+                } else {
+                    self.orders[first].sibling = Some(self.orders[exit].id);
+                    self.orders[exit].sibling = Some(self.orders[first].id);
+                }
+            }
+            if fired {
+                return;
+            }
+            first = Some(exit);
         }
     }
 
@@ -329,33 +548,91 @@ impl Paper {
         if order.remaining == 0.0 {
             order.status = OrderStatus::Closed;
         }
+        let exits = order.take_profit.is_some() || order.stop_loss.is_some();
         let fee = Fee { currency: fee_currency, cost: fee, rate: Some(rate) };
         self.trades.push_back(PaperTrade { id, order_id, market, side, role, price, amount, cost, fee, ts_us: t_us });
         drop_oldest(&mut self.trades);
+        // An order is filled in one trade: nothing more comes to it.
+        if exits {
+            self.place_exits(floor, index, t_us);
+        }
     }
 
-    /// Places an order: one that reaches the book is filled at once at its best price.
-    pub fn place(&mut self, floor: &mut Floor, request: NewOrder<'_>, now_us: i64) -> Result<(), ApiError> {
+    /// Places an order and returns its id: one that reaches the book is filled at once at its best price.
+    pub fn place(&mut self, floor: &mut Floor, request: NewOrder<'_>, now_us: i64) -> Result<u64, ApiError> {
         let t = self.catch_up(floor, now_us);
-        let market = Arc::new(floor.market(request.symbol, t)?);
-        if !market.active {
-            return Err(ApiError::with(ErrorCode::BadRequest, format!("market {} has expired", market.symbol)));
+        let index = match request.trigger {
+            Some(trigger) => self.hold(floor, &request, trigger, t, false)?,
+            None => self.submit(floor, &request, t, None)?,
+        };
+        let id = self.orders[index].id;
+        self.prune();
+        Ok(id)
+    }
+
+    fn room_for_one_more(&self) -> Result<(), ApiError> {
+        let open = self.orders.iter().filter(|order| order.status == OrderStatus::Open).count();
+        if open >= MAX_OPEN_ORDERS {
+            return Err(invalid(format!("an account can hold at most {MAX_OPEN_ORDERS} open orders")));
         }
-        let (side, reduce_only) = (request.side, request.reduce_only);
-        let settle = settle_of(&market)?;
-        let price = request.price.map(|price| snap(price, market.price_decimals, Rounding::Nearest));
-        if price.is_some_and(|price| !(price > 0.0 && price.is_finite())) {
-            return Err(invalid(format!("order price must be at least {}", market.tick)));
-        }
-        let mut amount = snap(request.amount, market.amount_decimals, Rounding::Down);
-        if !(amount > 0.0 && amount.is_finite()) {
-            return Err(invalid(format!("order amount must be at least {}", market.step)));
-        }
+        Ok(())
+    }
+
+    /// Adds an open order of which nothing is filled yet.
+    fn remember(
+        &mut self,
+        floor: &mut Floor,
+        request: &NewOrder<'_>,
+        market: Arc<DemoMarket>,
+        price: Option<f64>,
+        amount: f64,
+        t_us: i64,
+    ) -> usize {
+        self.orders.push(PaperOrder {
+            id: floor.next_id(),
+            fee_currency: market.settle().unwrap_or(&market.quote).to_owned(),
+            market,
+            side: request.side,
+            price,
+            amount,
+            filled: 0.0,
+            remaining: amount,
+            cost: 0.0,
+            fee: 0.0,
+            reduce_only: request.reduce_only,
+            post_only: request.post_only,
+            time_in_force: request.time_in_force,
+            client_order_id: request.client_order_id.map(str::to_owned),
+            trigger: None,
+            take_profit: None,
+            stop_loss: None,
+            sibling: None,
+            status: OrderStatus::Open,
+            lock: None,
+            ts_us: t_us,
+            updated_us: t_us,
+        });
+        self.orders.len() - 1
+    }
+
+    /// Sends an order to the book: a new one, or one that was held until its trigger fired.
+    fn submit(
+        &mut self,
+        floor: &mut Floor,
+        request: &NewOrder<'_>,
+        t: i64,
+        held: Option<usize>,
+    ) -> Result<usize, ApiError> {
+        let (market, price, mut amount) = checked(floor, request, t)?;
+        let (side, reduce_only, settle) = (request.side, request.reduce_only, market.settle());
         let (bid, ask) = floor.best(&market, t);
         let (touch, crosses) = match side {
             Side::Buy => (ask, price.is_none_or(|price| price >= ask)),
             Side::Sell => (bid, price.is_none_or(|price| price <= bid)),
         };
+        if crosses && request.post_only {
+            return Err(invalid("a post-only order would take liquidity"));
+        }
         let size = self.size(&market.symbol);
         if reduce_only {
             let reduces = closing(size, side, amount);
@@ -368,13 +645,21 @@ impl Paper {
             }
         }
         let expected = if crosses { touch } else { price.unwrap_or(touch) };
+        let buy = side == Side::Buy;
+        let take_profit = exit_level(&market, ("take profit", request.take_profit), side, buy, expected)?;
+        let stop_loss = exit_level(&market, ("stop loss", request.stop_loss), side, !buy, expected)?;
         let cost = cost_of(&market, expected, amount);
         if !reduce_only && cost < market.min_cost {
             return Err(invalid(format!("order value {cost} is below the minimum {}", market.min_cost)));
         }
-        let open = self.orders.iter().filter(|order| order.status == OrderStatus::Open).count();
-        if !crosses && open >= MAX_OPEN_ORDERS {
-            return Err(invalid(format!("an account can hold at most {MAX_OPEN_ORDERS} open orders")));
+        let rests = !crosses && request.time_in_force == TimeInForce::Gtc;
+        if rests && held.is_none() {
+            self.room_for_one_more()?;
+        }
+        if !crosses && !rests {
+            let index = held.unwrap_or_else(|| self.remember(floor, request, market, price, amount, t));
+            self.close(index, OrderStatus::Canceled, t);
+            return Ok(index);
         }
 
         let rate = if crosses { market.taker() } else { market.maker() };
@@ -391,9 +676,11 @@ impl Paper {
                     return Err(ApiError::with(ErrorCode::InsufficientFunds, message));
                 }
             } else if opening > 0.0 {
-                let need = tidy(opening * expected / self.leverage_of(&market.symbol) + fee);
+                let value = opening * expected;
+                let need = tidy(value / self.leverage_of(&market.symbol) + fee);
                 self.require(floor, Wallet::Future, settle, need, t)?;
-                lock = Some(Lock { wallet: Wallet::Future, currency: settle.to_owned(), amount: need });
+                let (currency, margin) = (settle.to_owned(), Some((value, fee)));
+                lock = Some(Lock { wallet: Wallet::Future, currency, amount: need, margin });
             }
         } else {
             let (currency, need) = match side {
@@ -402,33 +689,31 @@ impl Paper {
             };
             self.require(floor, Wallet::Spot, currency, need, t)?;
             if !crosses {
-                lock = Some(Lock { wallet: Wallet::Spot, currency: currency.clone(), amount: need });
+                lock = Some(Lock { wallet: Wallet::Spot, currency: currency.clone(), amount: need, margin: None });
             }
         }
-        if let Some(Lock { wallet, currency, amount }) = &lock {
+        if let Some(Lock { wallet, currency, amount, .. }) = &lock {
             let holding = self.holding(*wallet, currency);
             holding.used = tidy(holding.used + amount);
         }
-        self.orders.push(PaperOrder {
-            id: floor.next_id(),
-            fee_currency: settle.unwrap_or(&market.quote).to_owned(),
-            market,
-            side,
-            price,
-            amount,
-            filled: 0.0,
-            remaining: amount,
-            cost: 0.0,
-            fee: 0.0,
-            reduce_only,
-            status: OrderStatus::Open,
-            lock,
-            ts_us: t,
-            updated_us: t,
-        });
+        let index = held.unwrap_or_else(|| self.remember(floor, request, market, price, amount, t));
+        let order = &mut self.orders[index];
+        (order.amount, order.remaining, order.updated_us) = (amount, amount, t);
+        (order.take_profit, order.stop_loss, order.lock) = (take_profit, stop_loss, lock);
         if crosses {
-            self.fill(floor, self.orders.len() - 1, touch, amount, t, LiquidityRole::Taker);
+            self.fill(floor, index, touch, amount, t, LiquidityRole::Taker);
         }
+        Ok(index)
+    }
+
+    /// Cancels an open order.
+    pub fn cancel(&mut self, floor: &mut Floor, id: &str, symbol: &str, now_us: i64) -> Result<(), ApiError> {
+        let t = self.catch_up(floor, now_us);
+        let open = id.parse().ok().and_then(|id| self.open_order(id));
+        let Some(index) = open.filter(|index| self.orders[*index].market.symbol == symbol) else {
+            return Err(ApiError::with(ErrorCode::NotFound, format!("order {id} is not open")));
+        };
+        self.close(index, OrderStatus::Canceled, t);
         self.prune();
         Ok(())
     }
@@ -447,7 +732,7 @@ impl Paper {
         currency: &str,
         amount: f64,
         now_us: i64,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Moved, ApiError> {
         let t = self.catch_up(floor, now_us);
         if from == to {
             return Err(ApiError::because(ErrorCode::BadRequest, "a transfer needs two different wallets"));
@@ -464,12 +749,53 @@ impl Paper {
         let reference = floor.next_id();
         self.post(floor, from, "transfer", currency, -amount, reference, t);
         self.post(floor, to, "transfer", currency, amount, reference, t);
-        Ok(())
+        Ok(Moved { id: reference, amount, ts_us: t })
     }
 
-    /// Chooses the leverage of a contract the account has no position and no order in.
-    pub fn choose_leverage(&mut self, symbol: &str, leverage: f64) {
+    /// Chooses the leverage of a contract. Says whether it was another one before.
+    pub fn set_leverage(
+        &mut self,
+        floor: &mut Floor,
+        symbol: &str,
+        leverage: f64,
+        now_us: i64,
+    ) -> Result<bool, ApiError> {
+        let t = self.catch_up(floor, now_us);
+        let market = floor.market(symbol, t)?;
+        let Some(max) = market.max_leverage() else {
+            return Err(bad(format!("{symbol} is not a contract market")));
+        };
+        let settle = settle_of(&market)?.unwrap_or_default();
+        if leverage.fract() != 0.0 || !(1.0..=max).contains(&leverage) {
+            return Err(bad(format!("leverage must be a whole number from 1 to {max}")));
+        }
+        let before = self.leverage_of(symbol);
+        if leverage == before {
+            return Ok(false);
+        }
+        // The position and the resting orders need another margin now.
+        let (size, entry) = self.position(symbol);
+        let mut extra = size.abs() * entry * (1.0 / leverage - 1.0 / before);
+        let mut locks = Vec::new();
+        for (index, order) in self.orders.iter().enumerate().filter(|(_, order)| order.market.symbol == symbol) {
+            if let Some(Lock { amount, margin: Some((value, fee)), .. }) = &order.lock {
+                let need = tidy(value / leverage + fee);
+                extra += need - amount;
+                locks.push((index, need));
+            }
+        }
+        if tidy(extra) > 0.0 {
+            self.require(floor, Wallet::Future, settle, tidy(extra), t)?;
+        }
+        for (index, need) in locks {
+            if let Some(lock) = &mut self.orders[index].lock {
+                let change = need - std::mem::replace(&mut lock.amount, need);
+                let holding = self.holding(Wallet::Future, settle);
+                holding.used = tidy(holding.used + change).max(0.0);
+            }
+        }
         self.leverage.insert(symbol.to_owned(), leverage);
+        Ok(true)
     }
 
     fn leverage_of(&self, symbol: &str) -> f64 {
@@ -519,7 +845,7 @@ impl Paper {
     }
 
     fn release(&mut self, index: usize) {
-        if let Some(Lock { wallet, currency, amount }) = self.orders[index].lock.take() {
+        if let Some(Lock { wallet, currency, amount, .. }) = self.orders[index].lock.take() {
             let holding = self.holding(wallet, &currency);
             holding.used = tidy(holding.used - amount).max(0.0);
         }
@@ -602,6 +928,11 @@ impl Paper {
             |order: &&PaperOrder| asked.includes(&order.market) && (!open_only || order.status == OrderStatus::Open);
         let orders = self.orders.iter().filter(asked_for).map(|order| describe_order(order, exchange, asked.market));
         asked.window.cut(orders.collect(), |order| order.ts_us)
+    }
+
+    pub fn order(&self, exchange: &str, market: Market, id: u64) -> Option<Order> {
+        let index = self.orders.binary_search_by_key(&id, |order| order.id).ok()?;
+        Some(describe_order(&self.orders[index], exchange, market))
     }
 
     /// The trades of a market, oldest first.
@@ -730,27 +1061,27 @@ fn instrument(exchange: &str, market: Market, symbol: &str) -> Instrument {
 
 fn describe_order(order: &PaperOrder, exchange: &str, market: Market) -> Order {
     let average = (order.filled > 0.0).then(|| tidy(order.cost / order.filled));
-    let (kind, time_in_force) = if order.price.is_some() { ("limit", "GTC") } else { ("market", "GTC") };
+    let kind = if order.price.is_some() { "limit" } else { "market" };
     Order {
         instrument: instrument(exchange, market, &order.market.symbol),
         id: order.id.to_string(),
-        client_order_id: None,
+        client_order_id: order.client_order_id.clone(),
         kind: kind.to_owned(),
         side: order.side,
         status: order.status,
         // A market order has no price of its own; what it was filled at says more than nothing.
         price: order.price.or(average),
-        trigger_price: None,
-        take_profit_price: None,
-        stop_loss_price: None,
+        trigger_price: order.trigger.as_ref().map(|trigger| trigger.price),
+        take_profit_price: order.take_profit,
+        stop_loss_price: order.stop_loss,
         average,
         amount: order.amount,
         filled: order.filled,
         remaining: Some(order.remaining),
         cost: Some(order.cost),
         reduce_only: Some(order.reduce_only),
-        post_only: Some(false),
-        time_in_force: Some(time_in_force.to_owned()),
+        post_only: Some(order.post_only),
+        time_in_force: Some(order.time_in_force.id().to_owned()),
         fee: Some(Fee { currency: order.fee_currency.clone(), cost: order.fee, rate: None }),
         ts_us: order.ts_us,
         ts_precision: TsPrecision::Us,

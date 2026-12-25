@@ -7,11 +7,12 @@ use async_trait::async_trait;
 use super::demo::exchange_id;
 use crate::config::DemoSettings;
 use crate::contract::{
-    ApiError, Balances, ErrorCode, Ledger, LeverageMarket, LeverageMarketType, LeverageMarkets, Leverages, Market,
-    MyTrades, Orders, Positions, TransferBalances, TransferWallets, TsPrecision, WalletInfo,
+    ApiError, Balances, ErrorCode, Ledger, LeverageMarket, LeverageMarketType, LeverageMarkets, LeverageResult,
+    Leverages, Market, MyTrades, Order, Orders, Positions, Transfer, TransferBalances, TransferWallets, TsPrecision,
+    WalletInfo,
 };
-use crate::demo::{Asked, MarketType, PaperAt, Venue, Wallet, Window, listed_symbols, market_for};
-use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount};
+use crate::demo::{Asked, MarketType, NewOrder, PaperAt, Venue, Wallet, Window, listed_symbols, market_for};
+use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest};
 
 pub struct DemoAccounts {
     settings: DemoSettings,
@@ -44,6 +45,41 @@ fn window(query: &HistoryQuery) -> Window {
 
 fn asked(query: &HistoryQuery) -> Asked<'_> {
     Asked { market: query.market, symbol: query.symbol.as_deref(), window: window(query) }
+}
+
+/// A wallet by the id that the list of wallets gives it.
+fn wallet_by_id(id: &str) -> Answer<Wallet> {
+    let found = Wallet::ALL.into_iter().find(|wallet| wallet.id() == id);
+    found.ok_or_else(|| ApiError::with(ErrorCode::BadRequest, format!("Unknown account: {id}")))
+}
+
+/// The symbol decides where an order lives; the market only tells spot from margin.
+fn market_of(symbol: &str, asked: Market, now_us: i64) -> Answer<Market> {
+    Ok(match (market_for(symbol, now_us)?.contract(), asked) {
+        (true, _) => Market::Futures,
+        (false, Market::Futures) => Market::Spot,
+        (false, asked) => asked,
+    })
+}
+
+fn placed_order(at: &PaperAt<'_>, market: Market, id: u64) -> Answer<Order> {
+    let order = at.paper.order(at.floor.exchange(), market, id);
+    order.ok_or_else(|| ApiError::with(ErrorCode::NotFound, format!("no order {id}")))
+}
+
+/// Sets the leverage of one symbol. A symbol that refuses is told apart from a request that fails.
+fn leverage_of(at: &mut PaperAt<'_>, symbol: String, asked: Option<f64>) -> LeverageResult {
+    let highest = || market_for(&symbol, at.t_us).ok()?.max_leverage();
+    let Some(leverage) = asked.or_else(highest) else {
+        let message = "No max leverage published for this pair".to_owned();
+        return LeverageResult { symbol, leverage: 0.0, success: false, unchanged: false, message };
+    };
+    let (success, unchanged, message) = match at.paper.set_leverage(at.floor, &symbol, leverage, at.t_us) {
+        Ok(true) => (true, false, format!("leverage set to {leverage}x")),
+        Ok(false) => (true, true, format!("leverage is already {leverage}x")),
+        Err(error) => (false, false, error.message),
+    };
+    LeverageResult { symbol, leverage, success, unchanged, message }
 }
 
 impl DemoAccounts {
@@ -171,5 +207,65 @@ impl AccountReader for DemoAccounts {
         };
         let balances = self.on(account, move |at| Ok(at.paper.transferable(at.floor, held, at.t_us))).await?;
         Ok(TransferBalances { account_id: account.id.clone(), wallet: wallet.to_owned(), balances })
+    }
+}
+
+#[async_trait]
+impl Trader for DemoAccounts {
+    async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
+        let order = order.clone();
+        self.on(account, move |at| {
+            let market = market_of(&order.symbol, order.market, at.t_us)?;
+            let request = NewOrder {
+                reduce_only: order.reduce_only,
+                post_only: order.post_only,
+                time_in_force: order.time_in_force.unwrap_or_default(),
+                client_order_id: order.client_order_id.as_deref(),
+                trigger: order.trigger,
+                take_profit: order.take_profit,
+                stop_loss: order.stop_loss,
+                ..NewOrder::new(&order.symbol, order.side, order.amount, order.price)
+            };
+            let id = at.paper.place(at.floor, request, at.t_us)?;
+            placed_order(at, market, id)
+        })
+        .await
+    }
+
+    async fn cancel(&self, account: &OpenAccount, market: Market, symbol: &str, id: &str) -> Answer<Option<Order>> {
+        let (symbol, id) = (symbol.to_owned(), id.to_owned());
+        self.on(account, move |at| {
+            let market = market_of(&symbol, market, at.t_us)?;
+            at.paper.cancel(at.floor, &id, &symbol, at.t_us)?;
+            Ok(id.parse().ok().and_then(|id| placed_order(at, market, id).ok()))
+        })
+        .await
+    }
+
+    async fn set_leverage(
+        &self,
+        account: &OpenAccount,
+        symbols: &[String],
+        leverage: Option<f64>,
+    ) -> Answer<Vec<LeverageResult>> {
+        let symbols = symbols.to_vec();
+        self.on(account, move |at| Ok(symbols.into_iter().map(|symbol| leverage_of(at, symbol, leverage)).collect()))
+            .await
+    }
+
+    async fn transfer(&self, account: &OpenAccount, asked: &TransferRequest) -> Answer<Transfer> {
+        let wallets = (wallet_by_id(&asked.from)?, wallet_by_id(&asked.to)?);
+        let (currency, amount) = (asked.currency.clone(), asked.amount);
+        let moved =
+            self.on(account, move |at| at.paper.transfer(at.floor, wallets, &currency, amount, at.t_us)).await?;
+        Ok(Transfer {
+            id: Some(moved.id.to_string()),
+            status: Some("ok".to_owned()),
+            currency: asked.currency.clone(),
+            amount: moved.amount,
+            from: asked.from.clone(),
+            to: asked.to.clone(),
+            ts_us: Some(moved.ts_us),
+        })
     }
 }

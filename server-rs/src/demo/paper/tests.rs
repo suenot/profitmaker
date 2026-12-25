@@ -11,7 +11,7 @@ fn floor() -> Floor {
 }
 
 fn order(symbol: &str, side: Side, amount: f64, price: Option<f64>) -> NewOrder<'_> {
-    NewOrder { symbol, side, amount, price, reduce_only: false }
+    NewOrder::new(symbol, side, amount, price)
 }
 
 fn best(floor: &mut Floor, symbol: &str, t_us: i64) -> (f64, f64) {
@@ -184,4 +184,148 @@ fn a_new_account_has_two_weeks_behind_it() {
     assert_eq!(last[0].id, every[every.len() - 3].id, "without a start the newest are kept");
     let from = Window { since_us: Some(every[2].ts_us), limit: Some(2) };
     assert_eq!(first.ledger(Wallet::Spot, None, from)[0].id, every[2].id);
+}
+
+fn used(paper: &Paper, wallet: Wallet) -> f64 {
+    paper.balances(wallet).iter().find(|balance| balance.currency == "USDT").and_then(|b| b.used).unwrap()
+}
+
+#[test]
+fn a_trigger_order_waits_outside_the_book() {
+    let (mut floor, mut paper) = (floor(), Paper::default());
+    paper.deposit(&mut floor, Wallet::Spot, "USDT", 50_000.0, NOW);
+    let (bid, ask) = best(&mut floor, BTC, NOW);
+    let level = (ask * 1.001).ceil();
+    let plain = order(BTC, Side::Buy, 0.1, None);
+    let stop = NewOrder { trigger: Some((level, Reach::Above)), client_order_id: Some("mine"), ..plain };
+    let id = paper.place(&mut floor, stop, NOW).unwrap();
+    let seen = paper.order("binance", Market::Spot, id).unwrap();
+    assert_eq!((seen.status, seen.trigger_price), (OrderStatus::Open, Some(level)));
+    assert_eq!(seen.client_order_id.as_deref(), Some("mine"));
+    assert_eq!(used(&paper, Wallet::Spot), 0.0, "it locks nothing before it fires");
+
+    let seconds = (1..).map(|second| NOW + second * SECOND);
+    let reached = seconds.take(86_400).find(|t| best(&mut floor, BTC, *t).0 >= level).unwrap();
+    paper.catch_up(&mut floor, reached + 3 * HOUR);
+    let trades = paper.trades("binance", &all(Market::Spot));
+    assert_eq!((trades.len(), trades[0].ts_us), (1, reached));
+    assert_eq!(trades[0].price, best(&mut floor, BTC, reached).1);
+    assert_eq!(trades[0].order_id, Some(id.to_string()));
+
+    let now = reached + 3 * HOUR;
+    let mut refused = |order| code(paper.place(&mut floor, order, now));
+    let at = |price, when| NewOrder { trigger: Some((price, when)), ..plain };
+    assert_eq!(refused(at(bid * 0.5, Reach::Above)), Some(ErrorCode::InvalidOrder), "it would fire at once");
+    assert_eq!(refused(at(0.0, Reach::Below)), Some(ErrorCode::InvalidOrder));
+    assert_eq!(refused(NewOrder { post_only: true, ..at(bid * 2.0, Reach::Above) }), Some(ErrorCode::InvalidOrder));
+    let with_exit = NewOrder { stop_loss: Some(bid), ..at(bid * 2.0, Reach::Above) };
+    assert_eq!(refused(with_exit), Some(ErrorCode::NotSupported));
+}
+
+#[test]
+fn a_filled_order_gets_its_exits() {
+    let (mut floor, mut paper) = (floor(), Paper::default());
+    paper.deposit(&mut floor, Wallet::Future, "USDT", 20_000.0, NOW);
+    let (_, ask) = best(&mut floor, SWAP, NOW);
+    let plain = order(SWAP, Side::Buy, 0.1, None);
+    let wrong = NewOrder { take_profit: Some(ask * 0.99), ..plain };
+    assert_eq!(code(paper.place(&mut floor, wrong, NOW)), Some(ErrorCode::InvalidOrder));
+    let wrong = NewOrder { stop_loss: Some(ask * 1.01), ..plain };
+    assert_eq!(code(paper.place(&mut floor, wrong, NOW)), Some(ErrorCode::InvalidOrder));
+
+    let with_exits = NewOrder { take_profit: Some(ask * 1.002), stop_loss: Some(ask * 0.998), ..plain };
+    paper.place(&mut floor, with_exits, NOW).unwrap();
+    let exits = paper.orders("binance", &all(Market::Futures), true);
+    assert_eq!(exits.len(), 2);
+    assert!(exits.iter().all(|exit| exit.side == Side::Sell && exit.reduce_only == Some(true) && exit.amount == 0.1));
+
+    paper.catch_up(&mut floor, NOW + 2 * DAY);
+    assert_eq!(paper.size(SWAP), 0.0);
+    let exits = paper.orders("binance", &all(Market::Futures), false);
+    let mut ends: Vec<_> = exits[1..].iter().map(|exit| exit.status).collect();
+    ends.sort_by_key(|status| *status == OrderStatus::Canceled);
+    assert_eq!(ends, [OrderStatus::Closed, OrderStatus::Canceled], "one exit cancels the other");
+}
+
+#[test]
+fn a_long_absence_ends_like_a_watched_day() {
+    let play = |step: i64| {
+        let (mut floor, mut paper) = (floor(), Paper::default());
+        paper.deposit(&mut floor, Wallet::Future, "USDT", 20_000.0, NOW);
+        let price = best(&mut floor, SWAP, NOW).0;
+        for (side, share) in [(Side::Buy, 0.9995), (Side::Buy, 0.998), (Side::Sell, 1.0005), (Side::Sell, 1.002)] {
+            let entry = price * share;
+            let (up, down) = (Some(entry * 1.003), Some(entry * 0.997));
+            let (take_profit, stop_loss) = if side == Side::Buy { (up, down) } else { (down, up) };
+            let limit = order(SWAP, side, 0.05, Some(entry));
+            paper.place(&mut floor, NewOrder { take_profit, stop_loss, ..limit }, NOW).unwrap();
+        }
+        for (when, share) in [(Reach::Below, 0.999), (Reach::Above, 1.001)] {
+            let stop = NewOrder { trigger: Some((price * share, when)), ..order(SWAP, Side::Sell, 0.02, None) };
+            paper.place(&mut floor, stop, NOW).unwrap();
+        }
+        for t_us in (NOW..=NOW + DAY).step_by(step as usize) {
+            paper.catch_up(&mut floor, t_us);
+        }
+        assert!(paper.trades.len() > 2, "a day with {} trades proves little", paper.trades.len());
+        let orders = paper.orders("binance", &all(Market::Futures), false);
+        format!("{orders:?} {:?}", paper.ledger(Wallet::Future, None, Window::default()))
+    };
+    assert_eq!(play(DAY), play(10 * MINUTE));
+}
+
+#[test]
+fn an_order_that_must_not_rest_is_canceled() {
+    let (mut floor, mut paper) = (floor(), Paper::default());
+    paper.deposit(&mut floor, Wallet::Spot, "USDT", 50_000.0, NOW);
+    let (bid, ask) = best(&mut floor, BTC, NOW);
+    for time_in_force in [TimeInForce::Ioc, TimeInForce::Fok] {
+        let limit = |price| NewOrder { time_in_force, ..order(BTC, Side::Buy, 0.01, Some(price)) };
+        let mut end = |price| {
+            let id = paper.place(&mut floor, limit(price), NOW).unwrap();
+            paper.order("binance", Market::Spot, id).unwrap().status
+        };
+        assert_eq!((end(bid * 0.9), end(ask * 1.01)), (OrderStatus::Canceled, OrderStatus::Closed));
+    }
+    assert_eq!(used(&paper, Wallet::Spot), 0.0);
+    let maker = |price| NewOrder { post_only: true, ..order(BTC, Side::Buy, 0.01, price) };
+    assert_eq!(code(paper.place(&mut floor, maker(Some(ask)), NOW)), Some(ErrorCode::InvalidOrder));
+    assert_eq!(code(paper.place(&mut floor, maker(None), NOW)), Some(ErrorCode::InvalidOrder));
+    assert_eq!(code(paper.place(&mut floor, maker(Some(bid * 0.9)), NOW)), None);
+}
+
+#[test]
+fn a_canceled_order_gives_its_funds_back() {
+    let (mut floor, mut paper) = (floor(), Paper::default());
+    paper.deposit(&mut floor, Wallet::Spot, "USDT", 50_000.0, NOW);
+    let price = best(&mut floor, BTC, NOW).0 * 0.5;
+    let id = paper.place(&mut floor, order(BTC, Side::Buy, 0.1, Some(price)), NOW).unwrap().to_string();
+    assert!(used(&paper, Wallet::Spot) > 0.0);
+    assert_eq!(code(paper.cancel(&mut floor, &id, "ETH/USDT", NOW)), Some(ErrorCode::NotFound));
+    assert_eq!(code(paper.cancel(&mut floor, "first", BTC, NOW)), Some(ErrorCode::NotFound));
+    assert_eq!(code(paper.cancel(&mut floor, &id, BTC, NOW)), None);
+    assert_eq!(used(&paper, Wallet::Spot), 0.0);
+    assert_eq!(code(paper.cancel(&mut floor, &id, BTC, NOW)), Some(ErrorCode::NotFound), "only once");
+}
+
+#[test]
+fn another_leverage_locks_another_margin() {
+    let (mut floor, mut paper) = (floor(), Paper::default());
+    paper.deposit(&mut floor, Wallet::Future, "USDT", 10_000.0, NOW);
+    let limit = (best(&mut floor, SWAP, NOW).0 * 0.5).floor();
+    paper.place(&mut floor, order(SWAP, Side::Buy, 0.1, Some(limit)), NOW).unwrap();
+    paper.place(&mut floor, order(SWAP, Side::Buy, 0.1, None), NOW).unwrap();
+    let entry = paper.position(SWAP).1;
+    let margin = |leverage: f64| 0.1 * (limit + entry) / leverage;
+    let fee = used(&paper, Wallet::Future) - margin(10.0);
+    assert!(fee > 0.0 && fee < 0.1 * limit * 0.001);
+
+    let mut choose = |symbol, leverage| paper.set_leverage(&mut floor, symbol, leverage, NOW);
+    assert!(!choose(SWAP, 10.0).unwrap(), "it was that before");
+    assert!(choose(SWAP, 5.0).unwrap());
+    assert_eq!(code(choose(SWAP, 1.0)), Some(ErrorCode::InsufficientFunds));
+    assert_eq!(code(choose(SWAP, 2.5)), Some(ErrorCode::BadRequest));
+    assert_eq!(code(choose(SWAP, 126.0)), Some(ErrorCode::BadRequest));
+    assert_eq!(code(choose(BTC, 5.0)), Some(ErrorCode::BadRequest));
+    assert!(close_to(used(&paper, Wallet::Future), margin(5.0) + fee));
 }

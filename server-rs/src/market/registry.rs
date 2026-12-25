@@ -107,25 +107,46 @@ impl Registry {
     ) -> Answer<(T, &'a str)> {
         let mut last = None;
         for provider in self.candidates(&pick)? {
-            let id = provider.id();
-            let error = match ask(provider).await {
-                Ok(answer) => {
-                    self.health.success(id, pick.exchange);
-                    return Ok((answer, id));
-                }
-                Err(error) => error.answered_by(id),
-            };
-            if error.code.counts_against_health() {
-                self.health.failure(id, pick.exchange, error.code);
+            match self.ask_one(provider, pick.exchange, &ask).await {
+                Err(error) if error.code.allows_failover() => last = Some(error),
+                answer => return answer,
             }
-            if !error.code.allows_failover() {
-                return Err(error);
-            }
-            last = Some(error);
         }
-        Err(last.unwrap_or_else(|| {
-            ApiError::with(ErrorCode::NoProvider, format!("no provider serves {}", pick.describe()))
-        }))
+        Err(last.unwrap_or_else(|| no_provider(&pick)))
+    }
+
+    /// Asks only the provider that comes first. For what changes something: after a failure nobody knows whether
+    /// it was done, and another provider would do it again.
+    pub async fn call_once<'a, T>(
+        &'a self,
+        pick: Pick<'_>,
+        ask: impl Fn(&'a dyn MarketProvider) -> Asked<'a, T>,
+    ) -> Answer<(T, &'a str)> {
+        match self.candidates(&pick)?.first() {
+            Some(provider) => self.ask_one(*provider, pick.exchange, &ask).await,
+            None => Err(no_provider(&pick)),
+        }
+    }
+
+    async fn ask_one<'a, T>(
+        &'a self,
+        provider: &'a dyn MarketProvider,
+        exchange: &str,
+        ask: &impl Fn(&'a dyn MarketProvider) -> Asked<'a, T>,
+    ) -> Answer<(T, &'a str)> {
+        let id = provider.id();
+        match ask(provider).await {
+            Ok(answer) => {
+                self.health.success(id, exchange);
+                Ok((answer, id))
+            }
+            Err(error) => {
+                if error.code.counts_against_health() {
+                    self.health.failure(id, exchange, error.code);
+                }
+                Err(error.answered_by(id))
+            }
+        }
     }
 
     /// Every exchange any provider reaches. A provider that cannot list its own is left out.
@@ -150,4 +171,8 @@ impl Registry {
         };
         Providers { providers: self.providers.iter().map(|provider| info(provider.as_ref())).collect() }
     }
+}
+
+fn no_provider(pick: &Pick<'_>) -> ApiError {
+    ApiError::with(ErrorCode::NoProvider, format!("no provider serves {}", pick.describe()))
 }

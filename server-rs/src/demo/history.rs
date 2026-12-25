@@ -32,18 +32,18 @@ const STEPS: [((i64, i64, i64), Step); 14] = [
     ((2, 10, 42), |desk| desk.trade(BTC, Side::Sell, 0.05)),
     ((3, 1, 5), |desk| desk.transfer(Wallet::Future, 5_000.0)),
     ((4, 6, 3), |desk| {
-        desk.paper.choose_leverage(BTC_SWAP, 5.0);
+        desk.leverage(BTC_SWAP, 5.0)?;
         desk.trade_worth(BTC_SWAP, Side::Buy, 10_000.0)
     }),
     ((6, 14, 9), |desk| {
-        desk.paper.choose_leverage(ETH_SWAP, 10.0);
+        desk.leverage(ETH_SWAP, 10.0)?;
         // The prices are invented, so what is left for a second position is not known in advance.
         let free = desk.paper.free(desk.floor, Wallet::Future, "USDT", desk.t_us);
         desk.trade_worth(ETH_SWAP, Side::Sell, (free * 10.0 * 0.8).min(8_000.0))
     }),
     ((9, 2, 31), |desk| {
         let amount = desk.paper.size(ETH_SWAP).abs() / 2.0;
-        desk.order(NewOrder { symbol: ETH_SWAP, side: Side::Buy, amount, price: None, reduce_only: true })
+        desk.order(NewOrder { reduce_only: true, ..NewOrder::new(ETH_SWAP, Side::Buy, amount, None) })
     }),
     ((10, 20, 12), |desk| desk.trade(ETH, Side::Buy, 1.0)),
     ((12, 4, 48), |desk| {
@@ -62,11 +62,15 @@ impl Desk<'_> {
     }
 
     fn transfer(&mut self, to: Wallet, amount: f64) -> Result<(), ApiError> {
-        self.paper.transfer(self.floor, (Wallet::Spot, to), "USDT", amount, self.t_us)
+        self.paper.transfer(self.floor, (Wallet::Spot, to), "USDT", amount, self.t_us).map(drop)
+    }
+
+    fn leverage(&mut self, symbol: &str, leverage: f64) -> Result<(), ApiError> {
+        self.paper.set_leverage(self.floor, symbol, leverage, self.t_us).map(drop)
     }
 
     fn order(&mut self, order: NewOrder<'_>) -> Result<(), ApiError> {
-        self.paper.place(self.floor, order, self.t_us)
+        self.paper.place(self.floor, order, self.t_us).map(drop)
     }
 
     fn touch(&mut self, symbol: &str, side: Side) -> Result<f64, ApiError> {
@@ -76,7 +80,7 @@ impl Desk<'_> {
     }
 
     fn trade(&mut self, symbol: &str, side: Side, amount: f64) -> Result<(), ApiError> {
-        self.order(NewOrder { symbol, side, amount, price: None, reduce_only: false })
+        self.order(NewOrder::new(symbol, side, amount, None))
     }
 
     fn trade_worth(&mut self, symbol: &str, side: Side, value: f64) -> Result<(), ApiError> {
@@ -87,7 +91,7 @@ impl Desk<'_> {
     /// An order that waits at a share of the price.
     fn rest(&mut self, symbol: &str, side: Side, amount: f64, share: f64) -> Result<(), ApiError> {
         let price = Some(self.touch(symbol, side)? * share);
-        self.order(NewOrder { symbol, side, amount, price, reduce_only: false })
+        self.order(NewOrder::new(symbol, side, amount, price))
     }
 }
 

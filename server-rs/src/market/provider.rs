@@ -6,7 +6,7 @@ use crate::contract::{
     Ticker, Timeframe, Trades, TsUs,
 };
 
-use super::AccountReader;
+use super::{AccountReader, Trader};
 
 pub type Answer<T> = Result<T, ApiError>;
 
@@ -56,6 +56,11 @@ pub trait MarketProvider: Send + Sync {
 
     /// `None`: it knows nothing about accounts.
     fn accounts(&self) -> Option<&dyn AccountReader> {
+        None
+    }
+
+    /// `None`: it only reads.
+    fn trader(&self) -> Option<&dyn Trader> {
         None
     }
 
