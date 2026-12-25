@@ -77,6 +77,52 @@ describe('DOM ladder model', () => {
     expect(w.ingest([])[0]!.ts_us).toBe(1_000_000);
   });
 
+  it('accepts older history that arrives after a live print', () => {
+    const history = Array.from({ length: 500 }, (_, i) => trade(100, 1, 'buy', i * 200_000));
+    const live = trade(100, 1, 'buy', 100_000_000);
+
+    const liveFirst = new PrintWindow();
+    liveFirst.ingest([live]);
+    const late = liveFirst.ingest([...history, live]);
+    const historyFirst = new PrintWindow();
+    historyFirst.ingest(history);
+    const ordered = historyFirst.ingest([live]);
+    expect(late.length).toBe(501);
+    expect(late.map((t) => t.id)).toEqual(ordered.map((t) => t.id));
+    expect(liveFirst.firstIndex).toBe(0);
+    expect(historyFirst.firstIndex).toBe(0);
+
+    const cappedLive = new PrintWindow(Infinity, 7);
+    cappedLive.ingest([live]);
+    const cappedLate = cappedLive.ingest([...history, live]);
+    const cappedHistory = new PrintWindow(Infinity, 7);
+    cappedHistory.ingest(history);
+    const cappedOrdered = cappedHistory.ingest([live]);
+    expect(cappedLate.length).toBe(7);
+    expect(cappedLate.map((t) => t.id)).toEqual(cappedOrdered.map((t) => t.id));
+    expect(cappedLive.firstIndex).toBe(494);
+    expect(cappedHistory.firstIndex).toBe(494);
+  });
+
+  it('adds a late page of older prints once, including prints at the same time', () => {
+    const at = (id: string, ts_us: number) => ({ id, price: 100, amount: 1, side: 'buy', ts_us }) as Trade;
+    const w = new PrintWindow();
+    w.ingest([at('same-b', 9_000), at('live', 10_000)]);
+    const page = [at('same-a', 9_000), at('same-b', 9_000), at('older-1', 8_000), at('older-1', 8_000), at('older-2', 8_000)];
+    const out = w.ingest(page);
+    expect(out.map((t) => t.id)).toEqual(['older-1', 'older-2', 'same-a', 'same-b', 'live']);
+    expect(w.ingest(page).map((t) => t.id)).toEqual(['older-1', 'older-2', 'same-a', 'same-b', 'live']);
+    expect(w.firstIndex).toBe(0);
+
+    const capped = new PrintWindow(Infinity, 3);
+    capped.ingest([at('live', 10_000)]);
+    const lateCapped = [at('old-3', 9_000), at('old-1', 8_000), at('old-2', 9_000)];
+    expect(capped.ingest(lateCapped).map((t) => t.id)).toEqual(['old-2', 'old-3', 'live']);
+    expect(capped.firstIndex).toBe(1);
+    expect(capped.ingest(lateCapped).map((t) => t.id)).toEqual(['old-2', 'old-3', 'live']);
+    expect(capped.firstIndex).toBe(1);
+  });
+
   it('reads its config with defaults for bad values', () => {
     expect(readDomConfig({ quantity: -1, stepMultiplier: 3, rowHeight: 50 })).toEqual({ quantity: 0.001, stepMultiplier: null, rowHeight: 20 });
     expect(readDomConfig({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 })).toEqual({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 });
