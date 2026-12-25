@@ -12,10 +12,12 @@ import { useAccountHandle } from '../account';
 import { themeVersion } from '../chart/palette';
 import { createTradeActions } from '../dom/actions';
 import { createPriceGrid } from '../dom/grid';
+import { LeverageInput } from '../dom/LeverageInput';
 import { PrintWindow, buildLadder, priceAt, type LadderRow } from '../dom/ladder';
 import type { WidgetEnv } from '../env';
 import { formatVolume } from '../footprint/aggregate';
 import { decimalsOf, formatGrouped, formatSize, sizeDecimals } from '../format';
+import { createLeverageTerms, createOrderLeverage } from '../leverage';
 import { shownMarket, useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep, stepDecimals } from '../orderbook/book';
 import { NoMarket, WidgetErrorLine } from '../parts';
@@ -272,6 +274,7 @@ export default function Scalper(props: WidgetEnv) {
   // ---- trading -------------------------------------------------------------------
 
   const [qty, setQty] = createSignal(() => String(cfg().quantity));
+  const leverage = createOrderLeverage({ env: props, target, terms: createLeverageTerms(props.bus, target) });
   const { busy, status, place, cancelRow, cancelAll, closePosition, flatten } = createTradeActions({
     env: props,
     target,
@@ -279,6 +282,7 @@ export default function Scalper(props: WidgetEnv) {
     quantity: () => Number(qty()),
     price,
     position,
+    leverage,
   });
   const ladderRow = (row: number): LadderRow | undefined => ladder()?.rows.find((r) => r.index === row);
   const onBook = (kind: Pointer, x: number, y: number, w: number, h: number) => {
@@ -601,6 +605,7 @@ export default function Scalper(props: WidgetEnv) {
                     </button>
                   )}
                 </For>
+                <LeverageInput leverage={leverage} />
                 <button
                   type="button"
                   tabindex={-1}

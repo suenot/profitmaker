@@ -11,6 +11,7 @@ use crate::contract::{
     ApiError, Candle, Candles, ErrorCode, Instrument, Level, MarketInfo, OrderBook, Side, Ticker, Timeframe, Trade,
     Trades, TsPrecision, TsUs,
 };
+use crate::market::carries_leverage;
 use crate::time::{DAY, MS, civil_from_days, days_from_civil, now_us};
 
 /// The number that the exchange wrote: parsing its digits rounds once.
@@ -112,6 +113,7 @@ pub fn info(at: &Instrument, from: &sdk::Instrument) -> MarketInfo {
         min_cost: from.min_notional.and_then(positive),
         min_price: None,
         max_price: None,
+        order_leverage: carries_leverage(&at.exchange, &at.symbol),
     }
 }
 

@@ -120,6 +120,10 @@
     "attached_tp_sl": {
       "description": "The exchange attaches a take profit and a stop loss to an entry: orders.place takes take_profit and stop_loss (1.9.0).",
       "type": "boolean"
+    },
+    "order_leverage": {
+      "description": "Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).",
+      "type": "boolean"
     }
   },
   "required": [

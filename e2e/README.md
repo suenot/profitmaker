@@ -72,10 +72,11 @@ clock is real, as dock tokens and order proposals expire by it.
 | `assetfeed` | The AssetFeed key goes to the server: the widget works after a reload, and the browser keeps nothing. |
 | `stop-sign-in` | A stop kept by the server where keys need the user's sign-in. The form says so before the stop is set, and until when it can fire after. Then a stop that may fire for 30 days without the sign-in. |
 | `timed-distance` | A stop loss whose distance changes with time: the steps are set in the form, the kept order names them, a step fires the stop on a price that stands still, and the steps are still there after a reload. |
+| `order-leverage` | A KuCoin paper account, where each order carries its leverage: a wrong one is refused in the form, the right one goes with the order, stays after a reload and is the same in the DOM Ladder and the Scalper. |
 | `agent` | Only with `bun run e2e -- agent`: Ctrl+\` opens the agent column, the agent reads what is on screen, one order proposal is confirmed and one rejected, the width and the session survive a reload, a closed column stays closed, an ended session starts again. |
 
-`news`, `signals`, `pick-instrument`, `assetfeed`, `stop-sign-in` and
-`timed-distance` are marked `@checked_scenario` in `browser/run.py`: they check what they do and leave
+`news`, `signals`, `pick-instrument`, `assetfeed`, `stop-sign-in`,
+`timed-distance` and `order-leverage` are marked `@checked_scenario` in `browser/run.py`: they check what they do and leave
 screenshots to look at, and are not compared with the reference. Every other
 scenario is.
 

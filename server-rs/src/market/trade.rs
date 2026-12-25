@@ -22,6 +22,8 @@ pub struct OrderRequest {
     pub trigger: Option<(f64, Reach)>,
     pub take_profit: Option<f64>,
     pub stop_loss: Option<f64>,
+    /// Only where `carries_leverage` holds; without it the exchange takes its own default.
+    pub leverage: Option<u32>,
 }
 
 /// A move of funds between two wallets, named by their ids.

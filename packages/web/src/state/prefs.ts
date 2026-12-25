@@ -1,6 +1,7 @@
 import { DEFAULT_WIDTH } from '../agent/width';
 import type { DocHost } from '../persist/host';
 import { isTzValue, type TzValue } from '../lib/tz';
+import { loadLeverages } from '../trading/leverage';
 import { isRow } from './sanitize';
 
 /** What this viewer chose in this browser. */
@@ -18,6 +19,8 @@ export interface PrefsDoc {
   agent_open: boolean;
   agent_width: number;
   agent_preset: 'claude' | 'codex';
+  /** The leverage of the next entry per account and instrument, where an order names its own (trading/leverage.ts). */
+  order_leverage: Record<string, number>;
 }
 
 export const PREFS_VERSION = 1;
@@ -31,6 +34,7 @@ export const initialPrefs = (): PrefsDoc => ({
   agent_open: false,
   agent_width: DEFAULT_WIDTH,
   agent_preset: 'claude',
+  order_leverage: {},
 });
 
 export function loadPrefs(data: unknown, version: number): PrefsDoc | undefined {
@@ -44,6 +48,7 @@ export function loadPrefs(data: unknown, version: number): PrefsDoc | undefined 
     agent_open: data.agent_open === true,
     agent_width: typeof data.agent_width === 'number' && data.agent_width > 0 ? data.agent_width : DEFAULT_WIDTH,
     agent_preset: data.agent_preset === 'codex' ? 'codex' : 'claude',
+    order_leverage: loadLeverages(data.order_leverage),
   };
 }
 

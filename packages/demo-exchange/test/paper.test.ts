@@ -99,6 +99,31 @@ describe('wallets', () => {
   });
 });
 
+describe('the leverage of an order', () => {
+  const buy = { symbol: PERP, type: 'market', side: 'buy', amount: 0.2 } as const;
+
+  test('becomes the leverage of the contract', () => {
+    const account = make();
+    account.deposit('future', 'USDT', 100_000, NOW);
+    account.createOrder({ ...buy, leverage: 4 }, NOW);
+    const [position] = account.positions([PERP], NOW);
+    expect(position!.leverage).toBe(4);
+    near(position!.initialMargin, (0.2 * position!.entryPrice) / 4, 1e-3);
+    // An order that only reduces leaves it as it is.
+    account.createOrder({ ...buy, side: 'sell', amount: 0.1, reduceOnly: true, leverage: 9 }, NOW);
+    expect(account.positions([PERP], NOW)[0]!.leverage).toBe(4);
+  });
+
+  test('is put back when the order is refused', () => {
+    const account = make();
+    account.deposit('future', 'USDT', 100, NOW);
+    expectError(() => account.createOrder({ ...buy, leverage: 2 }, NOW), 'InsufficientFunds');
+    expect(account.setLeverage(10, PERP, NOW)).toMatchObject({ previous: 10, unchanged: true });
+    expectError(() => account.createOrder({ ...buy, leverage: 2.5 }, NOW), 'BadRequest');
+    expectError(() => account.createOrder({ ...buy, symbol: SPOT, leverage: 2 }, NOW), 'BadRequest');
+  });
+});
+
 describe('perpetuals', () => {
   test('leverage, a long and its reduce-only close', () => {
     const t0 = NOW - US_PER_HOUR;

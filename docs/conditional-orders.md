@@ -78,5 +78,6 @@ Where the exchange can keep them itself, `orders.place` takes them and the serve
 - `trigger_price` with `trigger_when` (above or below): a trigger order that waits on the exchange, then goes out as its type. The server sends it through ccxt's `stopLossPrice` (a buy above, a sell below) or `takeProfitPrice` (the other way).
 - `take_profit` and `stop_loss` (`{ trigger_price }`): attached to the entry through ccxt's `takeProfit` and `stopLoss`.
 - `market.info` says what the exchange can: `trigger_orders` (ccxt `has.createStopLossOrder` and `createTakeProfitOrder`) and `attached_tp_sl` (`has.createOrderWithTakeProfitAndStopLoss`). Elsewhere the server refuses with NOT_SUPPORTED before anything is sent.
+- Where `market.info` says `order_leverage`, a conditional order takes `leverage` too: the server keeps it and sends it with the order it places ([which exchanges](api-v2.md#http)). A take profit or a stop loss closes a position and needs none.
 - The demo provider's paper exchange runs both, so the flow can be checked without real money.
 - In Place Order, "Kept by Server | Exchange" picks one (saved per widget). The exchange keeps them while our server is down; the server keeps them on any exchange, trailing stops too.

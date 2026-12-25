@@ -244,10 +244,10 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(sl).toMatchObject({ status: 'active', reduceOnly: true, amount: 0.5, firedAt: null });
       expect(sl.createdAt).toBeInstanceOf(Date);
       expect(await repos.conditional.countActive(user.id)).toBe(2);
-      expect(sl).toMatchObject({ steps: null, entryPrice: null });
+      expect(sl).toMatchObject({ steps: null, entryPrice: null, leverage: null });
       const steps = [{ after_us: 0, percent: 10 }, { after_us: 30_000_000, percent: 0.5 }];
-      const timed = await repos.conditional.create({ ...base, ocoGroup: null, kind: 'stop_loss', steps, entryPrice: 100 });
-      expect((await repos.conditional.listActive()).find((r) => r.id === timed.id)).toMatchObject({ steps, entryPrice: 100, triggerPrice: 90 });
+      const timed = await repos.conditional.create({ ...base, ocoGroup: null, kind: 'stop_loss', steps, entryPrice: 100, leverage: 7 });
+      expect((await repos.conditional.listActive()).find((r) => r.id === timed.id)).toMatchObject({ steps, entryPrice: 100, triggerPrice: 90, leverage: 7 });
       expect(await repos.conditional.update(timed.id, { triggerPrice: 99.5 })).toMatchObject({ triggerPrice: 99.5, steps });
       await repos.conditional.cancel(user.id, timed.id);
       const activeIds = (await repos.conditional.listActive()).map((r) => r.id);

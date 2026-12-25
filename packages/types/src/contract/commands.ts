@@ -109,6 +109,9 @@ export type UiResult = z.infer<typeof uiResultSchema>;
 
 const deleted = z.object({ deleted: z.string().describe('Id of the removed item.') });
 
+/** The leverage an order carries itself, on the exchanges whose orders do. */
+const orderLeverage = z.number().int().min(1).max(1000).optional();
+
 /** An order as orders.place and orders.propose take it. */
 const orderFields = account.extend({
   market: marketSchema.default('spot'),
@@ -135,6 +138,7 @@ const orderFields = account.extend({
     .optional()
     .describe('A take profit the exchange attaches to the entry: once it fills, a closing order at market when the price reaches this level. Needs attached_tp_sl in market.info.'),
   stop_loss: z.object({ trigger_price: z.number().positive() }).optional().describe('A stop loss the exchange attaches to the entry, as take_profit.'),
+  leverage: orderLeverage.describe('The leverage of this order. Needs order_leverage in market.info; elsewhere the leverage is a setting of the account (account.setLeverage) and the order is refused. Left out: the default of the exchange. Since contract 1.29.0.'),
 });
 const needsPrice = (o: { type: string; price?: number | undefined }) => o.type === 'market' || o.price !== undefined;
 type TriggerFields = { trigger_price?: number | undefined; trigger_when?: string | undefined; post_only?: boolean | undefined; take_profit?: unknown; stop_loss?: unknown };
@@ -928,6 +932,7 @@ export const COMMANDS = {
         order_type: z.enum(['market', 'limit']).default('market'),
         limit_price: z.number().positive().optional(),
         reduce_only: z.boolean().default(false),
+        leverage: orderLeverage.describe('The leverage of the order placed when it fires, as in orders.place. Since contract 1.29.0.'),
         oco_group: z.string().min(1).max(64).optional(),
         without_sign_in_us: z
           .number()

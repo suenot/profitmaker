@@ -94,7 +94,10 @@ impl Trader for TradersdkProvider {
         leverage: Option<f64>,
     ) -> Answer<Vec<LeverageResult>> {
         let exchange = self.signed(account, Market::Futures)?;
-        if !exchange.capabilities().has(Capability::SetLeverage) || exchange.name() == LEVERAGE_IN_EACH_ORDER {
+        if exchange.name() == LEVERAGE_IN_EACH_ORDER {
+            return Err(not_there(exchange.as_ref(), "keeps no leverage; name it in each order"));
+        }
+        if !exchange.capabilities().has(Capability::SetLeverage) {
             return Err(not_there(exchange.as_ref(), "does not let a program set the leverage"));
         }
         let mut results: Vec<LeverageResult> = Vec::with_capacity(symbols.len());
@@ -234,6 +237,7 @@ fn request_of(exchange: &dyn Exchange, order: &OrderRequest) -> Answer<sdk::Orde
     request.reduce_only = order.reduce_only;
     request.take_profit = exit(order.take_profit, "take profit")?;
     request.stop_loss = exit(order.stop_loss, "stop loss")?;
+    request.leverage = order.leverage;
     request.client_order_id = rules.client_id.map(|rule| match &order.client_order_id {
         Some(given) => client_id(&rule, given),
         None => rule.generate(),

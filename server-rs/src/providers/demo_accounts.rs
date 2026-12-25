@@ -269,6 +269,7 @@ impl Trader for DemoAccounts {
                 trigger: order.trigger,
                 take_profit: order.take_profit,
                 stop_loss: order.stop_loss,
+                leverage: order.leverage,
                 ..NewOrder::new(&order.symbol, order.side, order.amount, order.price)
             };
             let id = at.paper.place(at.floor, request, at.t_us)?;

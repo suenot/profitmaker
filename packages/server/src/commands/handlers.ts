@@ -1,6 +1,7 @@
 import { BUILTIN_WIDGET_TYPES } from '@profitmaker/types';
 import type { CommandArgs, CommandName, CommandOutput, UiResult, Widget, WidgetPosition } from '@profitmaker/types/contract';
 import { ContractError, marketRegistry } from '../market';
+import { checkOrderLeverage } from '../market/leverage';
 import { accountQueries, marketQueries, tradeQueries } from '../market/queries';
 import { runtimeInfo } from '../routes/runtime';
 import { broadcastUiCommand, dispatchUiCommand } from '../services/uiCommands';
@@ -295,6 +296,7 @@ export const handlers: CommandHandlers = {
     if (isAttended(i.account_id)) {
       throw ContractError.of('NOT_SUPPORTED', 'KeyBook asks you before it gives the keys of this account, so the server cannot place an order with them later. Use a stop or take profit that the exchange keeps');
     }
+    checkOrderLeverage(i);
     if ((await repos.conditional.countActive(ctx.userId)) >= MAX_ACTIVE_CONDITIONAL) {
       throw ContractError.of('CONFLICT', `at most ${MAX_ACTIVE_CONDITIONAL} active conditional orders; cancel some first`);
     }
@@ -329,6 +331,7 @@ export const handlers: CommandHandlers = {
       grantUntilUs: grant?.untilUs ?? null,
       steps: i.steps ?? null,
       entryPrice: fromEntry ? i.entry_price! : null,
+      leverage: i.leverage ?? null,
     };
     const row = await repos.conditional.create(order).catch(async (error: unknown) => {
       // No order, so no permission either.
@@ -376,6 +379,7 @@ export const handlers: CommandHandlers = {
   },
   'orders.propose': async (ctx, i) => {
     const { note, wait_s, ...order } = i;
+    checkOrderLeverage(order);
     const p = createProposal(ctx.userId, order, note ?? null);
     // The open pages show it; the first page's acknowledgement says it is on screen.
     const shown = await dispatchUiCommand({ userId: ctx.userId, type: 'propose_order', payload: { ...view(p), order, note: p.note } });

@@ -6,6 +6,7 @@ import { cancelAndFlatten } from '../../trading/flatten';
 import { TRADE_BLOCK_NOTICE, cancelAllOrders, cancelOrder, placeOrder, type TradeBlock, type TradeTarget } from '../../trading/orders';
 import type { WidgetEnv } from '../env';
 import { formatSize } from '../format';
+import type { OrderLeverage } from '../leverage';
 
 type Side = 'buy' | 'sell';
 
@@ -26,6 +27,8 @@ export function createTradeActions(o: {
   price: (p: number) => string;
   /** The open position of the symbol (derivatives), or null when flat. */
   position: () => Position | null;
+  /** What an entry carries on exchanges where each order names its leverage; closing orders never carry one. */
+  leverage: Pick<OrderLeverage, 'value' | 'problem'>;
 }) {
   const trader = { bus: o.env.bus, data: o.env.data };
   const [busy, setBusy] = createSignal(false);
@@ -59,8 +62,11 @@ export function createTradeActions(o: {
     act(`${side === 'buy' ? 'Buy' : 'Sell'} ${type}`, async (t) => {
       const amount = o.quantity();
       if (!(amount > 0)) throw new Error('Set a positive quantity first.');
-      const r = await placeOrder(trader, { ...t, side, type, amount, ...(type === 'limit' && at !== undefined ? { price: at } : {}) });
-      return `${side} ${type} ${formatSize(amount)}${at !== undefined ? ` @ ${o.price(at)}` : ''}: ${r.status}`;
+      const problem = o.leverage.problem();
+      if (problem) throw new Error(problem);
+      const leverage = o.leverage.value();
+      const r = await placeOrder(trader, { ...t, side, type, amount, ...(type === 'limit' && at !== undefined ? { price: at } : {}), ...(leverage !== undefined ? { leverage } : {}) });
+      return `${side} ${type} ${formatSize(amount)}${at !== undefined ? ` @ ${o.price(at)}` : ''}${leverage !== undefined ? `, ${leverage}x` : ''}: ${r.status}`;
     });
 
   /** Cancels the orders of a row: exchange orders by id and conditional orders the server keeps. */

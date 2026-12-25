@@ -286,6 +286,8 @@ function createDemoInstance(venue: DemoVenue, sleep: DemoSleep, config: Provider
       if (timeInForce) request.timeInForce = timeInForce;
       if (params.postOnly === true) request.postOnly = true;
       if (params.reduceOnly === true) request.reduceOnly = true;
+      const leverage = numParam(params.leverage ?? params.lev);
+      if (leverage !== undefined) request.leverage = leverage;
       const clientOrderId = textParam(params, 'clientOrderId') ?? textParam(params, 'newClientOrderId');
       if (clientOrderId) request.clientOrderId = clientOrderId;
       return toOrder(account().createOrder(request));

@@ -309,6 +309,23 @@ fn a_canceled_order_gives_its_funds_back() {
 }
 
 #[test]
+fn an_order_may_bring_the_leverage_of_its_contract() {
+    let (mut floor, mut paper) = (floor(), Paper::default());
+    paper.deposit(&mut floor, Wallet::Future, "USDT", 5_000.0, NOW);
+    let with = |amount, leverage| NewOrder { leverage: Some(leverage), ..order(SWAP, Side::Buy, amount, None) };
+    paper.place(&mut floor, with(0.05, 4), NOW).unwrap();
+    assert_eq!(paper.leverage_of(SWAP), 4.0);
+    // An order that only reduces leaves it as it is.
+    let close = NewOrder { reduce_only: true, side: Side::Sell, ..with(0.02, 9) };
+    paper.place(&mut floor, close, NOW).unwrap();
+    assert_eq!(paper.leverage_of(SWAP), 4.0);
+    // So does one that is refused.
+    assert_eq!(code(paper.place(&mut floor, with(50.0, 20), NOW)), Some(ErrorCode::InsufficientFunds));
+    assert_eq!(code(paper.place(&mut floor, with(0.01, 126), NOW)), Some(ErrorCode::BadRequest));
+    assert_eq!(paper.leverage_of(SWAP), 4.0);
+}
+
+#[test]
 fn another_leverage_locks_another_margin() {
     let (mut floor, mut paper) = (floor(), Paper::default());
     paper.deposit(&mut floor, Wallet::Future, "USDT", 10_000.0, NOW);

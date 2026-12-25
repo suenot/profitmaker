@@ -15,7 +15,8 @@ const FUTURES_OF = new Map<string, string>([
 
 export const canonicalExchangeId = (exchangeId: string): string => CCXT_EXCHANGE_ALIASES.get(exchangeId) ?? exchangeId;
 
-const venueOf = (exchangeId: string): string => {
+/** The exchange an id names, whatever the spelling and the market. */
+export const venueOf = (exchangeId: string): string => {
   const id = canonicalExchangeId(exchangeId.trim().toLowerCase());
   return FUTURES_OF.get(id) ?? id;
 };

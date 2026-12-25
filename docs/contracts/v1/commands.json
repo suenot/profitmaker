@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.28.0",
+  "contract_version": "1.29.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3148,6 +3148,10 @@
               },
               "attached_tp_sl": {
                 "description": "The exchange attaches a take profit and a stop loss to an entry: orders.place takes take_profit and stop_loss (1.9.0).",
+                "type": "boolean"
+              },
+              "order_leverage": {
+                "description": "Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).",
                 "type": "boolean"
               }
             },
@@ -7821,6 +7825,12 @@
             "required": [
               "trigger_price"
             ]
+          },
+          "leverage": {
+            "description": "The leverage of this order. Needs order_leverage in market.info; elsewhere the leverage is a setting of the account (account.setLeverage) and the order is refused. Left out: the default of the exchange. Since contract 1.29.0.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
           }
         },
         "required": [
@@ -8624,6 +8634,12 @@
             "required": [
               "trigger_price"
             ]
+          },
+          "leverage": {
+            "description": "The leverage of this order. Needs order_leverage in market.info; elsewhere the leverage is a setting of the account (account.setLeverage) and the order is refused. Left out: the default of the exchange. Since contract 1.29.0.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
           },
           "note": {
             "description": "Why this order: shown to the owner with it.",
@@ -9642,6 +9658,12 @@
             "default": false,
             "type": "boolean"
           },
+          "leverage": {
+            "description": "The leverage of the order placed when it fires, as in orders.place. Since contract 1.29.0.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
           "oco_group": {
             "type": "string",
             "minLength": 1,
@@ -9933,6 +9955,19 @@
                   {
                     "type": "number",
                     "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "leverage": {
+                "description": "The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
                   },
                   {
                     "type": "null"
@@ -10279,6 +10314,19 @@
                     "type": "null"
                   }
                 ]
+              },
+              "leverage": {
+                "description": "The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -10600,6 +10648,19 @@
                   {
                     "type": "number",
                     "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "leverage": {
+                "description": "The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
                   },
                   {
                     "type": "null"

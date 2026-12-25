@@ -161,6 +161,8 @@ pub struct MarketInfo {
     pub min_cost: Option<f64>,
     pub min_price: Option<f64>,
     pub max_price: Option<f64>,
+    /// Whether each order of this market carries its own leverage.
+    pub order_leverage: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -460,6 +460,7 @@ export function toConditionalOrder(r: ConditionalRow): ConditionalOrder {
     ...placeableUntilUs(r),
     steps: r.steps,
     entry_price: r.entryPrice,
+    leverage: r.leverage,
   };
 }
 

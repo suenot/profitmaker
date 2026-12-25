@@ -38,6 +38,16 @@ Every route below needs `Authorization: Bearer <token>` (API token, session or S
 
 **An order or a transfer without a clear answer.** `orders.place` and `account.transfer` are sent to the exchange once. If the exchange does not answer in time or the connection breaks, the request may still have been carried out. The error then has `"outcome": "unknown"` and `"retryable": false` (since contract 1.23.0), and its message says what to check. For an order the server first looks on the exchange itself, see below. Read the open orders and positions, or both wallets, before you send it again. If your own connection to the server breaks during such a command, treat it the same way: the server may have sent the order. `orders.cancel`, `orders.cancelAll` and `account.setLeverage` are safe to repeat, so a timeout there stays `"retryable": true`.
 
+**Leverage of an order (contract 1.29.0).** On most exchanges the leverage of a contract is a setting of the account, changed with `account.setLeverage`. On three each order carries its own:
+
+| Exchange | Contracts | Without a leverage in the order |
+|---|---|---|
+| KuCoin | all | 1x |
+| Bitfinex | USDT-margined | 10x |
+| HTX | coin-margined | 1x |
+
+There `market.info` answers `order_leverage: true`, and `orders.place`, `orders.propose` and `conditional.create` take `leverage`, a whole number. Elsewhere such an order is refused with `NOT_SUPPORTED` before anything is sent.
+
 **Finding an order that got no answer.** When the exchange is silent for 5 seconds, or the request fails without a clear answer, the server looks for the order by its client order id: first among the open orders of the pair, then among the recent past ones. It goes on for 5 seconds after a failed request. If the order is there, `orders.place` answers with it as usual. If it is not, the error keeps `"outcome": "unknown"` and says that the server looked: the order may still be on its way, so this is never reported as "not placed".
 
 - `client_order_id` is yours to choose, up to 64 characters. An order without one gets an id from the server, on the exchanges whose form of the id it knows.

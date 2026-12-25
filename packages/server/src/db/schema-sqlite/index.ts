@@ -114,6 +114,7 @@ export const conditionalOrders = sqliteTable(
     grantUntilUs: integer('grant_until_us'),
     steps: text('steps', { mode: 'json' }).$type<DistanceStep[]>(),
     entryPrice: real('entry_price'),
+    leverage: integer('leverage'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(() => new Date()),
     firedAt: integer('fired_at', { mode: 'timestamp_ms' }),
