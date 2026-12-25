@@ -288,7 +288,7 @@ async fn answer(
         Some(token) => match app.authenticate(token).await {
             None => Err(invalid_token()),
             Some(caller) => {
-                let page = Page { client: Some(&client), expected_mode: None };
+                let page = Page { client: Some(&client), ..Page::default() };
                 commands::run(&app, &caller, page, &name, Value::Object(input)).await
             }
         },

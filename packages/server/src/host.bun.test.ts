@@ -58,20 +58,34 @@ async function startHost() {
   const { port } = JSON.parse(ready[1]!) as { port: number };
   const call = (path: string, init: RequestInit = {}) =>
     fetch(`http://127.0.0.1:${port}${path}`, { ...init, headers: { 'x-pm-host-token': TOKEN, ...init.headers } });
-  return { child, call, port };
+  const own = (path: string, init: RequestInit = {}) => call(path, { ...init, headers: { 'x-pm-host-operator': '1', ...init.headers } });
+  return { child, call, own, port };
 }
 
 describe('the module host', () => {
   it('answers only its parent', async () => {
-    const { call, port } = await startHost();
+    const { call, own, port } = await startHost();
     expect((await fetch(`http://127.0.0.1:${port}/host/state`)).status).toBe(403);
     expect((await call('/host/state', { headers: { 'x-pm-host-token': 'b'.repeat(64) } })).status).toBe(403);
-    expect((await call('/host/state')).status).toBe(200);
+    expect((await own('/host/state')).status).toBe(200);
+  }, 20_000);
+
+  it('keeps its state and the changes of modules for the calls that the parent makes itself', async () => {
+    const { call, own } = await startHost();
+    expect((await call('/host/state')).status).toBe(404);
+    for (const path of ['/api/modules/echo/disable', '/api/modules/echo/disable/', '/api/modules/late/../echo/disable']) {
+      expect((await call(path, { method: 'POST' })).status).not.toBe(200);
+    }
+    expect((await call('/api/modules/echo', { method: 'DELETE' })).status).toBe(403);
+    expect((await call('/api/modules/echo/x')).status).toBe(200);
+    expect((await own('/api/modules/echo/disable', { method: 'POST' })).status).toBe(200);
+    expect((await call('/api/modules/echo/x')).status).toBe(404);
+    expect((await own('/api/modules/echo/enable', { method: 'POST' })).status).toBe(200);
   }, 20_000);
 
   it('tells the state of the modules', async () => {
-    const { call } = await startHost();
-    const state = (await (await call('/host/state')).json()) as { modules: Array<{ id: string; dir: string; enabled: boolean }>; jobs: number };
+    const { own } = await startHost();
+    const state = (await (await own('/host/state')).json()) as { modules: Array<{ id: string; dir: string; enabled: boolean }>; jobs: number };
     expect(state.jobs).toBe(1);
     expect(state.modules.map((m) => m.id)).toEqual(['echo', 'keeper', 'late']);
     expect(state.modules[0]).toMatchObject({ enabled: true, dir: join(dir, 'node_modules', 'module-echo') });

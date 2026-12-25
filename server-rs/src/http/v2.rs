@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Router};
 use serde_json::{Map, Number, Value};
 
+use super::modules::OPERATOR_TOKEN;
 use super::reply;
 use crate::app::{App, Caller};
 use crate::commands::{self, CATALOG_JSON, Page};
@@ -67,7 +68,8 @@ async fn command(
     let client = headers.get("x-client-id").and_then(|id| id.to_str().ok()).filter(|id| !id.is_empty());
     // Text that no header may hold is not a mode either.
     let expected_mode = headers.get("x-profitmaker-expect-mode").map(|mode| mode.to_str().unwrap_or_default());
-    let page = Page { client, expected_mode };
+    let operator_token = headers.get(OPERATOR_TOKEN).and_then(|token| token.to_str().ok());
+    let page = Page { client, expected_mode, operator_token };
     reply::answer(commands::run(&app, &caller, page, &name, input).await)
 }
 

@@ -62,6 +62,8 @@ pub struct SsoSignIn {
     pub user_id: String,
     /// `None`: this server needs none for the account.
     pub proof: Option<Proof>,
+    /// A role of the person covers the modules of this server.
+    pub manages_modules: bool,
 }
 
 /// What lets the server use the accounts of a person.
@@ -74,7 +76,7 @@ pub enum Proof {
 
 impl SsoSignIn {
     pub fn new(user_id: impl Into<String>, token: Secret) -> Self {
-        Self { user_id: user_id.into(), proof: Some(Proof::Token(token)) }
+        Self { user_id: user_id.into(), proof: Some(Proof::Token(token)), manages_modules: false }
     }
 
     fn token(&self) -> Result<&Secret, ApiError> {
@@ -354,7 +356,7 @@ impl Keys {
             }
         };
         self.audit.used(owner, kind, &account_id, want, keys.as_ref().err().map(|error| error.code));
-        if let Some(SsoSignIn { user_id, proof: Some(Proof::Token(token)) }) = &owner.sso
+        if let Some(SsoSignIn { user_id, proof: Some(Proof::Token(token)), .. }) = &owner.sso
             && keys.as_ref().is_err_and(|error| error.code == ErrorCode::Unauthorized)
         {
             self.held.refused(user_id, token);

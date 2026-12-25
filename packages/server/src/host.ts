@@ -14,14 +14,15 @@
  *   so a host never outlives its server.
  *
  * The host serves the module routes of the server. The parent has signed the
- * caller in and has checked the operator right; it names the caller in
- * `x-pm-user-id` and `x-pm-user-auth-id` and tells no role.
+ * caller in; it names the caller in `x-pm-user-id` and `x-pm-user-auth-id` and
+ * tells no role. The lifecycle routes and `/host/state` answer only calls that
+ * the parent makes itself, marked with `x-pm-host-operator`.
  */
 
 import { Elysia } from 'elysia';
 
 import { moduleManager } from './modules/manager';
-import { HOST_TOKEN_HEADER, recordRequestIdentity } from './modules/requestIdentity';
+import { HOST_OPERATOR_HEADER, HOST_TOKEN_HEADER, recordRequestIdentity } from './modules/requestIdentity';
 import { createModuleRoutes, secretsMatch } from './routes/modules';
 
 /** Starts the one line of the output that is meant for the parent. */
@@ -30,7 +31,15 @@ export const READY_MARK = '@profitmaker-host ';
 /** How long the modules may take to stop. The parent kills the host a little later. */
 const STOP_WAIT_MS = 4_000;
 
-const routes = new Elysia().use(createModuleRoutes(() => null));
+const byOperator = (request: Request) => request.headers.get(HOST_OPERATOR_HEADER) === '1';
+
+const routes = new Elysia().use(
+  createModuleRoutes((request, set) => {
+    if (byOperator(request)) return null;
+    set.status = 403;
+    return { error: 'operator credential required', details: 'the server makes this call itself' };
+  }),
+);
 
 /** What the parent keeps of the modules while the host does not run. */
 function state() {
@@ -46,7 +55,7 @@ export function hostFetch(token: string): (request: Request) => Response | Promi
     if (!secretsMatch(request.headers.get(HOST_TOKEN_HEADER) ?? '', token)) {
       return Response.json({ error: 'this address belongs to a Profitmaker server' }, { status: 403 });
     }
-    if (new URL(request.url).pathname === '/host/state') return Response.json(state());
+    if (byOperator(request) && new URL(request.url).pathname === '/host/state') return Response.json(state());
     const userId = request.headers.get('x-pm-user-id');
     if (userId) recordRequestIdentity(request, { userId, authUserId: request.headers.get('x-pm-user-auth-id'), roles: null });
     return routes.handle(request);

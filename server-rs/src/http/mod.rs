@@ -2,6 +2,7 @@
 
 mod auth;
 mod gate;
+mod modules;
 mod reply;
 mod stream;
 mod v2;
@@ -34,6 +35,7 @@ pub fn router(app: Arc<App>) -> Result<Router, String> {
         .route(stream::PATH, get(stream::open))
         .merge(auth::routes())
         .merge(v2::routes())
+        .merge(modules::routes())
         .fallback(unknown)
         .method_not_allowed_fallback(unknown)
         .layer(middleware::from_fn_with_state(Arc::clone(&app), gate::gate))

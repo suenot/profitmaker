@@ -5,7 +5,6 @@ use std::mem::discriminant;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use subtle::ConstantTimeEq;
 use tokio::sync::{OnceCell, watch};
 
 use crate::commands::{Access, Catalog};
@@ -13,9 +12,10 @@ use crate::conditional::{self, Conditional};
 use crate::config::{Config, Mode};
 use crate::contract::{ContractInfo, Features, Limits, RuntimeInfo};
 use crate::db::{Db, sessions, users};
-use crate::hash::sha256;
+use crate::hash::same_secret;
 use crate::keys::{Keys, Owner, SsoSignIn};
 use crate::market::{MarketProvider, Registry};
+use crate::modules::Modules;
 use crate::proposals::Proposals;
 use crate::providers::{DemoProvider, TradersdkProvider};
 use crate::secret::Secret;
@@ -62,6 +62,11 @@ impl Caller {
             Self::User(owner) => Some(owner),
         }
     }
+
+    /// Whether a role of the person covers the modules of this server.
+    pub fn manages_modules(&self) -> bool {
+        self.owner().and_then(|owner| owner.sso.as_ref()).is_some_and(|sign_in| sign_in.manages_modules)
+    }
 }
 
 pub struct App {
@@ -76,6 +81,7 @@ pub struct App {
     pub passwords: Passwords,
     pub proposals: Proposals,
     pub conditional: Conditional,
+    pub modules: Arc<Modules>,
     pub started: Instant,
     sso: Sso,
     /// Local ids of the people who signed in, by their SSO id.
@@ -105,6 +111,7 @@ impl App {
             passwords: Passwords::default(),
             proposals: Proposals::default(),
             conditional: Conditional::default(),
+            modules: Arc::new(Modules::new(config.modules.clone())),
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),
@@ -127,10 +134,11 @@ impl App {
         }
         let claims = self.sso.verify(token).await?;
         let user_id = claims.user_id.clone();
+        let manages_modules = claims.manages_modules;
         let id = self.person(claims).await?;
         let token = Secret::from(token);
         self.keys.held.offer(&user_id, &token);
-        Some(Caller::User(Owner { id, sso: Some(SsoSignIn::new(user_id, token)) }))
+        Some(Caller::User(Owner { id, sso: Some(SsoSignIn { manages_modules, ..SsoSignIn::new(user_id, token) }) }))
     }
 
     async fn person(&self, claims: Claims) -> Option<String> {
@@ -194,11 +202,6 @@ impl App {
     pub async fn connections_closed(&self) {
         self.stopping.closed().await;
     }
-}
-
-/// Compares digests in constant time: neither the length nor a common start shows.
-fn same_secret(expected: &str, given: &str) -> bool {
-    sha256(expected).ct_eq(&sha256(given)).into()
 }
 
 #[cfg(test)]

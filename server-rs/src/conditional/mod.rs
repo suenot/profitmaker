@@ -315,7 +315,7 @@ fn owners(app: &App, stored: &Stored) -> Vec<Owner> {
     } else {
         vec![None]
     };
-    let sign_in = |proof| SsoSignIn { user_id: user_id.to_owned(), proof };
+    let sign_in = |proof| SsoSignIn { user_id: user_id.to_owned(), proof, manages_modules: false };
     proofs.into_iter().map(|proof| Owner { id: id.clone(), sso: Some(sign_in(proof)) }).collect()
 }
 
