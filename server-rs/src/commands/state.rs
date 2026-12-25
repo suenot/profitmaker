@@ -15,6 +15,7 @@ use crate::contract::{
     WidgetTypes,
 };
 use crate::db::state::{self, Fields, Table, frame};
+use crate::db::{Done, Failure};
 use crate::stream::Change;
 
 /// How far a copy lies from its original, so that both are seen.
@@ -64,26 +65,6 @@ pub async fn run(
     };
     app.db.run(work).await?
 }
-
-/// Nothing of a failed command stays in the database.
-enum Failure {
-    Refused(ApiError),
-    Database(rusqlite::Error),
-}
-
-impl From<ApiError> for Failure {
-    fn from(error: ApiError) -> Self {
-        Self::Refused(error)
-    }
-}
-
-impl From<rusqlite::Error> for Failure {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Database(error)
-    }
-}
-
-type Done<T> = Result<T, Failure>;
 
 fn missing(what: &str) -> Failure {
     ApiError::with(ErrorCode::NotFound, format!("{what} not found")).into()

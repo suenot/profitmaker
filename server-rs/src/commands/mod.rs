@@ -1,5 +1,6 @@
 //! Commands: one named action each, the same for HTTP routes, agents and the stream.
 
+mod accounts;
 mod catalog;
 mod market;
 mod state;
@@ -29,12 +30,20 @@ fn answer<T: Serialize>(value: &T, provider: Option<&str>) -> Result<Answered, A
     Ok(Answered { body, provider: provider.map(str::to_owned) })
 }
 
+/// The terminal page that sent a command, as it describes itself.
+#[derive(Clone, Copy, Default)]
+pub struct Page<'a> {
+    /// It finds its own changes by this name.
+    pub client: Option<&'a str>,
+    /// The mode of the server it was loaded from: `demo` or `live`.
+    pub expected_mode: Option<&'a str>,
+}
+
 /// Checks the caller and the input against the catalog, then runs the command.
-/// `client` is the page that sent it: it finds its own changes by this name.
 pub async fn run(
     app: &App,
     caller: &Caller,
-    client: Option<&str>,
+    page: Page<'_>,
     name: &str,
     mut input: Value,
 ) -> Result<Answered, ApiError> {
@@ -44,6 +53,9 @@ pub async fn run(
     if !caller.may(spec.access) {
         return Err(ApiError::with(ErrorCode::Forbidden, format!("{name} needs {} access", spec.access.as_str())));
     }
+    if spec.access == Access::Trade {
+        check_mode(page.expected_mode, app.config.demo.is_some())?;
+    }
     spec.check(&mut input)?;
     match name {
         "runtime.info" => answer(&app.runtime_info(), None),
@@ -51,13 +63,55 @@ pub async fn run(
         _ if name.starts_with("market.") => market::run(app, name, input).await,
         _ if spec.target == Target::Ui => ui::run(app, caller, name, &input).await,
         _ if ["dashboards.", "widgets.", "groups.", "settings."].iter().any(|area| name.starts_with(area)) => {
-            state::run(app, caller, client, name, input).await
+            state::run(app, caller, page.client, name, input).await
         }
+        _ if name.starts_with("accounts.") => accounts::run(app, caller, name, input).await,
         _ => Err(not_served(name)),
     }
+}
+
+/// A page that was loaded in demo mode must not act on real accounts after a restart, or the reverse.
+fn check_mode(expected: Option<&str>, demo: bool) -> Result<(), ApiError> {
+    let words = |demo| if demo { "in demo mode" } else { "live" };
+    let expected = match expected {
+        None => return Ok(()),
+        Some("demo") => true,
+        Some("live") => false,
+        Some(_) => {
+            let reason = "X-Profitmaker-Expect-Mode must be demo or live";
+            return Err(ApiError::with(ErrorCode::BadRequest, reason));
+        }
+    };
+    if expected == demo {
+        return Ok(());
+    }
+    let reason = format!(
+        "This page was loaded while the server ran {}; it now runs {}. Reload the page before trading.",
+        words(expected),
+        words(demo)
+    );
+    Err(ApiError::with(ErrorCode::Conflict, reason))
 }
 
 /// The contract has it, this server does not answer it yet.
 pub fn not_served(what: &str) -> ApiError {
     ApiError::with(ErrorCode::NotSupported, format!("this server does not serve {what} yet"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_of_another_mode_does_not_trade() {
+        assert!(check_mode(None, true).is_ok());
+        assert!(check_mode(Some("demo"), true).is_ok() && check_mode(Some("live"), false).is_ok());
+        assert_eq!(check_mode(Some("Demo"), true).unwrap_err().code, ErrorCode::BadRequest);
+        let error = check_mode(Some("demo"), false).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(
+            error.message,
+            "This page was loaded while the server ran in demo mode; it now runs live. Reload the page before trading."
+        );
+    }
 }

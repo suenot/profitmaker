@@ -13,8 +13,9 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | `/api/v2/stream` | works; it runs the commands that the HTTP routes run |
 | Market data of 22 real exchanges, see [below](#exchanges) | works |
 | Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
-| Accounts, orders, modules | later |
-| Local mode, and with it the tokens of agents | later |
+| Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
+| What an account holds, orders, modules | later |
+| Local mode, and with it the tokens of agents and the key sources `keychain` and `keybook` | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
 
@@ -29,7 +30,8 @@ curl -H 'Authorization: Bearer dev' 'http://127.0.0.1:3001/api/v2/market/ticker?
 The settings are those of the Bun server, see [configuration](../docs/configuration.md). The differences:
 
 - The database is SQLite: `DATABASE_URL=file:<path>`. The tables and migrations are those of `packages/server/drizzle-sqlite`, so both servers can open the same file.
-- `PROFITMAKER_MODE=local` is refused for now.
+- `PROFITMAKER_MODE=local` is refused for now, and so are `keychain` and `keybook` in `KEY_SOURCES`.
+- After a change of `KEYS_MASTER_KEY`, `profitmaker-server keys:rotate` encrypts the saved accounts with the new key. The format is the one of the Bun server, so nobody enters a key again.
 - `TOKIO_WORKER_THREADS` sets the number of threads that serve requests. The default is 2.
 
 Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no keys.
@@ -57,7 +59,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page storage
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage
 ```
 
 The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.
@@ -76,4 +78,6 @@ The [contract tests](../packages/contract-tests/README.md) decide whether an ans
 | `src/providers` | the providers: the demo market and `tradersdk`, the real exchanges |
 | `src/demo` | the invented market |
 | `src/sso.rs`, `src/sign_in.rs` | sign-in with a token of auth.marketmaker.cc; passwords and the limit on failed sign-ins |
+| `src/keys` | where exchange keys are kept: auth.marketmaker.cc, the database, the settings; how they are encrypted |
+| `src/secret.rs` | the type of a key, a password or a token: it is never printed and no answer can hold it |
 | `src/db` | stored data |

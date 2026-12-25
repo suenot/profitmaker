@@ -1,9 +1,12 @@
 //! Settings from the environment. A bad value stops the start: nothing falls back in silence.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::Serialize;
 
+use crate::keys::KeySettings;
+use crate::secret::Secret;
 use crate::time::{now_us, parse_clock};
 
 const DEFAULT_PORT: u16 = 3001;
@@ -51,21 +54,24 @@ pub struct Config {
     pub mode: Mode,
     pub demo: Option<DemoSettings>,
     /// An access token without a user of its own.
-    pub api_token: Option<String>,
+    pub(crate) api_token: Option<Secret>,
     pub allowed_origins: Vec<String>,
     /// Anybody may make an account with an email.
     pub registration_open: bool,
     pub database: Database,
     pub sso: SsoSettings,
+    pub(crate) keys: KeySettings,
 }
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        Self::read(|name| std::env::var(name).ok())
+        let vars =
+            std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+        Self::read(&vars.collect())
     }
 
-    fn read(var: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let text = |name: &str| var(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    fn read(vars: &HashMap<String, String>) -> Result<Self, String> {
+        let text = |name: &str| vars.get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let port = match text("PORT") {
             None => DEFAULT_PORT,
             Some(raw) => raw.parse().map_err(|_| format!("PORT: not a port number: {raw}"))?,
@@ -81,7 +87,7 @@ impl Config {
             port,
             mode: mode(text("PROFITMAKER_MODE").as_deref())?,
             demo: demo(&text)?,
-            api_token: text("API_TOKEN"),
+            api_token: text("API_TOKEN").map(Secret::from),
             allowed_origins: if allowed_origins.is_empty() { dev_origins(port) } else { allowed_origins },
             registration_open: matches!(
                 text("ALLOW_REGISTRATION").map(|raw| raw.to_lowercase()).as_deref(),
@@ -97,6 +103,7 @@ impl Config {
                 verify_issuer: text("AUTH_VERIFY_ISSUER").as_deref() == Some("1"),
                 audience: text("AUTH_AUDIENCE"),
             },
+            keys: KeySettings::read(vars)?,
         })
     }
 }
@@ -158,10 +165,24 @@ mod tests {
     use super::*;
 
     fn read(vars: &[(&str, &str)]) -> Result<Config, String> {
-        Config::read(|name| {
-            let mut all = vars.iter().chain(&[("DATABASE_URL", "file::memory:")]);
-            all.find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned())
-        })
+        let vars = [("DATABASE_URL", "file::memory:")].iter().chain(vars);
+        Config::read(&vars.map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect())
+    }
+
+    #[test]
+    fn a_printed_config_holds_no_secret() {
+        let master = "5f".repeat(32);
+        let config = read(&[
+            ("API_TOKEN", "token-in-clear"),
+            ("KEYS_MASTER_KEY", &master),
+            ("EXCHANGE__MAIN__EXCHANGE", "okx"),
+            ("EXCHANGE__MAIN__API_KEY", "key-in-clear"),
+            ("EXCHANGE__MAIN__SECRET", "secret-in-clear"),
+            ("EXCHANGE__MAIN__OWNER", "ann@example.com"),
+        ]);
+        let printed = format!("{:?}", config.unwrap());
+        assert!(printed.contains("ann@example.com"), "{printed}");
+        assert!(!printed.contains("in-clear") && !printed.contains(&master), "{printed}");
     }
 
     #[test]

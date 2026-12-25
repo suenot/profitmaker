@@ -1,0 +1,362 @@
+//! Exchange accounts and the places that keep their keys.
+
+mod auth;
+mod database;
+mod env;
+mod sealed;
+mod shape;
+
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+
+pub use database::rotate;
+pub use sealed::MasterKeys;
+pub use shape::ExchangeKeys;
+
+use crate::contract::{AccessLevel, Account, ApiError, ErrorCode, Grant, KeySourceInfo};
+use crate::db::Db;
+use crate::secret::Secret;
+
+/// Whose accounts are meant.
+#[derive(Clone, Debug)]
+pub struct Owner {
+    /// The local id of the person.
+    pub id: String,
+    /// The token of auth.marketmaker.cc, when the person signed in there.
+    pub sso_token: Option<Secret>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Auth,
+    Keychain,
+    Keybook,
+    Env,
+    Database,
+}
+
+impl Kind {
+    /// In the order in which people see them.
+    const ALL: [Self; 5] = [Self::Auth, Self::Keychain, Self::Keybook, Self::Env, Self::Database];
+
+    const fn id(self) -> &'static str {
+        match self {
+            Self::Auth => "auth",
+            Self::Keychain => "keychain",
+            Self::Keybook => "keybook",
+            Self::Env => "env",
+            Self::Database => "db",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Auth => "MarketMaker account",
+            Self::Keychain => "The keychain of a computer",
+            Self::Keybook => "KeyBook",
+            Self::Env => "This server's settings",
+            Self::Database => "This server's database",
+        }
+    }
+
+    /// What a server lacks that cannot offer this source.
+    const fn needs(self) -> &'static str {
+        match self {
+            Self::Auth => "",
+            Self::Keychain => "needs a local install (PROFITMAKER_MODE=local) on a system with a keychain",
+            Self::Keybook => "needs a local install (PROFITMAKER_MODE=local)",
+            Self::Env => "needs accounts in EXCHANGE_ACCOUNTS_FILE or EXCHANGE__<LABEL>__* variables",
+            Self::Database => "needs KEYS_MASTER_KEY (openssl rand -hex 32)",
+        }
+    }
+
+    fn by_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.id() == id)
+    }
+
+    /// The source of an account, and its id there. An id without a known source belongs to auth.
+    fn of_account(account_id: &str) -> (Self, &str) {
+        account_id
+            .split_once(':')
+            .and_then(|(source, id)| Some((Self::by_id(source)?, id)))
+            .unwrap_or((Self::Auth, account_id))
+    }
+}
+
+/// The key sources in the settings of the server.
+#[derive(Clone, Debug)]
+pub struct KeySettings {
+    kinds: Vec<Kind>,
+    pub master: Option<MasterKeys>,
+    env_accounts: Vec<env::EnvAccount>,
+}
+
+impl KeySettings {
+    pub fn read(vars: &HashMap<String, String>) -> Result<Self, String> {
+        let master = MasterKeys::read(vars)?;
+        let mut named = Vec::new();
+        let list = vars.get("KEY_SOURCES").map(|list| list.to_lowercase()).unwrap_or_default();
+        for id in list.split(|c: char| c == ',' || c.is_whitespace()).filter(|id| !id.is_empty()) {
+            let kind = Kind::by_id(id).ok_or_else(|| {
+                let known = Kind::ALL.map(Kind::id).join(", ");
+                format!("KEY_SOURCES: there is no key source \"{id}\"; this server knows {known}")
+            })?;
+            if !named.contains(&kind) {
+                named.push(kind);
+            }
+        }
+        // Accounts in the settings that nobody asked for may stay as wrong as they are.
+        let env_accounts = if named.is_empty() || named.contains(&Kind::Env) { env::read(vars)? } else { Vec::new() };
+        let is_here = |kind: &Kind| match kind {
+            Kind::Auth => true,
+            // Both belong to a person at their own computer.
+            Kind::Keychain | Kind::Keybook => false,
+            Kind::Env => !env_accounts.is_empty(),
+            Kind::Database => master.is_some(),
+        };
+        if let Some(kind) = named.iter().find(|kind| !is_here(kind)) {
+            return Err(format!("KEY_SOURCES: {} {}", kind.id(), kind.needs()));
+        }
+        let kinds = if named.is_empty() { Kind::ALL.into_iter().filter(is_here).collect() } else { named };
+        Ok(Self { kinds, master, env_accounts })
+    }
+}
+
+/// An account to add.
+pub struct NewAccount {
+    pub exchange: String,
+    pub label: Option<String>,
+    pub keys: ExchangeKeys,
+    pub read_only: bool,
+}
+
+/// Changes of an account. `None` leaves a field as it is.
+#[derive(Default)]
+pub struct Edit {
+    /// An empty one takes the name away.
+    pub label: Option<String>,
+    /// The API key and its secret.
+    pub keys: Option<(Secret, Secret)>,
+    /// An empty one takes the password away.
+    pub password: Option<Secret>,
+    pub read_only: Option<bool>,
+    /// The key pair for people who may only read; `Some(None)` takes it away.
+    pub read_key: Option<Option<ExchangeKeys>>,
+}
+
+impl Edit {
+    fn is_empty(&self) -> bool {
+        self.label.is_none()
+            && self.keys.is_none()
+            && self.password.is_none()
+            && self.read_only.is_none()
+            && self.read_key.is_none()
+    }
+}
+
+/// A place that keeps exchange keys. Account ids inside a source come without its prefix.
+#[async_trait]
+trait KeySource: Send + Sync {
+    fn kind(&self) -> Kind;
+
+    /// This person can have accounts here.
+    fn accepts(&self, owner: &Owner) -> bool;
+
+    async fn list(&self, owner: &Owner) -> Result<Vec<Account>, ApiError>;
+
+    fn editor(&self) -> Option<&dyn Editor> {
+        None
+    }
+
+    fn sharing(&self) -> Option<&dyn Sharing> {
+        None
+    }
+}
+
+/// A source whose accounts are added and changed here.
+#[async_trait]
+trait Editor: Send + Sync {
+    async fn create(&self, owner: &Owner, account: NewAccount) -> Result<Account, ApiError>;
+
+    async fn update(&self, owner: &Owner, id: &str, edit: Edit) -> Result<Account, ApiError>;
+
+    async fn remove(&self, owner: &Owner, id: &str) -> Result<(), ApiError>;
+}
+
+/// A source whose accounts other people can be let into.
+#[async_trait]
+trait Sharing: Send + Sync {
+    async fn grants(&self, owner: &Owner, id: &str) -> Result<Vec<Grant>, ApiError>;
+
+    async fn share(&self, owner: &Owner, id: &str, email: &str, access: AccessLevel) -> Result<Grant, ApiError>;
+
+    async fn revoke(&self, owner: &Owner, id: &str, grant_id: &str) -> Result<(), ApiError>;
+}
+
+/// The key sources of this server.
+pub struct Keys {
+    sources: Vec<Box<dyn KeySource>>,
+}
+
+impl Keys {
+    pub async fn open(settings: &KeySettings, auth_url: &str, db: &Db) -> Result<Self, String> {
+        let mut sources: Vec<Box<dyn KeySource>> = Vec::new();
+        for kind in &settings.kinds {
+            match kind {
+                Kind::Auth => sources.push(Box::new(auth::AuthSource::new(auth_url)?)),
+                Kind::Env => sources.push(Box::new(env::EnvSource::bind(&settings.env_accounts, db).await?)),
+                Kind::Database => {
+                    let master = settings.master.clone();
+                    sources.extend(master.map(|master| {
+                        Box::new(database::DatabaseSource::new(db.clone(), master)) as Box<dyn KeySource>
+                    }));
+                }
+                Kind::Keychain | Kind::Keybook => {}
+            }
+        }
+        Ok(Self { sources })
+    }
+
+    /// The sources this person has.
+    pub fn sources(&self, owner: &Owner) -> Vec<KeySourceInfo> {
+        self.accepting(owner)
+            .map(|source| KeySourceInfo {
+                id: source.kind().id(),
+                label: source.kind().label(),
+                writable: source.editor().is_some(),
+                shareable: source.sharing().is_some(),
+            })
+            .collect()
+    }
+
+    pub async fn accounts(&self, owner: &Owner) -> Result<Vec<Account>, ApiError> {
+        let mut accounts = Vec::new();
+        for source in self.accepting(owner) {
+            accounts.extend(source.list(owner).await?);
+        }
+        Ok(accounts)
+    }
+
+    pub async fn create(&self, owner: &Owner, source_id: &str, account: NewAccount) -> Result<Account, ApiError> {
+        let source = Kind::by_id(source_id).and_then(|kind| self.source(kind, owner));
+        match source.and_then(|source| source.editor()) {
+            Some(editor) => editor.create(owner, account).await,
+            None => Err(refused(format!("accounts cannot be added to {source_id} here"))),
+        }
+    }
+
+    pub async fn update(&self, owner: &Owner, account_id: &str, edit: Edit) -> Result<Account, ApiError> {
+        let (editor, id) = self.editor(owner, account_id, "edited")?;
+        if edit.is_empty() {
+            return Err(ApiError::with(ErrorCode::BadRequest, "nothing to change"));
+        }
+        editor.update(owner, id, edit).await
+    }
+
+    pub async fn remove(&self, owner: &Owner, account_id: &str) -> Result<(), ApiError> {
+        let (editor, id) = self.editor(owner, account_id, "removed")?;
+        editor.remove(owner, id).await
+    }
+
+    pub async fn grants(&self, owner: &Owner, account_id: &str) -> Result<Vec<Grant>, ApiError> {
+        let (sharing, id) = self.sharing(owner, account_id)?;
+        sharing.grants(owner, id).await
+    }
+
+    pub async fn share(
+        &self,
+        owner: &Owner,
+        account_id: &str,
+        email: &str,
+        access: AccessLevel,
+    ) -> Result<Grant, ApiError> {
+        let (sharing, id) = self.sharing(owner, account_id)?;
+        sharing.share(owner, id, email, access).await
+    }
+
+    pub async fn revoke(&self, owner: &Owner, account_id: &str, grant_id: &str) -> Result<(), ApiError> {
+        let (sharing, id) = self.sharing(owner, account_id)?;
+        sharing.revoke(owner, id, grant_id).await
+    }
+
+    fn accepting<'a>(&'a self, owner: &'a Owner) -> impl Iterator<Item = &'a dyn KeySource> {
+        self.sources.iter().map(AsRef::as_ref).filter(|source| source.accepts(owner))
+    }
+
+    fn source<'a>(&'a self, kind: Kind, owner: &'a Owner) -> Option<&'a dyn KeySource> {
+        self.accepting(owner).find(|source| source.kind() == kind)
+    }
+
+    fn editor<'a>(
+        &'a self,
+        owner: &'a Owner,
+        account_id: &'a str,
+        changed: &str,
+    ) -> Result<(&'a dyn Editor, &'a str), ApiError> {
+        let (kind, id) = Kind::of_account(account_id);
+        let editor = self.source(kind, owner).and_then(|source| source.editor());
+        editor
+            .map(|editor| (editor, id))
+            .ok_or_else(|| refused(format!("{} accounts are {changed} where they were added", kind.label())))
+    }
+
+    fn sharing<'a>(&'a self, owner: &'a Owner, account_id: &'a str) -> Result<(&'a dyn Sharing, &'a str), ApiError> {
+        let (kind, id) = Kind::of_account(account_id);
+        let sharing = self.source(kind, owner).and_then(|source| source.sharing());
+        sharing
+            .map(|sharing| (sharing, id))
+            .ok_or_else(|| refused(format!("accounts of {} cannot be shared", kind.label())))
+    }
+}
+
+fn refused(reason: String) -> ApiError {
+    ApiError::with(ErrorCode::NotSupported, reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sealed::tests::KEY;
+    use super::*;
+
+    fn read(vars: &[(&str, &str)]) -> Result<KeySettings, String> {
+        KeySettings::read(&vars.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect())
+    }
+
+    #[test]
+    fn every_source_that_works_here_is_on() {
+        assert_eq!(read(&[]).unwrap().kinds, [Kind::Auth]);
+        assert_eq!(read(&[("KEYS_MASTER_KEY", KEY)]).unwrap().kinds, [Kind::Auth, Kind::Database]);
+        let account = [("EXCHANGE__MAIN__EXCHANGE", "binance"), ("EXCHANGE__MAIN__API_KEY", "k")];
+        assert!(read(&account).unwrap_err().contains("api_key and secret are both needed"));
+        // The settings of a source that is off are not looked at.
+        let off = [&account[..], &[("KEY_SOURCES", "auth")]].concat();
+        assert_eq!(read(&off).unwrap().kinds, [Kind::Auth]);
+    }
+
+    #[test]
+    fn key_sources_names_them_in_order() {
+        let both = [("KEYS_MASTER_KEY", KEY), ("KEY_SOURCES", " DB, auth db ")];
+        assert_eq!(read(&both).unwrap().kinds, [Kind::Database, Kind::Auth]);
+        for (list, error) in [
+            (
+                "vault",
+                "KEY_SOURCES: there is no key source \"vault\"; this server knows auth, keychain, keybook, env, db",
+            ),
+            ("auth,db", "KEY_SOURCES: db needs KEYS_MASTER_KEY (openssl rand -hex 32)"),
+            ("keybook", "KEY_SOURCES: keybook needs a local install (PROFITMAKER_MODE=local)"),
+            ("env", "KEY_SOURCES: env needs accounts in EXCHANGE_ACCOUNTS_FILE or EXCHANGE__<LABEL>__* variables"),
+        ] {
+            assert_eq!(read(&[("KEY_SOURCES", list)]).unwrap_err(), error);
+        }
+    }
+
+    #[test]
+    fn an_account_id_names_its_source() {
+        assert_eq!(Kind::of_account("db:1"), (Kind::Database, "1"));
+        assert_eq!(Kind::of_account("auth:c1"), (Kind::Auth, "c1"));
+        for id in ["c1", ":c1", "vault:c1"] {
+            assert_eq!(Kind::of_account(id), (Kind::Auth, id));
+        }
+    }
+}

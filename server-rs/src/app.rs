@@ -1,6 +1,7 @@
 //! What every request shares, and who may ask.
 
 use std::collections::HashMap;
+use std::mem::discriminant;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
@@ -12,6 +13,7 @@ use crate::config::{Config, Mode};
 use crate::contract::{ContractInfo, Features, RuntimeInfo};
 use crate::db::{Db, sessions, users};
 use crate::hash::sha256;
+use crate::keys::{Keys, Owner};
 use crate::market::{MarketProvider, Registry};
 use crate::providers::{DemoProvider, TradersdkProvider};
 use crate::sign_in::{Attempts, Passwords};
@@ -22,12 +24,19 @@ use crate::stream::{Hub, Pages};
 pub const VERSION: &str = env!("PROFITMAKER_VERSION");
 
 /// Who sent a request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Caller {
     /// The access token of the server. It acts as an account of its own, given by its local id.
     ApiToken(String),
-    /// A signed-in person, by their local id.
-    User(String),
+    /// A signed-in person.
+    User(Owner),
+}
+
+/// The same person stays the same when their token is renewed.
+impl PartialEq for Caller {
+    fn eq(&self, other: &Self) -> bool {
+        discriminant(self) == discriminant(other) && self.user_id() == other.user_id()
+    }
 }
 
 impl Caller {
@@ -38,8 +47,16 @@ impl Caller {
 
     /// The id that clients see.
     pub fn user_id(&self) -> &str {
-        let (Self::ApiToken(id) | Self::User(id)) = self;
+        let (Self::ApiToken(id) | Self::User(Owner { id, .. })) = self;
         id
+    }
+
+    /// Whose exchange accounts the caller uses. The access token of the server has none.
+    pub fn owner(&self) -> Option<&Owner> {
+        match self {
+            Self::ApiToken(_) => None,
+            Self::User(owner) => Some(owner),
+        }
     }
 }
 
@@ -49,6 +66,7 @@ pub struct App {
     pub registry: Arc<Registry>,
     pub hub: Arc<Hub>,
     pub db: Db,
+    pub keys: Keys,
     pub pages: Arc<Pages>,
     pub attempts: Attempts,
     pub passwords: Passwords,
@@ -63,17 +81,19 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(config: Config) -> Result<Self, String> {
+    pub async fn new(config: Config) -> Result<Self, String> {
         let provider: Box<dyn MarketProvider> = match config.demo {
             Some(settings) => Box::new(DemoProvider::new(settings)),
             None => Box::new(TradersdkProvider::new()),
         };
         let registry = Arc::new(Registry::new(vec![provider]));
+        let db = Db::open(&config.database)?;
         Ok(Self {
             catalog: Catalog::load(),
             hub: Hub::new(Arc::clone(&registry)),
             registry,
-            db: Db::open(&config.database)?,
+            keys: Keys::open(&config.keys, &config.sso.auth_url, &db).await?,
+            db,
             pages: Arc::default(),
             attempts: Attempts::default(),
             passwords: Passwords::default(),
@@ -88,17 +108,18 @@ impl App {
 
     /// `None`: the token is not known here.
     pub async fn authenticate(&self, token: &str) -> Option<Caller> {
-        if self.config.api_token.as_deref().is_some_and(|expected| same_secret(expected, token)) {
+        if self.config.api_token.as_ref().is_some_and(|expected| same_secret(expected.expose(), token)) {
             let id = self.bootstrap.get_or_try_init(|| self.db.run(users::bootstrap)).await.ok()?;
             return Some(Caller::ApiToken(id.clone()));
         }
         if sessions::is_token(token) {
             let token = token.to_owned();
             let person = self.db.run(move |db| sessions::person(db, &token)).await.ok()??;
-            return Some(Caller::User(person.id));
+            return Some(Caller::User(Owner { id: person.id, sso_token: None }));
         }
         let claims = self.sso.verify(token).await?;
-        self.person(claims).await.map(Caller::User)
+        let id = self.person(claims).await?;
+        Some(Caller::User(Owner { id, sso_token: Some(token.into()) }))
     }
 
     async fn person(&self, claims: Claims) -> Option<String> {
@@ -159,4 +180,21 @@ impl App {
 /// Compares digests in constant time: neither the length nor a common start shows.
 fn same_secret(expected: &str, given: &str) -> bool {
     sha256(expected).ct_eq(&sha256(given)).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_person_stays_the_same_with_a_new_token() {
+        let person = |id: &str, token: Option<&str>| {
+            Caller::User(Owner { id: id.to_owned(), sso_token: token.map(crate::secret::Secret::from) })
+        };
+        assert_eq!(person("a", Some("old-token")), person("a", Some("new-token")));
+        assert_eq!(person("a", Some("old-token")), person("a", None));
+        assert_ne!(person("a", None), person("b", None));
+        assert_ne!(person("a", None), Caller::ApiToken("a".to_owned()));
+        assert!(!format!("{:?}", person("a", Some("old-token"))).contains("old-token"));
+    }
 }

@@ -18,7 +18,7 @@ use tokio::time::{Instant, interval_at, timeout};
 use uuid::Uuid;
 
 use crate::app::{App, Caller, VERSION};
-use crate::commands;
+use crate::commands::{self, Page};
 use crate::contract::{ApiError, ClientMessage, ErrorCode, ServerMessage};
 use crate::stream::{Client, Frame, OpenPage, Outbox, UiAnswer};
 
@@ -234,7 +234,10 @@ async fn answer(
         None => Err(ApiError::with(ErrorCode::Unauthorized, "sign in with an auth message first")),
         Some(token) => match app.authenticate(token).await {
             None => Err(invalid_token()),
-            Some(caller) => commands::run(&app, &caller, Some(&client), &name, Value::Object(input)).await,
+            Some(caller) => {
+                let page = Page { client: Some(&client), expected_mode: None };
+                commands::run(&app, &caller, page, &name, Value::Object(input)).await
+            }
         },
     };
     let (result, error) = match &result {

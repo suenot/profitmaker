@@ -11,9 +11,11 @@ mod db;
 mod demo;
 mod hash;
 mod http;
+mod keys;
 mod market;
 mod providers;
 mod schema;
+mod secret;
 mod sign_in;
 mod sso;
 mod stream;
@@ -35,7 +37,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// Serves the API until the process is told to stop.
 pub async fn serve(config: Config) -> Result<(), String> {
     let (host, port) = (config.host.clone(), config.port);
-    let app = Arc::new(app::App::new(config)?);
+    let app = Arc::new(app::App::new(config).await?);
     let router = http::router(Arc::clone(&app))?;
     let listener = TcpListener::bind((host.as_str(), port))
         .await
@@ -54,6 +56,29 @@ pub async fn serve(config: Config) -> Result<(), String> {
     axum::serve(listener, service).with_graceful_shutdown(stop).await.map_err(|error| error.to_string())?;
     // It does not wait for WebSockets.
     let _ = timeout(CLOSING, app.connections_closed()).await;
+    Ok(())
+}
+
+/// Seals the exchange accounts of the database with the current master key, after it changed.
+pub async fn rotate_keys(config: Config) -> Result<(), String> {
+    let Some(master) = config.keys.master else {
+        return Err("KEYS_MASTER_KEY is not set: this server keeps no exchange accounts in its database".to_owned());
+    };
+    let has_previous = master.has_previous();
+    let rotated = keys::rotate(&db::Db::open(&config.database)?, master).await;
+    let rotated = rotated.map_err(|_| "the keys were not rotated".to_owned())?;
+    let accounts = if rotated.moved == 1 { "account" } else { "accounts" };
+    tracing::info!("{} {accounts} sealed again with the current KEYS_MASTER_KEY", rotated.moved);
+    if rotated.unreadable > 0 {
+        return Err(format!(
+            "{} not opened by KEYS_MASTER_KEY or KEYS_MASTER_KEY_PREVIOUS: set the key they were saved with and run \
+             this again",
+            rotated.unreadable
+        ));
+    }
+    if has_previous {
+        tracing::info!("KEYS_MASTER_KEY_PREVIOUS can be removed now");
+    }
     Ok(())
 }
 
