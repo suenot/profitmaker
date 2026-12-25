@@ -23,6 +23,8 @@ export interface Target {
   /** Sign-in tokens of two people; each has a paper account of their own. */
   alice: string;
   bob: string;
+  /** Sign-in token of a person with the admin role; null when the suite did not start the server. */
+  admin: string | null;
   /** Process id of the server; null when the suite did not start it. */
   pid: number | null;
   stop(): Promise<void>;
@@ -69,6 +71,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { server = 'unde
       apiToken: required('CONTRACT_API_TOKEN'),
       alice: required('CONTRACT_USER_TOKEN'),
       bob: required('CONTRACT_OTHER_USER_TOKEN'),
+      admin: null,
       pid: null,
       stop: async () => undefined,
     };
@@ -146,6 +149,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { server = 'unde
     }
     await Bun.sleep(100);
   }
-  if (mode === 'local') return { url, apiToken, alice: pageToken, bob: pageToken, pid: child.pid, stop };
-  return { url, apiToken, alice: await signIn(auth, 'alice'), bob: await signIn(auth, 'bob'), pid: child.pid, stop };
+  if (mode === 'local') return { url, apiToken, alice: pageToken, bob: pageToken, admin: pageToken, pid: child.pid, stop };
+  const [alice, bob, admin] = await Promise.all([signIn(auth, 'alice'), signIn(auth, 'bob'), signIn(auth, 'admin')]);
+  return { url, apiToken, alice, bob, admin, pid: child.pid, stop };
 }

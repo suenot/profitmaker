@@ -24,7 +24,7 @@ export function target(): Target {
 }
 
 /** Who sends a request. */
-export type Caller = 'alice' | 'bob' | 'api' | 'nobody';
+export type Caller = 'alice' | 'bob' | 'admin' | 'api' | 'nobody';
 
 export function tokenOf(caller: Caller, t: Target = target()): string | null {
   if (caller === 'nobody') return null;
@@ -50,6 +50,25 @@ export async function send(caller: Caller, path: string, opts: RequestOptions = 
     },
     ...(opts.body === undefined ? {} : { body: typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body) }),
   });
+}
+
+/** The whole answer to a request whose path goes out as it is written: `fetch` would clean up `..` first. */
+export async function sendRaw(url: string, method: string, path: string, headers: readonly string[]): Promise<string> {
+  const { hostname, port } = new URL(url);
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  const decoder = new TextDecoder();
+  let answer = '';
+  await Bun.connect({
+    hostname,
+    port: Number(port),
+    socket: {
+      open: (socket) => void socket.write([`${method} ${path} HTTP/1.1`, `host: ${hostname}:${port}`, 'connection: close', 'content-length: 0', ...headers, '', ''].join('\r\n')),
+      data: (_, bytes) => void (answer += decoder.decode(bytes, { stream: true })),
+      close: () => resolve(answer),
+      error: (_, error) => reject(error),
+    },
+  });
+  return promise;
 }
 
 interface Schema<T> {

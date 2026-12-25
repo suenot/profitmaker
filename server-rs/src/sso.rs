@@ -25,6 +25,8 @@ pub struct Claims {
     pub user_id: String,
     pub email: String,
     pub username: Option<String>,
+    /// A role of the token covers the modules of this server.
+    pub manages_modules: bool,
 }
 
 type PublicKey = RsaPublicKeyComponents<Vec<u8>>;
@@ -182,10 +184,12 @@ fn claims_of(payload: &Value, settings: &SsoSettings, now_us: i64) -> Option<Cla
         };
         fits.then_some(())?;
     }
+    let role = roles.get(&settings.modules_service).and_then(Value::as_str);
     Some(Claims {
         user_id: text("sub")?.into(),
         email: text("email")?.into(),
         username: text("username").map(Into::into),
+        manages_modules: matches!(role, Some("admin" | "superuser")),
     })
 }
 
@@ -201,6 +205,7 @@ mod tests {
         SsoSettings {
             auth_url: "https://auth.example.com".into(),
             required_service: None,
+            modules_service: "profitmaker".into(),
             verify_issuer: false,
             audience: None,
         }
@@ -250,6 +255,19 @@ mod tests {
             let mut bad = good.clone();
             bad[field] = value;
             assert_eq!(claims_of(&bad, &strict, NOW), None, "{field}");
+        }
+    }
+
+    #[test]
+    fn only_an_admin_of_the_named_service_manages_modules() {
+        let manages =
+            |roles: Value| claims_of(&payload(|p| p["roles"] = roles), &settings(), NOW).unwrap().manages_modules;
+        assert!(manages(json!({ "profitmaker": "admin" })));
+        assert!(manages(json!({ "profitmaker": "superuser" })));
+        for roles in
+            [json!({}), json!({ "profitmaker": "user" }), json!({ "profitmaker": true }), json!({ "news": "admin" })]
+        {
+            assert!(!manages(roles.clone()), "{roles}");
         }
     }
 

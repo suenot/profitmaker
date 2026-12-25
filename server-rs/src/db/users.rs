@@ -128,7 +128,7 @@ mod tests {
     use crate::db::{migrations, state};
 
     fn claims(user_id: &str, email: &str) -> Claims {
-        Claims { user_id: user_id.into(), email: email.into(), username: None }
+        Claims { user_id: user_id.into(), email: email.into(), username: None, manages_modules: false }
     }
 
     #[test]

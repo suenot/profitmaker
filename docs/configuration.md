@@ -18,6 +18,9 @@ same variables with comments.
 | `STATIC_DIR` | `packages/web/dist` | Built client that the server serves next to the API. |
 | `MODULES_DIR` | `packages/server/.modules` | Where installed modules and `modules.json` live. |
 | `MODULES_ADMIN_TOKEN` | empty | Operator token for installing, updating and removing modules. The browser sends it from the **Operator token** field in the Module Store. With no token and no SSO admin, module management answers 503. |
+| `PROFITMAKER_HOST_IDLE_SECONDS` | `120` | Rust server only: how long the Bun process of the modules stays without work before it stops. |
+| `PROFITMAKER_MODULES_ENV` | empty | Rust server only: comma-separated names of variables that modules get although the server keeps them to itself, for example `AUTH_INTERNAL_SECRET`. See [Modules in the Rust server](modules.md#in-the-rust-server). |
+| `PROFITMAKER_HOST_ENTRY` | `packages/server/src/host.ts` | Rust server only: the program that runs the modules, started with `bun`. A relative path counts from the folder the server starts in. |
 | `PROFITMAKER_DEV_MODULES` | empty | Absolute path to a module folder to load live in dev mode. See [Write your first module](guide-first-module.md). |
 | `PROFITMAKER_DEMO` | empty | `1`, `true`, `yes` or `on` runs the server on the demo provider: an invented market, invented headlines and signals, and paper accounts. The built-in providers then make no request to a real exchange; a module provider picked with an explicit `provider` still reaches its own source. Empty, `0`, `false`, `no` or `off` runs it live; any other value stops the start. See [Demo provider](data-providers.md#demo-provider). |
 | `PROFITMAKER_DEMO_NOW` | empty (real clock) | Freezes the demo clock at an ISO 8601 time with a zone (`2026-06-01T12:00:00Z`) or an integer count of microseconds, so every answer repeats. For tests and screenshots. |

@@ -37,8 +37,9 @@ pub async fn run(
     input: Value,
 ) -> Result<Answered, ApiError> {
     if name == "widgets.listTypes" {
-        // Modules are not served yet, so nobody adds a type.
-        return answer(&WidgetTypes { builtin: &app.catalog.widget_types, modules: &[] }, None);
+        let listed = app.modules.list().await;
+        let modules: Vec<_> = listed.iter().flat_map(|module| module.widgets()).collect();
+        return answer(&WidgetTypes { builtin: &app.catalog.widget_types, modules: &modules }, None);
     }
     let Value::Object(input) = input else { return Err(ApiError::new(ErrorCode::BadRequest)) };
     // A write that starts as a read could find that another process wrote in between.

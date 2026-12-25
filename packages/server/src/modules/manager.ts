@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
 import { basename, join, isAbsolute, normalize, sep } from 'path';
 import { pathToFileURL } from 'url';
 
@@ -13,8 +13,8 @@ import {
 
 import { downloadArchive, type ModuleArchive } from './archive';
 import { MODULE_CATALOG, type CatalogModule } from './catalog';
-import { buildBackendModuleContext } from './context';
-import { peekRequestIdentity } from './requestIdentity';
+import { buildBackendModuleContext, type BuiltContext } from './context';
+import { HOST_TOKEN_HEADER, peekRequestIdentity } from './requestIdentity';
 
 /**
  * On-disk state for a single installed module. Persisted in
@@ -57,8 +57,7 @@ interface LoadedModule {
   running: boolean;
   backend?: BackendModule;
   handles?: BackendModuleHandles;
-  clearJobs?: () => void;
-  clearProviders?: () => void;
+  built?: BuiltContext;
 }
 
 /** A range that admits this version was written for terminal API 1 (React widgets, ctx.io), which 4.0.0 removed. */
@@ -356,6 +355,11 @@ export class ModuleManager {
     return [...this.loaded.values()].map((m) => this.toInstalled(m.state));
   }
 
+  /** Where the module lies on disk; null when it is not loaded. */
+  dirOf(id: string): string | null {
+    return this.loaded.get(id)?.state.dir ?? null;
+  }
+
   private toInstalled(s: ModuleState): InstalledModule {
     return {
       id: s.manifest.id,
@@ -403,12 +407,7 @@ export class ModuleManager {
       throw new Error(`backend entry not found: ${manifest.backend.entry}`);
     }
 
-    const { ctx, clearJobs, clearProviders } = buildBackendModuleContext(
-      id,
-      version,
-      this.modulesDir,
-      manifest.permissions ?? [],
-    );
+    const built = buildBackendModuleContext(id, version, this.modulesDir, manifest.permissions ?? []);
     try {
       if (!this.imported.has(dir)) this.imported.set(dir, this.codeOf(m.state));
       const mod = (await import(pathToFileURL(entryAbs).href)) as {
@@ -424,11 +423,10 @@ export class ModuleManager {
         throw new Error(`backend entry ${manifest.backend.entry} has no start() export`);
       }
 
-      const handles = (await backend.start(ctx)) || undefined;
+      const handles = (await backend.start(built.ctx)) || undefined;
       m.backend = backend;
       m.handles = handles ?? undefined;
-      m.clearJobs = clearJobs;
-      m.clearProviders = clearProviders;
+      m.built = built;
       m.state.error = undefined;
       m.running = true;
 
@@ -448,12 +446,12 @@ export class ModuleManager {
       // jobs or providers against the context. Tear those down before
       // propagating, otherwise they outlive a module that never started.
       try {
-        clearJobs();
+        built.clearJobs();
       } catch {
         /* best effort */
       }
       try {
-        clearProviders();
+        built.clearProviders();
       } catch {
         /* best effort */
       }
@@ -469,12 +467,12 @@ export class ModuleManager {
     if (!m) return;
     this.dispatchMap.delete(id);
     try {
-      m.clearJobs?.();
+      m.built?.clearJobs();
     } catch (err) {
       console.error(`[modules] clearJobs failed for ${id}:`, err);
     }
     try {
-      m.clearProviders?.();
+      m.built?.clearProviders();
     } catch (err) {
       console.error(`[modules] clearProviders failed for ${id}:`, err);
     }
@@ -483,10 +481,14 @@ export class ModuleManager {
     } catch (err) {
       console.error(`[modules] stop() threw for ${id}:`, err);
     }
+    try {
+      await m.built?.settleStorage();
+    } catch (err) {
+      console.error(`[modules] the last storage changes of ${id} are not saved:`, err);
+    }
     m.backend = undefined;
     m.handles = undefined;
-    m.clearJobs = undefined;
-    m.clearProviders = undefined;
+    m.built = undefined;
     m.running = false;
     console.log(`[modules] stopped ${id}`);
   }
@@ -727,6 +729,22 @@ export class ModuleManager {
     });
   }
 
+  // ---- the life of the process --------------------------------------------
+
+  /** How many jobs of all modules are set or run right now. */
+  liveJobs(): number {
+    let live = 0;
+    for (const m of this.loaded.values()) live += m.built?.liveJobs() ?? 0;
+    return live;
+  }
+
+  /** Stop every module before the process ends. They stay enabled and start with the next one. */
+  async close(): Promise<void> {
+    await this.serialize(async () => {
+      for (const [id, m] of this.loaded) if (m.running) await this.stop(id);
+    });
+  }
+
   // ---- failures outside a call --------------------------------------------
 
   /**
@@ -807,8 +825,8 @@ export class ModuleManager {
    * is served without auth, so that would be an anonymous arbitrary-file read.
    * Both ends are resolved through realpath and re-checked.
    *
-   * Returns null when the target does not exist — callers already treat null as
-   * a 404.
+   * Returns null when the target is not a file that exists — callers already
+   * treat null as a 404.
    */
   private safeJoin(base: string, rel: string): string | null {
     const target = normalize(join(base, rel));
@@ -817,8 +835,8 @@ export class ModuleManager {
     try {
       const realBase = realpathSync(baseNorm);
       const realTarget = realpathSync(target);
-      if (realTarget !== realBase && !realTarget.startsWith(realBase + sep)) return null;
-      return realTarget;
+      if (!realTarget.startsWith(realBase + sep)) return null;
+      return statSync(realTarget).isFile() ? realTarget : null;
     } catch {
       // ENOENT (or an unreadable path) — nothing safe to serve.
       return null;
@@ -860,6 +878,9 @@ export function rewriteForModule(id: string, request: Request): Request {
   sanitized.delete('authorization');
   sanitized.delete('proxy-authorization');
   sanitized.delete('cookie');
+  // The operator token of the caller and the host's own token (host.ts) are credentials too.
+  sanitized.delete('x-modules-admin-token');
+  sanitized.delete(HOST_TOKEN_HEADER);
   // Identity is host-minted: drop caller assertions, then set recorded identity.
   sanitized.delete('x-pm-user-id');
   sanitized.delete('x-pm-user-auth-id');
