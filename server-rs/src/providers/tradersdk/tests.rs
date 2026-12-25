@@ -236,8 +236,8 @@ impl Connector for Fakes {
         Ok(Arc::new(Fake { market, cache: InstrumentCache::new(), script: Arc::clone(&self.0) }))
     }
 
-    fn stream(&self, _id: &'static str, market: MarketType) -> ExchangeResult<Box<dyn MarketDataStream>> {
-        Ok(Box::new(FakeStream(market, Arc::clone(&self.0))))
+    fn stream(&self, _id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn MarketDataStream>> {
+        Ok(Arc::new(FakeStream(market, Arc::clone(&self.0))))
     }
 }
 
