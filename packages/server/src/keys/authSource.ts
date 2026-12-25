@@ -49,6 +49,8 @@ interface Call {
 /** One call to auth on the user's own sign-in. Throws KeyError on a refusal. */
 async function callAuth(owner: KeyOwner, call: Call): Promise<unknown> {
   if (owner.kind !== 'sso' || !owner.bearer) throw new KeyError('UNAUTHORIZED', 'MarketMaker accounts need an SSO sign-in');
+  // An id that the address would lose or read as a step up names nothing.
+  if (call.path?.some((p) => ['', '.', '..'].includes(p))) throw new KeyError('NOT_FOUND', call.say?.[404] ?? NOT_OWN);
   const { status, body } = await proxyMeExchanges({
     bearer: owner.bearer,
     method: call.method,
