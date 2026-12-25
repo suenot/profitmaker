@@ -117,14 +117,22 @@ export interface Repositories {
 
   conditional: {
     create(values: NewConditional): Promise<ConditionalRow>;
+    get(id: string): Promise<ConditionalRow | null>;
     /** Every user's active orders (the engine loads them at start). */
     listActive(): Promise<ConditionalRow[]>;
+    /** Every user's orders that were being placed when the server stopped (the engine settles them at start). */
+    listTriggered(): Promise<ConditionalRow[]>;
     /** The user's orders, newest first: the active ones, or all. */
     list(userId: string, all: boolean): Promise<ConditionalRow[]>;
     countActive(userId: string): Promise<number>;
-    /** Moves an active order to triggered; null when it was no longer active (it fires once). */
+    /**
+     * Moves an active order to triggered. Null when it was no longer active (it
+     * fires once), or while another order of its group is being placed.
+     */
     claim(id: string): Promise<ConditionalRow | null>;
     update(id: string, patch: ConditionalPatch): Promise<ConditionalRow | null>;
+    /** Writes what became of an order that is still triggered; null when that is known already. */
+    settle(id: string, patch: ConditionalPatch): Promise<ConditionalRow | null>;
     /** Cancels the user's order while active; null otherwise. */
     cancel(userId: string, id: string): Promise<ConditionalRow | null>;
     /** Cancels the active orders of a group except one; the canceled rows. */

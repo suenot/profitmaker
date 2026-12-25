@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UnsecuredJWT } from 'jose';
 import type { ConditionalRow } from '../db/repositories';
+import { ContractError } from '../market/errors';
 import { ConditionalEngine, evaluate, toConditionalOrder, trailingLevel, type EngineDeps } from './conditional';
 import { heldSignIns } from './heldSignIns';
 
@@ -56,7 +57,16 @@ function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) 
       claim: async (id) => {
         const r = db.get(id);
         if (!r || r.status !== 'active') return null;
+        if (r.ocoGroup && Array.from(db.values()).some((o) => o.userId === r.userId && o.ocoGroup === r.ocoGroup && o.status === 'triggered')) return null;
         r.status = 'triggered';
+        return { ...r };
+      },
+      get: async (id) => (db.has(id) ? { ...db.get(id)! } : null),
+      listTriggered: async () => Array.from(db.values()).filter((r) => r.status === 'triggered').map((r) => ({ ...r })),
+      settle: async (id, patch) => {
+        const r = db.get(id);
+        if (r?.status !== 'triggered') return null;
+        Object.assign(r, patch);
         return { ...r };
       },
       update: async (id, patch) => {
@@ -89,13 +99,14 @@ function harness(rows: ConditionalRow[], place: EngineDeps['place'] = async (r) 
       };
     },
     place: vi.fn(place),
+    find: vi.fn(async () => null),
     notify: (r) => notified.push(`${r.id}:${r.status}`),
     ...(hold ? { hold } : {}),
   };
   const engine = new ConditionalEngine(deps);
   const tick = async (price: number, key = 'binance|spot|BTC/USDT') => {
     feeds.get(key)?.(price);
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
   };
   return { engine, deps, db, feeds, stops, notified, updates, tick, setClock: (t: number) => (clock = t) };
 }
@@ -194,6 +205,190 @@ const STEPS = [
   { after_us: 30_000_000, percent: 2 },
   { after_us: 60_000_000, percent: 0.5 },
 ];
+
+describe('one order of a group at a time', () => {
+  const pair = () => [row({ ocoGroup: 'g' }), row({ ocoGroup: 'g', kind: 'take_profit', when: 'above', triggerPrice: 110 })] as const;
+  /** Placing that ends when the test says so. */
+  const slow = () => {
+    let end: { ok: (order: { id: string }) => void; fail: (error: Error) => void } = { ok: () => undefined, fail: () => undefined };
+    return { place: () => new Promise<{ id: string }>((ok, fail) => (end = { ok, fail })), ok: () => end.ok({ id: 'o1' }), fail: () => end.fail(new Error('no')) };
+  };
+
+  it('does not send the second while the first is on its way, and cancels it after', async () => {
+    const [sl, tp] = pair();
+    const s = slow();
+    const h = harness([sl, tp], s.place);
+    await h.engine.start();
+    await h.tick(89);
+    await h.tick(111);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+    expect(h.db.get(tp.id)!.status).toBe('active');
+    s.ok();
+    await h.tick(111);
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+    expect([h.db.get(sl.id)!.status, h.db.get(tp.id)!.status]).toEqual(['placed', 'canceled']);
+  });
+
+  it('fires the second on the next price when the first was refused', async () => {
+    const [sl, tp] = pair();
+    const s = slow();
+    const h = harness([sl, tp], s.place);
+    await h.engine.start();
+    await h.tick(89);
+    s.fail();
+    await h.tick(100);
+    await h.tick(111);
+    expect(h.deps.place).toHaveBeenCalledTimes(2);
+    s.ok();
+    await h.tick(111);
+    expect([h.db.get(sl.id)!.status, h.db.get(tp.id)!.status]).toEqual(['failed', 'placed']);
+  });
+});
+
+describe('a stop of the server and a silent database', () => {
+  afterEach(() => vi.useRealTimers());
+  const at = (rows: ConditionalRow[], place?: EngineDeps['place'], hold?: EngineDeps['hold']) => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const h = harness(rows, place, hold, () => Date.now());
+    return { ...h, wait: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  };
+  const cutOff = (over: Partial<ConditionalRow> = {}) => row({ status: 'triggered', firedAt: new Date(998_000), ...over });
+  const silent = () => Promise.reject(new Error('connection refused'));
+
+  it('finds an order that was cut off, and cancels its group', async () => {
+    const sl = cutOff({ ocoGroup: 'g' });
+    const tp = row({ ocoGroup: 'g', kind: 'take_profit', when: 'above', triggerPrice: 110 });
+    const h = at([sl, tp]);
+    vi.mocked(h.deps.find).mockResolvedValue({ id: 'ex-7' });
+    await h.engine.start();
+    await h.tick(111);
+    await h.wait(7_900);
+    expect(h.deps.find).not.toHaveBeenCalled(); // the exchange may not list it yet
+    await h.wait(200);
+    expect(h.db.get(sl.id)).toMatchObject({ status: 'placed', orderId: 'ex-7' });
+    expect(h.db.get(tp.id)!.status).toBe('canceled');
+    expect(h.deps.place).not.toHaveBeenCalled();
+    expect(h.notified).toEqual([`${tp.id}:canceled`, `${sl.id}:placed`]);
+  });
+
+  it('says so when the exchange does not list it, sends nothing again, and leaves the group on guard', async () => {
+    const sl = cutOff({ ocoGroup: 'g' });
+    const tp = row({ ocoGroup: 'g', kind: 'take_profit', when: 'above', triggerPrice: 110 });
+    const h = at([sl, tp]);
+    await h.engine.start();
+    await h.wait(8_100);
+    expect(h.db.get(sl.id)).toMatchObject({ status: 'failed', message: expect.stringContaining('does not list it') });
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.tick(111);
+    expect(h.db.get(tp.id)!.status).toBe('placed');
+  });
+
+  it('looks again while the exchange or the sign-in is away, and holds the sign-in for it', async () => {
+    const held = new Set<string>();
+    const sl = cutOff();
+    const h = at([sl], undefined, (r) => {
+      held.add(r.id);
+      return () => held.delete(r.id);
+    });
+    vi.mocked(h.deps.find)
+      .mockRejectedValueOnce(ContractError.of('TIMEOUT', 'no answer'))
+      .mockRejectedValueOnce(ContractError.of('UNAUTHORIZED', 'sign in'))
+      .mockResolvedValue({ id: 'ex-8' });
+    await h.engine.start();
+    await h.wait(8_100 + 5_000);
+    expect(h.deps.find).toHaveBeenCalledTimes(2);
+    expect(h.db.get(sl.id)!.status).toBe('triggered');
+    expect(held.has(sl.id)).toBe(true);
+    await h.wait(10_000);
+    expect(h.db.get(sl.id)).toMatchObject({ status: 'placed', orderId: 'ex-8' });
+    expect(held.size).toBe(0);
+  });
+
+  it('gives up at once on an answer that will not change, and after a day on the others', async () => {
+    const [a, b] = [cutOff(), cutOff()];
+    const h = at([a, b]);
+    vi.mocked(h.deps.find).mockImplementation(async (r) => {
+      throw r.id === a.id ? ContractError.of('FORBIDDEN', 'no trade access') : ContractError.of('TIMEOUT', 'no answer');
+    });
+    await h.engine.start();
+    await h.wait(8_100);
+    expect(h.db.get(a.id)).toMatchObject({ status: 'failed', message: expect.stringMatching(/could not find out.*no trade access/) });
+    await h.wait(23 * 3_600_000);
+    expect(h.db.get(b.id)!.status).toBe('triggered');
+    await h.wait(3_600_000);
+    expect(h.db.get(b.id)).toMatchObject({ status: 'failed', message: expect.stringContaining('could not find out') });
+  });
+
+  it('keeps guarding when the database does not answer the claim', async () => {
+    const sl = row();
+    const h = at([sl]);
+    vi.spyOn(h.deps.repos, 'claim').mockImplementationOnce(silent);
+    await h.engine.start();
+    await h.tick(89);
+    expect(h.engine.size()).toBe(1);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    await h.wait(1_000); // the last price is checked again by itself
+    expect(h.db.get(sl.id)!.status).toBe('placed');
+  });
+
+  it('settles an order whose claim went through without an answer', async () => {
+    const sl = row();
+    const h = at([sl]);
+    vi.spyOn(h.deps.repos, 'claim').mockImplementationOnce(() => {
+      Object.assign(h.db.get(sl.id)!, { status: 'triggered', firedAt: new Date() });
+      return silent();
+    });
+    await h.engine.start();
+    await h.tick(89);
+    await h.wait(12_000);
+    expect(h.deps.place).not.toHaveBeenCalled();
+    expect(h.deps.find).toHaveBeenCalledTimes(1);
+    expect(h.db.get(sl.id)!.status).toBe('failed');
+    expect(h.engine.size()).toBe(0);
+  });
+
+  it('writes the result once the database answers again, and starts when it does', async () => {
+    const sl = row();
+    const h = at([sl]);
+    vi.spyOn(h.deps.repos, 'listActive').mockImplementationOnce(silent);
+    vi.spyOn(h.deps.repos, 'update').mockImplementationOnce(silent).mockImplementationOnce(silent);
+    const started = h.engine.start();
+    await h.wait(1_000);
+    expect(await started).toBe(1);
+    await h.tick(89);
+    expect(h.db.get(sl.id)!.status).toBe('triggered');
+    await h.wait(3_000);
+    expect(h.db.get(sl.id)).toMatchObject({ status: 'placed', orderId: `o-${sl.id}` });
+    expect(h.deps.place).toHaveBeenCalledTimes(1);
+  });
+
+  it('a clean stop fires nothing more and waits for the order on its way, up to a limit', async () => {
+    let answer: (order: { id: string }) => void = () => undefined;
+    const [a, b] = [row(), row({ triggerPrice: 80 })];
+    const h = at([a, b], () => new Promise((resolve) => (answer = resolve)));
+    await h.engine.start();
+    const feed = h.feeds.get('binance|spot|BTC/USDT')!;
+    await h.tick(89);
+    let closed = false;
+    void h.engine.close(8_000).then(() => (closed = true));
+    feed(70);
+    await h.wait(3_000);
+    expect(closed).toBe(false);
+    answer({ id: 'o1' });
+    await h.wait(0);
+    expect(closed).toBe(true);
+    expect([h.db.get(a.id)!.status, h.db.get(b.id)!.status]).toEqual(['placed', 'active']);
+
+    const c = row();
+    const h2 = at([c], () => new Promise(() => undefined));
+    await h2.engine.start();
+    await h2.tick(89);
+    const cut = h2.engine.close(8_000).then(() => 'closed');
+    await h2.wait(8_000);
+    expect(await cut).toBe('closed');
+    expect(h2.db.get(c.id)!.status).toBe('triggered');
+  });
+});
 
 describe('a distance that changes with time', () => {
   afterEach(() => vi.useRealTimers());

@@ -46,7 +46,7 @@ const { heldSignIns } = await import('../services/heldSignIns');
 const { accountRequestFor } = await import('../market/queries');
 
 const asked: { url: string; body: Record<string, unknown> }[] = [];
-const engine = new ConditionalEngine({ repos: {} as never, watch: () => () => undefined, place: vi.fn(), notify: () => undefined, hold: (row) => holdSignIn(row.ssoUserId) });
+const engine = new ConditionalEngine({ repos: {} as never, watch: () => () => undefined, place: vi.fn(), find: async () => null, notify: () => undefined, hold: (row) => holdSignIn(row.ssoUserId) });
 
 beforeAll(() => {
   vi.stubEnv('EXCHANGE_KEYS_URL', 'https://keys.test');

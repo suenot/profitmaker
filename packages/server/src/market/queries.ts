@@ -192,8 +192,21 @@ const tradeAccount = <T>(req: AccountRequest, at: ResolveRequest, run: (p: Marke
 /** For what must not be sent twice either: with no clear answer the error says the outcome is unknown. */
 const sendOnce = <T>(command: SentOnceCommand, req: AccountRequest, at: ResolveRequest, run: (p: MarketProvider) => Promise<T>) => {
   const guarded = dropRefusedKeys(req, run);
-  return marketRegistry.callOnce(at, (p) => guarded(p).catch((error: unknown) => Promise.reject(sentOnceError(error, command))));
+  const sent = marketRegistry.callOnce(at, (p) => guarded(p).catch((error: unknown) => Promise.reject(sentOnceError(error, command))));
+  const answered = sent.then(
+    () => undefined,
+    () => undefined,
+  );
+  onTheirWay.add(answered);
+  void answered.then(() => onTheirWay.delete(answered));
+  return sent;
 };
+/** Orders and transfers sent and not answered yet. */
+const onTheirWay = new Set<Promise<void>>();
+/** Waits until every order and transfer on its way has its answer (a clean stop of the server). */
+export async function sendsAnswered(): Promise<void> {
+  while (onTheirWay.size > 0) await Promise.all(Array.from(onTheirWay));
+}
 
 export const accountQueries = {
   /** The caller's accounts from every key source it has (metadata only); empty for an API token. */
@@ -349,6 +362,13 @@ export const tradeQueries = {
   /** An order for an SSO identity with no request (a conditional order firing); the keys are asked for with trade access. */
   async placeFor(ssoUserId: string, q: OrderInput, grantId?: string | null) {
     return placeWith(await accountRequestFor(ssoUserId, q, 'trade', grantId), q);
+  },
+
+  /** Looks for an order of placeFor by its client order id, with the same keys; null when the exchange does not list it. */
+  async findFor(ssoUserId: string, q: AccountScope & { symbol: string; client_order_id: string; since_us: number }, grantId?: string | null) {
+    const req = await accountRequestFor(ssoUserId, q, 'trade', grantId);
+    const find = { ...req, symbol: q.symbol, client_order_id: q.client_order_id, since_us: asTsUs(q.since_us) };
+    return tradeAccount(req, scope(q, 'orders', 'spot'), (p) => need(p, 'findOrder').findOrder!(find));
   },
   async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string }) {
     const req = await accountRequest(request, q, 'trade');

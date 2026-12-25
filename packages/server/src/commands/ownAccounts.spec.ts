@@ -53,7 +53,7 @@ beforeAll(async () => {
       audit: createKeyAudit((l) => audit.push(`${l.caller} ${l.account_id.split(':')[0]} ${l.want} ${l.ok}`)),
     },
   );
-  setConditionalEngine(new ConditionalEngine({ repos: {} as never, watch: () => () => undefined, place: vi.fn(), notify: () => undefined, hold: () => { throw new Error('no sign-in is held for a key this server keeps'); } }));
+  setConditionalEngine(new ConditionalEngine({ repos: {} as never, watch: () => () => undefined, place: vi.fn(), find: async () => null, notify: () => undefined, hold: () => { throw new Error('no sign-in is held for a key this server keeps'); } }));
 });
 afterAll(() => {
   setConditionalEngine(null);

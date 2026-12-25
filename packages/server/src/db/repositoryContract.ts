@@ -265,6 +265,22 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(await repos.conditional.countActive(user.id)).toBe(0);
       expect((await repos.conditional.list(user.id, false)).length).toBe(0);
       expect((await repos.conditional.list(user.id, true)).map((r) => r.status).sort()).toEqual(['canceled', 'canceled', 'placed']);
+
+      // One of a group at a time: the other one may fire only after the first has failed.
+      const group = { ...base, ocoGroup: `g2-${stamp}` };
+      const first = await repos.conditional.create({ ...group, kind: 'stop_loss' });
+      const second = await repos.conditional.create({ ...group, kind: 'take_profit', when: 'above', triggerPrice: 110 });
+      const alone = await repos.conditional.create({ ...base, ocoGroup: null, kind: 'stop_loss' });
+      expect(await repos.conditional.claim(first.id)).toMatchObject({ status: 'triggered' });
+      expect(await repos.conditional.claim(second.id)).toBeNull();
+      expect(await repos.conditional.get(second.id)).toMatchObject({ status: 'active' });
+      expect(await repos.conditional.claim(alone.id)).toMatchObject({ status: 'triggered' });
+      const triggered = (await repos.conditional.listTriggered()).filter((r) => r.userId === user.id);
+      expect(triggered.map((r) => r.id).sort()).toEqual([first.id, alone.id].sort());
+      expect(await repos.conditional.settle(first.id, { status: 'failed', message: 'not found' })).toMatchObject({ status: 'failed', message: 'not found' });
+      expect(await repos.conditional.settle(first.id, { status: 'placed' })).toBeNull();
+      expect(await repos.conditional.claim(second.id)).toMatchObject({ status: 'triggered' });
+      expect(await repos.conditional.get('00000000-0000-4000-8000-000000000000')).toBeNull();
     });
 
     it('finds the ended orders whose grant is still to be revoked', async () => {
@@ -287,9 +303,11 @@ export function defineRepositoryContract(t: TestApi, open: () => Promise<Reposit
       expect(await spent(nowUs)).toEqual([]);
       expect((await repos.conditional.list(user.id, true)).find((r) => r.id === canceled.id)).toMatchObject({ grantId: null, status: 'canceled' });
 
-      // Claimed, and never settled: the server went down while it was placing the order.
+      // Claimed, and not settled: the server went down while it was placing the order, and the grant is needed to look for it.
       const long = await order('g-stuck', nowUs + 7_776_000_000_000);
       await repos.conditional.claim(long.id);
+      expect(await spent(nowUs + 660_000_000)).toEqual([]);
+      await repos.conditional.update(long.id, { status: 'failed', message: 'not found' });
       expect(await spent(nowUs + 660_000_000)).toEqual(['g-stuck']);
       expect((await repos.conditional.listActive()).map((r) => r.id)).toContain(waiting.id);
     });
