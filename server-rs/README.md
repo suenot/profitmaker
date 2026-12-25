@@ -1,6 +1,6 @@
 # Profitmaker server in Rust
 
-The terminal API of [packages/server](../packages/server) written again in Rust, to use less memory and CPU: 81 MB against 658 MB with eight real exchanges open, see [the measurements](../docs/server-load.md). Both servers speak the same contract, so the web client, the CLI and agents do not notice which one answers.
+The terminal API of [packages/server](../packages/server) written again in Rust, to use less memory and CPU: 65 MB against 643 MB with eight real exchanges open, see [the measurements](../docs/server-load.md). Both servers speak the same contract, so the web client, the CLI and agents do not notice which one answers.
 
 It is not finished, and nothing runs on it yet. The plan is in [#380](https://github.com/suenot/profitmaker/issues/380).
 
@@ -11,7 +11,7 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Sign-in with an email and a password, registration, the limit on failed sign-ins | works |
 | `GET /api/v2/providers`, `GET /api/v2/market/*` and the same commands, demo market | works |
 | `/api/v2/stream` | works; it runs the commands that the HTTP routes run |
-| Market data of 22 real exchanges, see [below](#exchanges) | works |
+| Market data of 24 real exchanges, see [below](#exchanges) | works |
 | Dashboards, widgets, groups, settings; the changes that open pages hear of; commands to an open page | works |
 | Exchange accounts: list, add, change, remove, share; the key sources `auth`, `db` and `env` | works |
 | What an account holds: balances, positions, orders, own trades, leverage | works |
@@ -42,14 +42,15 @@ Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no
 
 ## Exchanges
 
-The provider `tradersdk` reads them through the library [tradersdk](https://github.com/suenot/tradersdk): Binance, BingX, Bitfinex, Bitget, Bithumb, Bybit, Crypto.com, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin, LBank, MEXC, OKX, Ourbit, Phemex, Upbit, WEEX, WhiteBIT and XT. Bithumb and Upbit have no futures. The ids `gateio`, `huobi`, `binanceusdm`, `krakenfutures` and `kucoinfutures` work too.
+The provider `tradersdk` reads them through the library [tradersdk](https://github.com/suenot/tradersdk): Binance, BingX, Bitfinex, bitFlyer, Bitget, Bithumb, Bybit, Crypto.com, Deribit, Gate, Gemini, HTX, Hyperliquid, Kraken, KuCoin, LBank, MEXC, OKX, Ourbit, Phemex, Upbit, WEEX, WhiteBIT and XT. Bithumb and Upbit have no futures, bitFlyer has no candles. The ids `gateio`, `huobi`, `binanceusdm`, `krakenfutures` and `kucoinfutures` work too.
 
 Trades and order books come over the WebSocket of the exchange; tickers and candles are read again at an interval. An adapter is made when somebody first asks for its exchange, and a stream closes when nobody follows it.
 
 What differs from the ccxt provider of the Bun server:
 
 - **Amounts are in the base coin,** on inverse contracts in the quote currency, and `contract_size` is 1. ccxt counts contracts.
-- **3m, 2h, 6h, 12h and 1M candles are put together from shorter ones.** One answer uses up to 1500 of those, so it can hold fewer candles than `limit`: 250 of 6h, 49 of 1M. With `since_us` the answer is complete and may take longer.
+- **Some candles are put together from shorter ones:** 1M always, and 3m, 2h, 4h, 6h and 12h where the exchange lacks them or counts them from another hour than midnight UTC. One answer uses up to 1500 of the shorter ones, so it can hold fewer candles than `limit`: 375 of 4h, 250 of 6h, 49 of 1M. With `since_us` the answer is complete and may take longer.
+- **1d candles start where the exchange starts its day:** at 08:00 UTC on Deribit, at 15:00 UTC on Bithumb, at 16:00 UTC on HTX and LBank spot.
 - **`price_step` is empty where the step depends on the price:** Upbit, Bithumb, Bitfinex and Hyperliquid.
 - A ticker has no `bid_size` and `ask_size`.
 

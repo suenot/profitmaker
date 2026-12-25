@@ -55,7 +55,7 @@ pub struct TradersdkProvider {
 
 impl TradersdkProvider {
     pub fn new() -> Self {
-        Self::with(Box::new(Real))
+        Self::with(Box::new(Real::new()))
     }
 
     fn with(connector: Box<dyn Connector>) -> Self {
@@ -216,14 +216,24 @@ impl MarketProvider for TradersdkProvider {
         since_us: Option<TsUs>,
         limit: Option<usize>,
     ) -> Answer<Candles> {
-        let (interval, parts) = convert::interval(timeframe).ok_or_else(|| ApiError::new(ErrorCode::NotSupported))?;
         let limit = limit.unwrap_or(CANDLES);
-        let since_us = if parts > 1 { since_us.map(|us| convert::candle_start(us, timeframe)) } else { since_us };
         let exchange = self.exchange(&at.exchange, at.market)?;
-        let asked = count(limit).saturating_mul(parts);
-        let asked = if parts > 1 && since_us.is_none() { asked.min(PARTS) } else { asked };
-        let candles = within(exchange.candles(&at.symbol, interval, since_us, asked)).await?;
-        Ok(convert::candles(at, timeframe, candles, limit, since_us.is_some()))
+        let intervals = convert::intervals(timeframe);
+        let put_together = intervals.iter().any(|(_, parts)| *parts > 1);
+        let since_us = since_us.map(|us| if put_together { convert::candle_start(us, timeframe) } else { us });
+        for (n, &(interval, parts)) in intervals.iter().enumerate() {
+            let last = n + 1 == intervals.len();
+            let asked = count(limit).saturating_mul(parts);
+            let asked = if parts > 1 && since_us.is_none() { asked.min(PARTS) } else { asked };
+            match within(exchange.candles(&at.symbol, interval, since_us, asked)).await {
+                Ok(found) if last || convert::in_step(&found, interval) => {
+                    return Ok(convert::candles(at, timeframe, found, parts, limit, since_us.is_some()));
+                }
+                Err(error) if last || error.code != ErrorCode::NotSupported => return Err(error),
+                _ => {}
+            }
+        }
+        Err(ApiError::new(ErrorCode::NotSupported))
     }
 
     async fn futures_stats(&self, at: &Instrument) -> Answer<Option<FuturesStats>> {

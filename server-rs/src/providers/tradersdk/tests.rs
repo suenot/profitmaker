@@ -33,6 +33,8 @@ struct Script {
     tape: Mutex<Vec<sdk::PublicTrade>>,
     /// The kind of error that every call for prices ends with.
     down: Option<ErrorKind>,
+    /// Candles that the exchange does not have.
+    lacks: Vec<sdk::Interval>,
     /// Candles asked for: the start and how many.
     asked: Mutex<Vec<(Option<i64>, u32)>>,
     /// The newest candle opens here; there are always as many as asked for.
@@ -111,6 +113,9 @@ impl Exchange for Fake {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<sdk::Candle>> {
+        if self.script.lacks.contains(&interval) {
+            return Err(self.unsupported("candles"));
+        }
         self.script.asked.lock().unwrap().push((since_us, limit));
         let length = i64::try_from(interval.to_seconds()).unwrap() * SECOND;
         let first = since_us.unwrap_or(self.script.newest_us - i64::from(limit - 1) * length);
@@ -300,7 +305,8 @@ async fn an_error_of_the_exchange_has_a_code_and_not_its_words() {
 async fn three_minutes_are_put_together_from_one() {
     // The newest minute is the second of its three.
     let start = T0 - T0.rem_euclid(3 * MINUTE);
-    let (provider, script) = provider(Script { newest_us: start + MINUTE, ..Script::default() });
+    let lacks = vec![sdk::Interval::M3];
+    let (provider, script) = provider(Script { newest_us: start + MINUTE, lacks, ..Script::default() });
     let candles = provider.candles(&spot(), Timeframe::M3, None, Some(3)).await.unwrap().candles;
     assert_eq!(*script.asked.lock().unwrap(), [(None, 9)]);
     // Minutes 0..=8 are -7..=1 of the last start: the first one lacks its beginning.
@@ -313,17 +319,40 @@ async fn three_minutes_are_put_together_from_one() {
 
 #[tokio::test]
 async fn candles_since_a_moment_begin_with_the_one_it_is_in() {
-    let (provider, script) = provider(Script::default());
     let start = T0 - T0.rem_euclid(6 * HOUR);
-    let candles = provider.candles(&spot(), Timeframe::H6, Some(start + HOUR), Some(500)).await.unwrap().candles;
-    assert_eq!(*script.asked.lock().unwrap(), [(Some(start), 3000)]);
-    assert_eq!((candles.len(), candles[0].ts_us, candles[1].ts_us), (500, start, start + 6 * HOUR));
+    for (lacks, asked) in [(vec![], 500), (vec![sdk::Interval::H6], 3000)] {
+        let (provider, script) = provider(Script { lacks, ..Script::default() });
+        let candles = provider.candles(&spot(), Timeframe::H6, Some(start + HOUR), Some(500)).await.unwrap().candles;
+        assert_eq!(*script.asked.lock().unwrap(), [(Some(start), asked)]);
+        assert_eq!((candles.len(), candles[0].ts_us, candles[1].ts_us), (500, start, start + 6 * HOUR));
+    }
+}
+
+#[tokio::test]
+async fn long_candles_that_start_at_another_hour_are_put_together_here() {
+    let start = T0 - T0.rem_euclid(12 * HOUR);
+    let (provider, script) = provider(Script { newest_us: start + 4 * HOUR, ..Script::default() });
+    let candles = provider.candles(&spot(), Timeframe::H12, None, Some(2)).await.unwrap().candles;
+    assert_eq!(*script.asked.lock().unwrap(), [(None, 2), (None, 6)]);
+    let found: Vec<_> = candles.iter().map(|candle| (candle.ts_us, candle.volume)).collect();
+    assert_eq!(found, [(start - 12 * HOUR, 3.0), (start, 2.0)]);
+}
+
+#[tokio::test]
+async fn long_candles_come_from_hours_where_four_hours_are_out_of_step_too() {
+    let start = T0 - T0.rem_euclid(12 * HOUR);
+    let (provider, script) = provider(Script { newest_us: start + 5 * HOUR, ..Script::default() });
+    let candles = provider.candles(&spot(), Timeframe::H12, None, Some(2)).await.unwrap().candles;
+    assert_eq!(*script.asked.lock().unwrap(), [(None, 2), (None, 6), (None, 24)]);
+    let found: Vec<_> = candles.iter().map(|candle| (candle.ts_us, candle.volume)).collect();
+    assert_eq!(found, [(start - 12 * HOUR, 12.0), (start, 6.0)]);
 }
 
 #[tokio::test]
 async fn the_newest_long_candles_are_as_many_as_come_soon() {
     let start = T0 - T0.rem_euclid(6 * HOUR);
-    let (provider, script) = provider(Script { newest_us: start, ..Script::default() });
+    let lacks = vec![sdk::Interval::H6];
+    let (provider, script) = provider(Script { newest_us: start, lacks, ..Script::default() });
     let candles = provider.candles(&spot(), Timeframe::H6, None, None).await.unwrap().candles;
     assert_eq!(*script.asked.lock().unwrap(), [(None, PARTS)]);
     assert_eq!((candles.len(), candles.last().unwrap().ts_us), (250, start));
