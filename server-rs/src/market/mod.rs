@@ -4,5 +4,5 @@ mod health;
 mod provider;
 mod registry;
 
-pub use provider::{Answer, MarketProvider};
+pub use provider::{Answer, MarketProvider, StreamRequest, Update};
 pub use registry::{Pick, Registry};

@@ -8,15 +8,17 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-use super::reply;
+use super::{RUNTIME_PATH, reply, stream};
 use crate::app::App;
 use crate::contract::{ApiError, ErrorCode};
 
-/// Lets nobody without a known token into `/api`, except where the page learns how to sign in.
+/// Lets nobody without a known token into `/api`, except where the page learns how to sign in and
+/// to the stream, which signs its clients in itself.
 /// Handlers behind it find the `Caller` in the request.
 pub async fn gate(State(app): State<Arc<App>>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if !path.starts_with("/api/") || path == "/api/runtime" || path.starts_with("/api/auth/") {
+    let open = [RUNTIME_PATH, stream::PATH].contains(&path) || path.starts_with("/api/auth/");
+    if open || !path.starts_with("/api/") {
         return next.run(request).await;
     }
     let refuse = |code: ErrorCode, message: &str| {

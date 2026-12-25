@@ -1,11 +1,12 @@
 //! What every request shares, and who may ask.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use ring::digest::{SHA256, digest};
 use subtle::ConstantTimeEq;
+use tokio::sync::watch;
 
 use crate::commands::{Access, Catalog};
 use crate::config::Config;
@@ -14,6 +15,7 @@ use crate::db::{Db, users};
 use crate::market::{MarketProvider, Registry};
 use crate::providers::DemoProvider;
 use crate::sso::{Claims, Sso};
+use crate::stream::Hub;
 
 /// The release of the whole product, not of this package.
 pub const VERSION: &str = env!("PROFITMAKER_VERSION");
@@ -32,17 +34,28 @@ impl Caller {
     pub fn may(&self, access: Access) -> bool {
         access != Access::Trade || matches!(self, Self::User(_))
     }
+
+    /// The id that clients see.
+    pub fn user_id(&self) -> &str {
+        match self {
+            Self::ApiToken => "api-token",
+            Self::User(id) => id,
+        }
+    }
 }
 
 pub struct App {
     pub config: Config,
     pub catalog: Catalog,
-    pub registry: Registry,
+    pub registry: Arc<Registry>,
+    pub hub: Arc<Hub>,
     pub db: Db,
     pub started: Instant,
     sso: Sso,
     /// Local ids of the people who signed in, by their SSO id.
     people: Mutex<HashMap<String, String>>,
+    /// Tells the open connections to close.
+    stopping: watch::Sender<bool>,
 }
 
 impl App {
@@ -51,13 +64,16 @@ impl App {
             Some(settings) => Box::new(DemoProvider::new(settings)),
             None => return Err("this server has only demo data yet: set PROFITMAKER_DEMO=1".to_owned()),
         };
+        let registry = Arc::new(Registry::new(vec![provider]));
         Ok(Self {
             catalog: Catalog::load(),
-            registry: Registry::new(vec![provider]),
+            hub: Hub::new(Arc::clone(&registry)),
+            registry,
             db: Db::open(&config.database)?,
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),
+            stopping: watch::Sender::new(false),
             config,
         })
     }
@@ -93,8 +109,22 @@ impl App {
             version: VERSION,
             contract: ContractInfo { version, major },
             demo: self.config.demo.is_some(),
-            features: Features { sso: true, ..Features::default() },
+            features: Features { sso: true, stream_v2: true, ..Features::default() },
         }
+    }
+
+    /// Becomes `true` when open connections have to close.
+    pub fn stopping(&self) -> watch::Receiver<bool> {
+        self.stopping.subscribe()
+    }
+
+    pub fn stop(&self) {
+        self.stopping.send_replace(true);
+    }
+
+    /// Resolves when the last connection has closed.
+    pub async fn connections_closed(&self) {
+        self.stopping.closed().await;
     }
 }
 

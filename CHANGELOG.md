@@ -8,7 +8,7 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Added
 
-- **The first part of a server in Rust, for less memory and CPU (#380, #395).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. Nothing runs on it yet: the stream and real exchanges come next.
+- **The first part of a server in Rust, for less memory and CPU (#380, #395).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Nothing runs on it yet: real exchanges come next.
 
 ## [4.7.1] - 2026-12-25
 

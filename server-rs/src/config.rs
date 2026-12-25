@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::time::parse_clock;
+use crate::time::{now_us, parse_clock};
 
 const DEFAULT_PORT: u16 = 3001;
 const DEFAULT_AUTH_URL: &str = "https://auth.marketmaker.cc";
@@ -22,6 +22,12 @@ pub struct DemoSettings {
     pub seed: u32,
     /// Set: the clock of the demo venue stands still.
     pub now_us: Option<i64>,
+}
+
+impl DemoSettings {
+    pub fn now_us(self) -> i64 {
+        self.now_us.unwrap_or_else(now_us)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

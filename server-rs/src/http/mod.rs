@@ -2,6 +2,7 @@
 
 mod gate;
 mod reply;
+mod stream;
 mod v2;
 
 use std::sync::Arc;
@@ -22,11 +23,14 @@ use crate::time;
 
 pub const PROVIDER_HEADER: HeaderName = HeaderName::from_static("x-profitmaker-provider");
 
+const RUNTIME_PATH: &str = "/api/runtime";
+
 pub fn router(app: Arc<App>) -> Result<Router, String> {
     let cors = cors(&app.config.allowed_origins)?;
     Ok(Router::new()
         .route("/health", get(health))
-        .route("/api/runtime", get(runtime))
+        .route(RUNTIME_PATH, get(runtime))
+        .route(stream::PATH, get(stream::open))
         .merge(v2::routes())
         .fallback(unknown)
         .method_not_allowed_fallback(unknown)

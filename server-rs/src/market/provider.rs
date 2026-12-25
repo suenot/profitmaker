@@ -1,11 +1,30 @@
 use async_trait::async_trait;
+use futures_util::stream::BoxStream;
 
 use crate::contract::{
-    ApiError, Candles, FuturesStats, Instrument, Market, MarketInfo, OrderBook, ProviderCapabilities, Ticker,
-    Timeframe, Trades, TsUs,
+    ApiError, Candles, FuturesStats, Instrument, Market, MarketInfo, OrderBook, ProviderCapabilities, StreamKind,
+    Ticker, Timeframe, Trades, TsUs,
 };
 
 pub type Answer<T> = Result<T, ApiError>;
+
+/// What a live topic asks a provider for.
+#[derive(Clone, Debug)]
+pub struct StreamRequest {
+    pub at: Instrument,
+    pub kind: StreamKind,
+}
+
+/// A piece of a stream. It may repeat trades and candles that were sent before.
+#[derive(Clone, Debug)]
+pub enum Update {
+    Ticker(Ticker),
+    /// The whole book.
+    Book(OrderBook),
+    Trades(Trades),
+    /// The bars that changed.
+    Candles(Candles),
+}
 
 /// A source of market data. Its capabilities say what it can be asked for.
 #[async_trait]
@@ -32,4 +51,10 @@ pub trait MarketProvider: Send + Sync {
     ) -> Answer<Candles>;
     /// `None`: the exchange has no contract for the symbol.
     async fn futures_stats(&self, at: &Instrument) -> Answer<Option<FuturesStats>>;
+
+    /// Data that the exchange pushes. `None`: it does not; the server asks for the data again and
+    /// again instead. The first error ends the stream.
+    fn stream<'a>(&'a self, _request: &'a StreamRequest) -> Option<BoxStream<'a, Answer<Update>>> {
+        None
+    }
 }
