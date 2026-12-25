@@ -6,6 +6,9 @@
  *    cannot spoof it, so it stops a distributed guess at one account.
  *  - per client IP: 30 failures in 15 min lock that IP for 15 min, so one
  *    source cannot spray passwords across many accounts.
+ * An attempt counts as failed from its start until its password proves right.
+ * Checking a password takes a while: counted afterwards, attempts sent at the
+ * same time would all pass before the first one counts.
  * Unknown emails count exactly like known ones, so a lock does not reveal
  * whether an account exists. A successful login clears its email counter.
  * State lives in this process (one API container) and resets on restart,
@@ -70,6 +73,15 @@ export class FailureLimiter {
     this.entries.delete(key);
   }
 
+  /** Take one failure back, with the lock it caused. */
+  forgive(key: string): void {
+    const e = this.entries.get(key);
+    if (!e) return;
+    e.failures--;
+    if (e.failures < this.policy.maxFailures) e.lockedUntil = 0;
+    if (e.failures <= 0) this.entries.delete(key);
+  }
+
   /** Drop expired windows and finished locks; returns how many were removed. */
   sweep(now: number = Date.now()): number {
     let removed = 0;
@@ -90,18 +102,22 @@ export class FailureLimiter {
 const byEmail = new FailureLimiter(EMAIL_POLICY);
 const byIp = new FailureLimiter(IP_POLICY);
 
-/** Milliseconds the caller must wait before another login attempt; 0 = go ahead. */
-export function loginRetryAfterMs(email: string, ip: string, now: number = Date.now()): number {
-  return Math.max(byEmail.lockedFor(email, now), byIp.lockedFor(ip, now));
+/**
+ * Start a login attempt: milliseconds to wait before another one, or 0 = go ahead.
+ * A started attempt counts as failed until recordLoginSuccess.
+ */
+export function startLoginAttempt(email: string, ip: string, now: number = Date.now()): number {
+  const wait = Math.max(byEmail.lockedFor(email, now), byIp.lockedFor(ip, now));
+  if (wait === 0) {
+    byEmail.recordFailure(email, now);
+    byIp.recordFailure(ip, now);
+  }
+  return wait;
 }
 
-export function recordLoginFailure(email: string, ip: string, now: number = Date.now()): void {
-  byEmail.recordFailure(email, now);
-  byIp.recordFailure(ip, now);
-}
-
-export function recordLoginSuccess(email: string): void {
+export function recordLoginSuccess(email: string, ip: string): void {
   byEmail.reset(email);
+  byIp.forgive(ip);
 }
 
 export function sweepLoginThrottle(now: number = Date.now()): void {

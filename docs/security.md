@@ -42,7 +42,8 @@ one). The live stream (`/api/v2/stream`) takes the same tokens.
 - Passwords hashed with **bcrypt** (12 rounds, `@node-rs/bcrypt`).
 - Login is throttled (`services/loginThrottle.ts`): 10 failures for one email or
   30 from one client IP within 15 minutes lock further attempts for 15 minutes
-  (`429` with `Retry-After`). Unknown emails count the same as real ones, so a
+  (`429` with `Retry-After`). An attempt counts from its start, so attempts sent
+  at the same time count too. Unknown emails count the same as real ones, so a
   lock does not reveal whether an account exists. Behind a private-network proxy
   (Traefik) the client IP comes from `X-Real-IP`; a public peer address is used
   as is.

@@ -35,6 +35,19 @@ describe('FailureLimiter', () => {
     expect(l.lockedFor('a', 4)).toBe(0);
   });
 
+  it('forgive takes one failure back, and the lock it caused', () => {
+    const l = new FailureLimiter(policy);
+    for (let i = 0; i < 3; i++) l.recordFailure('a', 0);
+    l.forgive('a');
+    expect(l.lockedFor('a', 1)).toBe(0);
+    l.recordFailure('a', 2);
+    expect(l.lockedFor('a', 2)).toBe(5_000);
+    l.recordFailure('b', 0);
+    l.forgive('b');
+    l.forgive('b');
+    expect(l.size).toBe(1);
+  });
+
   it('sweep drops finished windows and locks only', () => {
     const l = new FailureLimiter(policy);
     l.recordFailure('old', 0);
