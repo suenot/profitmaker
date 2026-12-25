@@ -23,6 +23,7 @@ regex-lite = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
 ring = "0.17"
 rusqlite = { version = "0.44", features = ["bundled"] }
+rust_decimal = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 subtle = "2"
@@ -30,9 +31,12 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 tower-http = { version = "0.6", features = ["catch-panic", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+# The commit, until the release that has all of these exchanges.
+tradersdk-providers = { git = "https://github.com/suenot/tradersdk", rev = "70d52f7e3efbb2c2a345a96eea0f8efc43d4d9be" }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+anyhow = "1"
 tokio = { version = "1", features = ["test-util"] }
 
 [profile.release]

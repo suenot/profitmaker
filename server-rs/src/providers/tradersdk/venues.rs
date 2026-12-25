@@ -1,0 +1,102 @@
+//! The exchanges of the tradersdk library and how to reach each of them.
+
+use std::sync::Arc;
+
+use tradersdk_providers as sdk;
+use tradersdk_providers::exchange::{Exchange, ExchangeConfig, ExchangeResult, MarketType};
+use tradersdk_providers::tradersdk_core::traits::MarketDataStream;
+
+/// Sorted: this is the order `exchanges` answers in.
+pub const VENUES: [&str; 22] = [
+    "binance",
+    "bingx",
+    "bitfinex",
+    "bitget",
+    "bithumb",
+    "bybit",
+    "cryptocom",
+    "deribit",
+    "gate",
+    "htx",
+    "hyperliquid",
+    "kraken",
+    "kucoin",
+    "lbank",
+    "mexc",
+    "okx",
+    "ourbit",
+    "phemex",
+    "upbit",
+    "weex",
+    "whitebit",
+    "xt",
+];
+
+/// Other ids that saved accounts and widgets use for the same exchanges. The
+/// last three name only the futures of an exchange.
+pub const ALIASES: [(&str, &str, Option<MarketType>); 5] = [
+    ("gateio", "gate", None),
+    ("huobi", "htx", None),
+    ("binanceusdm", "binance", Some(MarketType::Swap)),
+    ("krakenfutures", "kraken", Some(MarketType::Swap)),
+    ("kucoinfutures", "kucoin", Some(MarketType::Swap)),
+];
+
+/// The library's id of an exchange, if it has this market.
+pub fn find(exchange: &str, market: MarketType) -> Option<&'static str> {
+    let exchange = exchange.to_lowercase();
+    if let Some((_, id, only)) = ALIASES.iter().find(|(alias, ..)| *alias == exchange) {
+        return only.is_none_or(|only| only == market).then_some(*id);
+    }
+    VENUES.into_iter().find(|id| *id == exchange)
+}
+
+/// Levels of a side to ask a live book for. Hyperliquid sends its best five
+/// twice a second and a deeper book only every several seconds.
+pub fn live_depth(id: &str) -> u32 {
+    if id == "hyperliquid" { 5 } else { 100 }
+}
+
+/// Makes the connections of the provider. The tests have their own.
+pub trait Connector: Send + Sync {
+    fn exchange(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn Exchange>>;
+    fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Box<dyn MarketDataStream>>;
+}
+
+/// The exchanges themselves.
+pub struct Real;
+
+impl Connector for Real {
+    fn exchange(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn Exchange>> {
+        sdk::create_exchange(id, ExchangeConfig::new(market))
+    }
+
+    fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Box<dyn MarketDataStream>> {
+        let config = || ExchangeConfig::new(market);
+        Ok(match id {
+            "binance" => Box::new(sdk::binance::MarketStreamService::new(false, market)),
+            "bingx" => Box::new(sdk::bingx::MarketStreamService::new(false, market)),
+            "bitfinex" => Box::new(sdk::bitfinex::MarketStreamService::new(false, market)),
+            "bitget" => Box::new(sdk::bitget::MarketStreamService::new(false, market)),
+            "bithumb" => Box::new(sdk::bithumb::MarketStreamService::with_config(config())?),
+            "bybit" => Box::new(sdk::bybit::MarketStreamService::new(false, market)),
+            "cryptocom" => Box::new(sdk::cryptocom::MarketStreamService::new(false, market)),
+            "deribit" => Box::new(sdk::deribit::MarketStreamService::new(false, market)),
+            "gate" => Box::new(sdk::gate::MarketStreamService::new(market)),
+            "htx" => Box::new(sdk::htx::MarketStreamService::new(false, market)),
+            "hyperliquid" => Box::new(sdk::hyperliquid::MarketStreamService::new(false, market)),
+            "kraken" => Box::new(sdk::kraken::MarketStreamService::new(false, market)),
+            "kucoin" => Box::new(sdk::kucoin::MarketStreamService::new(false, market)),
+            "lbank" => Box::new(sdk::lbank::MarketStreamService::new(false, market)),
+            "mexc" => Box::new(sdk::mexc::MarketStreamService::new(market)),
+            "okx" => Box::new(sdk::okx::MarketStreamService::new(false, market)),
+            "ourbit" => Box::new(sdk::ourbit::MarketStreamService::new(market)),
+            "phemex" => Box::new(sdk::phemex::MarketStreamService::new(false, market)),
+            "upbit" => Box::new(sdk::upbit::MarketStreamService::with_config(config())?),
+            "weex" => Box::new(sdk::weex::MarketStreamService::new(false, market)),
+            "whitebit" => Box::new(sdk::whitebit::MarketStreamService::new(market)),
+            "xt" => Box::new(sdk::xt::MarketStreamService::new(market)),
+            other => return Err(sdk::ExchangeError::unsupported(other, "market_stream")),
+        })
+    }
+}
