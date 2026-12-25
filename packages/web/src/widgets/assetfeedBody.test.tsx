@@ -249,6 +249,8 @@ describe('AssetFeed Mentions body', () => {
     mount(serve({ key: null, keptIn }));
     await settle();
     expect(text().replace(/\s+/g, ' ')).toContain('This widget makes two requests every six hours while it is open (every hour while the sentiment request is failing)');
+    expect(text().replace(/\s+/g, ' ')).toContain('AssetFeed limits how many requests a key can make.');
+    expect(text()).not.toMatch(/paid|credit|pricing/i);
     expect(document.querySelector('[data-pm-assetfeed-key]')!.textContent).toContain(words);
   });
 

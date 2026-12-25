@@ -197,12 +197,8 @@ function KeyForm(props: { store: AssetFeedKeyStore; onCancel?: () => void }) {
       <Show when={problem()}>{(text) => <Problem text={text()} />}</Show>
       <Show when={!replacing()}>
         <p class="rounded border border-yellow-500/40 bg-yellow-500/5 p-2 text-xs">
-          AssetFeed is a paid API. A free key comes with 100 credits a month, which covers only a limited number of requests. This widget makes two requests every
-          six hours while it is open (every hour while the sentiment request is failing), and two more each time you refresh it by hand. See{' '}
-          <a class="underline" href="https://assetfeed.com/pricing" target="_blank" rel="noreferrer">
-            AssetFeed pricing
-          </a>
-          .
+          AssetFeed limits how many requests a key can make. This widget makes two requests every six hours while it is open (every hour while the
+          sentiment request is failing), and two more each time you refresh it by hand.
         </p>
       </Show>
       <p class="text-xs text-terminal-muted" data-pm-assetfeed-key="">
