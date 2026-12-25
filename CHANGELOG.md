@@ -16,10 +16,10 @@ Server 0.38.5, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
 
 ### Fixed
 
-- Two conditional orders of one OCO group can no longer both go to the exchange. Before, a take profit and a stop loss reached within the same second were both placed. Now the second one waits for the outcome of the first (#414).
-- A conditional order that was cut off by a stop of the server no longer stays `triggered` for good. At the next start the server looks it up on the exchange by its client order id and marks it placed or failed. It never sends the order twice (#418).
-- A conditional order whose price came while the database did not answer stays on watch. Before, the server forgot it until the next restart (#418).
-- The server stops cleanly. It waits up to 8 seconds for the orders on their way to the exchange, and the Docker container now passes the stop signal to it. Before, `docker stop` ended with a kill after 10 seconds (#418).
+- Two conditional orders of one OCO group can no longer both go to the exchange. Before, a take profit and a stop loss reached within the same second were both placed. Now the second one waits for the outcome of the first (#418).
+- A conditional order that was cut off by a stop of the server no longer stays `triggered` for good. At the next start the server looks it up on the exchange by its client order id and marks it placed or failed. It never sends the order twice (#414).
+- A conditional order whose price came while the database did not answer stays on watch. Before, the server forgot it until the next restart (#414).
+- The server stops cleanly. It waits up to 8 seconds for the orders on their way to the exchange, and the Docker container now passes the stop signal to it. Before, `docker stop` ended with a kill after 10 seconds (#414).
 
 ## [4.7.4] - 2026-12-25
 
