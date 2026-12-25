@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstalledModule } from '@profitmaker/module-sdk';
-import { refused, run, send, sendCommand, type Caller, type RequestOptions } from '../src/client';
+import { refused, run, send, sendCommand, sendRaw, type Caller, type RequestOptions } from '../src/client';
 import { FUTURE, guest, linkOut, PROBE, QUIET, seedModules, startRegistry, type Registry } from '../src/modules';
 import { openTarget, STARTS_SERVER, type Target } from '../src/server';
 
@@ -205,6 +205,29 @@ describe.skipIf(!STARTS_SERVER)('modules', () => {
       }
       expect(await find('probe')).toMatchObject({ enabled: true });
       expect(await find('guest')).toBeUndefined();
+    });
+
+    // A module gets the paths below its own address, and the server that cleans one up may see another route in it.
+    it('has no way around through the address of a module', async () => {
+      const paths = [
+        '/api/modules/probe/disable/',
+        '/api/modules/probe/../quiet/disable',
+        '/api/modules/probe/x/../disable',
+        '/api/modules/probe/%2e%2e/quiet/disable',
+        '/api/modules/probe/..%2fquiet%2fdisable',
+        '/api/modules/probe/.%2E/.%2E/.%2E/host/state',
+        '/api/modules//probe/disable',
+      ];
+      const headers = [`authorization: Bearer ${on.alice}`, 'x-pm-host-operator: 1', 'x-modules-admin-token: wrong'];
+      for (const path of paths) {
+        for (const method of ['GET', 'POST']) {
+          const res = await sendRaw(on.url, method, path, headers);
+          expect(res, path).toMatch(/^HTTP\/1\.1 \d{3} /);
+          expect(res, path).not.toContain(root);
+        }
+      }
+      expect(await find('probe')).toMatchObject({ enabled: true });
+      expect(await find('quiet')).toMatchObject({ enabled: true });
     });
 
     it('is only an admin on a server without an operator token', async () => {

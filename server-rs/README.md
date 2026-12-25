@@ -21,7 +21,8 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Orders that an agent proposes and the person confirms in the terminal page | works, for the accounts that can trade |
 | Conditional orders: take profit, stop loss, trailing stop, trigger, with steps in time and groups | works |
 | Permission for a conditional order to fire while its owner is signed out | works |
-| Modules | later |
+| Modules: the list, the store, their files and routes, in [a process of their own](#modules) | works |
+| Modules that bring market data or accounts (provider modules) | later |
 | Local mode, and with it the tokens of agents and the key sources `keychain` and `keybook` | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
@@ -42,6 +43,18 @@ The settings are those of the Bun server, see [configuration](../docs/configurat
 - `TOKIO_WORKER_THREADS` sets the number of threads that serve requests. The default is 2.
 
 Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no keys.
+
+## Modules
+
+Modules are JavaScript, so a Bun process runs them: `packages/server/src/host.ts`, with the module manager of the Bun server. The Rust server starts it when somebody first asks a module and stops it after two minutes without work. `bun` must be on the `PATH`, and the packages of this repository installed; a server without modules needs neither.
+
+- **The process listens on the loopback only** and answers nobody but the server that started it: every request carries a token made for this one run, which the process gets through its input.
+- **Identity stays in Rust.** The server takes the credentials off a request before it passes it on, and adds the id of the signed-in person. Roles are not passed on.
+- **The right to change modules is checked in Rust.** The process accepts such a change only in a call that the server makes itself, so no path below the address of a module leads to it.
+- **The list and the files for the page are read from the disk,** so opening the terminal starts no Bun.
+- **After a crash the next request starts it again;** after several in a row there is a pause that grows.
+
+The settings are `MODULES_DIR`, `PROFITMAKER_HOST_ENTRY`, `PROFITMAKER_HOST_IDLE_SECONDS` and `PROFITMAKER_MODULES_ENV`. What a module may expect is in [its guide](../docs/modules.md#in-the-rust-server).
 
 ## Exchanges
 
