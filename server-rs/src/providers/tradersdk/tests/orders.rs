@@ -1,5 +1,6 @@
 //! Orders on an exchange that treats them as a test tells it. No order leaves the process.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use tokio::time::{Instant, sleep};
@@ -11,6 +12,17 @@ use crate::market::{OpenAccount, OrderRequest, Trader};
 
 const SWAP: &str = "BTC/USDT:USDT";
 
+pub const WITH_TRIGGERS: OrderRules = OrderRules {
+    order_types: &[
+        sdk::OrderType::StopMarket,
+        sdk::OrderType::StopLimit,
+        sdk::OrderType::TakeProfitMarket,
+        sdk::OrderType::TakeProfitLimit,
+    ],
+    trigger_by: &[sdk::TriggerBy::Last],
+    ..OrderRules::BASIC
+};
+
 /// How the exchange treats orders. By itself it takes them at once.
 #[derive(Default)]
 pub struct Desk {
@@ -19,16 +31,18 @@ pub struct Desk {
     pub rules: Option<OrderRules>,
     pub lacks: Vec<Capability>,
     /// How long it is silent about an order that was sent.
-    silent: Duration,
-    refuses: Option<ExchangeError>,
+    pub silent: Duration,
+    pub refuses: Option<ExchangeError>,
     /// The look that finds the order, counted from one.
-    listed_at: Option<usize>,
+    pub listed_at: Option<usize>,
     /// What happens to the connection for orders, one entry a call. It opens when nothing is left.
-    breaks: Mutex<Vec<ErrorKind>>,
+    pub breaks: Mutex<Vec<ErrorKind>>,
+    /// The private streams of the account, one a call. There are none when nothing is left.
+    pub streams: Mutex<VecDeque<ExchangeResult<sdk::AccountStream>>>,
     /// The calls, in order.
-    seen: Mutex<Vec<String>>,
+    pub seen: Mutex<Vec<String>>,
     /// Client ids of the orders that were sent.
-    ids: Mutex<Vec<Option<String>>>,
+    pub ids: Mutex<Vec<Option<String>>>,
 }
 
 impl Desk {
@@ -36,7 +50,7 @@ impl Desk {
         self.seen.lock().unwrap().push(what);
     }
 
-    fn count(&self, what: &str) -> usize {
+    pub fn count(&self, what: &str) -> usize {
         self.seen.lock().unwrap().iter().filter(|seen| seen.starts_with(what)).count()
     }
 
@@ -46,6 +60,7 @@ impl Desk {
             Capability::OrderHistory,
             Capability::Fills,
             Capability::ConnectOrders,
+            Capability::AccountEvents,
             Capability::PlaceOrder,
             Capability::CancelOrder,
             Capability::GetOrder,
@@ -58,6 +73,12 @@ impl Desk {
     pub fn connect(&self) -> ExchangeResult<()> {
         self.saw("connect".to_owned());
         self.breaks.lock().unwrap().pop().map_or(Ok(()), |kind| Err(ExchangeError::new(kind, "binance", "no")))
+    }
+
+    pub fn events(&self) -> ExchangeResult<sdk::AccountStream> {
+        self.saw("events".to_owned());
+        let next = self.streams.lock().unwrap().pop_front();
+        next.unwrap_or_else(|| Err(ExchangeError::unsupported("binance", "a private stream")))
     }
 
     pub async fn submit(&self, order: &sdk::PreparedOrder) -> ExchangeResult<sdk::OrderAck> {
@@ -107,7 +128,7 @@ fn with(desk: Desk) -> (TradersdkProvider, Arc<Script>) {
     provider(Script { desk, ..Script::default() })
 }
 
-fn account() -> OpenAccount {
+pub fn account() -> OpenAccount {
     account_with("a1", "k1")
 }
 
@@ -115,7 +136,7 @@ fn error(kind: ErrorKind, text: &str) -> Option<ExchangeError> {
     Some(ExchangeError::new(kind, "binance", text))
 }
 
-fn buy() -> OrderRequest {
+pub fn buy() -> OrderRequest {
     OrderRequest {
         market: Market::Spot,
         symbol: "BTC/USDT".to_owned(),
@@ -160,17 +181,7 @@ async fn an_order_is_sent_as_it_was_asked() {
 
 #[tokio::test]
 async fn a_trigger_is_a_stop_or_a_take_profit_by_its_side() {
-    const RULES: OrderRules = OrderRules {
-        order_types: &[
-            sdk::OrderType::StopMarket,
-            sdk::OrderType::StopLimit,
-            sdk::OrderType::TakeProfitMarket,
-            sdk::OrderType::TakeProfitLimit,
-        ],
-        trigger_by: &[sdk::TriggerBy::Last],
-        ..OrderRules::BASIC
-    };
-    let (provider, script) = with(Desk { rules: Some(RULES), ..Desk::default() });
+    let (provider, script) = with(Desk { rules: Some(WITH_TRIGGERS), ..Desk::default() });
     for (side, reach, price) in [
         (Side::Buy, Reach::Above, None),
         (Side::Buy, Reach::Below, None),
@@ -337,7 +348,7 @@ async fn leverage_that_the_exchange_would_forget_is_refused() {
 }
 
 /// Lets the tasks in the background go on until they wait for something.
-async fn settle() {
+pub async fn settle() {
     sleep(Duration::from_millis(1)).await;
 }
 

@@ -76,7 +76,7 @@ The adapter that signs for an account stays in memory for seven minutes after it
 - **What was started is finished.** The server places or cancels an order to the end even if the client is gone.
 - **A conditional order is sent once, also across a restart.** When the server stops while an order is on its way, the next start looks for it on the exchange by its client order id. It becomes `placed` if the exchange has it, and `failed` with an explanation if not. It is not sent again.
 - **Of a group, one order is on its way at a time.** The others wait for its result: they are canceled when it is placed, and stay on guard when it fails.
-- **An order whose answer is lost is looked for, not sent again.** When an exchange is silent for five seconds, the server asks for the order by its client order id. If it does not find the order, the error says `outcome: "unknown"` and is not retryable: the order may be there.
+- **An order whose answer is lost is looked for, not sent again.** When an exchange is silent for five seconds, the server asks for the order by its client order id and listens for it in the private stream of the account. If it does not find the order, the error says `outcome: "unknown"` and is not retryable: the order may be there.
 - **A proposal is decided once.** It waits ten minutes for the person, in the memory of the process: a restart forgets it. A second confirmation places nothing.
 
 On real exchanges:
@@ -86,7 +86,9 @@ On real exchanges:
 - **Every order has a client order id,** the one of the caller or one that the server makes. bitFlyer keeps no such ids, so an order without an answer cannot be looked for there.
 - **A take profit or a stop loss that the exchange did not take is missing in the answer.** This happens on Hyperliquid, which gets them as separate orders. The log has the reason.
 - **Leverage is a whole number,** and it is set for one symbol after another. Bitfinex, Crypto.com, Deribit, Gemini and WhiteBIT have no such setting; orders on Bitfinex go with the 10x of the exchange. On isolated margin KuCoin takes the leverage from each order: the server remembers it while the connection of the account is open, and after that an order goes with 1x. An order cannot name its leverage yet (#428).
-- **The status of an order is read over REST** when somebody asks for it (#420).
+- **Open orders come from the private stream of the account.** All the exchanges push them; WEEX does so for futures only. The server reads the list once over REST, then applies what the stream tells, so a fill shows without another request to the exchange. The list is read again when it is older than ten seconds, after a break of the stream, and after an own order or cancel that the stream has not confirmed.
+- **Trigger orders may show up to ten seconds late.** Some exchanges do not push them, OKX among them.
+- **Without the stream, open orders are read over REST** at every request. If the stream does not open or ends, the server tries again after 30 seconds; it does not try again with keys that the exchange refused. Finished orders, own trades and positions are always read over REST (#420).
 - **Orders on KuCoin name your broker** when `KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME}` are set, as in the Bun server. A market needs all three values: with a part of them the server does not start. KuCoin does not document the signature for orders over the WebSocket, so that part is not verified with a real broker.
 
 ## Test
