@@ -361,7 +361,8 @@ rights.
 ## KuCoin Broker Pro (hosted only)
 
 When the hosted terminal routes KuCoin trades, it attributes them to the
-MarketMaker broker for rebate (`packages/server/src/services/ccxtCache.ts`). The
+MarketMaker broker for rebate (`packages/server/src/services/ccxtCache.ts`, and
+`server-rs/src/providers/tradersdk/partners.rs` in the Rust server). The
 broker partner leg is read from server-side env vars
 (`KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME}`); the **broker key is an HMAC
 secret kept server-side only** — it is never exposed to the browser and never

@@ -90,7 +90,7 @@ impl App {
     pub async fn new(config: Config) -> Result<Self, String> {
         let provider: Box<dyn MarketProvider> = match config.demo {
             Some(settings) => Box::new(DemoProvider::new(settings)),
-            None => Box::new(TradersdkProvider::new()),
+            None => Box::new(TradersdkProvider::new(config.kucoin_partners.clone())),
         };
         let registry = Arc::new(Registry::new(vec![provider]));
         let db = Db::open(&config.database)?;
