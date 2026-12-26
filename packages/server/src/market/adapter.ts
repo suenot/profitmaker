@@ -1,4 +1,4 @@
-import type { ServerProviderFactory, ServerProviderInstance, ServerWatchDataType } from '@profitmaker/types';
+import type { NativeOrders, ServerProviderFactory, ServerProviderInstance, ServerWatchDataType } from '@profitmaker/types';
 import {
   msFromUs,
   nowUs,
@@ -30,10 +30,14 @@ import {
 import type { AccountApi, AccountRequest, MarketProvider, StreamRequest, StreamUpdate } from './provider';
 
 /** What the exchange keeps itself, from ccxt's `has`: trigger orders, and a take profit and stop loss attached to an entry. */
-export function nativeOrders(has: Record<string, unknown> | undefined): { trigger_orders: boolean; attached_tp_sl: boolean } {
+export function nativeOrders(has: Record<string, unknown> | undefined): NativeOrders {
   const yes = (k: string) => has?.[k] === true || has?.[k] === 'emulated';
   return { trigger_orders: yes('createStopLossOrder') && yes('createTakeProfitOrder'), attached_tp_sl: yes('createOrderWithTakeProfitAndStopLoss') };
 }
+
+/** The provider's own word for a market; `has` speaks of the whole exchange and serves the providers that say no more. */
+const nativeOrdersOf = async (inst: ServerProviderInstance, symbol: string): Promise<NativeOrders> =>
+  (await inst.nativeOrders?.(symbol)) ?? nativeOrders((await inst.getCapabilities()).has);
 
 export interface AdapterOptions {
   kind: ProviderKind;
@@ -176,7 +180,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       if (o.time_in_force) params.timeInForce = o.time_in_force;
       if (o.client_order_id) Object.assign(params, clientOrderIdParams(req.exchange, req.market ?? 'spot', o.client_order_id));
       if (o.trigger_price !== undefined || o.take_profit || o.stop_loss) {
-        const can = nativeOrders((await inst.getCapabilities()).has);
+        const can = await nativeOrdersOf(inst, o.symbol);
         if (o.trigger_price !== undefined) {
           if (!can.trigger_orders) throw ContractError.of('NOT_SUPPORTED', `${req.exchange} does not keep trigger orders; conditional.create keeps one on the server`);
           // ccxt places triggers through stopLossPrice and takeProfitPrice: a stop loss fires against
@@ -191,7 +195,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
         }
       }
       // HTX keeps the long and the short of a coin-margined contract apart: each order says whether it opens or closes one.
-      if (venueOf(req.exchange) === 'htx' && contractKind(o.symbol) === 'inverse') params.offset = o.reduce_only || o.trigger_price !== undefined ? 'close' : 'open';
+      if (venueOf(req.exchange) === 'htx' && contractKind(o.symbol) === 'inverse') params.offset = o.reduce_only ? 'close' : 'open';
       if (o.leverage !== undefined) Object.assign(params, orderLeverageParams(req.exchange, o.leverage));
       const raw = await trading.createOrder(o.symbol, o.type, o.side, o.amount, o.type === 'limit' ? o.price : undefined, params);
       const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());
@@ -300,7 +304,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const inst = await instance(req.exchange, req.market);
       const raw = (await inst.getMarket(req.symbol)) as Record<string, unknown> | null;
       if (!raw) return null;
-      return { ...toMarketInfo(raw, req, await inst.precisionMode?.()), ...nativeOrders((await inst.getCapabilities()).has), order_leverage: orderCarriesLeverage(req.exchange, req.symbol) };
+      return { ...toMarketInfo(raw, req, await inst.precisionMode?.()), ...(await nativeOrdersOf(inst, req.symbol)), order_leverage: orderCarriesLeverage(req.exchange, req.symbol) };
     },
 
     async ticker(req) {

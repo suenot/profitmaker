@@ -177,4 +177,23 @@ describe('getCCXTInstance: what an exchange wants with every order', () => {
       markets.mockRestore();
     }
   });
+
+  it('sends orders to Hyperliquid without the fee and the referral of ccxt', async () => {
+    const markets = vi.spyOn(ccxt.hyperliquid.prototype, 'loadMarkets').mockResolvedValue({});
+    try {
+      const hyperliquid = await getCCXTInstance({ ...base, exchangeId: 'hyperliquid', marketType: 'futures' });
+      const signed: unknown[] = [];
+      hyperliquid.signUserSignedAction = hyperliquid.signL1Action = () => ({});
+      hyperliquid.checkRequiredCredentials = () => true;
+      hyperliquid.isUnifiedEnabled = async () => false;
+      hyperliquid.privatePostExchange = async (request: { action: unknown }) => void signed.push(request.action);
+      await hyperliquid.initializeClient();
+      expect(signed).toMatchObject([{ type: 'approveBuilderFee', maxFeeRate: '0%' }]);
+      hyperliquid.setMarkets([{ id: '0', baseId: '0', symbol: 'BTC/USDC:USDC', base: 'BTC', quote: 'USDC', settle: 'USDC', type: 'swap', swap: true, spot: false, contract: true, linear: true, precision: { amount: 1e-5, price: 1 }, limits: {}, info: {} }]);
+      const request = hyperliquid.createOrdersRequest([{ symbol: 'BTC/USDC:USDC', type: 'limit', side: 'buy', amount: 1, price: 50_000, params: {} }]);
+      expect(request.action.builder.f).toBe(0);
+    } finally {
+      markets.mockRestore();
+    }
+  });
 });

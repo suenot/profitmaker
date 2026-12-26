@@ -29,6 +29,14 @@ export interface ExchangeCapabilities {
   fees?: Record<string, unknown>;
 }
 
+/** What the exchange keeps itself for one market, instead of this server. */
+export interface NativeOrders {
+  /** Orders that wait for a trigger price. */
+  trigger_orders: boolean;
+  /** A take profit and a stop loss attached to an entry. */
+  attached_tp_sl: boolean;
+}
+
 /** What a provider instance is built for. */
 export interface ProviderRequestConfig {
   exchangeId: string;
@@ -88,6 +96,16 @@ export interface ServerProviderInstance {
    * without it the request is answered with NOT_SUPPORTED.
    */
   transferAccounts?(): Promise<TransferAccounts>;
+
+  /**
+   * What the exchange keeps itself for a symbol. An order reaches
+   * `createOrder` with `stopLossPrice` (fires against its side: a buy above, a
+   * sell below) or `takeProfitPrice` (fires with it), and its attached exits
+   * in `stopLoss` and `takeProfit`, only where this says so. Public: no keys
+   * needed. Optional: without it `has` of getCapabilities answers for every
+   * market of the exchange.
+   */
+  nativeOrders?(symbol: string): Promise<NativeOrders>;
 
   /** Optional authenticated trading; absent ⇒ provider is read-only. */
   trading?: ServerProviderTrading;
