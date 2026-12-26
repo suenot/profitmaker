@@ -299,10 +299,23 @@ export default function DomLadder(props: WidgetEnv) {
               <Show when={market() !== 'spot'}>
                 <Show when={position()} fallback={<span>flat</span>}>
                   {(p) => (
-                    <span style={{ color: p().side === 'long' ? 'var(--price-up)' : 'var(--price-down)' }}>
-                      {p().side} {formatSize(p().contracts)}
-                      {p().entry_price !== null ? ` @ ${price(p().entry_price!)}` : ''}
-                      {p().unrealized_pnl !== null ? ` · PnL ${p().unrealized_pnl! >= 0 ? '+' : ''}${p().unrealized_pnl!.toFixed(2)}` : ''}
+                    <span>
+                      <span data-pm-position-side="" style={{ color: p().side === 'long' ? 'var(--price-up)' : 'var(--price-down)' }}>
+                        {p().side} {formatSize(p().contracts)}
+                        {p().entry_price !== null ? ` @ ${price(p().entry_price!)}` : ''}
+                      </span>
+                      {p().unrealized_pnl !== null ? (
+                        <>
+                          {' · PnL '}
+                          <span
+                            data-pm-position-pnl=""
+                            style={{ color: p().unrealized_pnl! > 0 ? 'var(--price-up)' : p().unrealized_pnl! < 0 ? 'var(--price-down)' : undefined }}
+                          >
+                            {p().unrealized_pnl! >= 0 ? '+' : ''}
+                            {p().unrealized_pnl!.toFixed(2)}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                   )}
                 </Show>
