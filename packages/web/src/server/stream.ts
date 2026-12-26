@@ -10,7 +10,8 @@ import { orUnknownOutcome } from './unknownOutcome';
  *
  * - After `hello` the client signs in with the token, if it has one;
  *   `authenticated` names the user. Public market data needs no sign-in.
- * - A dropped socket comes back after 1, 2 and 4 s, then every 60 s.
+ * - A dropped socket comes back after 1, 2 and 4 s, then every 15 s, and at
+ *   once when somebody else sees the server answer again (`retryNow`).
  *   `failures` counts the drop and the failed attempts in a row (0 once a
  *   socket says hello); above 3 the quick retries are spent, and the data
  *   client polls REST meanwhile.
@@ -59,7 +60,7 @@ export type Stream = ReturnType<typeof createStream>;
 export function createStream(opts: StreamOptions) {
   const WS = opts.WebSocketImpl ?? WebSocket;
   const retry = opts.retryMs ?? [1000, 2000, 4000];
-  const slow = opts.slowRetryMs ?? 60_000;
+  const slow = opts.slowRetryMs ?? 15_000;
   const pingMs = opts.pingMs ?? 30_000;
   const commandTimeoutMs = opts.commandTimeoutMs ?? 15_000;
   const tokenCheckMs = opts.tokenCheckMs ?? 5000;
@@ -259,6 +260,11 @@ export function createStream(opts: StreamOptions) {
     if (send({ op: 'auth', token })) offered = { token, at: Date.now() };
   }
 
+  /** The server answers again: the next attempt is due now. Does nothing unless the stream waits for one. */
+  function retryNow() {
+    if (retryTimer) open();
+  }
+
   function reconnect() {
     if (!running) return;
     close();
@@ -314,6 +320,7 @@ export function createStream(opts: StreamOptions) {
     },
     /** A new socket now (another identity, another server). */
     reconnect,
+    retryNow,
     retarget,
     /** Looks at the token now, not at the next regular check (the user has just signed in or out on the page). */
     checkToken,

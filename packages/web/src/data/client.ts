@@ -304,6 +304,8 @@ export function createDataClient(opts: DataClientOptions) {
   const dirty = new Set<MarketEntry>();
   let framePending = false;
   let polling = false;
+  /** The last poll failed: the first answered one says the server is back, and the stream need not wait for its turn. */
+  let pollsFail = false;
   const offs: Array<() => void> = [];
 
   // ---- frames ---------------------------------------------------------------
@@ -736,8 +738,11 @@ export function createDataClient(opts: DataClientOptions) {
         e.historyRefusal = null;
         e.heldTo = null;
         e.set.error(null);
+        if (pollsFail) stream.retryNow();
+        pollsFail = false;
       } catch (err) {
         e.set.error(reasonOf(err));
+        pollsFail = true;
       }
       if (entries.has(e.key) && e.get.status() === 'polling') e.poll = setTimeout(() => void tick(), intervalOf(e.channel.type));
     };

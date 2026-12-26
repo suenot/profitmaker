@@ -206,8 +206,10 @@ The last widget closes -> the page unsubscribes -> the last page leaves -> the s
 ```
 
 History (candles, past trades) comes over `GET /api/v2/market/*`. When the stream
-stays down, the page polls the same routes and says so. Market data is not saved
-in the browser.
+stays down, the page polls the same routes and says so. When it is back, the page
+reads the trades and candles it missed; trades that the exchange's history no longer
+holds stay missing, and the tape marks the place. Market data is not saved in the
+browser.
 
 ### State
 

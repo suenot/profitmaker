@@ -42,9 +42,9 @@ function restStub() {
   return calls;
 }
 
-function setup(fetch: Partial<FetchSettings> = {}, token: () => string | undefined = () => 'good') {
+function setup(fetch: Partial<FetchSettings> = {}, token: () => string | undefined = () => 'good', retry: { slowRetryMs?: number } = {}) {
   const server = new FakeServer();
-  const stream = createStream({ url: () => 'wss://x/api/v2/stream', token: () => 'good', WebSocketImpl: server.WebSocket, tokenCheckMs: 1_000_000, retryMs: [5, 5, 5], slowRetryMs: 50 });
+  const stream = createStream({ url: () => 'wss://x/api/v2/stream', token: () => 'good', WebSocketImpl: server.WebSocket, tokenCheckMs: 1_000_000, retryMs: [5, 5, 5], slowRetryMs: 50, ...retry });
   const frames: Array<() => void> = [];
   const settings: FetchSettings = { ...structuredClone(DEFAULT_FETCH), ...fetch };
   const data = createDataClient({
@@ -943,7 +943,7 @@ describe('data client', () => {
     expect(h.isFallback()).toBe(true);
     expect(h.transport()).toBe('rest');
     expect(calls.some((x) => x.startsWith('/api/v2/market/ticker'))).toBe(true);
-    // It comes back: the next retry (50 ms here, 60 s live) subscribes again.
+    // It comes back: the next retry (50 ms here, 15 s live) subscribes again.
     server.down = false;
     server.subscribes = [];
     await tick(120);
@@ -953,6 +953,38 @@ describe('data client', () => {
     expect(h.isFallback()).toBe(false);
     warn.mockRestore();
     h.release();
+  });
+
+  it('goes back to the stream with the first answer of a server that was away', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      restStub();
+      const answer = globalThis.fetch;
+      const { server, stream, data } = setup({ rest_intervals_ms: { ...DEFAULT_FETCH.rest_intervals_ms, ticker: 1000 } }, undefined, { slowRetryMs: 1_000_000 });
+      vi.stubGlobal('fetch', async (...a: Parameters<typeof fetch>) => {
+        if (server.down) throw new TypeError('refused');
+        return answer(...a);
+      });
+      stream.start();
+      await vi.advanceTimersByTimeAsync(10);
+      const h = data.market({ ...inst, type: 'ticker' });
+      await vi.advanceTimersByTimeAsync(10);
+      server.down = true;
+      server.dropAll();
+      await vi.advanceTimersByTimeAsync(5000);
+      flush();
+      expect(h.status()).toBe('polling');
+      server.down = false;
+      await vi.advanceTimersByTimeAsync(1100);
+      flush();
+      expect(h.status()).toBe('live');
+      expect(h.isFallback()).toBe(false);
+      h.release();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('polls without the fallback mark when the user chose REST', async () => {

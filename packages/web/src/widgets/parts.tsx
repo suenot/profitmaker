@@ -38,12 +38,12 @@ export function WidgetErrorLine(props: { message: string }) {
   );
 }
 
-/** The place of a tape where prints are missing: the connection was lost, and the history no longer reaches back to them. */
+/** The place of a tape where prints are missing: the stream was not connected, and the history no longer reaches back to them. */
 export function TapeGapLine(props: { gap: TradeGap }) {
   return (
     <div
       class="flex h-full items-center gap-2 px-2 text-[10px] leading-none text-terminal-muted"
-      title="The connection was lost here. The trades of this time are missing from the tape."
+      title="The stream was not connected at this time: its trades are missing from the tape."
       data-pm-tape-gap=""
     >
       <span class="flex-1 border-t border-dashed border-terminal-border" />
