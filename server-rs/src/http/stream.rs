@@ -1,5 +1,6 @@
 //! The live side of the API: one WebSocket for each client, with many topics on it.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,12 +15,14 @@ use futures_util::stream::{FuturesUnordered, SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc::Receiver;
+use tokio::sync::watch;
 use tokio::time::{Instant, interval_at, timeout};
 use uuid::Uuid;
 
 use crate::app::{App, Caller, VERSION};
 use crate::commands::{self, Page};
-use crate::contract::{ApiError, ClientMessage, ErrorCode, ServerMessage};
+use crate::contract::{ApiError, ClientMessage, ErrorCode, OrdersChannel, ServerMessage, Subscription};
+use crate::order_feed::OrderFeed;
 use crate::stream::{Client, Frame, OpenPage, Outbox, UiAnswer};
 
 pub const PATH: &str = "/api/v2/stream";
@@ -123,12 +126,14 @@ struct Session {
     app: Arc<App>,
     out: Outbox,
     topics: Client,
+    /// The topics that only this connection has.
+    orders: HashMap<String, OrderFeed>,
     signed_in: Option<SignedIn>,
 }
 
 struct SignedIn {
     /// The newest one: every command is checked with it.
-    token: String,
+    token: watch::Sender<String>,
     caller: Caller,
     /// Until the connection ends it hears what changes for the person.
     _page: OpenPage,
@@ -139,7 +144,7 @@ impl Session {
         let contract_version = &app.catalog.contract_version;
         let connection_id = Uuid::new_v4().to_string();
         out.send(&ServerMessage::Hello { server_version: VERSION, contract_version, connection_id: &connection_id });
-        Self { connection_id, topics: app.hub.connect(out.clone()), signed_in: None, app, out }
+        Self { connection_id, topics: app.hub.connect(out.clone()), orders: HashMap::new(), signed_in: None, app, out }
     }
 
     /// Answers the client until it leaves or has to.
@@ -163,12 +168,23 @@ impl Session {
                         return;
                     }
                 }
-                Ok(ClientMessage::Subscribe { id, channel }) => self.topics.subscribe(id, channel),
-                Ok(ClientMessage::Unsubscribe { topic }) => self.topics.unsubscribe(&topic),
+                Ok(ClientMessage::Subscribe { id, channel: Subscription::Market(channel) }) => {
+                    self.forget_ended();
+                    self.topics.subscribe(id, channel);
+                }
+                Ok(ClientMessage::Subscribe { id, channel: Subscription::Orders(channel) }) => {
+                    self.forget_ended();
+                    self.follow_orders(id, channel);
+                }
+                Ok(ClientMessage::Unsubscribe { topic }) => {
+                    self.forget_ended();
+                    self.orders.remove(&topic);
+                    self.topics.unsubscribe(&topic);
+                }
                 Ok(ClientMessage::Resync { topic }) => self.topics.resync(&topic),
                 Ok(ClientMessage::Ping { id }) => self.out.send(&ServerMessage::Pong { id: id.as_deref() }),
                 Ok(ClientMessage::Command { id, name, input }) => {
-                    let token = self.signed_in.as_ref().map(|person| person.token.clone());
+                    let token = self.signed_in.as_ref().map(|person| person.token.borrow().clone());
                     let (app, out, client) = (Arc::clone(&self.app), self.out.clone(), self.connection_id.clone());
                     commands.push(answer(app, out, client, token, id, name, input));
                 }
@@ -181,6 +197,39 @@ impl Session {
                 Err(error) => self.refuse(&error, false),
             }
         }
+    }
+
+    /// The orders of an account are for its owner alone, so they are not shared as market data is.
+    fn follow_orders(&mut self, id: String, channel: OrdersChannel) {
+        let topic = channel.topic();
+        let started = match &self.signed_in {
+            None => Err(nobody_signed_in()),
+            Some(person) => self.topics.reserve(&topic).map(|()| {
+                let (app, out, token) = (Arc::clone(&self.app), self.out.clone(), person.token.subscribe());
+                OrderFeed::start(app, out, token, id.clone(), channel)
+            }),
+        };
+        match started {
+            Ok(feed) => {
+                self.orders.insert(topic, feed);
+            }
+            Err(error) => {
+                let (id, topic) = (Some(id.as_str()), Some(topic.as_str()));
+                self.out.send(&ServerMessage::Error { id, topic, error: &error, fatal: true });
+            }
+        }
+    }
+
+    /// A topic that ended by itself may be asked for again.
+    fn forget_ended(&mut self) {
+        let topics = &self.topics;
+        self.orders.retain(|topic, feed| {
+            let ended = feed.has_ended();
+            if ended {
+                topics.release(topic);
+            }
+            !ended
+        });
     }
 
     /// `false`: the connection is over.
@@ -198,14 +247,14 @@ impl Session {
                 self.refuse(&ApiError::with(ErrorCode::Conflict, message), false);
             }
             (Some(person), Some(_)) => {
-                person.token = token;
+                person.token.send_replace(token);
                 self.out.send(&ServerMessage::Authenticated { user_id: person.caller.user_id() });
             }
             (None, Some(caller)) => {
                 // First the page, then the message: from then on nothing passes it by.
                 let page = self.app.pages.join(caller.user_id(), &self.connection_id, self.out.clone());
                 self.out.send(&ServerMessage::Authenticated { user_id: caller.user_id() });
-                self.signed_in = Some(SignedIn { token, caller, _page: page });
+                self.signed_in = Some(SignedIn { token: watch::Sender::new(token), caller, _page: page });
             }
         }
         true
@@ -220,6 +269,10 @@ fn invalid_token() -> ApiError {
     ApiError::with(ErrorCode::Unauthorized, "invalid token")
 }
 
+fn nobody_signed_in() -> ApiError {
+    ApiError::with(ErrorCode::Unauthorized, "sign in with an auth message first")
+}
+
 /// Runs a command as the HTTP routes do. The token may have ended since the sign-in.
 async fn answer(
     app: Arc<App>,
@@ -231,11 +284,11 @@ async fn answer(
     input: Map<String, Value>,
 ) {
     let result = match &token {
-        None => Err(ApiError::with(ErrorCode::Unauthorized, "sign in with an auth message first")),
+        None => Err(nobody_signed_in()),
         Some(token) => match app.authenticate(token).await {
             None => Err(invalid_token()),
             Some(caller) => {
-                let page = Page { client: Some(&client), expected_mode: None };
+                let page = Page { client: Some(&client), ..Page::default() };
                 commands::run(&app, &caller, page, &name, Value::Object(input)).await
             }
         },

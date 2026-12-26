@@ -15,8 +15,8 @@ use tokio::time::{Instant, interval, sleep, timeout};
 use super::{Client, Frame, Hub, Outbox};
 use crate::contract::{
     ApiError, Candles, ClientMessage, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Market, MarketInfo,
-    OrderBook, ProviderCapabilities, ServedExchanges, Side, StreamKind, StreamMode, Ticker, Timeframe, Trade, Trades,
-    TsPrecision, TsUs,
+    OrderBook, ProviderCapabilities, ServedExchanges, Side, StreamKind, StreamMode, Subscription, Ticker, Timeframe,
+    Trade, Trades, TsPrecision, TsUs,
 };
 use crate::market::{Answer, MarketProvider, Registry, StreamRequest, Update};
 use crate::time::SECOND;
@@ -24,6 +24,8 @@ use crate::time::SECOND;
 const UP: u8 = 0;
 const DOWN: u8 = 1;
 const WITHOUT_THE_SYMBOL: u8 = 2;
+const BUSY: u8 = 3;
+const WITHOUT_STREAMS: u8 = 4;
 const T0: TsUs = 1_800_000_000 * SECOND;
 const STEP: Duration = Duration::from_millis(100);
 
@@ -71,6 +73,8 @@ impl Fake {
         match self.0.state.load(Ordering::Relaxed) {
             UP => Ok(()),
             DOWN => Err(ApiError::new(ErrorCode::UpstreamUnavailable)),
+            BUSY => Err(ApiError { retry_after_ms: Some(30_000), ..ApiError::new(ErrorCode::RateLimited) }),
+            WITHOUT_STREAMS => Err(ApiError::new(ErrorCode::NotSupported)),
             _ => Err(ApiError::new(ErrorCode::BadSymbol)),
         }
     }
@@ -144,8 +148,11 @@ impl MarketProvider for Fake {
         Ok(None)
     }
 
-    async fn ticker(&self, _: &Instrument) -> Answer<Ticker> {
-        Err(ApiError::new(ErrorCode::NotSupported))
+    async fn ticker(&self, at: &Instrument) -> Answer<Ticker> {
+        match self.update(&StreamRequest { at: at.clone(), kind: StreamKind::Ticker }, 0) {
+            Update::Ticker(ticker) => Ok(ticker),
+            _ => unreachable!(),
+        }
     }
 
     async fn order_book(&self, _: &Instrument, _: Option<usize>) -> Answer<OrderBook> {
@@ -197,7 +204,9 @@ impl Peer {
         asked.as_object_mut().unwrap().extend(channel.as_object().unwrap().clone());
         let message = json!({ "op": "subscribe", "id": id, "channel": asked }).to_string();
         match ClientMessage::parse(&message) {
-            Ok(ClientMessage::Subscribe { id, channel }) => self.client.subscribe(id, channel),
+            Ok(ClientMessage::Subscribe { id, channel: Subscription::Market(channel) }) => {
+                self.client.subscribe(id, channel)
+            }
             other => panic!("not a subscribe message: {other:?}"),
         }
     }
@@ -275,6 +284,36 @@ async fn waits_longer_each_time_when_nobody_answers() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn waits_as_long_as_the_exchange_asks() {
+    let only = Fake::new("only", 1);
+    only.set(BUSY);
+    let hub = hub(&[&only]);
+    let mut peer = Peer::new(&hub);
+    peer.subscribe("a", "BTC/USDT", &ticker());
+    let status = peer.op("status").await;
+    assert_eq!(
+        (&status["error"]["code"], &status["retry_in_ms"]),
+        (&json!("RATE_LIMITED"), &json!(30_000)),
+        "{status}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn asks_for_a_ticker_that_is_not_streamed_every_few_seconds() {
+    let only = Fake::new("only", 1);
+    only.set(WITHOUT_STREAMS);
+    let hub = hub(&[&only]);
+    let mut peer = Peer::new(&hub);
+    peer.subscribe("a", "BTC/USDT", &ticker());
+    let subscribed = peer.op("subscribed").await;
+    assert_eq!((&subscribed["transport"], &subscribed["interval_ms"]), (&json!("pull"), &json!(5000)), "{subscribed}");
+    peer.op("ticker").await;
+    let first = Instant::now();
+    peer.op("ticker").await;
+    assert_eq!(first.elapsed().as_secs(), 5);
+}
+
+#[tokio::test(start_paused = true)]
 async fn ends_a_topic_that_nobody_has() {
     let (first, second) = (Fake::new("first", 1), Fake::new("second", 2));
     first.set(WITHOUT_THE_SYMBOL);
@@ -318,16 +357,22 @@ async fn limits_the_topics_of_a_connection() {
     let only = Fake::new("only", 1);
     let hub = hub(&[&only]);
     let mut peer = Peer::new(&hub);
-    for n in 0..50 {
+    for n in 0..49 {
         peer.subscribe("in", &format!("C{n}/USDT"), &ticker());
     }
+    // One that is not served from here counts too.
+    peer.client.reserve("account:1").unwrap();
+    assert_eq!(peer.client.reserve("account:1").unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(peer.client.reserve("account:2").unwrap_err().code, ErrorCode::RateLimited);
     peer.subscribe("again", "C0/USDT", &ticker());
     peer.subscribe("over", "C50/USDT", &ticker());
     let again = peer.op("error").await;
     assert_eq!((&again["id"], &again["error"]["code"]), (&json!("again"), &json!("CONFLICT")));
     let over = peer.op("error").await;
     assert_eq!((&over["id"], &over["error"]["code"]), (&json!("over"), &json!("RATE_LIMITED")));
-    assert_eq!(hub.running(), 50);
+    assert_eq!(hub.running(), 49);
+    peer.client.release("account:1");
+    peer.client.reserve("account:2").unwrap();
 }
 
 #[tokio::test(start_paused = true)]

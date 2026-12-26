@@ -1,4 +1,4 @@
-import { asTsUs, nowUs, type ExchangeAccounts, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
+import { asTsUs, type ExchangeAccounts, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
 import type { SentOnceCommand } from '@profitmaker/types/unknown-outcome';
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
@@ -9,10 +9,10 @@ import { KeyError, ownerFromKey, type KeyOwner } from '../keys/types';
 import { heldSignIns } from '../services/heldSignIns';
 export { toExchangeAccount } from '../keys/authSource';
 import { ContractError, keysRefused, sentOnceError, toContractError } from './errors';
-import { carriesClientOrderId, newClientOrderId } from './clientOrderId';
 import type { Footprints } from './footprints';
 import { marketRegistry } from './index';
-import { placeAndFind } from './orderLookup';
+import { checkOrderLeverage } from './leverage';
+import { placeOnce } from './placing';
 import type { AccountApi, AccountRequest, MarketProvider, OrderRequest } from './provider';
 import type { ResolveRequest } from './registry';
 
@@ -305,21 +305,18 @@ function need(p: MarketProvider, what: keyof AccountApi): AccountApi {
   return p.account;
 }
 
-/** The trading account of a provider, or NOT_SUPPORTED. */
-function tradingOf(p: MarketProvider, what: 'placeOrder' | 'cancelOrder'): Required<Pick<AccountApi, typeof what>> {
-  const fn = p.account?.[what];
-  if (!fn) throw ContractError.of('NOT_SUPPORTED', `provider ${p.id} cannot trade`);
-  return { [what]: fn.bind(p.account) } as Required<Pick<AccountApi, typeof what>>;
+/** What cancels an order at a provider, or NOT_SUPPORTED. */
+function cancelOf(p: MarketProvider): NonNullable<AccountApi['cancelOrder']> {
+  if (!p.account?.cancelOrder) throw ContractError.of('NOT_SUPPORTED', `provider ${p.id} cannot trade`);
+  return p.account.cancelOrder.bind(p.account);
 }
-
-/** An order is looked for among those placed since a minute before it was sent: the exchange's clock may be behind. */
-const CLOCK_SKEW_US = 60_000_000;
 
 /**
  * Places one order with the account's keys on one provider only (never retried
  * elsewhere). When the exchange does not answer, the order is looked for there.
  */
 function placeWith(req: AccountRequest, q: OrderInput) {
+  checkOrderLeverage(q);
   const order: OrderRequest = {
     symbol: q.symbol,
     side: q.side,
@@ -333,20 +330,9 @@ function placeWith(req: AccountRequest, q: OrderInput) {
     ...(q.trigger_price !== undefined && q.trigger_when ? { trigger_price: q.trigger_price, trigger_when: q.trigger_when } : {}),
     ...(q.take_profit ? { take_profit: { trigger_price: q.take_profit.trigger_price } } : {}),
     ...(q.stop_loss ? { stop_loss: { trigger_price: q.stop_loss.trigger_price } } : {}),
+    ...(q.leverage !== undefined ? { leverage: q.leverage } : {}),
   };
-  return sendOnce('orders.place', req, scope(q, 'orders', 'spot'), (p) => {
-    const { placeOrder } = tradingOf(p, 'placeOrder');
-    // Every order gets an id where the exchange keeps one: without it an order with no answer cannot be found.
-    const id = q.client_order_id ?? newClientOrderId(req.exchange);
-    if (!id) return placeOrder({ ...req, order });
-    const since_us = asTsUs(nowUs() - CLOCK_SKEW_US);
-    // A trigger order waits in a list of its own on most exchanges, so it is not looked for.
-    const canFind = p.account?.findOrder && carriesClientOrderId(req.exchange) && order.trigger_price === undefined;
-    return placeAndFind(
-      () => placeOrder({ ...req, order: { ...order, client_order_id: id } }),
-      canFind ? () => p.account!.findOrder!({ ...req, symbol: q.symbol, client_order_id: id, since_us }) : null,
-    );
-  });
+  return sendOnce('orders.place', req, scope(q, 'orders', 'spot'), (p) => placeOnce(p, req, order));
 }
 
 /**
@@ -372,7 +358,7 @@ export const tradeQueries = {
   },
   async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string }) {
     const req = await accountRequest(request, q, 'trade');
-    const r = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) => tradingOf(p, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: q.order_id }));
+    const r = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) => cancelOf(p)({ ...req, symbol: q.symbol, order_id: q.order_id }));
     return { ...r, value: { account_id: q.account_id, order_id: q.order_id, order: r.value } };
   },
 
@@ -385,7 +371,7 @@ export const tradeQueries = {
     const failed: { order_id: string; message: string }[] = [];
     for (const o of open.value.orders) {
       try {
-        await tradingOf(provider, 'cancelOrder').cancelOrder({ ...req, symbol: q.symbol, order_id: o.id });
+        await cancelOf(provider)({ ...req, symbol: q.symbol, order_id: o.id });
         canceled.push(o.id);
       } catch (error) {
         failed.push({ order_id: o.id, message: toContractError(error).body.message });

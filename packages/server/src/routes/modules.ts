@@ -1,13 +1,13 @@
 import { Elysia, t } from 'elysia';
 import { extname } from 'path';
 import { existsSync } from 'fs';
-import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { mergeHits, searchCatalog, type ModuleHit } from '../modules/catalog';
 import { moduleManager } from '../modules/manager';
 import { peekRequestIdentity } from '../modules/requestIdentity';
 import { MODULE_KEYWORD } from '@profitmaker/module-sdk';
 import { outboundTimeout } from '../services/outboundFetch';
+import { secretsMatch } from '../services/secretsMatch';
 
 const NPM_SEARCH = 'https://registry.npmjs.org/-/v1/search';
 
@@ -68,21 +68,8 @@ function hasModuleAdminRole(request: Request): boolean {
   return role !== undefined && MODULE_ADMIN_ROLES.has(role);
 }
 
-/**
- * Length-independent constant-time comparison of two secrets.
- *
- * timingSafeEqual throws on a length mismatch, which would itself leak the
- * secret's length, so both sides are hashed to a fixed 32 bytes first and the
- * comparison is always over equal-length buffers. node:crypto (not
- * Bun.CryptoHasher) so this behaves identically under Bun and under the Node
- * runtime the unit tests use — a security guard must not depend on which
- * runtime it happens to be loaded in.
- */
-function secretsMatch(a: string, b: string): boolean {
-  const ah = createHash('sha256').update(a, 'utf8').digest();
-  const bh = createHash('sha256').update(b, 'utf8').digest();
-  return timingSafeEqual(ah, bh);
-}
+/** Refuses a call of a lifecycle route with an error body, or admits it with null. */
+export type OperatorGate = (request: Request, set: { status?: number | string }) => { error: string; details: string } | null;
 
 /**
  * Guard for the lifecycle routes. Returns an error body to short-circuit with,
@@ -90,7 +77,7 @@ function secretsMatch(a: string, b: string): boolean {
  * The role check runs FIRST so SSO admins work even when MODULES_ADMIN_TOKEN
  * is unset — that is the hosted-deployment case.
  */
-function adminDenied(request: Request, set: { status?: number | string }): { error: string; details: string } | null {
+const adminDenied: OperatorGate = (request, set) => {
   if (hasModuleAdminRole(request)) return null;
   const token = modulesAdminToken();
   if (!token) {
@@ -109,7 +96,7 @@ function adminDenied(request: Request, set: { status?: number | string }): { err
     };
   }
   return null;
-}
+};
 
 /**
  * Module management + dispatch routes, mounted under /api/modules.
@@ -120,8 +107,11 @@ function adminDenied(request: Request, set: { status?: number | string }): { err
  * These routes sit under /api/, so they inherit the Bearer auth in index.ts's
  * onBeforeHandle. The bundle/asset routes below are mounted OUTSIDE /api/ and
  * intentionally bypass auth (public static assets), matching existing design.
+ *
+ * `operator` guards the lifecycle routes. The module host (host.ts) passes its
+ * own: there the server in front has checked the caller already.
  */
-export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
+export const createModuleRoutes = (operator: OperatorGate) => new Elysia({ prefix: '/api/modules' })
   // GET /api/modules — installed list + host apiVersion + whether THIS verified
   // caller may use the lifecycle routes (server truth from the recorded
   // identity, not a client-side decode of its own token).
@@ -173,7 +163,7 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
   .post(
     '/install',
     async ({ body, set, request }) => {
-      const denied = adminDenied(request, set);
+      const denied = operator(request, set);
       if (denied) return denied;
       try {
         const mod = await moduleManager.install(body);
@@ -188,7 +178,7 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
 
   // POST /api/modules/:id/enable — OPERATOR ONLY (starts third-party code)
   .post('/:id/enable', async ({ params, set, request }) => {
-    const denied = adminDenied(request, set);
+    const denied = operator(request, set);
     if (denied) return denied;
     try {
       return { module: await moduleManager.enable(params.id) };
@@ -200,7 +190,7 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
 
   // POST /api/modules/:id/disable — OPERATOR ONLY (paired with enable)
   .post('/:id/disable', async ({ params, set, request }) => {
-    const denied = adminDenied(request, set);
+    const denied = operator(request, set);
     if (denied) return denied;
     try {
       return { module: await moduleManager.disable(params.id) };
@@ -212,7 +202,7 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
 
   // POST /api/modules/:id/upgrade — OPERATOR ONLY
   .post('/:id/upgrade', async ({ params, set, request }) => {
-    const denied = adminDenied(request, set);
+    const denied = operator(request, set);
     if (denied) return denied;
     try {
       return { module: await moduleManager.upgrade(params.id) };
@@ -224,7 +214,7 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
 
   // DELETE /api/modules/:id — uninstall — OPERATOR ONLY
   .delete('/:id', async ({ params, set, request }) => {
-    const denied = adminDenied(request, set);
+    const denied = operator(request, set);
     if (denied) return denied;
     try {
       return await moduleManager.uninstall(params.id);
@@ -237,6 +227,8 @@ export const moduleRoutes = new Elysia({ prefix: '/api/modules' })
   // Dispatch catch-all — MUST be last so specific routes above take priority.
   // Forwards /api/modules/:id/<anything> to the module's own Elysia plugin.
   .all('/:id/*', ({ params, request }) => moduleManager.dispatch(params.id, request));
+
+export const moduleRoutes = createModuleRoutes(adminDenied);
 
 interface NpmPackage {
   name: string;

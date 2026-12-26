@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OrdersChannel.schema.json",
+  "type": "object",
+  "properties": {
+    "exchange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Exchange id as ccxt names it, e.g. binance, bybit."
+    },
+    "market": {
+      "$ref": "Market.schema.json"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "type": {
+      "type": "string",
+      "const": "orders"
+    },
+    "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0)."
+    }
+  },
+  "required": [
+    "exchange",
+    "market",
+    "type",
+    "account_id"
+  ],
+  "description": "The open orders of an exchange account (contract 1.28.0), of one symbol or of all. Some exchanges list orders of one symbol at a time: name it. NOT_SUPPORTED: the server or the exchange tells of no changes, so ask GET /account/orders from time to time."
+}

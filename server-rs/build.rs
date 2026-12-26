@@ -13,6 +13,10 @@ fn main() {
     println!("cargo:rustc-env=PROFITMAKER_VERSION={}", version(&read(&manifest)));
     watch(&manifest);
 
+    let terminal_api = root.join("packages/sdk/src/version.ts");
+    println!("cargo:rustc-env=PROFITMAKER_TERMINAL_API={}", terminal_api_version(&read(&terminal_api)));
+    watch(&terminal_api);
+
     let catalog = root.join("docs/contracts/v1/commands.json");
     write(&out.join("commands.json"), &minify(&read(&catalog)));
     watch(&catalog);
@@ -54,6 +58,12 @@ fn watch(path: &Path) {
 fn version(manifest: &str) -> String {
     let after = manifest.split_once("\"version\"").expect("package.json has a version").1;
     after.split('"').nth(1).expect("the version is a string").to_owned()
+}
+
+/// What the terminal gives a module, by the constant that the SDK exports.
+fn terminal_api_version(source: &str) -> String {
+    let after = source.split_once("TERMINAL_API_VERSION = '").expect("version.ts names the version").1;
+    after.split('\'').next().expect("the version is a string").to_owned()
 }
 
 /// JSON without the whitespace between its tokens.

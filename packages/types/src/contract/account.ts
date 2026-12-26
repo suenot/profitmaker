@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { exchangeIdSchema, instrumentSchema, marketSchema, sideSchema, symbolSchema } from './common';
 import { tsPrecisionSchema, tsUsSchema } from './time';
 
-const accountIdSchema = z.string().min(1).describe('Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0).');
+export const accountIdSchema = z.string().min(1).describe('Id of the exchange account: a central accounts credential id, or <source>:<id> for another key source (keychain:... since 1.10.0, env:... and db:... since 1.20.0, keybook:... since 1.21.0).');
 
 export const exchangeAccountSchema = z
   .object({

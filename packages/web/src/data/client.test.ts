@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
-import type { Footprint, FootprintBar, Trade } from '@profitmaker/types/contract';
+import type { Footprint, FootprintBar, Order, Trade } from '@profitmaker/types/contract';
 import { createStream } from '../server/stream';
 import { DEFAULT_FETCH, type FetchSettings } from '../state/connection';
 import { FakeServer } from '../test/fakeServer';
-import { createDataClient, HISTORY_RETRY_MS } from './client';
+import { createDataClient, FILL_READ_MS, HISTORY_RETRY_MS, TRADING_POLL_MS } from './client';
 import { BookSide, FootprintBars, mergeCandles, TradeRing } from './structures';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -763,5 +763,109 @@ describe('data client', () => {
     o.release();
     p.release();
     other.release();
+  });
+
+  describe('own orders on the stream', () => {
+    const topic = 'account:a1:binance:spot:BTC/USDT:orders';
+    const own = (id: string, filled = 0, status = 'open') => ({ ...inst, id, filled, amount: 2, status }) as unknown as Order;
+    const key = { account_id: 'a1', ...inst, type: 'orders' as const };
+
+    /** A signed-in page that shows the orders of one symbol, with the paths it asked for. */
+    async function page(prepare: (server: FakeServer) => void = (server) => void (server.ordersRefusal = null)) {
+      vi.useFakeTimers();
+      stops.push(() => vi.useRealTimers());
+      const all = restStub();
+      const t = setup();
+      prepare(t.server);
+      t.stream.start();
+      await vi.advanceTimersByTimeAsync(5);
+      const handle = t.data.account(key);
+      const wait = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        flush();
+      };
+      const push = async (snapshot: boolean, ...orders: Order[]) => {
+        t.server.push({ op: 'orders', topic, snapshot, data: { account_id: 'a1', orders } });
+        await wait(5);
+      };
+      const asked = () => all.splice(0).map((c) => c.split('?')[0]!.split('/').pop());
+      const shown = () => handle.orders()?.orders.map((o) => [o.id, o.filled]);
+      await wait(5);
+      return { ...t, handle, wait, push, asked, shown };
+    }
+
+    it('are read once, and then only heard of', async () => {
+      const { server, handle, wait, push, asked, shown } = await page();
+      expect(server.subscribes).toEqual([topic]);
+      expect([asked(), handle.status()]).toEqual([['orders'], 'polling']);
+      await push(true, own('1'), own('2'));
+      expect([shown(), handle.status()]).toEqual([[['1', 0], ['2', 0]], 'live']);
+      await push(false, own('2', 0, 'canceled'), own('3'));
+      expect(shown()).toEqual([['1', 0], ['3', 0]]);
+      asked();
+      await wait(3 * TRADING_POLL_MS);
+      expect(asked()).toEqual([]);
+
+      server.push({ op: 'status', topic, state: 'retrying', provider: 'x', retry_in_ms: 2000, error: { code: 'TIMEOUT', message: 'slow', retryable: true } });
+      await wait(5);
+      expect([handle.status(), handle.error()?.code, asked()]).toEqual(['retrying', 'TIMEOUT', []]);
+      handle.release();
+      await wait(TRADING_POLL_MS);
+      expect([server.unsubscribes, asked()]).toEqual([[topic], []]);
+    });
+
+    it('that fill have the positions, fills and balances of the account read at once', async () => {
+      const { data, wait, push, asked } = await page();
+      await push(true, own('1'));
+      await wait(TRADING_POLL_MS);
+      const fills = data.account({ ...key, type: 'myTrades' });
+      const others = data.account({ ...key, account_id: 'a2', type: 'myTrades' });
+      await wait(5);
+      asked();
+      await push(false, own('1', 1));
+      await push(false, own('1', 2, 'closed'));
+      await wait(FILL_READ_MS);
+      expect(asked()).toEqual(['my-trades']);
+      // An order that is gone with nobody knowing how it ended may have filled.
+      await push(true, own('5'));
+      await push(true);
+      await wait(TRADING_POLL_MS);
+      expect(asked()).toEqual(['my-trades']);
+      fills.release();
+      others.release();
+    });
+
+    it('are polled where the server refuses to stream them, or is too old for it', async () => {
+      const refused = await page(() => {});
+      expect(refused.server.subscribes).toEqual([topic]);
+      await refused.wait(TRADING_POLL_MS);
+      expect([refused.asked(), refused.handle.status(), refused.handle.error()]).toEqual([['orders', 'orders'], 'polling', null]);
+
+      const old = await page((server) => void (server.contract = '1.27.0'));
+      expect(old.server.subscribes).toEqual([]);
+      await old.wait(TRADING_POLL_MS);
+      expect(old.asked()).toEqual(['orders', 'orders']);
+    });
+
+    it('are polled again when the server or the connection ends the subscription', async () => {
+      const { server, handle, wait, push, asked } = await page();
+      await push(true, own('1'));
+      asked();
+      server.push({ op: 'error', topic, error: { code: 'UNAUTHORIZED', message: 'signed out', retryable: false }, fatal: true });
+      await wait(5);
+      expect([asked(), handle.status()]).toEqual([['orders'], 'polling']);
+
+      server.subscribes.length = 0;
+      for (const socket of server.sockets) socket.serverClose(1006);
+      await wait(600);
+      expect(server.subscribes).toEqual([topic]);
+      await push(true, own('1'));
+      asked();
+      server.refuse = true;
+      for (const socket of server.sockets) socket.serverClose(1006);
+      await wait(600);
+      expect(asked()).toEqual(['orders']);
+      expect(handle.status()).toBe('polling');
+    });
   });
 });

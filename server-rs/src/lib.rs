@@ -12,9 +12,12 @@ mod db;
 mod demo;
 mod exchange_ids;
 mod hash;
+mod host;
 mod http;
 mod keys;
 mod market;
+mod modules;
+mod order_feed;
 mod proposals;
 mod providers;
 mod schema;
@@ -52,11 +55,14 @@ pub async fn serve(config: Config) -> Result<(), String> {
     tracing::info!("profitmaker {} listens on {host}:{port}{demo}", app::VERSION);
     conditional::start(&app).await?;
     tokio::spawn(sweep(Arc::clone(&app)));
+    app.modules.start();
     let stop = {
         let app = Arc::clone(&app);
         async move {
             stopped().await;
             app.stop();
+            // An open answer of a module would hold the server until the module ends it.
+            tokio::spawn(async move { app.modules.close().await });
         }
     };
     let service = router.into_make_service_with_connect_info::<SocketAddr>();
@@ -66,6 +72,9 @@ pub async fn serve(config: Config) -> Result<(), String> {
     if timeout(PLACING, app.conditional.all_placed()).await.is_err() {
         tracing::warn!("stopped while orders were on their way: the next start looks for them");
     }
+    // Not sooner: a provider may have sent an order for one of the above. The modules save what they hold. The
+    // processes themselves bound the wait.
+    tokio::join!(app.modules.close(), app.registry.close());
     Ok(())
 }
 

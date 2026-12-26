@@ -1,4 +1,4 @@
-import { CONTRACT_VERSION, topicOf } from '@profitmaker/types/contract';
+import { CONTRACT_VERSION, ordersTopicOf, topicOf } from '@profitmaker/types/contract';
 import type { Dashboard, ErrorCode, Group, StateChangedEvent, StreamClientMessage, StreamServerMessage, Widget } from '@profitmaker/types/contract';
 
 /**
@@ -49,6 +49,8 @@ export class FakeServer {
   holdSubscribed = false;
   /** Providers that refuse what is asked of them by name: id -> error code. */
   refusals: Record<string, ErrorCode> = {};
+  /** Why it does not stream own orders; null: it does. */
+  ordersRefusal: ErrorCode | null = 'NOT_SUPPORTED';
   subscribes: string[] = [];
   unsubscribes: string[] = [];
   resyncs: string[] = [];
@@ -262,16 +264,18 @@ export class FakeSocket {
       this.server.uiResults.push({ command_id: m.command_id, ok: m.ok, ...(m.error ? { error: m.error } : {}), ...(m.data === undefined ? {} : { data: m.data }) });
     } else if (m.op === 'subscribe') {
       const c = m.channel;
-      const topic = topicOf({ ...c, market: c.market ?? 'spot' });
+      const topic = c.type === 'orders' ? ordersTopicOf(c) : topicOf(c);
       this.server.subscribes.push(topic);
       // As the hub does: one subscription to a topic a socket, and a refusal names the request.
-      const code = this.topics.has(topic) ? 'CONFLICT' : c.provider ? this.server.refusals[c.provider] : undefined;
+      const provider = c.type === 'orders' ? undefined : c.provider;
+      const refusal = c.type === 'orders' ? this.server.ordersRefusal : provider && this.server.refusals[provider];
+      const code = this.topics.has(topic) ? 'CONFLICT' : refusal;
       if (code) {
         this.deliver({ op: 'error', id: m.id, topic, error: { code, message: code, retryable: false }, fatal: true });
         return;
       }
       this.topics.add(topic);
-      const answer = () => this.deliver({ op: 'subscribed', id: m.id, topic, provider: c.provider ?? 'demo', transport: 'push', interval_ms: null });
+      const answer = () => this.deliver({ op: 'subscribed', id: m.id, topic, provider: provider ?? 'demo', transport: 'push', interval_ms: null });
       if (this.server.holdSubscribed) this.server.held.push(answer);
       else answer();
     } else if (m.op === 'unsubscribe') {

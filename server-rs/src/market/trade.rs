@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use super::account::{AccountReader, HistoryQuery, OpenAccount};
+use super::account::{AccountReader, HistoryQuery, OpenAccount, has_none};
 use super::provider::Answer;
 use crate::contract::{LeverageResult, Market, Order, Reach, Side, TimeInForce, Transfer, TsUs};
 
@@ -10,7 +10,7 @@ pub struct OrderRequest {
     pub market: Market,
     pub symbol: String,
     pub side: Side,
-    /// In the base currency.
+    /// In the base currency; in contracts where the market has a contract size.
     pub amount: f64,
     pub price: Option<f64>,
     pub reduce_only: bool,
@@ -22,6 +22,8 @@ pub struct OrderRequest {
     pub trigger: Option<(f64, Reach)>,
     pub take_profit: Option<f64>,
     pub stop_loss: Option<f64>,
+    /// Only where `carries_leverage` holds; without it the exchange takes its own default.
+    pub leverage: Option<u32>,
 }
 
 /// A move of funds between two wallets, named by their ids.
@@ -50,7 +52,9 @@ pub trait Trader: Send + Sync {
         leverage: Option<f64>,
     ) -> Answer<Vec<LeverageResult>>;
 
-    async fn transfer(&self, account: &OpenAccount, asked: &TransferRequest) -> Answer<Transfer>;
+    async fn transfer(&self, _account: &OpenAccount, _asked: &TransferRequest) -> Answer<Transfer> {
+        has_none("transfers")
+    }
 
     /// An order by the id that its sender gave it, open or not, among those since a time.
     async fn find(

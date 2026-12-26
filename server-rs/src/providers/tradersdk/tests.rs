@@ -20,6 +20,7 @@ use tradersdk_providers::{ErrorKind, ExchangeError};
 use super::*;
 use crate::contract::{Side, StatsSection, TsPrecision};
 use crate::keys::ExchangeKeys;
+use crate::market::carries_leverage;
 use crate::time::{DAY, HOUR, MINUTE, SECOND, days_from_civil};
 
 const T0: TsUs = 1_800_000_000 * SECOND;
@@ -286,6 +287,29 @@ async fn an_alias_is_the_exchange_or_only_its_futures() {
     assert_eq!(code("krakenfutures", Market::Futures, "BTC/USDT:USDT").await, Ok(()));
     assert_eq!(code("krakenfutures", Market::Spot, "BTC/USDT").await, Err(ErrorCode::NotSupported));
     assert_eq!(code("nowhere", Market::Spot, "BTC/USDT").await, Err(ErrorCode::NotSupported));
+}
+
+/// The rule by which an order is checked holds without a connection, so it is a
+/// list of its own. The library knows the same of each exchange.
+#[test]
+fn the_exchanges_whose_orders_carry_a_leverage_are_those_of_the_library() {
+    let real = Real::new(KucoinPartners::default());
+    let mut carriers = Vec::new();
+    for id in VENUES {
+        for (market, kind, symbol) in [
+            (MarketType::Spot, sdk::InstrumentKind::Spot, "BTC/USDT"),
+            (MarketType::Swap, sdk::InstrumentKind::Linear, "BTC/USDT:USDT"),
+            (MarketType::Swap, sdk::InstrumentKind::Inverse, "BTC/USD:BTC"),
+        ] {
+            let Ok(exchange) = real.exchange(id, market, None) else { continue };
+            let known = exchange.order_rules().leverage.contains(&kind);
+            assert_eq!(carries_leverage(id, symbol), known, "{id} {symbol}");
+            if known {
+                carriers.push((id, kind));
+            }
+        }
+    }
+    assert_eq!(carriers.len(), 4, "{carriers:?}");
 }
 
 #[tokio::test]

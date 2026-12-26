@@ -14,7 +14,7 @@ use crate::contract::{
     TsUs,
 };
 use crate::demo::{DemoMarket, Feed, MarketType, listed_symbols, market_for};
-use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Trader, Update};
+use crate::market::{AccountReader, Answer, MarketProvider, StreamRequest, Trader, Update, carries_leverage};
 
 const DEFAULT_BOOK_DEPTH: usize = 50;
 const DEFAULT_TRADES: usize = 100;
@@ -219,6 +219,9 @@ impl MarketProvider for DemoProvider {
             min_cost: Some(market.min_cost),
             min_price: Some(market.tick),
             max_price: None,
+            trigger_orders: Some(true),
+            attached_tp_sl: Some(true),
+            order_leverage: carries_leverage(&at.exchange, &at.symbol),
             base: market.base,
             quote: market.quote,
         }))

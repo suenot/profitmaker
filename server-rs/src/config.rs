@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::host::{Environment, HostSettings, Program, Role};
 use crate::keys::KeySettings;
+use crate::modules::ModuleSettings;
 use crate::providers::KucoinPartners;
 use crate::secret::Secret;
 use crate::time::{DAY, now_us, parse_clock};
@@ -46,6 +49,8 @@ pub enum Database {
 pub struct SsoSettings {
     pub auth_url: String,
     pub required_service: Option<String>,
+    /// Admins of this service manage the modules.
+    pub modules_service: String,
     pub verify_issuer: bool,
     pub audience: Option<String>,
 }
@@ -64,6 +69,9 @@ pub struct Config {
     pub database: Database,
     pub sso: SsoSettings,
     pub(crate) keys: KeySettings,
+    pub(crate) modules: ModuleSettings,
+    /// The process that reaches the exchanges without a typed connector.
+    pub(crate) exchange_host: (Program, Duration),
     /// The broker that KuCoin counts the orders for.
     pub(crate) kucoin_partners: KucoinPartners,
     /// How long a conditional order may work while its person is signed out. 0: not at all.
@@ -83,6 +91,8 @@ impl Config {
             None => DEFAULT_PORT,
             Some(raw) => raw.parse().map_err(|_| format!("PORT: not a port number: {raw}"))?,
         };
+        let host = HostSettings::read(vars)?;
+        let modules = ModuleSettings::read(vars, &host)?;
         let allowed_origins: Vec<String> = text("ALLOWED_ORIGINS")
             .iter()
             .flat_map(|list| list.split(','))
@@ -107,10 +117,13 @@ impl Config {
                     .trim_end_matches('/')
                     .to_owned(),
                 required_service: text("AUTH_REQUIRED_SERVICE"),
+                modules_service: modules.admin_service.clone(),
                 verify_issuer: text("AUTH_VERIFY_ISSUER").as_deref() == Some("1"),
                 audience: text("AUTH_AUDIENCE"),
             },
             keys: KeySettings::read(vars)?,
+            modules,
+            exchange_host: (host.program(Role::Exchanges, Environment::without_keys(vars)), host.idle),
             kucoin_partners: KucoinPartners::read(&text)?,
             without_sign_in_us: without_sign_in(text("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS").as_deref())?,
         })

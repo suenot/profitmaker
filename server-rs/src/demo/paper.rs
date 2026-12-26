@@ -93,6 +93,9 @@ pub struct NewOrder<'a> {
     /// Where the position is closed once the order is filled.
     pub take_profit: Option<f64>,
     pub stop_loss: Option<f64>,
+    /// The order carries its leverage, as on KuCoin. The account keeps one for each
+    /// contract, so it becomes that of the contract, unless the order only reduces.
+    pub leverage: Option<u32>,
 }
 
 impl<'a> NewOrder<'a> {
@@ -109,6 +112,7 @@ impl<'a> NewOrder<'a> {
             trigger: None,
             take_profit: None,
             stop_loss: None,
+            leverage: None,
         }
     }
 }
@@ -561,10 +565,19 @@ impl Paper {
     /// Places an order and returns its id: one that reaches the book is filled at once at its best price.
     pub fn place(&mut self, floor: &mut Floor, request: NewOrder<'_>, now_us: i64) -> Result<u64, ApiError> {
         let t = self.catch_up(floor, now_us);
-        let index = match request.trigger {
-            Some(trigger) => self.hold(floor, &request, trigger, t, false)?,
-            None => self.submit(floor, &request, t, None)?,
+        let before = self.leverage_of(request.symbol);
+        let changed = match request.leverage.filter(|_| !request.reduce_only) {
+            Some(leverage) => self.set_leverage(floor, request.symbol, leverage.into(), now_us)?,
+            None => false,
         };
+        let placed = match request.trigger {
+            Some(trigger) => self.hold(floor, &request, trigger, t, false),
+            None => self.submit(floor, &request, t, None),
+        };
+        if placed.is_err() && changed {
+            self.set_leverage(floor, request.symbol, before, now_us)?;
+        }
+        let index = placed?;
         let id = self.orders[index].id;
         self.prune();
         Ok(id)

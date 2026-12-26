@@ -179,7 +179,7 @@ describe('connection', () => {
     expect(connection.state.fetch).toEqual({
       method: 'rest',
       provider: null,
-      rest_intervals_ms: { trades: 2500, candles: 5000, orderbook: 500, balance: 30_000, ticker: 600_000 },
+      rest_intervals_ms: { trades: 2500, candles: 5000, orderbook: 500, balance: 30_000, ticker: 5000 },
     });
   });
 
@@ -202,7 +202,7 @@ describe('connection', () => {
     expect(sanitizeFetch({ method: 'rest', rest_intervals_ms: { trades: 5, candles: 2000 } })).toEqual({
       method: 'rest',
       provider: null,
-      rest_intervals_ms: { trades: 1000, candles: 2000, orderbook: 500, balance: 30_000, ticker: 600_000 },
+      rest_intervals_ms: { trades: 1000, candles: 2000, orderbook: 500, balance: 30_000, ticker: 5000 },
     });
   });
 });

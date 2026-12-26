@@ -115,6 +115,21 @@ describe('ccxt provider stream lifecycle', () => {
     await expect(a.watch('trades', 'BTC/USDT')).rejects.toThrow('disposed');
   });
 
+  it('ends although the exchange never confirms that the channel is stopped', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.current.unWatchTrades = vi.fn(() => new Promise(() => {}));
+      const a = consumer();
+      await a.watch('trades', 'BTC/USDT');
+      const disposing = a.dispose();
+      await vi.advanceTimersByTimeAsync(3_000);
+      await disposing;
+      expect(mocks.current.unWatchTrades).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('retries the lease after a failed creation', async () => {
     let failed = false;
     mocks.getCCXTInstance.mockImplementation(async (_c: any, o: any) => {

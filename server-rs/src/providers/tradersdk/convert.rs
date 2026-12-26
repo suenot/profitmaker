@@ -11,6 +11,7 @@ use crate::contract::{
     ApiError, Candle, Candles, ErrorCode, Instrument, Level, MarketInfo, OrderBook, Side, Ticker, Timeframe, Trade,
     Trades, TsPrecision, TsUs,
 };
+use crate::market::carries_leverage;
 use crate::time::{DAY, MS, civil_from_days, days_from_civil, now_us};
 
 /// The number that the exchange wrote: parsing its digits rounds once.
@@ -87,9 +88,16 @@ pub fn refused(error: ExchangeError) -> ApiError {
     refused
 }
 
+const TRIGGERED: [sdk::OrderType; 4] = [
+    sdk::OrderType::StopMarket,
+    sdk::OrderType::StopLimit,
+    sdk::OrderType::TakeProfitMarket,
+    sdk::OrderType::TakeProfitLimit,
+];
+
 /// Sizes are in base coins, on inverse contracts in the quote currency, so a
 /// contract is one unit whatever the exchange calls a contract.
-pub fn info(at: &Instrument, from: &sdk::Instrument) -> MarketInfo {
+pub fn info(at: &Instrument, from: &sdk::Instrument, rules: &sdk::OrderRules) -> MarketInfo {
     let contract = from.market_type == sdk::MarketType::Swap;
     MarketInfo {
         instrument: at.clone(),
@@ -112,6 +120,10 @@ pub fn info(at: &Instrument, from: &sdk::Instrument) -> MarketInfo {
         min_cost: from.min_notional.and_then(positive),
         min_price: None,
         max_price: None,
+        // Only where every kind is taken: the server keeps a trigger order that the exchange would refuse.
+        trigger_orders: Some(TRIGGERED.into_iter().all(|kind| rules.accepts(kind))),
+        attached_tp_sl: Some(rules.attached_exits),
+        order_leverage: carries_leverage(&at.exchange, &at.symbol),
     }
 }
 

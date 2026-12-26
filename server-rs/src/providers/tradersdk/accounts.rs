@@ -1,6 +1,6 @@
 //! Exchange accounts, read with the keys of their owners.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -13,12 +13,16 @@ use tradersdk_providers::exchange::{Capability, Exchange, ExchangeResult, Market
 use super::open_orders::OpenOrders;
 use super::{PATIENCE, TradersdkProvider, answered, count, in_time, records, within};
 use crate::contract::{
-    ApiError, Balances, ErrorCode, Ledger, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Orders,
-    Positions, TransferBalances, TransferWallets, TsPrecision, TsUs,
+    ApiError, Balances, ErrorCode, LeverageMarketType, LeverageMarkets, Leverages, Market, MyTrades, Order, Orders,
+    Positions, TsPrecision, TsUs,
 };
 use crate::keys::ExchangeKeys;
-use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount};
+use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount, OrderKey, OrderSignal, OrdersNow};
 use crate::time::now_us;
+
+/// Whoever follows the orders of an account looks at them this often when the stream is silent. That asks the
+/// exchange only when the list in memory is no longer believed.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// Orders and trades of the past, when the caller does not say how many.
 const RECORDS: usize = 100;
@@ -283,6 +287,31 @@ impl AccountReader for TradersdkProvider {
         Ok(Orders { account_id: account.id.clone(), orders: window(orders, query, |order| order.ts_us) })
     }
 
+    fn order_signal(&self, account: &OpenAccount, market: Market) -> Answer<OrderSignal> {
+        let orders = self.adapter(account, market)?.orders;
+        if orders.is_refused() {
+            let message = format!("{} does not tell of the orders of this account by itself", account.exchange);
+            return Err(ApiError::with(ErrorCode::NotSupported, message));
+        }
+        Ok(OrderSignal { changed: orders.changes(), look_every: LOOK_EVERY })
+    }
+
+    async fn orders_now(
+        &self,
+        account: &OpenAccount,
+        query: &HistoryQuery,
+        known: &HashMap<OrderKey, Order>,
+    ) -> Answer<OrdersNow> {
+        let Adapter { exchange, orders, .. } = self.adapter(account, query.market)?;
+        let open = orders.list(exchange.as_ref(), query.symbol.as_deref());
+        let open = listed(exchange.as_ref(), query, (Capability::OpenOrders, "open orders"), open).await?;
+        let still: HashSet<_> = open.iter().map(|order| (order.symbol.as_str(), order.order_id.as_str())).collect();
+        let ended = orders.ended(known.keys().filter(|(symbol, id)| !still.contains(&(symbol.as_str(), id.as_str()))));
+        let record = |order| records::order(&account.exchange, query.market, order);
+        let open = window(open.into_iter().map(record).collect(), query, |order| order.ts_us);
+        Ok(OrdersNow { open, ended: ended.into_iter().map(record).collect() })
+    }
+
     async fn positions(&self, account: &OpenAccount, market: Market, symbols: Option<&[String]>) -> Answer<Positions> {
         let held = self.held(account, market, symbols).await?;
         let positions = held.into_iter().filter_map(|one| records::position(&account.exchange, market, one)).collect();
@@ -296,16 +325,6 @@ impl AccountReader for TradersdkProvider {
         let fills = listed(exchange.as_ref(), query, (Capability::Fills, "trades"), fills).await?;
         let trades = fills.into_iter().map(|fill| records::my_trade(&account.exchange, query.market, fill)).collect();
         Ok(MyTrades { account_id: account.id.clone(), trades: window(trades, query, |trade| trade.ts_us) })
-    }
-
-    async fn ledger(
-        &self,
-        _account: &OpenAccount,
-        _query: &HistoryQuery,
-        _wallet: Option<&str>,
-        _currency: Option<&str>,
-    ) -> Answer<Ledger> {
-        Err(ApiError::with(ErrorCode::NotSupported, "provider tradersdk reads no ledger"))
     }
 
     /// Public data: the same for every account.
@@ -324,18 +343,8 @@ impl AccountReader for TradersdkProvider {
     }
 
     /// Of the contracts with a position: the library does not read the setting itself.
-    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>) -> Answer<Leverages> {
+    async fn leverages(&self, account: &OpenAccount, symbols: Option<&[String]>, _: bool) -> Answer<Leverages> {
         let leverages = records::leverages(self.held(account, Market::Futures, symbols).await?);
         Ok(Leverages { account_id: account.id.clone(), exchange: account.exchange.clone(), leverages })
-    }
-
-    async fn transfer_wallets(&self, account: &OpenAccount) -> Answer<TransferWallets> {
-        let (account_id, exchange) = (account.id.clone(), account.exchange.clone());
-        Ok(TransferWallets { account_id, exchange, supported: false, wallets: Vec::new() })
-    }
-
-    async fn transfer_balances(&self, _account: &OpenAccount, _wallet: &str) -> Answer<TransferBalances> {
-        let message = "provider tradersdk does not move funds between wallets";
-        Err(ApiError::with(ErrorCode::NotSupported, message))
     }
 }

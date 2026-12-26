@@ -207,6 +207,19 @@
           "type": "null"
         }
       ]
+    },
+    "leverage": {
+      "description": "The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

@@ -1,10 +1,10 @@
 //! What an exchange account holds and did.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Instrument, Market, Side, TsPrecision, TsUs};
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Balance {
     pub currency: String,
     pub free: Option<f64>,
@@ -13,7 +13,7 @@ pub struct Balance {
 }
 
 /// The currencies of a wallet by name, without the empty ones.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Balances {
     pub account_id: String,
     pub exchange: String,
@@ -24,7 +24,7 @@ pub struct Balances {
     pub balances: Vec<Balance>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fee {
     pub currency: String,
     pub cost: f64,
@@ -32,7 +32,7 @@ pub struct Fee {
     pub rate: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OrderStatus {
     Open,
@@ -42,7 +42,7 @@ pub enum OrderStatus {
     Rejected,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Order {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -73,27 +73,27 @@ pub struct Order {
 }
 
 /// Orders, oldest first.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Orders {
     pub account_id: String,
     pub orders: Vec<Order>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PositionSide {
     Long,
     Short,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MarginMode {
     Cross,
     Isolated,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Position {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -112,13 +112,13 @@ pub struct Position {
     pub ts_precision: TsPrecision,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Positions {
     pub account_id: String,
     pub positions: Vec<Position>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LiquidityRole {
     Taker,
@@ -126,7 +126,7 @@ pub enum LiquidityRole {
 }
 
 /// A trade of the account.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MyTrade {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -143,13 +143,13 @@ pub struct MyTrade {
 }
 
 /// Trades of the account, oldest first.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MyTrades {
     pub account_id: String,
     pub trades: Vec<MyTrade>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LedgerDirection {
     In,
@@ -157,7 +157,7 @@ pub enum LedgerDirection {
 }
 
 /// One movement of funds.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LedgerEntry {
     pub id: String,
     /// As the exchange names it: deposit, transfer, trade, fee...
@@ -176,14 +176,14 @@ pub struct LedgerEntry {
 }
 
 /// Movements of funds, oldest first.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ledger {
     pub account_id: String,
     pub exchange: String,
     pub entries: Vec<LedgerEntry>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LeverageMarketType {
     Swap,
@@ -191,7 +191,7 @@ pub enum LeverageMarketType {
 }
 
 /// The leverage a contract allows.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LeverageMarket {
     pub symbol: String,
     pub market_type: LeverageMarketType,
@@ -199,7 +199,7 @@ pub struct LeverageMarket {
     pub max_leverage: Option<f64>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LeverageMarkets {
     pub account_id: String,
     pub exchange: String,
@@ -207,7 +207,7 @@ pub struct LeverageMarkets {
 }
 
 /// Where a leverage was read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LeverageSource {
     #[serde(rename = "fetchLeverages")]
     Settings,
@@ -216,7 +216,7 @@ pub enum LeverageSource {
 }
 
 /// The leverage of the account for a contract.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Leverage {
     pub symbol: String,
     pub leverage: Option<f64>,
@@ -226,21 +226,21 @@ pub struct Leverage {
     pub source: LeverageSource,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Leverages {
     pub account_id: String,
     pub exchange: String,
     pub leverages: Vec<Leverage>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletInfo {
     pub id: String,
     pub label: String,
 }
 
 /// The wallets funds can move between.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TransferWallets {
     pub account_id: String,
     pub exchange: String,
@@ -248,14 +248,14 @@ pub struct TransferWallets {
     pub wallets: Vec<WalletInfo>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FreeBalance {
     pub currency: String,
     pub free: f64,
 }
 
 /// What can leave a wallet, by currency.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TransferBalances {
     pub account_id: String,
     pub wallet: String,

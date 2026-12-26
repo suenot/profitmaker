@@ -22,9 +22,9 @@ use super::open_orders::OpenOrders;
 use super::order_id::{client_id, is_same};
 use super::{PATIENCE, TradersdkProvider, in_time, records, within};
 use crate::contract::{
-    ApiError, ErrorCode, LeverageResult, Market, Order, OrderStatus, Reach, Side, TimeInForce, Transfer, TsUs,
+    ApiError, ErrorCode, LeverageResult, Market, Order, OrderStatus, Reach, Side, TimeInForce, TsUs,
 };
-use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest, find_listed};
+use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, find_listed};
 
 /// The page waits 15 s for an answer, so an order that is found has to be back
 /// well before that.
@@ -94,7 +94,10 @@ impl Trader for TradersdkProvider {
         leverage: Option<f64>,
     ) -> Answer<Vec<LeverageResult>> {
         let exchange = self.signed(account, Market::Futures)?;
-        if !exchange.capabilities().has(Capability::SetLeverage) || exchange.name() == LEVERAGE_IN_EACH_ORDER {
+        if exchange.name() == LEVERAGE_IN_EACH_ORDER {
+            return Err(not_there(exchange.as_ref(), "keeps no leverage; name it in each order"));
+        }
+        if !exchange.capabilities().has(Capability::SetLeverage) {
             return Err(not_there(exchange.as_ref(), "does not let a program set the leverage"));
         }
         let mut results: Vec<LeverageResult> = Vec::with_capacity(symbols.len());
@@ -115,11 +118,6 @@ impl Trader for TradersdkProvider {
             results.push(LeverageResult { symbol: symbol.clone(), leverage, success, unchanged: false, message });
         }
         Ok(results)
-    }
-
-    async fn transfer(&self, _account: &OpenAccount, _asked: &TransferRequest) -> Answer<Transfer> {
-        let message = "provider tradersdk does not move funds between wallets";
-        Err(ApiError::with(ErrorCode::NotSupported, message))
     }
 
     fn ready(&self, account: &OpenAccount, market: Market) {
@@ -234,6 +232,7 @@ fn request_of(exchange: &dyn Exchange, order: &OrderRequest) -> Answer<sdk::Orde
     request.reduce_only = order.reduce_only;
     request.take_profit = exit(order.take_profit, "take profit")?;
     request.stop_loss = exit(order.stop_loss, "stop loss")?;
+    request.leverage = order.leverage;
     request.client_order_id = rules.client_id.map(|rule| match &order.client_order_id {
         Some(given) => client_id(&rule, given),
         None => rule.generate(),

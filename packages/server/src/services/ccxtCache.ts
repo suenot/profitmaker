@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import ccxt from 'ccxt';
+import { ContractError } from '../market/errors';
 import { canonicalExchangeId } from './exchangeIds';
 
 export { canonicalExchangeId };
@@ -123,6 +124,13 @@ const applyKucoinBroker = (exchangeId: string, instanceConfig: any): void => {
   const leg = exchangeId === 'kucoinfutures' ? future : spot;
   if (leg?.name) instanceConfig.headers['KC-BROKER-NAME'] = leg.name;
 };
+
+/**
+ * Bitvavo asks every order and cancel for a whole number that the owner of the
+ * account chooses to tell traders and bots apart, and ccxt refuses to send one
+ * without it. All orders of the terminal carry this number (#445).
+ */
+const BITVAVO_OPERATOR_ID = 4001;
 
 /**
  * Collision-free fingerprint of a full credential tuple. Length-prefixes each
@@ -254,7 +262,7 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   // and cache `new Object(instanceConfig)` as though it were an exchange.
   const knownExchanges: string[] = (ccxt as any).exchanges ?? [];
   if (!knownExchanges.includes(exchangeId)) {
-    throw new Error(`Exchange ${config.exchangeId} not found in CCXT`);
+    throw ContractError.of('NO_PROVIDER', `no provider serves ${config.exchangeId}`);
   }
 
   let ExchangeClass: any;
@@ -267,7 +275,8 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   }
 
   if (typeof ExchangeClass !== 'function') {
-    throw new Error(`Exchange ${config.exchangeId} not found in CCXT${ccxtType === 'pro' ? ' Pro' : ''}`);
+    // About thirty exchanges have no live streams in ccxt: the hub polls them instead.
+    throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} has no ${ccxtType === 'pro' ? 'live streams' : 'connector'} in ccxt`);
   }
 
   const marketType = config.marketType || 'spot';
@@ -300,6 +309,10 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   // marketmaker broker (kucoin = spot, kucoinfutures = futures).
   if (exchangeId.startsWith('kucoin')) {
     applyKucoinBroker(exchangeId, instanceConfig);
+  }
+
+  if (exchangeId === 'bitvavo') {
+    instanceConfig.options = { ...instanceConfig.options, operatorId: BITVAVO_OPERATOR_ID };
   }
 
   const exchangeInstance = new ExchangeClass(instanceConfig);

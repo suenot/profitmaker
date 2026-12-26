@@ -5,6 +5,7 @@ mod accounts;
 mod catalog;
 mod conditional;
 mod market;
+mod modules;
 mod proposals;
 mod state;
 mod trade;
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 
+pub use account::open as open_account;
 pub use catalog::{Access, Catalog, JSON as CATALOG_JSON, Target};
 pub use trade::{OrderInput, place};
 
@@ -48,6 +50,8 @@ pub struct Page<'a> {
     pub client: Option<&'a str>,
     /// The mode of the server it was loaded from: `demo` or `live`.
     pub expected_mode: Option<&'a str>,
+    /// Lets whoever knows it change the modules.
+    pub operator_token: Option<&'a str>,
 }
 
 /// Checks the caller and the input against the catalog, then runs the command.
@@ -83,6 +87,7 @@ pub async fn run(
         _ if ["dashboards.", "widgets.", "groups.", "settings."].iter().any(|area| name.starts_with(area)) => {
             state::run(app, caller, page.client, name, input).await
         }
+        _ if name.starts_with("modules.") => modules::run(app, caller, page.operator_token, name, input).await,
         _ if name.starts_with("account.") => account::run(app, caller, name, input).await,
         _ if name.starts_with("accounts.") => accounts::run(app, caller, name, input).await,
         _ => Err(not_served(name)),

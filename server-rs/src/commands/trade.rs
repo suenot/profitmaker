@@ -13,7 +13,9 @@ use crate::contract::{
     Order, Reach, Side, TimeInForce, TransferResult,
 };
 use crate::keys::Owner;
-use crate::market::{Answer, HistoryQuery, MarketProvider, OpenAccount, OrderRequest, Pick, Trader, TransferRequest};
+use crate::market::{
+    Answer, HistoryQuery, MarketProvider, OpenAccount, OrderRequest, Pick, Trader, TransferRequest, check_leverage,
+};
 
 /// The account that a command acts on, and which provider it goes through.
 #[derive(Clone, Debug, Deserialize)]
@@ -55,10 +57,11 @@ pub struct OrderInput {
     trigger_when: Option<Reach>,
     take_profit: Option<Attached>,
     stop_loss: Option<Attached>,
+    leverage: Option<u32>,
 }
 
 impl OrderInput {
-    /// What the JSON Schema of the command cannot say.
+    /// What the JSON Schema of the command cannot say, and what the exchange has no place for.
     pub fn check(&self) -> Result<(), ApiError> {
         let post_only = self.post_only.unwrap_or_default();
         let problem = if self.kind == OrderType::Limit && self.price.is_none() {
@@ -69,7 +72,7 @@ impl OrderInput {
         {
             "a trigger order cannot be post-only or carry a take profit or a stop loss"
         } else {
-            return Ok(());
+            return check_leverage(&self.target.exchange, &self.symbol, self.leverage);
         };
         Err(ApiError::with(ErrorCode::BadRequest, problem))
     }
@@ -88,6 +91,7 @@ impl OrderInput {
             trigger: self.trigger_price.zip(self.trigger_when),
             take_profit: self.take_profit.map(|attached| attached.trigger_price),
             stop_loss: self.stop_loss.map(|attached| attached.trigger_price),
+            leverage: self.leverage,
         }
     }
 }
@@ -254,7 +258,7 @@ async fn set_leverage(app: &App, owner: &Owner, input: LeverageInput) -> Result<
     let market = target.market.unwrap_or(Market::Futures);
     let acting = Acting { app, account, market, provider: target.provider.as_deref() };
     let (results, by) =
-        acting.ask(DataType::Leverage, |_, trader| trader.set_leverage(account, symbols, leverage)).await?;
+        acting.ask(DataType::Orders, |_, trader| trader.set_leverage(account, symbols, leverage)).await?;
     answer(&LeverageResults { account_id: account.id.clone(), results }, Some(by))
 }
 
@@ -364,6 +368,14 @@ mod tests {
             more["trigger_when"] = json!("below");
             assert_eq!(refused(more).code, ErrorCode::BadRequest);
         }
+    }
+
+    #[test]
+    fn a_leverage_goes_with_an_order_that_carries_one() {
+        let swap = |exchange| order(json!({ "exchange": exchange, "symbol": "BTC/USDT:USDT", "leverage": 3 }));
+        assert!(swap("kucoin").check().is_ok());
+        assert_eq!(swap("kucoin").request().leverage, Some(3));
+        assert_eq!(swap("binance").check().unwrap_err().code, ErrorCode::NotSupported);
     }
 
     #[test]

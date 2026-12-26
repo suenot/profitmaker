@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{
     ApiError, Candles, DataType, ErrorCode, FOOTPRINT_TIMEFRAMES, Footprint, Instrument, Market, OrderBook,
-    OrderBookDelta, StateChanged, StreamMode, Ticker, Timeframe, Trades,
+    OrderBookDelta, Orders, StateChanged, StreamMode, Ticker, Timeframe, Trades,
 };
 use crate::time::MINUTE;
 
@@ -38,8 +38,7 @@ pub enum ChannelKind {
     Footprint(Timeframe),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "ChannelFields")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Channel {
     pub at: Instrument,
     pub kind: ChannelKind,
@@ -69,15 +68,42 @@ impl Channel {
     }
 }
 
+/// The open orders of an account, and how each one ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrdersChannel {
+    pub account_id: String,
+    pub exchange: String,
+    pub market: Market,
+    /// `None`: the orders of every symbol.
+    pub symbol: Option<String>,
+}
+
+impl OrdersChannel {
+    pub fn topic(&self) -> String {
+        let Self { account_id, exchange, market, symbol } = self;
+        let symbol = symbol.as_deref().unwrap_or_default();
+        format!("account:{account_id}:{exchange}:{}:{symbol}:orders", market.as_str())
+    }
+}
+
+/// What a client may follow.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "ChannelFields")]
+pub enum Subscription {
+    Market(Channel),
+    Orders(OrdersChannel),
+}
+
 #[derive(Deserialize)]
 struct ChannelFields {
     exchange: String,
     #[serde(default)]
     market: Market,
-    symbol: String,
+    symbol: Option<String>,
     r#type: ChannelType,
     timeframe: Option<Timeframe>,
     provider: Option<String>,
+    account_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -88,15 +114,18 @@ enum ChannelType {
     Trades,
     Candles,
     Footprint,
+    Orders,
 }
 
-impl TryFrom<ChannelFields> for Channel {
+impl TryFrom<ChannelFields> for Subscription {
     type Error = String;
 
     fn try_from(fields: ChannelFields) -> Result<Self, String> {
-        let ChannelFields { exchange, market, symbol, r#type, timeframe, provider } = fields;
+        let ChannelFields { exchange, market, symbol, r#type, timeframe, provider, account_id } = fields;
         check_length("exchange", &exchange, 64)?;
-        check_length("symbol", &symbol, 128)?;
+        if let Some(symbol) = &symbol {
+            check_length("symbol", symbol, 128)?;
+        }
         if let Some(provider) = &provider {
             check_length("provider", provider, usize::MAX)?;
         }
@@ -116,8 +145,14 @@ impl TryFrom<ChannelFields> for Channel {
                     format!("timeframe: footprint needs a timeframe: {names}")
                 })?)
             }
+            ChannelType::Orders => {
+                let account_id = account_id.ok_or("account_id: orders need an account")?;
+                check_length("account_id", &account_id, usize::MAX)?;
+                return Ok(Self::Orders(OrdersChannel { account_id, exchange, market, symbol }));
+            }
         };
-        Ok(Self { at: Instrument { exchange, market, symbol }, kind, provider })
+        let symbol = symbol.ok_or("symbol: name the instrument")?;
+        Ok(Self::Market(Channel { at: Instrument { exchange, market, symbol }, kind, provider }))
     }
 }
 
@@ -152,7 +187,7 @@ pub enum ClientMessage {
     Subscribe {
         #[serde(deserialize_with = "text::<_, 128>")]
         id: String,
-        channel: Channel,
+        channel: Subscription,
     },
     Unsubscribe {
         #[serde(deserialize_with = "text::<_, { usize::MAX }>")]
@@ -267,6 +302,12 @@ pub enum ServerMessage<'a> {
         snapshot: bool,
         data: &'a Footprint,
     },
+    Orders {
+        topic: &'a str,
+        /// Every open order; otherwise only those that changed or ended.
+        snapshot: bool,
+        data: &'a Orders,
+    },
     Status {
         topic: &'a str,
         #[serde(flatten)]
@@ -317,13 +358,20 @@ mod tests {
         ClientMessage::parse(text).expect_err(text).message
     }
 
-    fn channel(fields: &str) -> Result<Channel, serde_json::Error> {
+    fn channel(fields: &str) -> Result<Subscription, serde_json::Error> {
         serde_json::from_str(&format!(r#"{{"exchange":"bybit","symbol":"BTC/USDT",{fields}}}"#))
+    }
+
+    fn topic(subscription: Subscription) -> String {
+        match subscription {
+            Subscription::Market(channel) => channel.topic(),
+            Subscription::Orders(channel) => channel.topic(),
+        }
     }
 
     #[test]
     fn names_topics() {
-        let topic = |fields| channel(fields).unwrap().topic();
+        let topic = |fields| topic(channel(fields).unwrap());
         assert_eq!(topic(r#""type":"ticker""#), "auto:bybit:spot:BTC/USDT:ticker:");
         assert_eq!(topic(r#""type":"trades","timeframe":"1h""#), "auto:bybit:spot:BTC/USDT:trades:");
         assert_eq!(
@@ -331,6 +379,21 @@ mod tests {
             "demo:bybit:futures:BTC/USDT:candles:1M"
         );
         assert_eq!(topic(r#""type":"footprint","timeframe":"5s""#), "auto:bybit:spot:BTC/USDT:footprint:5s");
+        assert_eq!(topic(r#""type":"orders","account_id":"a1""#), "account:a1:bybit:spot:BTC/USDT:orders");
+    }
+
+    #[test]
+    fn follows_the_orders_of_one_symbol_or_all() {
+        let read = |fields: &str| {
+            serde_json::from_str::<Subscription>(&format!(r#"{{"exchange":"bybit","market":"futures"{fields}}}"#))
+        };
+        let all = read(r#","type":"orders","account_id":"a1""#).unwrap();
+        assert_eq!(topic(all), "account:a1:bybit:futures::orders");
+        let refusal = |fields| read(fields).unwrap_err().to_string();
+        assert!(refusal(r#","type":"orders""#).contains("account_id"));
+        assert!(refusal(r#","type":"orders","account_id":"""#).contains("must not be empty"));
+        assert!(refusal(r#","type":"orders","account_id":"a1","symbol":"""#).contains("must not be empty"));
+        assert!(refusal(r#","type":"ticker","account_id":"a1""#).contains("symbol"));
     }
 
     #[test]

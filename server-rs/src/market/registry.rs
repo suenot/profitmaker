@@ -1,5 +1,7 @@
 use std::pin::Pin;
 
+use futures_util::future::join_all;
+
 use super::health::HealthTracker;
 use super::provider::{Answer, MarketProvider};
 use super::trade::Trader;
@@ -30,7 +32,7 @@ impl Pick<'_> {
         can.exchanges.includes(self.exchange)
             && can.markets.contains(&self.market)
             && match self.data {
-                None => can.data.values().any(|support| self.is_met_by(support)),
+                None => can.data.iter().any(|(data, support)| data.is_public() && self.is_met_by(support)),
                 Some(data) => can.data.get(&data).is_some_and(|support| self.is_met_by(support)),
             }
     }
@@ -82,6 +84,10 @@ impl Registry {
 
     pub fn sweep(&self) {
         self.providers.iter().for_each(|provider| provider.sweep());
+    }
+
+    pub async fn close(&self) {
+        join_all(self.providers.iter().map(|provider| provider.close())).await;
     }
 
     /// The providers a live topic prefers to the one it follows, the best first, without those that are down.

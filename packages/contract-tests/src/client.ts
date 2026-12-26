@@ -24,7 +24,7 @@ export function target(): Target {
 }
 
 /** Who sends a request. */
-export type Caller = 'alice' | 'bob' | 'api' | 'nobody';
+export type Caller = 'alice' | 'bob' | 'admin' | 'api' | 'nobody';
 
 export function tokenOf(caller: Caller, t: Target = target()): string | null {
   if (caller === 'nobody') return null;
@@ -52,14 +52,33 @@ export async function send(caller: Caller, path: string, opts: RequestOptions = 
   });
 }
 
+/** The whole answer to a request whose path goes out as it is written: `fetch` would clean up `..` first. */
+export async function sendRaw(url: string, method: string, path: string, headers: readonly string[]): Promise<string> {
+  const { hostname, port } = new URL(url);
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  const decoder = new TextDecoder();
+  let answer = '';
+  await Bun.connect({
+    hostname,
+    port: Number(port),
+    socket: {
+      open: (socket) => void socket.write([`${method} ${path} HTTP/1.1`, `host: ${hostname}:${port}`, 'connection: close', 'content-length: 0', ...headers, '', ''].join('\r\n')),
+      data: (_, bytes) => void (answer += decoder.decode(bytes, { stream: true })),
+      close: () => resolve(answer),
+      error: (_, error) => reject(error),
+    },
+  });
+  return promise;
+}
+
 interface Schema<T> {
   parse(value: unknown): T;
 }
 
 /** GET an /api/v2 path that must answer 200 with this shape. */
-export async function get<T>(schema: Schema<T>, path: string, query: Record<string, string | number> = {}, caller: Caller = 'api'): Promise<T> {
+export async function get<T>(schema: Schema<T>, path: string, query: Record<string, string | number> = {}, caller: Caller = 'api', on?: Target): Promise<T> {
   const search = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString();
-  const res = await send(caller, search ? `${path}?${search}` : path);
+  const res = await send(caller, search ? `${path}?${search}` : path, { on });
   const body: unknown = await res.json();
   expect(res.status, JSON.stringify(body)).toBe(200);
   return schema.parse(body);

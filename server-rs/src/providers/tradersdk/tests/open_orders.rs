@@ -1,5 +1,6 @@
 //! Open orders that the private stream of an account keeps up to date.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::time::sleep;
@@ -8,8 +9,8 @@ use tradersdk_providers::exchange::AccountEvent;
 use super::accounts::{Books, order};
 use super::orders::{Desk, WITH_TRIGGERS, account, buy, settle};
 use super::*;
-use crate::contract::{OrderStatus, Reach};
-use crate::market::{AccountReader, HistoryQuery, Trader};
+use crate::contract::{Order, OrderStatus, Reach};
+use crate::market::{AccountReader, HistoryQuery, OrderKey, Trader};
 
 type Events = mpsc::Sender<AccountEvent>;
 
@@ -45,6 +46,15 @@ async fn ids(provider: &TradersdkProvider) -> Vec<String> {
     ids_at(provider, None).await
 }
 
+/// What somebody who follows the orders is told: the open ones and how the others ended.
+async fn told(provider: &TradersdkProvider, known: &mut HashMap<OrderKey, Order>) -> (Vec<String>, Vec<OrderStatus>) {
+    let query = HistoryQuery { market: Market::Spot, symbol: None, since_us: None, limit: None };
+    let now = provider.orders_now(&account(), &query, known).await.unwrap();
+    let key = |order: &Order| (order.instrument.symbol.clone(), order.id.clone());
+    *known = now.open.iter().map(|order| (key(order), order.clone())).collect();
+    (now.open.into_iter().map(|order| order.id).collect(), now.ended.into_iter().map(|order| order.status).collect())
+}
+
 fn asked(script: &Script) -> usize {
     script.account.asked.lock().unwrap().len()
 }
@@ -60,6 +70,27 @@ async fn a_fill_shows_without_another_question() {
     // The exchange is still asked from time to time.
     sleep(Duration::from_secs(10)).await;
     ids(&provider).await;
+    assert_eq!(asked(&script), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_follower_hears_how_an_order_ended() {
+    let (provider, script, events) = live(Books::default(), Desk::default()).await;
+    let mut known = HashMap::new();
+    let mut signal = provider.order_signal(&account(), Market::Spot).unwrap();
+    assert_eq!(told(&provider, &mut known).await, (vec!["1".to_owned()], vec![]));
+    assert!(!signal.changed.has_changed().unwrap());
+
+    tell(&events, AccountEvent::Order(order("1", sdk::OrderStatus::Filled, T0))).await;
+    assert!(signal.changed.has_changed().unwrap());
+    signal.changed.mark_unchanged();
+    assert_eq!(told(&provider, &mut known).await, (vec![], vec![OrderStatus::Closed]));
+    assert_eq!(told(&provider, &mut known).await, (vec![], vec![]));
+    assert_eq!(asked(&script), 1);
+
+    tell(&events, AccountEvent::Reconnected).await;
+    assert!(signal.changed.has_changed().unwrap());
+    told(&provider, &mut known).await;
     assert_eq!(asked(&script), 2);
 }
 

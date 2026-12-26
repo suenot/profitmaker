@@ -3,6 +3,7 @@ import {
   clientMessageSchema,
   CONTRACT_VERSION,
   errorBody,
+  ordersTopicOf,
   type ErrorBody,
   type StreamServerMessage,
 } from '@profitmaker/types/contract';
@@ -121,6 +122,11 @@ export function createStreamSocket(options: StreamSocketOptions) {
           return;
         }
         case 'subscribe':
+          if (msg.channel.type === 'orders') {
+            const error = errorBody('NOT_SUPPORTED', 'this server does not stream orders: ask GET /api/v2/account/orders');
+            send(ws, { op: 'error', id: msg.id, topic: ordersTopicOf(msg.channel), error, fatal: true });
+            return;
+          }
           options.hub.subscribe(clientOf(ws), msg.id, msg.channel);
           return;
         case 'unsubscribe':

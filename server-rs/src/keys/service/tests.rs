@@ -97,7 +97,8 @@ async fn a_permission_takes_the_place_of_the_sign_in() {
     let (service, asked) = service(true, vec![(201, given), (200, FOR_TRADING), (200, "{}")]).await;
     let permit = service.permit(&person("sign-in"), "c1", 60_000_000).await.unwrap();
     assert_eq!(permit, Permit { id: "p1".to_owned(), until_us: 1_800_000_000_000_000 });
-    let away = SsoSignIn { user_id: "person".to_owned(), proof: Some(Proof::Permit(permit.id)) };
+    let away =
+        SsoSignIn { user_id: "person".to_owned(), proof: Some(Proof::Permit(permit.id)), manages_modules: false };
     service.keys(&away, "c1", AccessLevel::Trade).await.unwrap();
     service.end("p1").await.unwrap();
 

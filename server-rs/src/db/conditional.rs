@@ -20,7 +20,7 @@ const SPENT_AT_ONCE: usize = 200;
 const COLUMNS: &str = "id, user_id, sso_user_id, account_id, exchange, market, symbol, side, amount, kind, \"when\", \
                        trigger_price, trail_percent, trail_amount, peak_price, order_type, limit_price, reduce_only, \
                        oco_group, status, order_id, message, created_at, updated_at, fired_at, grant_id, \
-                       grant_until_us, steps, entry_price";
+                       grant_until_us, steps, entry_price, leverage";
 
 /// An order together with what only the server knows about it.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +100,7 @@ pub fn create(db: &Connection, new: &Stored) -> Done<()> {
             new.permit.as_ref().map(|permit| permit.until_us),
             steps,
             order.entry_price,
+            order.leverage,
         ],
     )?;
     Ok(())
@@ -219,6 +220,7 @@ fn read(row: &Row<'_>) -> Result<Stored> {
             without_sign_in_until_ts_us: None,
             steps: row.get::<_, Option<Json<_>>>("steps")?.map(|Json(steps)| steps),
             entry_price: row.get("entry_price")?,
+            leverage: row.get("leverage")?,
         },
     })
 }
@@ -251,6 +253,7 @@ mod tests {
         stored.permit = Some(Permit { id: "p".to_owned(), until_us: 1_234_567 });
         stored.order.steps = Some(vec![DistanceStep { after_us: 0, percent: 2.5 }]);
         stored.order.entry_price = Some(92.5);
+        stored.order.leverage = Some(7);
         let (new, id, user) = (stored.clone(), stored.order.id.clone(), stored.user.clone());
         db.write(move |db| create(db, &new)).await.unwrap();
         let read = db.run(move |db| find(db, &user, &id)).await.unwrap().unwrap();

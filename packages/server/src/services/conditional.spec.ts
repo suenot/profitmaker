@@ -33,6 +33,7 @@ const row = (over: Partial<ConditionalRow> = {}): ConditionalRow => ({
   grantUntilUs: null,
   steps: null,
   entryPrice: null,
+  leverage: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
   firedAt: null,

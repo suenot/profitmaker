@@ -308,6 +308,31 @@ the other modules go on. This works when the error's stack leads into the
 module's folder. A module still runs in the server's process and can end it, for
 example with `process.exit()`: install only modules you trust.
 
+### In the Rust server
+
+The [Rust server](../server-rs/README.md) runs the same module manager in a
+separate Bun process:
+
+- **It runs on demand.** The first request to a module starts it. It stops
+  after `PROFITMAKER_HOST_IDLE_SECONDS` (120 by default) without a request, an
+  open answer or a running job, so a module with a job keeps it running. The
+  list and the files for the page come from the disk and start nothing.
+- **A module ends its own process, not the server.** The requests in flight
+  fail with `502`, and the next request starts the process again.
+- **New code runs at once.** After an upgrade or a removal only this process
+  restarts, so nothing waits for a restart of the server.
+- **The server keeps its own secrets.** The API token, the master key of the
+  accounts, the database address and other credentials of the server are not in
+  the environment of the modules. Every other variable is, such as the API key
+  of the module's own service. A module that needs a withheld one gets it by
+  name: `PROFITMAKER_MODULES_ENV=AUTH_INTERNAL_SECRET`.
+
+This is no sandbox. The process runs as the same user as the server and can read
+the same files, so the rule stays: install only modules you trust.
+
+Provider modules do not work there yet
+([#437](https://github.com/suenot/profitmaker/issues/437)).
+
 ### Dev modules
 
 For local development, point the server at one or more local module directories

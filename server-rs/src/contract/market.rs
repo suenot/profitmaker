@@ -107,7 +107,7 @@ impl Timeframe {
 }
 
 /// What the time of a value was measured in at its source.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TsPrecision {
     Ms,
@@ -142,7 +142,7 @@ pub struct Symbols {
     pub symbols: Vec<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MarketInfo {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -161,9 +161,17 @@ pub struct MarketInfo {
     pub min_cost: Option<f64>,
     pub min_price: Option<f64>,
     pub max_price: Option<f64>,
+    /// Whether the exchange keeps trigger orders itself, as far as the provider knows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger_orders: Option<bool>,
+    /// Whether the exchange attaches a take profit and a stop loss to an entry, as far as the provider knows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attached_tp_sl: Option<bool>,
+    /// Whether each order of this market carries its own leverage.
+    pub order_leverage: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ticker {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -185,7 +193,7 @@ pub struct Ticker {
 /// `[price, amount]`
 pub type Level = [f64; 2];
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OrderBook {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -210,7 +218,7 @@ pub struct OrderBookDelta {
     pub asks: Vec<Level>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Trade {
     pub id: String,
     pub ts_us: TsUs,
@@ -220,7 +228,7 @@ pub struct Trade {
     pub side: Side,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Trades {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -229,7 +237,7 @@ pub struct Trades {
     pub trades: Vec<Trade>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Candle {
     /// The open of the bar.
     pub ts_us: TsUs,
@@ -240,7 +248,7 @@ pub struct Candle {
     pub volume: f64,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Candles {
     #[serde(flatten)]
     pub instrument: Instrument,
@@ -286,7 +294,7 @@ pub struct Footprint {
     pub bars: Vec<FootprintBar>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ContractKind {
     Swap,
@@ -294,7 +302,7 @@ pub enum ContractKind {
 }
 
 /// The parts of futures stats that a source may lack or fail to give.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StatsSection {
     Ticker,
@@ -302,7 +310,7 @@ pub enum StatsSection {
     OpenInterest,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FuturesStats {
     pub exchange: String,
     pub market: Market,

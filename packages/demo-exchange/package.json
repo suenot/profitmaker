@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/demo-exchange",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Invented, repeatable market data and an in-memory paper account for tests, E2E runs and demo builds. No network, no framework, no Node APIs.",
   "private": true,
   "type": "module",

@@ -8,7 +8,53 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Added
 
-- **The first part of a server in Rust, for less memory and CPU (#380, #395, #402, #415).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 24 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about a tenth of the memory of the Bun server: 65 MB against 643 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. It keeps dashboards, widgets, groups and settings in the SQLite file of the Bun server, tells every open page of a person what changed, and passes commands on to an open page. People sign in with an email and a password too, and an account made on one server works on the other. They add, change, remove and share exchange accounts, and keys that the Bun server encrypted open in it, so nobody enters them again. It reads what an account holds: balances, positions, orders, own trades and leverage, on paper accounts of the demo market and on real exchanges. It places and cancels orders and sets leverage, over the WebSocket of a real exchange first and over REST where there is none, and handles the orders that an agent proposes. An order whose answer is lost is looked for by its client order id and is never sent twice. On paper accounts it moves funds between wallets too. It keeps conditional orders and places them when the price is there, also after a restart and, with the owner's permission, while the owner is signed out. Nothing runs on it yet.
+- **The first part of a server in Rust, for less memory and CPU (#380, #395, #402, #415).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 24 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about a tenth of the memory of the Bun server: 65 MB against 643 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. It keeps dashboards, widgets, groups and settings in the SQLite file of the Bun server, tells every open page of a person what changed, and passes commands on to an open page. People sign in with an email and a password too, and an account made on one server works on the other. They add, change, remove and share exchange accounts, and keys that the Bun server encrypted open in it, so nobody enters them again. It reads what an account holds: balances, positions, orders, own trades and leverage, on paper accounts of the demo market and on real exchanges. Open orders come from the private stream of the exchange, and an open page hears of each change at once (#420). It places and cancels orders and sets leverage, over the WebSocket of a real exchange first and over REST where there is none, and handles the orders that an agent proposes. An order whose answer is lost is looked for by its client order id and is never sent twice. On paper accounts it moves funds between wallets too. It keeps conditional orders and places them when the price is there, also after a restart and, with the owner's permission, while the owner is signed out. Modules work on it too, in a Bun process of their own that starts when a module is asked and stops when nothing uses it, without the secrets of the server (#437). The 80 exchanges that only ccxt knows work the same way: market data, streams, accounts and orders come from a second Bun process, apart from the modules, that runs only while somebody needs such an exchange (#437). On the other 24 exchanges it gives the ledger of an account, the transfers between its wallets and the leverage of contracts without a position (#443). Nothing runs on it yet.
+
+### Fixed
+
+- **Fast clicks in the DOM Ladder and the Scalper are no longer lost (#389, #432).** While one order waited for the exchange, every other click was dropped without a word. Orders at different prices, on the other side and cancels of different rows now go out at once. Only a repeat is ignored: the same price and side again, or the cancel of an order that is already being canceled; the status line says so. Cancel all, close and flatten also go out at once, and the status line says when an order was still on the way and may have been missed.
+
+## [4.9.2] - 2026-12-26
+
+Server 0.40.2, web client 1.28.1, CLI 2.18.0, contract 1.29.0.
+
+### Fixed
+
+- Live trades, order books and tickers work on the 31 exchanges that ccxt has no live streams of, for example bitbank, Delta and bitFlyer: the server polls them. Before, such a subscription failed (#450).
+- An exchange that nobody knows is answered with `NO_PROVIDER`, over HTTP and in the stream. Before, the answer was an internal error (#450).
+
+## [4.9.1] - 2026-12-25
+
+Server 0.40.1, web client 1.28.1, CLI 2.18.0, contract 1.29.0.
+
+### Fixed
+
+- The live ticker of an exchange that does not push it is read every 5 seconds. It was read every 10 minutes, so the price in the order form could be that old (#442).
+- Orders on Bitvavo can be placed and canceled. The exchange wants a number for the trader or bot with each of them, and the server did not send one, so every order was refused before it left (#445).
+- A live subscription reports the failure of its exchange, and the server goes over to polling or to another provider, also when the connection to the exchange is gone. Before, the page could wait for data for ever (#441).
+- A request for a folder below `/modules/<id>/assets/` answers 404. Before, it answered 500 (#439).
+
+## [4.9.0] - 2026-12-25
+
+Server 0.40.0, web client 1.28.0, CLI 2.18.0, contract 1.29.0.
+
+### Added
+
+- The leverage of an order, on exchanges where each order carries its own: KuCoin futures, Bitfinex perpetuals and coin-margined contracts of HTX. Before, every order there went out with the default of the exchange, 1x on KuCoin and HTX and 10x on Bitfinex, whatever the owner meant. Place Order, DOM Ladder and Scalper have a field for it and remember it for the account and the pair. The confirmation, the estimate of the margin and the card of an agent's proposal name it (#428).
+- The same for scripts and agents: `leverage` in `orders.place`, `orders.propose` and `conditional.create`, and `order_leverage` in `market.info`, which says where it works. Other exchanges keep the leverage as a setting of the account and refuse the field with `NOT_SUPPORTED` (contract 1.29.0, #428).
+
+### Fixed
+
+- Orders on coin-margined contracts of HTX work. The exchange wants to know whether such an order opens or closes a position, and the server did not say it, so every one was refused (#435).
+- The trade buttons of the DOM Ladder go to a second line in a narrow window. Before, "Cancel all" could end up outside it (#428).
+
+## [4.8.0] - 2026-12-25
+
+Server 0.39.0, web client 1.27.0, CLI 2.17.0, contract 1.28.0.
+
+### Added
+
+- Own orders on the live stream: the channel `orders` of contract 1.28.0. A page gets the open orders of an account once and then each order that changed, so a fill shows at once and nobody asks for the list every two seconds. A fill also makes the page read the positions, own trades and balances of the account right away. Only the new server in Rust streams orders so far. This server answers `NOT_SUPPORTED`, and the page goes on asking for the list as before (#420).
 
 ## [4.7.6] - 2026-12-25
 

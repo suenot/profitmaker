@@ -58,6 +58,8 @@ interface StubAccount {
 }
 
 const ROLES = { profitmaker: 'user' } as const;
+/** The scenario user with this name runs the server: it may install and remove modules. */
+const ADMIN_NAME = 'admin';
 const KID = 'e2e-stub';
 const USER_COOKIE = 'pm_e2e_user';
 const USER_NAME = /^[a-z0-9-]{1,40}$/;
@@ -107,7 +109,16 @@ function isLoopbackOrigin(origin: string | null): origin is string {
   }
 }
 
-export async function startAuthStub(opts: { internalSecret: string; keyServiceSecret?: string }): Promise<AuthStub> {
+export async function startAuthStub(opts: {
+  internalSecret: string;
+  keyServiceSecret?: string;
+  /**
+   * Every user's first account has an id of its own, as with auth. Without it
+   * they all have the ids of E2E_ACCOUNTS, which the browser run looks for, and
+   * so one paper account, because a paper account is known by that id.
+   */
+  ownAccountIds?: boolean;
+}): Promise<AuthStub> {
   const keys = (await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
@@ -125,7 +136,8 @@ export async function startAuthStub(opts: { internalSecret: string; keyServiceSe
   const accountsOf = (userId: string): StubAccount[] => {
     let own = accounts.get(userId);
     if (!own) {
-      own = E2E_ACCOUNTS.map(({ access_level: _access, shared: _shared, ...a }) => ({ ...a, owner_user_id: userId, grants: [] }));
+      const idOf = (id: string) => (opts.ownAccountIds ? `${id.slice(0, 19)}a0${id.slice(-2)}${userId.slice(23)}` : id);
+      own = E2E_ACCOUNTS.map(({ access_level: _access, shared: _shared, ...a }) => ({ ...a, id: idOf(a.id), owner_user_id: userId, grants: [] }));
       accounts.set(userId, own);
     }
     return own;
@@ -249,17 +261,18 @@ export async function startAuthStub(opts: { internalSecret: string; keyServiceSe
           const now = Math.floor(Date.now() / 1000);
           const name = cookieValue(request.headers.get('cookie'), USER_COOKIE);
           const user: StubUser = name && USER_NAME.test(name) ? await scenarioUser(name) : E2E_USER;
+          const roles = name === ADMIN_NAME ? { profitmaker: 'admin' } : ROLES;
           const token = await sign({
             sub: user.id,
             email: user.email,
             username: user.username,
-            roles: ROLES,
+            roles,
             iss: url.origin,
             iat: now,
             exp: now + 3600,
           });
           issued.set(token, user.id);
-          return json(200, { token, user_id: user.id, email: user.email, username: user.username, roles: ROLES });
+          return json(200, { token, user_id: user.id, email: user.email, username: user.username, roles });
         }
         case 'POST /api/v1/auth/logout':
           return json(200, { ok: true });

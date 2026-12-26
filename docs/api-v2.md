@@ -38,6 +38,16 @@ Every route below needs `Authorization: Bearer <token>` (API token, session or S
 
 **An order or a transfer without a clear answer.** `orders.place` and `account.transfer` are sent to the exchange once. If the exchange does not answer in time or the connection breaks, the request may still have been carried out. The error then has `"outcome": "unknown"` and `"retryable": false` (since contract 1.23.0), and its message says what to check. For an order the server first looks on the exchange itself, see below. Read the open orders and positions, or both wallets, before you send it again. If your own connection to the server breaks during such a command, treat it the same way: the server may have sent the order. `orders.cancel`, `orders.cancelAll` and `account.setLeverage` are safe to repeat, so a timeout there stays `"retryable": true`.
 
+**Leverage of an order (contract 1.29.0).** On most exchanges the leverage of a contract is a setting of the account, changed with `account.setLeverage`. On three each order carries its own:
+
+| Exchange | Contracts | Without a leverage in the order |
+|---|---|---|
+| KuCoin | all | 1x |
+| Bitfinex | USDT-margined | 10x |
+| HTX | coin-margined | 1x |
+
+There `market.info` answers `order_leverage: true`, and `orders.place`, `orders.propose` and `conditional.create` take `leverage`, a whole number. Elsewhere such an order is refused with `NOT_SUPPORTED` before anything is sent.
+
 **Finding an order that got no answer.** When the exchange is silent for 5 seconds, or the request fails without a clear answer, the server looks for the order by its client order id: first among the open orders of the pair, then among the recent past ones. It goes on for 5 seconds after a failed request. If the order is there, `orders.place` answers with it as usual. If it is not, the error keeps `"outcome": "unknown"` and says that the server looked: the order may still be on its way, so this is never reported as "not placed".
 
 - `client_order_id` is yours to choose, up to 64 characters. An order without one gets an id from the server, on the exchanges whose form of the id it knows.
@@ -85,6 +95,9 @@ client                                   server
                                           {op:"trades" | "candles" | "ticker", topic, data}
                                           {op:"footprint", topic, seq, snapshot, data}
                                           {op:"status", topic, state:"retrying" | "live", provider, retry_in_ms?}
+{op:"subscribe", id:"2", channel:{type:"orders", account_id, exchange, market, symbol?}}
+                                      ->  {op:"subscribed", id:"2", topic, …}      (signed in)
+                                          {op:"orders", topic, snapshot, data:{account_id, orders}}
 {op:"resync", topic}                  ->  {op:"book_snapshot", topic, seq, data} or {op:"footprint", …, snapshot:true}
 {op:"unsubscribe", topic}             ->  {op:"unsubscribed", topic}
 {op:"ping", id?}                      ->  {op:"pong", id?}
@@ -101,6 +114,9 @@ client                                   server
 - **Footprint.** The server adds up the public trades of a symbol into bars itself, so a page that opens or reloads gets the bars at once. A level is `[price, bid, ask]`: `bid` is what was sold into the bid, `ask` what was bought from the ask; `price_step` is the distance between levels and can change when the price moves a lot. The first message is a snapshot; each later one carries the next `seq` and only the bars and levels that changed, with their full totals, so a client puts them in place of what it has. After a gap in `seq` it sends `resync`. A bar without trades is missing. `since_us` says from when on the bars are complete.
   - The server starts with the recent trades the exchange lists (often about 1,000, less than a minute on a busy pair) and keeps up to 60 bars of every timeframe from then on. It goes on for 5 minutes after the last viewer left, then forgets them; a restart forgets them too. It keeps at most 50 symbols at once and answers `RATE_LIMITED` to one more.
   - After a break in the feed it reads the recent trades again. A break longer than those cover leaves a hole.
+- **Own orders** (contract 1.28.0). The channel `orders` tells of the orders of one exchange account on one market, of every symbol or of the one it names. The first message has `snapshot: true` and holds all open orders. Each later one holds only the orders that changed, whole; an order that ended comes once more with its last status. After a break, or when an order is gone and nobody can say how it ended, `snapshot: true` comes again: put that list in place of what you have.
+  - It needs the sign-in of a user, as the account routes do. The server checks every 30 seconds that the user may still read the account; when not, the subscription ends with a fatal `error`.
+  - Only the [server in Rust](../server-rs/README.md) streams orders. The Bun server answers `NOT_SUPPORTED`, and so does the Rust one for an account whose exchange has no private stream: ask `GET /api/v2/account/orders` there. A server older than contract 1.28.0 does not know the channel, so look at `contract_version` in `hello` first.
 - **Push and pull.** A provider that streams (ccxt pro, the demo venue, remote providers) pushes. One that cannot, or an exchange without the watch method, is polled: trades 1 s, candles 5 s, order book 0.5 s, ticker 10 min. `subscribed` names the transport.
 - **Failures.** A failing source fails over to the next provider that serves the topic, then retries with a pause that doubles from 1 s to 60 s (`status` messages). While a stand-in serves a topic, the server tries the better provider again every minute and moves the topic back once it delivers. A symbol nobody lists or a type nobody streams ends the topic with a fatal `error`; when it answers a `subscribe`, it carries the `id` of that request.
 - **State events.** `state:changed` carries the item in contract shape: a `Dashboard`, `Widget` or `Group` (as it was before a delete), `{ key, value }` for a setting and `{ widget_id, settings }` for widget settings. `rev` grows per user; drop an event whose `rev` is not above the last one seen. The counter lives in the server's memory and starts again at 1 after a restart, so after every (re)connect a client forgets the last `rev` and reloads the state (`dashboards.list`, `groups.list`, `settings.list`). `origin` is the writer's `connection_id` (stream commands) or `X-Client-Id` (HTTP), so a page can skip its own echo.

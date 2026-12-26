@@ -114,7 +114,7 @@ jobs:
 
       # The groups this server passes so far (#380).
       - name: Contract tests
-        run: bun run test runtime auth market stream state page keys storage accounts trading conditional
+        run: bun run test runtime auth market stream state page keys storage accounts trading conditional modules exchanges
         working-directory: packages/contract-tests
         env:
           CONTRACT_SERVER_CMD: server-rs/target/release/profitmaker-server

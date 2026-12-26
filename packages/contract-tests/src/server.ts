@@ -23,6 +23,8 @@ export interface Target {
   /** Sign-in tokens of two people; each has a paper account of their own. */
   alice: string;
   bob: string;
+  /** Sign-in token of a person with the admin role; null when the suite did not start the server. */
+  admin: string | null;
   /** Process id of the server; null when the suite did not start it. */
   pid: number | null;
   stop(): Promise<void>;
@@ -58,17 +60,20 @@ export interface TargetOptions {
   server?: ServerChoice;
   /** Real exchanges and the internet in place of demo mode: for the load run, never for the tests. */
   real?: boolean;
+  /** Live mode without the internet: `binanceus` is answered by the server's src/testing/fakeExchange.ts. */
+  fakeExchange?: boolean;
   /** More settings for the server. */
   env?: Record<string, string>;
 }
 
-export async function openTarget(mode: TargetMode = 'selfhost', { server = 'under test', real = false, env = {} }: TargetOptions = {}): Promise<Target> {
+export async function openTarget(mode: TargetMode = 'selfhost', { server = 'under test', real = false, fakeExchange = false, env = {} }: TargetOptions = {}): Promise<Target> {
   if (!STARTS_SERVER) {
     return {
       url: required('CONTRACT_URL').replace(/\/$/, ''),
       apiToken: required('CONTRACT_API_TOKEN'),
       alice: required('CONTRACT_USER_TOKEN'),
       bob: required('CONTRACT_OTHER_USER_TOKEN'),
+      admin: null,
       pid: null,
       stop: async () => undefined,
     };
@@ -76,7 +81,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { server = 'unde
 
   const root = mkdtempSync(join(tmpdir(), 'pm-contract-'));
   const [internalSecret, keyServiceSecret, apiToken, pageToken] = [1, 2, 3, 4].map(() => crypto.randomUUID()) as [string, string, string, string];
-  const auth = await startAuthStub({ internalSecret, keyServiceSecret });
+  const auth = await startAuthStub({ internalSecret, keyServiceSecret, ownAccountIds: true });
   const proxy = startBlockingProxy();
   const port = freePort();
   const url = `http://127.0.0.1:${port}`;
@@ -110,7 +115,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { server = 'unde
       ...(real
         ? {}
         : {
-            PROFITMAKER_DEMO: '1',
+            ...(fakeExchange ? { BUN_OPTIONS: `--preload ${join(REPO, 'packages/server/src/testing/fakeExchange.ts')}` } : { PROFITMAKER_DEMO: '1' }),
             HTTP_PROXY: proxyUrl,
             HTTPS_PROXY: proxyUrl,
             http_proxy: proxyUrl,
@@ -146,6 +151,7 @@ export async function openTarget(mode: TargetMode = 'selfhost', { server = 'unde
     }
     await Bun.sleep(100);
   }
-  if (mode === 'local') return { url, apiToken, alice: pageToken, bob: pageToken, pid: child.pid, stop };
-  return { url, apiToken, alice: await signIn(auth, 'alice'), bob: await signIn(auth, 'bob'), pid: child.pid, stop };
+  if (mode === 'local') return { url, apiToken, alice: pageToken, bob: pageToken, admin: pageToken, pid: child.pid, stop };
+  const [alice, bob, admin] = await Promise.all([signIn(auth, 'alice'), signIn(auth, 'bob'), signIn(auth, 'admin')]);
+  return { url, apiToken, alice, bob, admin, pid: child.pid, stop };
 }

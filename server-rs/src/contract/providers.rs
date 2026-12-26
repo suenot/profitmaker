@@ -39,6 +39,11 @@ impl DataType {
             Self::Transfers => "transfers",
         }
     }
+
+    /// Of a market, and not of an account.
+    pub fn is_public(self) -> bool {
+        matches!(self, Self::Ticker | Self::Orderbook | Self::Trades | Self::Candles | Self::FuturesStats)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

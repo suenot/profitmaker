@@ -52,6 +52,15 @@ const PARTS: u32 = 1500;
 /// By id and whether it is the futures market.
 type Adapters = HashMap<(&'static str, bool), Arc<dyn Exchange>>;
 
+/// The ids of the exchanges with an adapter, the other names among them.
+pub fn served() -> impl Iterator<Item = &'static str> {
+    VENUES.into_iter().chain(ALIASES.into_iter().map(|(alias, ..)| alias))
+}
+
+pub fn serves(exchange: &str) -> bool {
+    served().any(|id| id == exchange)
+}
+
 pub struct TradersdkProvider {
     capabilities: ProviderCapabilities,
     connector: Box<dyn Connector>,
@@ -79,13 +88,9 @@ impl TradersdkProvider {
             (DataType::Positions, asked),
             (DataType::MyTrades, asked),
             (DataType::Leverage, asked),
-            // Asked too, to be told that it cannot.
-            (DataType::Ledger, asked),
-            (DataType::Transfers, asked),
         ]);
-        let served = VENUES.into_iter().chain(ALIASES.into_iter().map(|(alias, ..)| alias));
         let capabilities = ProviderCapabilities {
-            exchanges: ServedExchanges::Listed(served.map(str::to_owned).collect()),
+            exchanges: ServedExchanges::Listed(served().map(str::to_owned).collect()),
             markets: vec![Market::Spot, Market::Margin, Market::Futures],
             data,
             trading: true,
@@ -191,7 +196,7 @@ impl MarketProvider for TradersdkProvider {
     async fn info(&self, at: &Instrument) -> Answer<Option<MarketInfo>> {
         let exchange = self.exchange(&at.exchange, at.market)?;
         match within(exchange.instrument(&at.symbol)).await {
-            Ok(found) => Ok(Some(convert::info(at, &found))),
+            Ok(found) => Ok(Some(convert::info(at, &found, &exchange.order_rules()))),
             Err(error) if error.code == ErrorCode::BadSymbol => Ok(None),
             Err(error) => Err(error),
         }

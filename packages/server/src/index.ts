@@ -231,6 +231,7 @@ const conditionalOrders = new ConditionalEngine({
         amount: row.amount,
         ...(row.orderType === 'limit' && row.limitPrice !== null ? { price: row.limitPrice } : {}),
         ...(row.reduceOnly ? { reduce_only: true } : {}),
+        ...(row.leverage !== null ? { leverage: row.leverage } : {}),
         client_order_id: conditionalClientId(row),
       },
       row.grantId,
