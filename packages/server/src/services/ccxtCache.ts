@@ -311,6 +311,13 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
     applyKucoinBroker(exchangeId, instanceConfig);
   }
 
+  // ccxt reads the aggregated trades of Binance over REST but streams the
+  // single ones, whose ids are another numbering: nobody could tell which
+  // streamed trades an answer already holds. One kind for both.
+  if (exchangeId.startsWith('binance')) {
+    instanceConfig.options = { ...instanceConfig.options, watchTrades: { name: 'aggTrade' }, watchTradesForSymbols: { name: 'aggTrade' } };
+  }
+
   if (exchangeId === 'bitvavo') {
     instanceConfig.options = { ...instanceConfig.options, operatorId: BITVAVO_OPERATOR_ID };
   }

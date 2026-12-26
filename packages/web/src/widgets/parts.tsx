@@ -2,9 +2,11 @@ import { For, Show, createSignal, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { User } from 'lucide';
 import type { MarketHandle } from '../data/client';
+import type { TradeGap } from '../data/tape';
 import { EmptyState } from '../ui/EmptyState';
 import type { MarketInstrument } from './env';
 import { transportLabel } from './market';
+import { gapText } from './trades/gaps';
 
 /** A market widget whose group names no full instrument yet. */
 export function NoInstrument() {
@@ -32,6 +34,21 @@ export function WidgetErrorLine(props: { message: string }) {
   return (
     <div class="shrink-0 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-500 dark:border-red-800 dark:bg-red-950/30" role="alert">
       {props.message}
+    </div>
+  );
+}
+
+/** The place of a tape where prints are missing: the connection was lost, and the history no longer reaches back to them. */
+export function TapeGapLine(props: { gap: TradeGap }) {
+  return (
+    <div
+      class="flex h-full items-center gap-2 px-2 text-[10px] leading-none text-terminal-muted"
+      title="The connection was lost here. The trades of this time are missing from the tape."
+      data-pm-tape-gap=""
+    >
+      <span class="flex-1 border-t border-dashed border-terminal-border" />
+      <span class="shrink-0">{gapText(props.gap)}</span>
+      <span class="flex-1 border-t border-dashed border-terminal-border" />
     </div>
   );
 }

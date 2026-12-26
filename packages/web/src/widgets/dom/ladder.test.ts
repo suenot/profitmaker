@@ -123,6 +123,23 @@ describe('DOM ladder model', () => {
     expect(capped.firstIndex).toBe(1);
   });
 
+  it('remembers a gap of the tape as long as it has prints from before it', () => {
+    const at = (s: number) => trade(100, 1, 'buy', s * 1_000_000);
+    const gap = { from_us: 2_000_000, to_us: 9_000_000 };
+    const w = new PrintWindow(20_000_000);
+    w.ingest([at(1), at(2), at(9)], [gap]);
+    expect(w.gaps).toEqual([gap]);
+    // The shared tape moved on and forgot it.
+    w.ingest([at(9), at(10), at(15)], []);
+    expect(w.gaps).toEqual([gap]);
+    // The prints were found after all.
+    w.ingest([at(2), at(5), at(9), at(10)], []);
+    expect(w.gaps).toEqual([]);
+    w.ingest([at(10), at(18)], [{ from_us: 10_000_000, to_us: 18_000_000 }]);
+    w.ingest([at(45)], []);
+    expect(w.gaps).toEqual([]);
+  });
+
   it('reads its config with defaults for bad values', () => {
     expect(readDomConfig({ quantity: -1, stepMultiplier: 3, rowHeight: 50 })).toEqual({ quantity: 0.001, stepMultiplier: null, rowHeight: 20 });
     expect(readDomConfig({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 })).toEqual({ quantity: 0.5, stepMultiplier: 25, rowHeight: 16 });

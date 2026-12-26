@@ -1,4 +1,5 @@
 import type { Trade } from '@profitmaker/types/contract';
+import type { TradeGap } from '../../data/tape';
 import { bool, number, oneOf, readConfig, text, type Reader } from '../config';
 import { readLookOverride, type WidgetLookOverride } from '../look';
 
@@ -111,6 +112,8 @@ export interface TradesViewOptions {
   mergeSamePrice: boolean;
   /** Rows to show; 0 or less shows all. */
   limit: number;
+  /** Where prints may be missing: the ones on both sides are not one order. */
+  gaps?: readonly TradeGap[];
 }
 
 /** A test of one print against the filters (bounds parsed once). */
@@ -145,7 +148,8 @@ export function processTrades(raw: readonly Trade[], o: TradesViewOptions): Trad
     const merged: Trade[] = [];
     for (const t of chronological) {
       const prev = merged[merged.length - 1];
-      if (prev && prev.price === t.price && prev.side === t.side) {
+      const apart = prev && o.gaps?.some((g) => g.from_us >= prev.ts_us && g.to_us <= t.ts_us);
+      if (prev && !apart && prev.price === t.price && prev.side === t.side) {
         const later = t.ts_us >= prev.ts_us ? t : (mergedSource.get(prev) ?? prev);
         const row: Trade = { ...prev, amount: prev.amount + t.amount, ts_us: later.ts_us };
         mergedSource.set(row, later);
