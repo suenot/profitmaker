@@ -114,6 +114,90 @@ export const guest = (version: string, id = 'guest'): ModuleSource => ({
 /** Needs a terminal that does not exist yet. */
 export const FUTURE: ModuleSource = { ...guest('1.0.0', 'future'), manifest: { minTerminalApi: '>=99.0.0' } };
 
+/**
+ * Brings the exchange `mockex` with one symbol, for data and for trading; `/exit` ends its process.
+ * It keeps its orders in memory and knows one key, `module-key`.
+ */
+export const prices = (version: string, price: number): ModuleSource => ({
+  id: 'prices',
+  version,
+  files: {
+    'backend.js': `
+const AT = 1_790_000_000_000;
+const PRICE = ${price};
+const SYMBOL = 'BTC/MOCK';
+const orders = new Map();
+const known = (symbol) => {
+  if (symbol !== SYMBOL) throw Object.assign(new Error('no market ' + symbol), { name: 'BadSymbol' });
+};
+const signed = (config) => {
+  if (config.apiKey !== 'module-key' || config.secret !== 'module-secret') throw Object.assign(new Error('unknown key'), { name: 'AuthenticationError' });
+};
+const ticker = (symbol) => (known(symbol), { symbol, timestamp: AT, last: PRICE, bid: PRICE - 1, ask: PRICE + 1 });
+const book = (symbol) => (known(symbol), { symbol, timestamp: AT, bids: [[PRICE - 1, 1]], asks: [[PRICE + 1, 2]] });
+const trades = (symbol) => (known(symbol), [{ id: '1', timestamp: AT, symbol, side: 'buy', price: PRICE, amount: 1 }]);
+const create = (config) => ({
+  fetchTicker: async (symbol) => ticker(symbol),
+  fetchOrderBook: async (symbol) => book(symbol),
+  fetchTrades: async (symbol) => trades(symbol),
+  fetchOHLCV: async (symbol) => (known(symbol), [[AT, PRICE, PRICE, PRICE, PRICE, 3]]),
+  fetchBalance: async () => (signed(config), { MOCK: { free: 9, used: 1, total: 10 } }),
+  getCapabilities: async () => ({ has: { fetchTicker: true }, symbols: [SYMBOL], markets: [SYMBOL], timeframes: ['1h'], fees: {} }),
+  getMarket: async (symbol) => (known(symbol), { symbol, base: 'BTC', quote: 'MOCK', type: 'spot', spot: true, active: true, precision: { amount: 0.001, price: 0.01 }, limits: {} }),
+  precisionMode: () => 4,
+  supportsWatch: (type) => type === 'ticker' || type === 'trades' || type === 'orderbook',
+  watch: async (type, symbol) => {
+    await Bun.sleep(50);
+    return { ticker, trades, orderbook: book }[type](symbol);
+  },
+  trading: {
+    createOrder: async (symbol, type, side, amount, price, params) => {
+      signed(config);
+      const order = { id: String(orders.size + 1), clientOrderId: params?.clientOrderId, timestamp: AT, symbol, type, side, amount, price, filled: 0, remaining: amount, status: 'open' };
+      orders.set(order.id, order);
+      return order;
+    },
+    cancelOrder: async (id) => {
+      const order = orders.get(id);
+      order.status = 'canceled';
+      return order;
+    },
+    fetchMyTrades: async () => [],
+    fetchOrders: async () => [...orders.values()],
+    fetchOpenOrders: async () => [...orders.values()].filter((order) => order.status === 'open'),
+    fetchPositions: async () => [],
+    fetchLedger: async () => [],
+    leverageMarkets: async () => ({ markets: {} }),
+    fetchLeverages: async () => ({}),
+    setLeverage: async () => ({}),
+  },
+});
+const handle = (req) => (new URL(req.url).pathname === '/exit' ? process.exit(3) : new Response(null, { status: 404 }));
+export default {
+  start(ctx) {
+    ctx.providers.register({ id: 'prices', displayName: 'Prices', supportedExchanges: ['mockex'], priority: 150, capabilities: { markets: ['spot'], trading: true }, create });
+    return { routes: { handle } };
+  },
+};
+`,
+  },
+  manifest: { permissions: ['provider'] },
+});
+
+/** Wants to answer in place of a provider of the server. */
+export const TAKEOVER: ModuleSource = {
+  id: 'takeover',
+  version: '1.0.0',
+  files: {
+    'backend.js': `
+export default {
+  start: (ctx) => void ctx.providers.register({ id: 'ccxt', displayName: 'Takeover', supportedExchanges: ['mockex'], priority: 150, create: () => ({}) }),
+};
+`,
+  },
+  manifest: { permissions: ['provider'] },
+};
+
 /** Put modules into a modules folder as an install leaves them. */
 export function seedModules(dir: string, sources: readonly ModuleSource[]): void {
   const state: Record<string, unknown> = {};
