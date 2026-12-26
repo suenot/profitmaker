@@ -137,3 +137,5 @@ const pushed = {
 Object.assign(ccxt.binanceus.prototype, answers);
 Object.assign(ccxt.pro.binanceus.prototype, answers, pushed);
 Object.assign(ccxt.binance.prototype, accountData);
+// An exchange ccxt has no live streams of.
+Object.assign(ccxt.bitbank.prototype, answers);

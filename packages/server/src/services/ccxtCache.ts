@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import ccxt from 'ccxt';
+import { ContractError } from '../market/errors';
 import { canonicalExchangeId } from './exchangeIds';
 
 export { canonicalExchangeId };
@@ -261,7 +262,7 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   // and cache `new Object(instanceConfig)` as though it were an exchange.
   const knownExchanges: string[] = (ccxt as any).exchanges ?? [];
   if (!knownExchanges.includes(exchangeId)) {
-    throw new Error(`Exchange ${config.exchangeId} not found in CCXT`);
+    throw ContractError.of('NO_PROVIDER', `no provider serves ${config.exchangeId}`);
   }
 
   let ExchangeClass: any;
@@ -274,7 +275,8 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   }
 
   if (typeof ExchangeClass !== 'function') {
-    throw new Error(`Exchange ${config.exchangeId} not found in CCXT${ccxtType === 'pro' ? ' Pro' : ''}`);
+    // About thirty exchanges have no live streams in ccxt: the hub polls them instead.
+    throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} has no ${ccxtType === 'pro' ? 'live streams' : 'connector'} in ccxt`);
   }
 
   const marketType = config.marketType || 'spot';
