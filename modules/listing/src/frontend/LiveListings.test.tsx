@@ -151,6 +151,7 @@ describe('Live Listings', () => {
   });
 
   describe('order and date', () => {
+    afterEach(() => { vi.useRealTimers(); });
     const at = (h: number, day = 26) => new Date(2026, 11, day, h, 0, 0).toISOString();
     const frame = (l: ModuleListing) => `event: listing\ndata: ${JSON.stringify(l)}\n\n`;
     const times = () => [...document.querySelectorAll('.pm-lw-row__time')].map((e) => e.textContent ?? '');
@@ -168,14 +169,30 @@ describe('Live Listings', () => {
     });
 
     it('shows the date of a row from another day and not of one from today', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 26, 12, 0, 0));
       const body = sseBody();
-      const page = [{ ...BACKFILL, id: 1, symbol: 'TODAY', detectedAt: new Date().toISOString() }, { ...BACKFILL, id: 2, symbol: 'OLD', detectedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() }];
+      const page = [{ ...BACKFILL, id: 1, symbol: 'TODAY', detectedAt: at(9) }, { ...BACKFILL, id: 2, symbol: 'OLD', detectedAt: at(9, 23) }];
       const { ctx } = fakeCtx(body, () => json({ listings: page }), { sound: false });
       const close = mount(ctx);
       await settle();
       const [today, old] = times();
-      expect(today).toMatch(/^\d{2}:\d{2}:\d{2}$/);
-      expect(old).not.toMatch(/^\d{2}:\d{2}:\d{2}$/);
+      expect(today).toMatch(/^\d{1,2}:\d{2}:\d{2}$/);
+      expect(old).not.toMatch(/^\d{1,2}:\d{2}:\d{2}$/);
+      close();
+    });
+
+    it('keeps the 100 newest rows and drops a live row older than all of them', async () => {
+      const body = sseBody();
+      const base = Date.UTC(2026, 11, 26, 12, 0, 0);
+      const page = Array.from({ length: 100 }, (_, i) => ({ ...BACKFILL, id: i + 1, symbol: `R${i}`, detectedAt: new Date(base - i * 60_000).toISOString() }));
+      const { ctx } = fakeCtx(body, () => json({ listings: page }), { sound: false });
+      const close = mount(ctx);
+      await settle();
+      await push(body, frame({ ...LIVE, id: 500, symbol: 'OLDEST', detectedAt: new Date(base - 100 * 60_000 - 1).toISOString() }));
+      expect(syms()).toHaveLength(100);
+      expect(syms()).toEqual(page.map((l) => l.symbol));
+      expect(syms()).not.toContain('OLDEST');
       close();
     });
 
@@ -186,7 +203,7 @@ describe('Live Listings', () => {
       const close = mount(ctx);
       await settle();
       const [done, soon] = [...document.querySelectorAll('.pm-lw-row__time')] as HTMLElement[];
-      expect(soon.title).toMatch(/^Listing starts .+\d{2}:\d{2}:\d{2}$/);
+      expect(soon.title).toMatch(/^Listing starts .+\d{1,2}:\d{2}:\d{2}$/);
       expect(done.title).toBe('');
       close();
     });

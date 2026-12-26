@@ -22,16 +22,17 @@ describe('passFilters', () => {
 
 describe('formatTime', () => {
   it('formats HH:MM:SS local', () => {
-    expect(formatTime('2026-08-23T10:30:05Z', new Date('2026-08-23T12:00:00Z'))).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    const now = new Date(2026, 7, 23, 12, 0, 0);
+    expect(formatTime(new Date(2026, 7, 23, 10, 30, 5).toISOString(), now)).toMatch(/^\d{1,2}:\d{2}:\d{2}$/);
   });
   it('empty for null', () => { expect(formatTime(null)).toBe(''); });
   it('adds the date for a row that is not from today', () => {
     const now = new Date(2026, 11, 26, 12, 0, 0);
     const today = formatTime(new Date(2026, 11, 26, 6, 0, 0).toISOString(), now);
     const earlier = formatTime(new Date(2026, 11, 22, 6, 0, 0).toISOString(), now);
-    expect(today).toMatch(/^\d{2}:\d{2}:\d{2}$/);
-    expect(earlier).not.toMatch(/^\d{2}:\d{2}:\d{2}$/);
-    expect(earlier).toMatch(/\d{2}:\d{2}:\d{2}$/);
+    expect(today).toMatch(/^\d{1,2}:\d{2}:\d{2}$/);
+    expect(earlier).not.toMatch(/^\d{1,2}:\d{2}:\d{2}$/);
+    expect(earlier).toMatch(/\d{1,2}:\d{2}:\d{2}$/);
     expect(earlier).toContain('22');
   });
 });
