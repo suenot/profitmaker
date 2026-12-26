@@ -235,8 +235,8 @@ import type { ServerProviderFactory } from '@profitmaker/module-sdk';
 const factory: ServerProviderFactory = {
   id: 'mock',                       // stable id used for explicit selection + listing
   displayName: 'Mock Provider',
-  supportedExchanges: ['mockex'],   // or '*' for all
-  priority: 50,                     // lower wins; built-in ccxt is 100
+  supportedExchanges: ['mockex'],   // every exchange by its id
+  priority: 150,                    // lower wins; 101 is the lowest for a module
   create: (config) => makeInstance(config), // -> ServerProviderInstance
 };
 
@@ -246,6 +246,12 @@ const mod: BackendModule = {
   },
 };
 ```
+
+The server refuses a registration, and the module fails to start, when it names
+`'*'` as its exchanges, when its priority is below 101, or when its `id` belongs
+to the server (`ccxt`, `ccxt-accounts`, `demo`, `tradersdk`). So an installed
+module cannot put itself in front of the providers of the server and receive the
+keys of every account.
 
 `create(config)` returns a `ServerProviderInstance` implementing
 `fetchTicker/OrderBook/Trades/OHLCV/Balance`, `getCapabilities`, `getMarket`,
@@ -262,9 +268,10 @@ of a request the same way:
   provider, and there is no failover then.
 - **By priority:** otherwise the provider with the lowest `priority` whose
   `supportedExchanges` covers the exchange wins, and the next one stands in while
-  it fails. The built-in `ccxt` has priority `100`, so a module provider with a
-  lower number takes precedence for the exchanges it serves. Give a provider that
-  only adds an exchange a higher number.
+  it fails. The built-in `ccxt` has priority `100` and comes first for the
+  exchanges it knows. An exchange that only a module names goes to that module.
+- **Orders have no stand-in:** placing, canceling and transfers go to the first
+  provider only, so nothing is sent twice.
 
 Every answer names its provider in the `X-Profitmaker-Provider` header.
 `GET /api/v2/providers` lists all registered providers with their capabilities
@@ -273,7 +280,8 @@ and health.
 ### Lifecycle
 
 All providers a module registers are **auto-unregistered when the module stops
-or is disabled** — no manual cleanup needed.
+or is disabled** — no manual cleanup needed. Its live topics end then: they go
+to another provider that serves the exchange, or answer `NO_PROVIDER`.
 
 A full working example lives in [`examples/provider-module`](../examples/provider-module).
 
@@ -330,8 +338,12 @@ separate Bun process:
 This is no sandbox. The process runs as the same user as the server and can read
 the same files, so the rule stays: install only modules you trust.
 
-Provider modules do not work there yet
-([#437](https://github.com/suenot/profitmaker/issues/437)).
+**Provider modules** work there too. The server asks the process once, at its
+start and after every change, which providers the modules registered, and
+remembers the answer. So the lists of providers and exchanges start nothing. A
+request for an exchange of a module starts the process, and an open subscription
+keeps it running. When the module ends the process, the subscription goes on
+after the next start.
 
 ### Dev modules
 

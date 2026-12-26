@@ -8,7 +8,7 @@ import {
   type TsUs,
 } from '@profitmaker/types/contract';
 import { carriesClientOrderId, clientOrderIdParams, exchangeOrderId, sameClientOrderId } from './clientOrderId';
-import { venueOf } from '../services/exchangeIds';
+import { canonicalExchangeId, venueOf } from '../services/exchangeIds';
 import { ContractError } from './errors';
 import { contractKind, LEVERAGE_WRITE_DELAY_MS, orderCarriesLeverage, orderLeverageParams, toLeverageMarket, toLeverageSetting } from './leverage';
 import { validateTransfer } from '../providers/transfers';
@@ -290,6 +290,8 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
     async exchanges() {
       return factory.supportedExchanges === '*' ? [...options.allExchanges()].sort() : [...factory.supportedExchanges].sort();
     },
+
+    knows: (exchange) => (factory.supportedExchanges === '*' ? options.allExchanges().includes(canonicalExchangeId(exchange)) : factory.supportedExchanges.includes(exchange)),
 
     async symbols(exchange, market) {
       const inst = await instance(exchange, market);

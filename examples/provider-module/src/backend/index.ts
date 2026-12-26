@@ -62,7 +62,7 @@ function makeMockInstance(config: ProviderRequestConfig): ServerProviderInstance
       });
     },
     async fetchBalance() {
-      return { info: {}, USDT: { free: 1000, used: 0, total: 1000 } };
+      return { info: {}, free: { USDT: 1000 }, used: { USDT: 0 }, total: { USDT: 1000 } };
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
       return {

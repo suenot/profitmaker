@@ -136,6 +136,8 @@ export interface MarketProvider {
   capabilities(): ProviderCapabilities;
   /** Exchange ids this provider serves, sorted. */
   exchanges(): Promise<string[]>;
+  /** For a provider of '*': whether it knows the exchange at all. Absent: it takes any id. */
+  knows?(exchange: string): boolean;
   symbols(exchange: string, market: Market): Promise<string[]>;
   marketInfo(req: InstrumentRequest): Promise<MarketInfo | null>;
 

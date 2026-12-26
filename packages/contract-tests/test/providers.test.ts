@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { candlesSchema, exchangesSchema, marketInfoSchema, orderBookSchema, symbolsSchema, tickerSchema, tradesSchema } from '@profitmaker/types/contract';
 import { expectError, get, refused, run, send, StreamClient } from '../src/client';
-import { prices, seedModules, startRegistry, TAKEOVER, type Registry } from '../src/modules';
+import { packageName, prices, seedModules, startRegistry, TAKEOVER, type Registry } from '../src/modules';
 import { openTarget, STARTS_SERVER, type Target } from '../src/server';
 
 const AT = { exchange: 'mockex', market: 'spot', symbol: 'BTC/MOCK' } as const;
@@ -20,11 +20,12 @@ describe.skipIf(!STARTS_SERVER)('an exchange of a module', () => {
     root = mkdtempSync(join(tmpdir(), 'pm-providers-'));
     const dir = join(root, 'modules');
     mkdirSync(dir);
-    seedModules(dir, [prices('1.0.0', 100), TAKEOVER]);
-    registry = await startRegistry([prices('1.1.0', 200)]);
+    seedModules(dir, [TAKEOVER]);
+    registry = await startRegistry([prices('1.0.0', 100), prices('1.1.0', 200)]);
     on = await openTarget('selfhost', {
-      fakeExchange: true,
       env: {
+        // Paper accounts have no keys to trade with. The internet stays blocked.
+        PROFITMAKER_DEMO: '0',
         MODULES_DIR: dir,
         MODULES_ADMIN_TOKEN: crypto.randomUUID(),
         KEYS_MASTER_KEY: 'ab'.repeat(32),
@@ -32,6 +33,7 @@ describe.skipIf(!STARTS_SERVER)('an exchange of a module', () => {
         BUN_INSTALL_CACHE_DIR: join(root, 'cache'),
       },
     });
+    await run('admin', 'modules.install', { name: packageName('prices'), version: '1.0.0' }, { on });
   }, 60_000);
   afterAll(async () => {
     await on?.stop();
@@ -99,7 +101,7 @@ describe.skipIf(!STARTS_SERVER)('an exchange of a module', () => {
     const client = await watch();
     const from = client.messages.length;
     await run('admin', 'modules.disable', { id: 'prices' }, { on });
-    expect(await client.next('error', (message) => message.id === 'live', { from, timeoutMs: 15_000 })).toMatchObject({ fatal: true, error: { code: 'NO_PROVIDER' } });
+    expect(await client.next('error', (message) => message.fatal, { from, timeoutMs: 15_000 })).toMatchObject({ fatal: true, error: { code: 'NO_PROVIDER' } });
     await client.close();
 
     expect((await providers()).map((provider) => provider.id)).not.toContain('prices');
@@ -113,9 +115,11 @@ describe.skipIf(!STARTS_SERVER)('an exchange of a module', () => {
 
   it('answers from the new version after an upgrade', async () => {
     const client = await watch();
-    const { result } = (await run('admin', 'modules.upgrade', { id: 'prices' }, { on })) as { result: { module: { version: string; pendingRestart?: boolean } } };
-    expect(result.module.version).toBe('1.1.0');
-    const last = result.module.pendingRestart ? 100 : 200;
+    const answer = await send('admin', '/api/modules/prices/upgrade', { on, method: 'POST' });
+    expect(answer.status).toBe(200);
+    const { module } = (await answer.json()) as { module: { version: string; pendingRestart?: boolean } };
+    expect(module.version).toBe('1.1.0');
+    const last = module.pendingRestart ? 100 : 200;
     expect(await read(tickerSchema, 'ticker', AT)).toMatchObject({ last });
     const from = client.messages.length;
     expect(await client.next('ticker', (message) => message.data.last === last, { from, timeoutMs: 20_000 })).toMatchObject({ data: AT });

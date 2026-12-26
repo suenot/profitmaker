@@ -18,6 +18,14 @@ describe('MarketRegistry.candidates', () => {
     expect(r.candidates({ exchange: 'binance', market: 'spot' }).map((p) => p.id)).toEqual(['e', 'd', 'a']);
   });
 
+  it('an exchange that a provider of all does not know is left to the one that names it', () => {
+    const all = { ...fakeProvider({ id: 'all', priority: 1 }), knows: (exchange: string) => exchange === 'binance' };
+    const r = new MarketRegistry(() => [all, fakeProvider({ id: 'own', priority: 2, capabilities: caps({ exchanges: ['mockex', 'binance'] }) })]);
+    expect(r.candidates({ ...req, exchange: 'mockex' }).map((p) => p.id)).toEqual(['own']);
+    expect(r.candidates(req).map((p) => p.id)).toEqual(['all', 'own']);
+    expect(r.candidates({ ...req, exchange: 'nosuch' })).toEqual([]);
+  });
+
   it('a down provider goes last, not away', () => {
     let now = 0;
     const health = new HealthTracker(() => now);

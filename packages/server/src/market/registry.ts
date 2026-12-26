@@ -60,7 +60,8 @@ export class MarketRegistry {
   /** Does the provider claim this exchange, market and data type? */
   serves(provider: MarketProvider, req: ResolveRequest): boolean {
     const caps = provider.capabilities();
-    if (caps.exchanges !== '*' && !caps.exchanges.includes(req.exchange)) return false;
+    // An id that a provider of '*' does not know is left to the others: an order is offered to the first provider only.
+    if (caps.exchanges === '*' ? provider.knows?.(req.exchange) === false : !caps.exchanges.includes(req.exchange)) return false;
     if (!caps.markets.includes(req.market)) return false;
     // Symbol lists and market info come from providers that answer requests: a stream knows only its own few.
     if (req.dataType === undefined) return Object.values(caps.data).some((support) => support?.fetch);

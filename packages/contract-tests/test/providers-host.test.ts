@@ -21,7 +21,7 @@ describe.skipIf(!STARTS_SERVER || !Bun.env.CONTRACT_SERVER_CMD)('the process of 
     const dir = join(root, 'modules');
     mkdirSync(dir);
     seedModules(dir, [prices('1.0.0', 100)]);
-    on = await openTarget('selfhost', { fakeExchange: true, env: { MODULES_DIR: dir, PROFITMAKER_HOST_IDLE_SECONDS: String(IDLE_SECONDS) } });
+    on = await openTarget('selfhost', { env: { PROFITMAKER_DEMO: '0', MODULES_DIR: dir, PROFITMAKER_HOST_IDLE_SECONDS: String(IDLE_SECONDS) } });
   }, 60_000);
   afterAll(async () => {
     await on?.stop();

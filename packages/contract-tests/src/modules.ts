@@ -141,7 +141,7 @@ const create = (config) => ({
   fetchOrderBook: async (symbol) => book(symbol),
   fetchTrades: async (symbol) => trades(symbol),
   fetchOHLCV: async (symbol) => (known(symbol), [[AT, PRICE, PRICE, PRICE, PRICE, 3]]),
-  fetchBalance: async () => (signed(config), { MOCK: { free: 9, used: 1, total: 10 } }),
+  fetchBalance: async () => (signed(config), { free: { MOCK: 9 }, used: { MOCK: 1 }, total: { MOCK: 10 } }),
   getCapabilities: async () => ({ has: { fetchTicker: true }, symbols: [SYMBOL], markets: [SYMBOL], timeframes: ['1h'], fees: {} }),
   getMarket: async (symbol) => (known(symbol), { symbol, base: 'BTC', quote: 'MOCK', type: 'spot', spot: true, active: true, precision: { amount: 0.001, price: 0.01 }, limits: {} }),
   precisionMode: () => 4,

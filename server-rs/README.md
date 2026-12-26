@@ -23,7 +23,7 @@ It is not finished, and nothing runs on it yet. The plan is in [#380](https://gi
 | Conditional orders: take profit, stop loss, trailing stop, trigger, with steps in time and groups | works |
 | Permission for a conditional order to fire while its owner is signed out | works |
 | Modules: the list, the store, their files and routes, in [a process of their own](#modules) | works |
-| Modules that bring market data or accounts (provider modules) | later |
+| Modules that bring market data or accounts ([provider modules](#modules)) | works |
 | Local mode, and with it the tokens of agents and the key sources `keychain` and `keybook` | later |
 
 What the contract has and this server does not serve yet answers `NOT_SUPPORTED`.
@@ -47,13 +47,14 @@ Without `PROFITMAKER_DEMO` the server reads real exchanges. Market data needs no
 
 ## Modules
 
-Modules are JavaScript, so a Bun process runs them: `packages/server/src/host.ts`, with the module manager of the Bun server. The Rust server starts it when somebody first asks a module and stops it after two minutes without work. A server without modules does not start it.
+Modules are JavaScript, so a Bun process runs them: `packages/server/src/host.ts`, with the module manager of the Bun server. It starts with the server, so that modules with a job begin to work, and stops after two minutes in which nothing used it. The next request to a module starts it again. A server without modules does not start it.
 
 - **The process listens on the loopback only** and answers nobody but the server that started it: every request carries a token made for this one run, which the process gets through its input.
 - **Identity stays in Rust.** The server takes the credentials off a request before it passes it on, and adds the id of the signed-in person. Roles are not passed on.
 - **The right to change modules is checked in Rust.** The process accepts such a change only in a call that the server makes itself, so no path below the address of a module leads to it.
 - **The list and the files for the page are read from the disk,** so opening the terminal starts no Bun.
 - **After a crash the next request starts it again;** after several in a row there is a pause that grows.
+- **A module can bring an exchange.** The process tells the server which providers its modules registered, and again when that changes. The server keeps the list, so only a request for the data or an account of such an exchange starts the process. An open stream keeps it running. A provider of a module gets the keys of the accounts on its own exchanges only, each in the body of the request that needs them.
 
 The settings are `MODULES_DIR`, `PROFITMAKER_HOST_ENTRY`, `PROFITMAKER_HOST_IDLE_SECONDS` and `PROFITMAKER_MODULES_ENV`. What a module may expect is in [its guide](../docs/modules.md#in-the-rust-server).
 
@@ -131,7 +132,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 cd ../packages/contract-tests
-CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts trading conditional modules exchanges
+CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server bun run test runtime auth market stream state page keys storage accounts trading conditional modules exchanges providers
 ```
 
 The [contract tests](../packages/contract-tests/README.md) decide whether an answer is right. The group `storage` opens one database file with this server and with the Bun server in turn.

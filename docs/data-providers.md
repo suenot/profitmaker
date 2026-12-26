@@ -195,7 +195,7 @@ loaded when an instance is created, and its rate limit is shared by every reques
 that uses it.
 
 ccxt supports more than 100 exchanges. `market.exchanges` (`GET /api/v2/market/exchanges`)
-lists them. An exchange without a stream for a data type is polled.
+lists them, together with those that [modules](modules.md#provider-modules) bring. An exchange without a stream for a data type is polled.
 
 Bitvavo wants a number with every order that tells traders and bots of one account
 apart (`operatorId`). Orders of the terminal carry 4001.
