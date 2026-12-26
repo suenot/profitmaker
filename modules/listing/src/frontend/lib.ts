@@ -10,11 +10,36 @@ export function passFilters(listing: ModuleListing, config: LiveConfig): boolean
   return true;
 }
 
-export function formatTime(iso: string | null): string {
+/** The time a row shows and is ordered by: when it was detected, else when it was listed. */
+export function rowTime(listing: ModuleListing): string | null {
+  return listing.detectedAt ?? listing.listedAt;
+}
+
+const timeMs = (iso: string | null): number => {
+  const ms = iso ? new Date(iso).getTime() : NaN;
+  return Number.isNaN(ms) ? -Infinity : ms;
+};
+
+/** Newest first by the shown time; rows without a usable time go last, equal times keep their order. */
+export function sortByTime(rows: readonly ModuleListing[]): ModuleListing[] {
+  return [...rows].sort((a, b) => timeMs(rowTime(b)) - timeMs(rowTime(a)));
+}
+
+/** HH:MM:SS for a time of today, with the date in front for any other day. */
+export function formatTime(iso: string | null, now: Date = new Date()): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour12: false });
+  const time = d.toLocaleTimeString([], { hour12: false });
+  if (d.toDateString() === now.toDateString()) return time;
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+/** Title for a row whose listing is later than its detection (an announcement); empty otherwise. */
+export function startsTitle(listing: ModuleListing): string | undefined {
+  if (!listing.listedAt || !listing.detectedAt) return undefined;
+  if (timeMs(listing.listedAt) <= timeMs(listing.detectedAt)) return undefined;
+  return `Listing starts ${formatTime(listing.listedAt)}`;
 }
 
 let audioCtx: AudioContext | null = null;
