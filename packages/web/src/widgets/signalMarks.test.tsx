@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush, onSettled } from 'solid-js';
 import type { Candle, RuntimeInfo, Signal } from '@profitmaker/types/contract';
@@ -29,6 +29,13 @@ vi.mock('./chart/NightVisionChart', () => ({
 const at = (hour: number) => T0 + hour * H_US;
 const rule = (id: string, state: 'confirmed' | 'invalidated', hour: number, detail: string | null = null): Signal =>
   ({ id, title: `Rule ${id}`, symbol: 'SPY', interval: '1D', state, reasons: [], session: '2026-12-17', ts_us: at(hour), since: '2026-12-17', detail, events: [{ session: '2026-12-17', ts_us: at(hour), state, detail }] }) as unknown as Signal;
+
+// Chart loads the marks lazily; evaluate the modules once up front so the first
+// assertion does not race their imports under a loaded test runner.
+beforeAll(async () => {
+  await import('./chart/SignalMarks');
+  await import('./chart/NewsMarks');
+});
 
 beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
