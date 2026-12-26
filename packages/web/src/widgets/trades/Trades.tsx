@@ -3,14 +3,16 @@ import type { JSX } from '@solidjs/web';
 import { Clock, DollarSign, Hash, TrendingDown, TrendingUp, type IconNode } from 'lucide';
 import type { Trade } from '@profitmaker/types/contract';
 import type { MarketHandle } from '../../data/client';
+import type { TradeGap } from '../../data/tape';
 import { formatClock } from '../../lib/time';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
 import { formatCompact, formatGrouped, formatSize, sourceDecimals } from '../format';
 import { resolveLook, type WidgetLook } from '../look';
 import { shownMarket, useMarketHandle } from '../market';
-import { NoMarket, WidgetErrorLine } from '../parts';
+import { NoMarket, TapeGapLine, WidgetErrorLine } from '../parts';
 import { playTradeBlip } from './blip';
+import { isGap, withGaps } from './gaps';
 import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeColumns, tapeStats, tradeFilter } from './view';
 
 /** Rows drawn above and below the visible ones. */
@@ -31,7 +33,12 @@ export default function Trades(props: WidgetEnv) {
     const h = handle();
     if (!h) return [];
     const c = cfg();
-    return processTrades(h.trades(), { filters: c.filters, sortBy: c.sortBy, sortOrder: c.sortOrder, mergeSamePrice: c.mergeSamePrice, limit: c.tradesLimit });
+    return processTrades(h.trades(), { filters: c.filters, sortBy: c.sortBy, sortOrder: c.sortOrder, mergeSamePrice: c.mergeSamePrice, limit: c.tradesLimit, gaps: h.tradeGaps() });
+  });
+  /** What the tape draws: a gap has a place only among prints in time order. */
+  const lines = createMemo((): readonly (Trade | TradeGap)[] => {
+    const edge = newestEdge(cfg().sortBy, cfg().sortOrder);
+    return edge ? withGaps(rows(), handle()?.tradeGaps() ?? [], (t) => t.ts_us, edge === 'top') : rows();
   });
 
   // A blip on a large print that just arrived. Every new print is checked
@@ -80,6 +87,7 @@ export default function Trades(props: WidgetEnv) {
         <div class="min-h-0 flex-1 overflow-hidden">
           <Tape
             trades={rows()}
+            lines={lines()}
             live={handle()?.status() === 'live' || handle()?.status() === 'polling'}
             showHeader={cfg().showTableHeader}
             largeValue={cfg().highlightLarge ? cfg().largeTradeValue : 0}
@@ -118,6 +126,8 @@ function Stat(props: { icon: IconNode; label: string; value: string; tone?: 'up'
 /** The virtualized rows: fixed height, only the visible ones (and a few around) in the DOM. */
 function Tape(props: {
   trades: readonly Trade[];
+  /** The prints with the gaps between them: one line of the tape each. */
+  lines: readonly (Trade | TradeGap)[];
   live: boolean;
   showHeader: boolean;
   /** Quote value at or above which a row is emphasized; 0 turns it off. */
@@ -168,8 +178,17 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
     return () => ro.disconnect();
   });
   const start = createMemo(() => Math.max(0, Math.floor(scrollTop() / rowH()) - OVERSCAN));
-  const end = createMemo(() => Math.min(props.trades.length, Math.ceil((scrollTop() + viewH()) / rowH()) + OVERSCAN));
-  const visible = createMemo(() => props.trades.slice(start(), end()));
+  const end = createMemo(() => Math.min(props.lines.length, Math.ceil((scrollTop() + viewH()) / rowH()) + OVERSCAN));
+  const visible = createMemo(() => {
+    const prints: { trade: Trade; line: number }[] = [];
+    const gaps: { gap: TradeGap; line: number }[] = [];
+    for (let line = start(); line < end(); line++) {
+      const l = props.lines[line]!;
+      if (isGap(l)) gaps.push({ gap: l, line });
+      else prints.push({ trade: l, line });
+    }
+    return { prints, gaps };
+  });
 
   // Auto-scroll: when the row at the followed edge changes, bring the edge
   // back into view. Keyed on that row, so updates that add no print leave a
@@ -188,18 +207,18 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
 
   // The widest time and price of the rows in view decide the shares; every time has the same length.
   const columns = createMemo(() => {
-    const shown = visible();
-    const longest = (of: (t: Trade) => string) => shown.reduce((max, t) => Math.max(max, of(t).length), 0);
+    const shown = visible().prints;
+    const longest = (of: (t: Trade) => string) => shown.reduce((max, { trade }) => Math.max(max, of(trade).length), 0);
     return tapeColumns(longest(props.time), Math.max(8, longest((t) => props.price(t.price))), viewW(), CHAR_PX);
   }, { equals: (a, b) => a.template === b.template });
 
-  const position = (i: number): JSX.CSSProperties => ({
+  const position = (line: number): JSX.CSSProperties => ({
     position: 'absolute',
     top: '0',
     left: '0',
     width: '100%',
     height: `${rowH()}px`,
-    transform: `translateY(${(start() + i) * rowH()}px)`,
+    transform: `translateY(${line * rowH()}px)`,
   });
 
   return (
@@ -221,9 +240,17 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
         </div>
       </Show>
       <div ref={(el) => (scroller = el)} class="flex-1 overflow-auto" style={{ 'min-height': '0' }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
-        <div style={{ height: `${props.trades.length * rowH()}px`, width: '100%', position: 'relative' }}>
-          <For each={visible()} keyed={false}>
-            {(trade, i) => {
+        <div style={{ height: `${props.lines.length * rowH()}px`, width: '100%', position: 'relative' }}>
+          <For each={visible().gaps} keyed={false}>
+            {(g) => (
+              <div style={position(g().line)}>
+                <TapeGapLine gap={g().gap} />
+              </div>
+            )}
+          </For>
+          <For each={visible().prints} keyed={false}>
+            {(print) => {
+              const trade = () => print().trade;
               const isBuy = () => trade().side === 'buy';
               const value = () => trade().price * trade().amount;
               const em = () => rowEmphasis(value(), props.largeValue);
@@ -232,7 +259,7 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
                 <Show
                   when={props.look.tape !== 'classic'}
                   fallback={
-                    <div style={position(i)}>
+                    <div style={position(print().line)}>
                       <div
                         class={['pm-tape-row grid gap-x-2 px-2 font-mono text-xs', { 'font-semibold': em().large }]}
                         style={{
@@ -255,7 +282,7 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
                 >
                   <div
                     style={{
-                      ...position(i),
+                      ...position(print().line),
                       'font-size': 'var(--pm-row-font)',
                       'grid-template-columns': columns().template,
                       background: props.look.tape === 'tinted' ? `var(--pm-book-${side()}-zone)` : undefined,

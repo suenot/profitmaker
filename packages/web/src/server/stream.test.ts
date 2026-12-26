@@ -48,7 +48,7 @@ describe('stream client', () => {
     await expect(stream.command('dashboards.list', {})).rejects.toMatchObject({ code: 'NETWORK' });
   });
 
-  it('comes back after 1, 2 and 4 s, then every 60 s, and counts the failures', async () => {
+  it('comes back after 1, 2 and 4 s, then every 15 s, and counts the failures', async () => {
     vi.useFakeTimers();
     const { server, stream } = setup(() => 'good', { tokenCheckMs: 1_000_000 });
     const opened: number[] = [];
@@ -70,14 +70,19 @@ describe('stream client', () => {
     server.dropAll();
     await vi.advanceTimersByTimeAsync(0);
     const t0 = Date.now();
-    await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 60_000 + 60_000);
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 15_000 + 15_000);
     const gaps = opened.slice(1).map((t, i) => t - (i === 0 ? t0 : opened[i]!));
-    expect(gaps).toEqual([1000, 2000, 4000, 60_000, 60_000]);
+    expect(gaps).toEqual([1000, 2000, 4000, 15_000, 15_000]);
     expect(s2.failures()).toBe(6); // the drop and five failed attempts
     fail = false;
-    await vi.advanceTimersByTimeAsync(60_000 + 5);
+    await vi.advanceTimersByTimeAsync(15_000 + 5);
     expect(s2.failures()).toBe(0);
     expect(s2.ready()).toBe(true);
+    // An open socket has nothing to retry.
+    const sockets = opened.length;
+    s2.retryNow();
+    await vi.advanceTimersByTimeAsync(5);
+    expect(opened).toHaveLength(sockets);
   });
 
   it('waits for another token after the server refuses one, and reconnects on a token change', async () => {

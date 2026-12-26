@@ -145,4 +145,25 @@ describe('Trades body', () => {
     expect(stats).toContain('Sells:0');
   });
 
+  it('marks the place where prints are missing, on a tape in time order only', async () => {
+    const f = fakeData();
+    const { env } = envFor('trades', { showStats: true }, f.data);
+    render(() => <Trades {...env} />);
+    const print = (id: string, s: number): Trade => ({ id, ts_us: (s * 1_000_000) as Trade['ts_us'], price: 10 + s, amount: 1, side: 'buy' });
+    const tops = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].map((e) => e.closest<HTMLElement>('[style*="translateY"]')!.style.transform);
+    f.setTrades([print('a', 1), print('b', 2), print('c', 14)], [{ from_us: 2_000_000, to_us: 14_000_000 }]);
+    flush();
+    await tick();
+    const mark = document.querySelector('[data-pm-tape-gap]')!;
+    expect(mark.textContent).toBe('12s without data');
+    expect(tops('[data-pm-tape-gap]')).toEqual(['translateY(20px)']);
+    expect(tops('.pm-tape-row')).toEqual(['translateY(0px)', 'translateY(40px)', 'translateY(60px)']);
+    expect(document.querySelector('[data-pm-trades-stats]')!.textContent).toContain('Buys:3');
+    env.setConfig({ sortBy: 'price' });
+    flush();
+    await tick();
+    expect(document.querySelector('[data-pm-tape-gap]')).toBeNull();
+    expect(document.querySelectorAll('.pm-tape-row')).toHaveLength(3);
+  });
+
 });

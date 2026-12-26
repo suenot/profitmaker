@@ -20,7 +20,8 @@ import { decimalsOf, formatGrouped, formatSize, sizeDecimals } from '../format';
 import { createLeverageTerms, createOrderLeverage } from '../leverage';
 import { shownMarket, useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep, stepDecimals } from '../orderbook/book';
-import { NoMarket, WidgetErrorLine } from '../parts';
+import { NoMarket, TapeGapLine, WidgetErrorLine } from '../parts';
+import { isGap, withGaps } from '../trades/gaps';
 import { CLUSTER_SECONDS, clusterLabel, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
 import { bookZoneAt, drawBook, ownCellText, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
 import { formatShort, clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
@@ -127,8 +128,8 @@ export default function Scalper(props: WidgetEnv) {
     const key = instKey();
     const t = tapeH()?.trades() ?? [];
     if (prints?.key !== key) prints = { key, window: new PrintWindow(PRINT_WINDOW_US, PRINT_CAP) };
-    const list = prints.window.ingest(t);
-    return { list, first: prints.window.firstIndex };
+    const list = prints.window.ingest(t, tapeH()?.tradeGaps());
+    return { list, first: prints.window.firstIndex, gaps: prints.window.gaps };
   });
   const lastPrint = () => {
     const l = tape().list;
@@ -269,7 +270,7 @@ export default function Scalper(props: WidgetEnv) {
     const v = view();
     return v ? { view: v, candles: ticks(), lastPrice: lastPrint()?.price ?? null, decimals: decimals() } : null;
   });
-  const tapeList = createMemo(() => (shown('tape') ? tapeRows(tape().list, cfg().volumeFilter, TAPE_ROWS) : []));
+  const tapeList = createMemo(() => (shown('tape') ? withGaps(tapeRows(tape().list, cfg().volumeFilter, TAPE_ROWS), tape().gaps, (r) => r.trade.ts_us, true) : []));
 
   // ---- trading -------------------------------------------------------------------
 
@@ -416,22 +417,28 @@ export default function Scalper(props: WidgetEnv) {
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto font-mono">
               <For each={tapeList()} fallback={<div class="p-2 text-center text-terminal-muted">No prints{cfg().volumeFilter ? ` of ${formatSize(cfg().volumeFilter)} or more` : ''}</div>}>
-                {(r) => (
-                  <div
-                    class="flex items-center gap-1 px-1 leading-4"
-                    style={{ color: r.trade.side === 'buy' ? 'var(--price-up)' : 'var(--price-down)' }}
-                    data-pm-print=""
-                  >
-                    <span
-                      class="flex-1 truncate text-terminal-muted"
-                      title={formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: tapeH()?.tradePrecision(r.trade) ?? 'ms', unit: props.prefs.state.time_unit })}
+                {(r) =>
+                  isGap(r) ? (
+                    <div class="h-4">
+                      <TapeGapLine gap={r} />
+                    </div>
+                  ) : (
+                    <div
+                      class="flex items-center gap-1 px-1 leading-4"
+                      style={{ color: r.trade.side === 'buy' ? 'var(--price-up)' : 'var(--price-down)' }}
+                      data-pm-print=""
                     >
-                      {formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: 's' })}
-                    </span>
-                    <span class="w-20 text-right">{r.trade.price.toFixed(printDecimals())}</span>
-                    <span class="w-16 text-right">{formatSize(r.amount)}</span>
-                  </div>
-                )}
+                      <span
+                        class="flex-1 truncate text-terminal-muted"
+                        title={formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: tapeH()?.tradePrecision(r.trade) ?? 'ms', unit: props.prefs.state.time_unit })}
+                      >
+                        {formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: 's' })}
+                      </span>
+                      <span class="w-20 text-right">{r.trade.price.toFixed(printDecimals())}</span>
+                      <span class="w-16 text-right">{formatSize(r.amount)}</span>
+                    </div>
+                  )
+                }
               </For>
             </div>
           </div>

@@ -3,6 +3,7 @@ import { createSignal } from 'solid-js';
 import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Ticker, Trade, Widget } from '@profitmaker/types/contract';
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
 import type { FootprintView } from '../data/structures';
+import type { TradeGap } from '../data/tape';
 import type { Portfolio } from '../portfolio/service';
 import type { TzValue } from '../lib/tz';
 import { createDeals, type Deals } from '../state/deals';
@@ -24,6 +25,7 @@ export function fakeData() {
   const [version, setVersion] = createSignal(0);
   let book: { bids: BookLevel[]; asks: BookLevel[] } | null = null;
   let trades: Trade[] = [];
+  let tradeGaps: TradeGap[] = [];
   let candles: Candle[] = [];
   let historyPending = false;
   let historyError: { code: string; message: string } | null = null;
@@ -59,6 +61,7 @@ export function fakeData() {
         book: () => (version(), book ? { ...book, ts_us: 1, ts_precision: 'ms' } : null),
         bookRaw: () => book ?? { bids: [], asks: [] },
         trades: () => (version(), trades),
+        tradeGaps: () => (version(), tradeGaps),
         tradePrecision: () => 'ms',
         candles: () => (version(), candles),
         historyPending: () => (version(), historyPending),
@@ -124,8 +127,10 @@ export function fakeData() {
       book = b;
       setVersion((v) => v + 1);
     },
-    setTrades(t: Trade[]) {
+    /** The prints of the tape, and where prints may be missing between them. */
+    setTrades(t: Trade[], gaps: TradeGap[] = []) {
       trades = t;
+      tradeGaps = gaps;
       setVersion((v) => v + 1);
     },
     /** The candles of every handle; pending: the history they belong to has no answer yet. */

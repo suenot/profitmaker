@@ -150,6 +150,20 @@ describe('getCCXTInstance — exchangeId validation', () => {
   });
 });
 
+describe('getCCXTInstance: one name for a trade', () => {
+  // By default ccxt streams single fills of Binance and reads the aggregated trades over REST: two numberings, so the two cannot be put together (#388).
+  it.each(['binance', 'binanceusdm', 'binancecoinm', 'binanceus'])('streams the trades of %s REST answers with', async (exchangeId) => {
+    const markets = vi.spyOn(ccxt.binance.prototype, 'loadMarkets').mockResolvedValue({});
+    try {
+      const binance = await getCCXTInstance({ ...base, exchangeId, ccxtType: 'pro' });
+      expect(binance.options.watchTrades).toMatchObject({ name: 'aggTrade' });
+      expect(binance.options.watchTradesForSymbols).toMatchObject({ name: 'aggTrade' });
+    } finally {
+      markets.mockRestore();
+    }
+  });
+});
+
 describe('getCCXTInstance: what an exchange wants with every order', () => {
   it('gives Bitvavo the number of the terminal, without which ccxt sends no order (#445)', async () => {
     const markets = vi.spyOn(ccxt.bitvavo.prototype, 'loadMarkets').mockResolvedValue({});

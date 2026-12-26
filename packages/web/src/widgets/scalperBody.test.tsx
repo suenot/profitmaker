@@ -191,6 +191,22 @@ describe('Scalper body', () => {
     expect(rows[0]).toContain('99');
     expect(rows[1]).toContain('100');
   });
+
+  it('marks the place in the tape where prints are missing', async () => {
+    const { f } = setup({ config: { layout: { visible: { tape: true } } } });
+    f.setTrades(
+      [
+        { id: 'a', ts_us: 1_000_000, price: 100, amount: 1, side: 'buy' },
+        { id: 'b', ts_us: 31_000_000, price: 99, amount: 2, side: 'sell' },
+      ] as Trade[],
+      [{ from_us: 1_000_000, to_us: 31_000_000 }],
+    );
+    flush();
+    await tick();
+    const rows = [...document.querySelectorAll('[data-pm-print], [data-pm-tape-gap]')].map((r) => r.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toBe('30s without data');
+  });
 });
 
 describe('Scalper settings', () => {
