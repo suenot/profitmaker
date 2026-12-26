@@ -63,7 +63,10 @@ transfers and leverage need an account with the right to trade.
 - **DOM Ladder.** A fixed price grid with the book, your orders and recent prints per row. A click on a bid cell places
   a limit buy at that row, on an ask cell a limit sell; a click on your own size cancels those orders. Conditional orders
   that the server keeps (take profit, stop loss, trailing stop, stop) show as a tag on the row where they fire. The
-  leverage next to the quantity shows where each order carries its own.
+  leverage next to the quantity shows where each order carries its own. Clicks at different prices do not wait for one
+  another; a second click on the same side at the same price does nothing until the exchange has answered the first, and the
+  status line says so. Cancel all, close and flatten do not wait either, and the status line says when an order was still on the way,
+  because they may have missed it.
 
 - **Scalper.** Several views of one instrument on one shared price axis, so a price sits at the same height in all of
   them. Clusters, bubbles and the book are on by default; tick candles and the tape are off. The keys 1 to 5 toggle the
