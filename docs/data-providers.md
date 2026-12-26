@@ -40,12 +40,16 @@ the exchange, the market and, for a private call, the keys. `create` returns a
 | Market data | `fetchTicker`, `fetchOrderBook`, `fetchTrades`, `fetchOHLCV`, `getCapabilities`, `getMarket` | yes |
 | Live data | `watch(dataType, symbol, timeframe?)` returns the next payload as a promise, `supportsWatch(dataType)` says which types stream | yes |
 | Balances | `fetchBalance`, `transferAccounts` | `fetchBalance` |
-| Extras | `listMarkets`, `precisionMode`, `fetchFuturesStats`, `dispose` | no |
+| Extras | `listMarkets`, `precisionMode`, `nativeOrders`, `fetchFuturesStats`, `dispose` | no |
 | `trading` | orders, positions, own trades, the ledger, leverage, transfers | no: without it the provider is read-only |
 
 Methods return payloads as ccxt shapes them. When an exchange has no method for own
 trades, orders, positions or the ledger, the ccxt provider answers an empty list;
 other missing methods throw.
+
+`nativeOrders(symbol)` says whether the exchange itself keeps trigger orders and
+attached exits for a market. Without it the server takes the answer from `has` of
+`getCapabilities`, which speaks of the whole exchange.
 
 ## Live data
 

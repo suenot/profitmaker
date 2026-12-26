@@ -11,6 +11,7 @@ import type {
 } from '@profitmaker/types';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
+import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
 import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -198,11 +199,11 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
   const trading: ServerProviderTrading = {
     async createOrder(symbol, type, side, amount, price, params) {
       const ex = await instance();
-      return ex.createOrder(symbol, type, side, amount, price, params || {});
+      return ex.createOrder(symbol, type, side, amount, price, await nativeOrderParams(ex, { symbol, type, side, params: params ?? {} }));
     },
     async cancelOrder(orderId, symbol) {
       const ex = await instance();
-      return ex.cancelOrder(orderId, symbol);
+      return cancelAnyOrder(ex, orderId, symbol);
     },
     async fetchMyTrades(symbol, since, limit) {
       const ex = await instance();
@@ -214,9 +215,10 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       if (ex.has?.fetchOrders) return ex.fetchOrders(symbol, since, limit);
       // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
       const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
-      const lists = await Promise.all(
-        ['fetchOpenOrders', ...past].filter((method) => ex.has?.[method]).map((method) => ex[method](symbol, since, limit)),
-      );
+      const lists = await Promise.all([
+        ex.has?.fetchOpenOrders ? readOpenOrders(ex, symbol, since, limit) : [],
+        ...past.filter((method) => ex.has?.[method]).map((method) => ex[method](symbol, since, limit)),
+      ]);
       const byId = new Map(lists.flat().map((order: any) => [order.id, order]));
       const orders = [...byId.values()].sort((a: any, b: any) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
       return limit ? orders.slice(-limit) : orders;
@@ -224,7 +226,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchOpenOrders(symbol) {
       const ex = await instance();
       if (!ex.has?.fetchOpenOrders) return [];
-      return ex.fetchOpenOrders(symbol);
+      return readOpenOrders(ex, symbol);
     },
     async fetchPositions(symbols) {
       const ex = await instance();
@@ -419,6 +421,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
     async transferAccounts() {
       return listTransferAccounts(await instance());
+    },
+    async nativeOrders(symbol) {
+      return nativeOrdersOf(await instance(), symbol);
     },
     async watch(dataType, symbol, timeframe) {
       if (disposed) throw new Error('Provider instance disposed');

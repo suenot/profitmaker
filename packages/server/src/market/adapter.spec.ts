@@ -104,6 +104,60 @@ describe('fromServerFactory on the demo provider', () => {
     expect((await bare.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'all' })).orders).toHaveLength(before);
   });
 
+  describe('on a provider that knows what the exchange keeps for a market (#315)', () => {
+    /** The demo account behind another instance: `sent` holds the parameters of its orders. */
+    function known(native: { trigger_orders: boolean; attached_tp_sl: boolean }) {
+      const sent: Record<string, unknown>[] = [];
+      const asked: string[] = [];
+      const provider = fromServerFactory(
+        {
+          ...factory,
+          create: async (cfg) => {
+            const inst = await factory.create(cfg);
+            const wrapped = Object.create(inst);
+            wrapped.nativeOrders = async (symbol: string) => {
+              asked.push(symbol);
+              return native;
+            };
+            const createOrder = async (symbol: string, type: string, side: string, amount: number, price?: number, params: Record<string, unknown> = {}) => {
+              sent.push(params);
+              return { id: '1', symbol, type, side, amount, price, filled: 0, status: 'open', timestamp: T0 / 1000 };
+            };
+            wrapped.trading = Object.assign(Object.create(inst.trading ?? null), { createOrder });
+            return wrapped;
+          },
+        },
+        { kind: 'builtin', allExchanges: () => ['binance', 'htx'] },
+      );
+      return { provider, sent, asked };
+    }
+    const account = (exchange: string) => ({ exchange, accountId: 'acc-known', config: withCentralAccount({ exchangeId: exchange, apiKey: 'k', secret: 's' }, 'acc-known') });
+    const buy = { symbol: 'BTC/USDT', side: 'buy', type: 'market', amount: 0.01 } as const;
+
+    it('states it for the market, whatever ccxt says of the exchange', async () => {
+      const { provider, asked } = known({ trigger_orders: true, attached_tp_sl: false });
+      expect(await provider.marketInfo(spot)).toMatchObject({ trigger_orders: true, attached_tp_sl: false });
+      expect(asked).toEqual(['BTC/USDT']);
+    });
+
+    it('sends only what the exchange keeps', async () => {
+      const { provider, sent } = known({ trigger_orders: true, attached_tp_sl: false });
+      await expect(provider.account!.placeOrder!({ ...account('binance'), order: { ...buy, stop_loss: { trigger_price: 1 } } })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+      expect(sent).toEqual([]);
+      await provider.account!.placeOrder!({ ...account('binance'), order: { ...buy, trigger_price: 1_000_000, trigger_when: 'above' } });
+      expect(sent).toEqual([{ stopLossPrice: 1_000_000 }]);
+    });
+
+    it.each([
+      ['opens', undefined, 'open'],
+      ['closes', true, 'close'],
+    ])('a trigger order of a coin-margined HTX contract %s a position as asked', async (_, reduce_only, offset) => {
+      const { provider, sent } = known({ trigger_orders: true, attached_tp_sl: false });
+      await provider.account!.placeOrder!({ ...account('htx'), market: 'futures', order: { ...buy, symbol: 'BTC/USD:BTC', amount: 1, trigger_price: 1_000_000, trigger_when: 'above', reduce_only } });
+      expect(sent).toMatchObject([{ offset }]);
+    });
+  });
+
   it('does not look for an order where the exchange keeps no client order id (#356)', async () => {
     const config = withCentralAccount({ exchangeId: 'deribit', apiKey: 'k', secret: 's' }, 'acc-find');
     const look = { exchange: 'deribit', accountId: 'acc-find', config, symbol: 'BTC/USDT', client_order_id: 'a', since_us: asTsUs(T0) } as const;

@@ -318,6 +318,13 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
     instanceConfig.options = { ...instanceConfig.options, watchTrades: { name: 'aggTrade' }, watchTradesForSymbols: { name: 'aggTrade' } };
   }
 
+  // ccxt adds a fee of its own to every Hyperliquid order (0.01%) and signs up
+  // the account for its referral code. Nobody agreed to that here: the fee is
+  // approved at 0% and the referral is not sent.
+  if (exchangeId === 'hyperliquid') {
+    instanceConfig.options = { ...instanceConfig.options, builderFee: false, refSet: true };
+  }
+
   if (exchangeId === 'bitvavo') {
     instanceConfig.options = { ...instanceConfig.options, operatorId: BITVAVO_OPERATOR_ID };
   }

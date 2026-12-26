@@ -75,9 +75,29 @@ The server keeps no orders for an account whose keys a person confirms each time
 
 Where the exchange can keep them itself, `orders.place` takes them and the server sends nothing later:
 
-- `trigger_price` with `trigger_when` (above or below): a trigger order that waits on the exchange, then goes out as its type. The server sends it through ccxt's `stopLossPrice` (a buy above, a sell below) or `takeProfitPrice` (the other way).
-- `take_profit` and `stop_loss` (`{ trigger_price }`): attached to the entry through ccxt's `takeProfit` and `stopLoss`.
-- `market.info` says what the exchange can: `trigger_orders` (ccxt `has.createStopLossOrder` and `createTakeProfitOrder`) and `attached_tp_sl` (`has.createOrderWithTakeProfitAndStopLoss`). Elsewhere the server refuses with NOT_SUPPORTED before anything is sent.
+- `trigger_price` with `trigger_when` (above or below): a trigger order that waits on the exchange, then goes out as its type.
+- `take_profit` and `stop_loss` (`{ trigger_price }`): attached to the entry; once it fills, the exchange closes it at the level.
+- `market.info` says for each market what the exchange can: `trigger_orders` and `attached_tp_sl`. Anything else is refused with NOT_SUPPORTED before it is sent, and `conditional.create` keeps it on the server.
 - Where `market.info` says `order_leverage`, a conditional order takes `leverage` too: the server keeps it and sends it with the order it places ([which exchanges](api-v2.md#http)). A take profit or a stop loss closes a position and needs none.
 - The demo provider's paper exchange runs both, so the flow can be checked without real money.
 - In Place Order, "Kept by Server | Exchange" picks one (saved per widget). The exchange keeps them while our server is down; the server keeps them on any exchange, trailing stops too.
+
+What each exchange keeps:
+
+| Exchange | Trigger orders | Take profit and stop loss with the entry |
+|---|---|---|
+| Binance | spot, USDT-margined and coin-margined contracts | no |
+| Bybit | spot and contracts | contracts; on spot with a limit order only |
+| OKX | spot and contracts | contracts; on spot except with a market buy |
+| Bitget | spot except market buys, USDT-margined contracts; not on a unified account | USDT-margined contracts |
+| Gate | spot except market buys, contracts; a spot one expires after 24 hours | no |
+| KuCoin | spot and futures | futures, with a buy only |
+| HTX | spot limit orders, coin-margined perpetuals | no |
+| BingX | spot and perpetuals | perpetuals |
+| Hyperliquid | no | perpetuals |
+
+- Every other exchange says no, also where ccxt offers it: ccxt gives one name to different orders, so an exchange joins the table once the request it gets has been read (`packages/server/src/providers/ccxtTriggers.ts`). None of them was tried with real money yet ([#315](https://github.com/suenot/profitmaker/issues/315)).
+- The levels watch the last price where the exchange lets the order choose. Hyperliquid watches its mark price, and attached levels on Bitget follow the exchange's default.
+- A trigger order cannot carry a take profit or a stop loss of its own.
+- `account.orders` lists the waiting trigger orders with `trigger_price`, and `orders.cancel` cancels them like any other.
+- Options have neither.
