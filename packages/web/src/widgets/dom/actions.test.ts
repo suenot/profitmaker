@@ -179,7 +179,7 @@ describe('DOM Ladder and Scalper trade actions', () => {
     placeOrder.mockReturnValueOnce(deferred().promise).mockReturnValueOnce(deferred().promise).mockResolvedValueOnce({ status: 'closed' });
     cancelAndFlatten.mockResolvedValueOnce({ ok: true, canceled: 2, flattened: 0 });
     const { actions, setTarget } = setup({ position: () => ({ side: 'long', contracts: 0.5 }) as Position });
-    setTarget({ ...target, market: 'swap' });
+    setTarget({ ...target, market: 'futures' });
 
     void actions.place('buy', 'limit', 100);
     void actions.place('buy', 'limit', 101);
