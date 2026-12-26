@@ -1,6 +1,6 @@
 {
   "name": "@profitmaker/server",
-  "version": "0.40.2",
+  "version": "0.41.0",
   "type": "module",
   "scripts": {
     "start": "bun src/index.ts",

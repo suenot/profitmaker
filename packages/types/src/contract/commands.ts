@@ -575,13 +575,13 @@ export const COMMANDS = {
     name: 'assetfeed.mentions',
     title: 'Social mentions of a coin',
     description:
-      "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about an hour. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
+      "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about six hours, or one hour when the sentiment request failed. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
     input: z.object({
       coin: z
         .string()
         .regex(/^[A-Za-z0-9]{1,20}$/)
         .describe('Base coin, e.g. BTC. Not a pair: BTC/USDT is BTC.'),
-      days: z.literal(ASSETFEED_DAYS).default(30).describe('Window in days.'),
+      days: z.literal(ASSETFEED_DAYS).default(7).describe('Window in days. More than 7 works only with a key that includes it.'),
       fresh: z.boolean().default(false).describe('Ask AssetFeed again even when a kept answer exists, unless it is younger than a minute. Costs two requests.'),
     }),
     output: assetFeedMentionsSchema,

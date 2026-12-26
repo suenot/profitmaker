@@ -10,9 +10,10 @@ import { coinFromTradingPair, latestIndexPoint, moodFromIndex, summarizeAttentio
 import { LEGACY_DAYS_STORAGE, assetFeedKeyOf, readStored, type AssetFeedKeyStore, type KeyState } from './key';
 
 /**
- * Once an hour: each refresh is two paid AssetFeed requests, and a free key
- * has 100 credits a month. The server also shares one answer between widgets of
- * the same coin and window. The user can refresh by hand.
+ * Once an hour the widget asks the terminal server. Each AssetFeed answer is
+ * two paid requests, and a free key has 100 credits a month, so the server
+ * keeps it for hours and shares it between widgets of the same coin and window.
+ * The user can ask AssetFeed again by hand.
  */
 const REFRESH_MS = 60 * 60 * 1000;
 
@@ -22,9 +23,9 @@ const MOOD_LABEL: Record<Mood, string> = { bullish: 'Bullish', neutral: 'Neutral
 /** Bullish and bearish take the terminal's price colors (the React widget had fixed green and red). */
 const MOOD_CLASS: Record<Mood, string> = { bullish: 'pm-up-text', neutral: 'text-terminal-muted', bearish: 'pm-down-text', unknown: 'text-terminal-muted' };
 
-/** The window of a widget: its config, else the React client's shared choice, else 30 days. */
+/** The window of a widget: its config, else the React client's shared choice, else 7 days, which every key includes. */
 function readDays(raw: Readonly<Record<string, unknown>> | null | undefined): AssetFeedDays {
-  const fallback = asDays(Number(readStored(LEGACY_DAYS_STORAGE))) ?? 30;
+  const fallback = asDays(Number(readStored(LEGACY_DAYS_STORAGE))) ?? 7;
   const { days } = readConfig(raw, { days: fallback as number }, { days: number(1, 365) });
   return asDays(days) ?? fallback;
 }
@@ -197,8 +198,8 @@ function KeyForm(props: { store: AssetFeedKeyStore; onCancel?: () => void }) {
       <Show when={problem()}>{(text) => <Problem text={text()} />}</Show>
       <Show when={!replacing()}>
         <p class="rounded border border-yellow-500/40 bg-yellow-500/5 p-2 text-xs">
-          AssetFeed is a paid API. A free key comes with 100 credits a month, which covers only a limited number of requests. This widget makes two requests an
-          hour while it is open, and two more each time you refresh it by hand. See{' '}
+          AssetFeed is a paid API. A free key has 100 credits a month, so requests are limited. This widget makes two requests every six hours while it is
+          open (hourly if one fails), and two more each time you refresh it by hand. See{' '}
           <a class="underline" href="https://assetfeed.com/pricing" target="_blank" rel="noreferrer">
             AssetFeed pricing
           </a>
@@ -334,7 +335,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
           <Icon icon={MessageSquareText} class="h-4 w-4" /> {coin() ?? 'No coin'} mentions
         </div>
         <div class="flex items-center gap-1">
-          <div class="flex gap-1" role="group" aria-label="Days">
+          <div class="flex flex-wrap gap-1" role="group" aria-label="Days">
             <For each={ASSETFEED_DAYS}>
               {(value) => (
                 <button
@@ -375,7 +376,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
                     {(a) => (
                       <>
                         <span class="text-lg font-semibold">{a().latest}</span>{' '}
-                        <span class="text-terminal-muted">{a().isLatestDay ? 'mentions today' : `mentions on ${a().latestDate} (no count for today yet)`}</span>
+                        <span class="text-terminal-muted">{`mentions on ${a().latestDate}${a().isLatestDay ? '' : ' (the newest day has no count yet)'}`}</span>
                       </>
                     )}
                   </Show>
@@ -384,7 +385,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
                   when={d().index !== null}
                   fallback={
                     <div class="text-terminal-muted" title="The sentiment request failed; it is tried again on the next refresh.">
-                      Sentiment unavailable
+                      {d().index_problem ? `Sentiment unavailable. ${d().index_problem}` : 'Sentiment unavailable'}
                     </div>
                   }
                 >
@@ -406,7 +407,7 @@ export default function AssetFeedMentions(props: WidgetEnv) {
                   AssetFeed
                 </a>
                 . Bars: mentions per day. Line: sentiment index (0 bearish, 100 bullish).
-                {` Updated ${formatHourMinute(d().ts_us, props.prefs.state.tz)}, refreshes once an hour.`}
+                {` Updated ${formatHourMinute(d().ts_us, props.prefs.state.tz)}.`}
               </p>
             </>
           )}

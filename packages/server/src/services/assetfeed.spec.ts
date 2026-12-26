@@ -91,6 +91,50 @@ describe('mentions of a coin', () => {
     }
   });
 
+  it('ask for 7 days unless told otherwise, the window every key covers', async () => {
+    await setAssetFeedKey('u1', keyInput(KEY));
+    const week = series(...Array.from({ length: 7 }, (_, i): [string, unknown] => [`2026-12-${17 + i}`, 10 + i]));
+    reply = (_, url) => (url.searchParams.get('days') === '7' ? answer(week) : answer({ success: false, error: { code: 'tier_restricted' } }, 403));
+    const out = await assetFeedMentions('u1', input());
+    expect(out.days).toBe(7);
+    expect(out.mentions).toHaveLength(7);
+  });
+
+  it.each([
+    [401, 'invalid_api_key', 7, 'FORBIDDEN', 'AssetFeed: the API key was not accepted. Check it, or get a new one at assetfeed.com.'],
+    [403, 'tier_restricted', 30, 'FORBIDDEN', 'AssetFeed: this key does not include 30 days. Choose a shorter window.'],
+    [403, 'tier_restricted', 7, 'FORBIDDEN', 'AssetFeed: this key does not include this data.'],
+    [403, undefined, 7, 'FORBIDDEN', 'AssetFeed: this account cannot use the data right now. Check it at assetfeed.com.'],
+    [429, 'credits_exhausted', 7, 'RATE_LIMITED', 'AssetFeed: this key has no requests left for now. Try again after 2026-12-20.'],
+    [429, 'member_limit_reached', 7, 'RATE_LIMITED', 'AssetFeed: this key has no requests left for now. Try again after 2026-12-20.'],
+    [402, 'insufficient_credits', 7, 'RATE_LIMITED', 'AssetFeed: this key has no requests left for now. Try again after 2026-12-20.'],
+    [429, 'rate_limited', 7, 'RATE_LIMITED', 'AssetFeed: too many requests in a short time. Try again later.'],
+  ] as const)('say what happened and what to do: %s %s, %s days', async (status, error, days, expected, message) => {
+    await setAssetFeedKey('u1', keyInput(KEY));
+    reply = () => answer({ success: false, error: { code: error, message: `SERVER ${KEY}`, resets_at: '2026-12-20T00:00:00Z' } }, status);
+    const failure = await assetFeedMentions('u1', input({ days })).then(() => null, (e: unknown) => e as { body: { code: string; message: string } });
+    expect(failure!.body).toMatchObject({ code: expected, message });
+  });
+
+  it('say why the sentiment is missing when only that was refused', async () => {
+    await setAssetFeedKey('u1', keyInput(KEY));
+    reply = (kind) => (kind === 'mentions' ? answer(MENTIONS) : answer({ success: false, error: { code: 'credits_exhausted' } }, 429));
+    const out = await assetFeedMentions('u1', input());
+    expect(out.index).toBeNull();
+    expect(out.index_problem).toBe('AssetFeed: this key has no requests left for now. Try again later.');
+    expect(assetFeedMentionsSchema.parse(out)).toEqual(out);
+  });
+
+  it('can be asked for up to a year, the longest window AssetFeed has', async () => {
+    await setAssetFeedKey('u1', keyInput(KEY));
+    for (const days of [14, 30, 90]) expect((await assetFeedMentions('u1', input({ days }))).days).toBe(days);
+  });
+
+  it('are kept for hours, since a day of data changes once', async () => {
+    expect(MENTIONS_CACHE_MS).toBeGreaterThanOrEqual(6 * 60 * 60_000);
+    expect(PARTIAL_CACHE_MS).toBeGreaterThanOrEqual(60 * 60_000);
+  });
+
   it('are kept for the user who asked, and shared by requests at the same time', async () => {
     await setAssetFeedKey('u1', keyInput(KEY));
     await setAssetFeedKey('u2', keyInput('another-key'));
