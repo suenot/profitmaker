@@ -141,9 +141,13 @@ describe('getCCXTInstance — exchangeId validation', () => {
   it.each(['constructor', 'toString', '__proto__', 'valueOf', 'nope-not-an-exchange'])(
     'rejects %s as an exchange id',
     async (exchangeId) => {
-      await expect(getCCXTInstance({ ...base, exchangeId })).rejects.toThrow(/not found in CCXT/);
+      await expect(getCCXTInstance({ ...base, exchangeId })).rejects.toMatchObject({ body: { code: 'NO_PROVIDER' } });
     },
   );
+
+  it('says of an exchange without live streams in ccxt that it has none', async () => {
+    await expect(getCCXTInstance({ ...base, exchangeId: 'bitbank', ccxtType: 'pro' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+  });
 });
 
 describe('getCCXTInstance: what an exchange wants with every order', () => {

@@ -52,6 +52,27 @@ describe.skipIf(!STARTS_SERVER)('an exchange through ccxt', () => {
       expect(ticker.data).toMatchObject({ ...AT, last: PRICE });
       await client.close();
     });
+
+    it('refuses the live data of an exchange nobody knows, and goes on', async () => {
+      const client = await StreamClient.signedIn('alice', on);
+      for (const type of ['trades', 'ticker'] as const) {
+        client.send({ op: 'subscribe', id: type, channel: { type, ...AT, exchange: 'nosuch' } });
+        const { error } = await client.next('error', undefined, { from: 0 });
+        expect(error.code).toBe('NO_PROVIDER');
+      }
+      await expectError(await send('api', `/api/v2/market/ticker?${new URLSearchParams({ ...AT, exchange: 'nosuch' })}`, { on }), 'NO_PROVIDER');
+      expect((await ticker('BTC/USDT')).status).toBe(200);
+      await client.close();
+    });
+
+    it('polls an exchange without live streams in ccxt', async () => {
+      const client = await StreamClient.signedIn('alice', on);
+      client.send({ op: 'subscribe', id: 'trades', channel: { type: 'trades', ...AT, exchange: 'bitbank' } });
+      const polled = await client.next('trades');
+      expect(polled.data).toMatchObject({ ...AT, exchange: 'bitbank' });
+      expect(polled.data.trades.map((trade) => trade.id)).toEqual(['1', '2']);
+      await client.close();
+    });
   });
 
   describe('an account there', () => {
