@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
-import type { ConditionalOrder, Order, Trade } from '@profitmaker/types/contract';
+import type { ConditionalOrder, Order, Position, Trade } from '@profitmaker/types/contract';
 import DomLadder from './dom/DomLadder';
 import DomSettings from './dom/DomSettings';
 import { envFor, fakeData, tick } from './testing';
@@ -161,6 +161,31 @@ describe('DOM Ladder body', () => {
     expect(wheel.defaultPrevented).toBe(true);
     expect((screen.getByLabelText('Price step') as HTMLSelectElement).value).toBe('5');
     expect(writes).toEqual([]);
+  });
+
+  it.each([
+    { side: 'long', pnl: -2.5, sideColor: 'var(--price-up)', pnlColor: 'var(--price-down)', text: '-2.50' },
+    { side: 'short', pnl: 2.5, sideColor: 'var(--price-down)', pnlColor: 'var(--price-up)', text: '+2.50' },
+    { side: 'long', pnl: 0, sideColor: 'var(--price-up)', pnlColor: '', text: '+0.00' },
+  ] as const)('colors $side position PnL by its own sign ($pnl)', async ({ side, pnl, sideColor, pnlColor, text }) => {
+    const f = fakeData();
+    const { env } = envFor('dom', {}, f.data, { group: { account: 'a1', market: 'futures', trading_pair: 'BTC/USDT:USDT' } });
+    render(() => <DomLadder {...env} />);
+    f.setPositions([{ symbol: 'BTC/USDT:USDT', side, contracts: 1, entry_price: 100, unrealized_pnl: pnl, mark_price: 100 + pnl, contract_size: 1 } as Position]);
+    f.setBook(book);
+    flush();
+    await tick();
+    const status = document.querySelector('[data-pm-dom-status]')!;
+    const sideEl = (status.querySelector('[data-pm-position-side]')
+      ?? [...status.querySelectorAll('span')].find((el) => el.textContent?.includes(`${side} 1.00`))) as HTMLElement | null;
+    expect(sideEl).toBeTruthy();
+    expect(sideEl!.style.color).toBe(sideColor);
+    const pnlEl = (status.querySelector('[data-pm-position-pnl]')
+      ?? [...status.querySelectorAll('span')].find((el) => el.textContent?.includes('PnL'))) as HTMLElement | null;
+    expect(pnlEl).toBeTruthy();
+    expect(pnlEl!.style.color).toBe(pnlColor);
+    expect(pnlEl!.textContent).toContain(text);
+    expect(status.textContent).toContain(`${side} 1.00 @ 100 · PnL ${text}`);
   });
 
   it('keeps the volume column to recent prints', async () => {
