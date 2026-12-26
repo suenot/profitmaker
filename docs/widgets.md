@@ -11,7 +11,7 @@ The built-in types are listed in `packages/web/src/widgets/catalog.ts`. The cate
 
 | Type | Title | Category | Shows |
 |------|-------|----------|-------|
-| `chart` | Chart | public | Live candles with volume, indicators, drawings, news and signal marks |
+| `chart` | Chart | public | Live candles with volume, indicators, news and signal marks |
 | `orderbook` | Order Book | public | Live book with depth and spread |
 | `trades` | Trades | public | Live tape |
 | `footprint` | Footprint | public | Clusters: bid and ask volume per price, imbalances, point of control |
