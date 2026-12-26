@@ -15,12 +15,12 @@ import { Footprints, type FootprintChannel, type FootprintFollower, type Footpri
 import type { MarketProvider, StreamRequest, StreamUpdate } from './provider';
 import type { MarketRegistry, ResolveRequest } from './registry';
 
-/** Poll intervals for pull providers: the client's old REST cadence. */
+/** How often a provider that does not push is asked again. */
 export const PULL_INTERVAL_MS: Readonly<Record<StreamType, number>> = Object.freeze({
   trades: 1_000,
   candles: 5_000,
   orderbook: 500,
-  ticker: 600_000,
+  ticker: 5_000,
 });
 export const RETRY_BASE_MS = 1_000;
 export const RETRY_MAX_MS = 60_000;
@@ -482,7 +482,9 @@ export class StreamHub {
       if (back) continue;
       // Every candidate failed. A symbol nobody lists or a type nobody streams will not heal.
       if (last && !countsAgainstHealth(last.body.code)) return this.fatal(topic, last);
-      const delay = Math.min(RETRY_BASE_MS * 2 ** topic.attempt, RETRY_MAX_MS);
+      const usual = Math.min(RETRY_BASE_MS * 2 ** topic.attempt, RETRY_MAX_MS);
+      // An exchange that says when to come back is not asked before.
+      const delay = Math.max(usual, last?.body.retry_after_ms ?? 0);
       topic.attempt += 1;
       topic.retrying = true;
       for (const sub of topic.subscribers.values()) sub.usage?.pause();

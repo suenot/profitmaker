@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { accountIdSchema, ordersSchema } from './account';
 import { FOOTPRINT_TIMEFRAMES, footprintTimeframeSchema, instrumentSchema, TIMEFRAMES, timeframeSchema } from './common';
 import { errorBodySchema } from './errors';
 import { candlesSchema, footprintSchema, orderBookDeltaSchema, orderBookSchema, tickerSchema, tradesSchema } from './market';
@@ -7,7 +8,8 @@ import { transportSchema } from './providers';
 /**
  * Messages of the WebSocket `/api/v2/stream`. Every message is one JSON
  * object with an `op`. A browser cannot set headers on a WebSocket, so the
- * client signs in with an `auth` message; public market data needs none.
+ * client signs in with an `auth` message; public market data needs none, the
+ * data of an exchange account does.
  */
 
 export const STREAM_TYPES = ['ticker', 'orderbook', 'trades', 'candles'] as const;
@@ -56,6 +58,25 @@ export function topicOf(channel: Pick<StreamChannel, 'exchange' | 'market' | 'sy
   ].join(':');
 }
 
+/**
+ * The open orders of an exchange account. Not a market channel: it needs a
+ * signed-in socket that may read the account, and no provider can be pinned.
+ */
+export const ordersChannelSchema = instrumentSchema
+  .partial({ symbol: true })
+  .extend({ type: z.literal('orders'), account_id: accountIdSchema })
+  .meta({
+    id: 'OrdersChannel',
+    description:
+      'The open orders of an exchange account (contract 1.28.0), of one symbol or of all. Some exchanges list orders of one symbol at a time: name it. NOT_SUPPORTED: the server or the exchange tells of no changes, so ask GET /account/orders from time to time.',
+  });
+export type OrdersChannel = z.infer<typeof ordersChannelSchema>;
+
+/** Topic of an orders channel. Clients echo it back or build it here, never parse it. */
+export function ordersTopicOf(channel: Omit<OrdersChannel, 'type'>): string {
+  return ['account', channel.account_id, channel.exchange, channel.market, channel.symbol ?? '', 'orders'].join(':');
+}
+
 const topicSchema = z.string().min(1);
 const requestIdSchema = z.string().min(1).max(128).describe('Chosen by the client, echoed in the answer.');
 
@@ -68,7 +89,7 @@ export const clientMessageSchema = z
       .describe(
         'Sign in. On a signed-in socket, a newer token of the same user replaces the old one and the topics stay (contract 1.18.0); a token that is not valid leaves the earlier sign-in as it was.',
       ),
-    z.object({ op: z.literal('subscribe'), id: requestIdSchema, channel: streamChannelSchema }),
+    z.object({ op: z.literal('subscribe'), id: requestIdSchema, channel: z.discriminatedUnion('type', [streamChannelSchema, ordersChannelSchema]) }),
     z.object({ op: z.literal('unsubscribe'), topic: topicSchema }),
     z.object({ op: z.literal('resync'), topic: topicSchema }).describe('Ask for a fresh snapshot of an order book or a footprint after a seq gap.'),
     z.object({ op: z.literal('ping'), id: requestIdSchema.optional() }),
@@ -149,6 +170,16 @@ export const serverMessageSchema = z
       })
       .describe(
         'Bars of a footprint topic. Amounts are totals, not differences: put a changed level in place of the old one. seq grows by 1 per update; a gap means resync.',
+      ),
+    z
+      .object({
+        op: z.literal('orders'),
+        topic: topicSchema,
+        snapshot: z.boolean().describe('true: every open order, in place of all received before. false: the orders that changed.'),
+        data: ordersSchema,
+      })
+      .describe(
+        'Open orders of an account. Every order comes whole, by symbol and id. One that has ended comes a last time with its final status, or is missing in the next snapshot.',
       ),
     z
       .object({

@@ -16,20 +16,32 @@ path = "src/main.rs"
 
 [dependencies]
 async-trait = "0.1"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 base64 = "0.22"
+bcrypt = "0.19"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 regex-lite = "0.1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream"] }
 ring = "0.17"
 rusqlite = { version = "0.44", features = ["bundled"] }
+rust_decimal = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 subtle = "2"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.6", features = ["catch-panic", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+tradersdk-providers = { git = "https://github.com/suenot/tradersdk", tag = "v0.12.0" }
 uuid = { version = "1", features = ["v4"] }
+
+# Its settings are in .cargo/config.toml.
+[target.'cfg(target_os = "linux")'.dependencies]
+tikv-jemallocator = "0.8"
+
+[dev-dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["test-util"] }
 
 [profile.release]
 codegen-units = 1

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "bun test --timeout 20000",
+    "load": "bun src/load.ts",
     "typecheck": "bun check"
   },
   "dependencies": {

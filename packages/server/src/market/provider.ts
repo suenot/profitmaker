@@ -90,6 +90,8 @@ export interface OrderRequest {
   /** Attached by the exchange to the entry (contract 1.9.0). */
   take_profit?: { trigger_price: number };
   stop_loss?: { trigger_price: number };
+  /** Carried by the order itself, on the exchanges whose orders do (contract 1.29.0). */
+  leverage?: number;
 }
 
 export interface AccountApi {

@@ -1,30 +1,46 @@
 //! What every request shares, and who may ask.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::mem::discriminant;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use ring::digest::{SHA256, digest};
-use subtle::ConstantTimeEq;
+use tokio::sync::{OnceCell, watch};
 
 use crate::commands::{Access, Catalog};
-use crate::config::Config;
-use crate::contract::{ContractInfo, Features, RuntimeInfo};
-use crate::db::{Db, users};
+use crate::conditional::{self, Conditional};
+use crate::config::{Config, Mode};
+use crate::contract::{ContractInfo, Features, Limits, RuntimeInfo};
+use crate::db::{Db, sessions, users};
+use crate::hash::same_secret;
+use crate::keys::{Keys, Owner, SsoSignIn};
 use crate::market::{MarketProvider, Registry};
-use crate::providers::DemoProvider;
+use crate::modules::Modules;
+use crate::proposals::Proposals;
+use crate::providers::{CcxtProvider, DemoProvider, TradersdkProvider};
+use crate::secret::Secret;
+use crate::sign_in::{Attempts, Passwords};
 use crate::sso::{Claims, Sso};
+use crate::stream::{Hub, Pages};
+use crate::time::now_us;
 
 /// The release of the whole product, not of this package.
 pub const VERSION: &str = env!("PROFITMAKER_VERSION");
 
 /// Who sent a request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Caller {
-    /// The access token of the server; it stands for no person.
-    ApiToken,
-    /// A signed-in person, by their local id.
-    User(String),
+    /// The access token of the server. It acts as an account of its own, given by its local id.
+    ApiToken(String),
+    /// A signed-in person.
+    User(Owner),
+}
+
+/// The same person stays the same when their token is renewed.
+impl PartialEq for Caller {
+    fn eq(&self, other: &Self) -> bool {
+        discriminant(self) == discriminant(other) && self.user_id() == other.user_id()
+    }
 }
 
 impl Caller {
@@ -32,43 +48,105 @@ impl Caller {
     pub fn may(&self, access: Access) -> bool {
         access != Access::Trade || matches!(self, Self::User(_))
     }
+
+    /// The id that clients see.
+    pub fn user_id(&self) -> &str {
+        let (Self::ApiToken(id) | Self::User(Owner { id, .. })) = self;
+        id
+    }
+
+    /// Whose exchange accounts the caller uses. The access token of the server has none.
+    pub fn owner(&self) -> Option<&Owner> {
+        match self {
+            Self::ApiToken(_) => None,
+            Self::User(owner) => Some(owner),
+        }
+    }
+
+    /// Whether a role of the person covers the modules of this server.
+    pub fn manages_modules(&self) -> bool {
+        self.owner().and_then(|owner| owner.sso.as_ref()).is_some_and(|sign_in| sign_in.manages_modules)
+    }
 }
 
 pub struct App {
     pub config: Config,
     pub catalog: Catalog,
-    pub registry: Registry,
+    pub registry: Arc<Registry>,
+    pub hub: Arc<Hub>,
     pub db: Db,
+    pub keys: Keys,
+    pub pages: Arc<Pages>,
+    pub attempts: Attempts,
+    pub passwords: Passwords,
+    pub proposals: Proposals,
+    pub conditional: Conditional,
+    pub modules: Arc<Modules>,
     pub started: Instant,
     sso: Sso,
     /// Local ids of the people who signed in, by their SSO id.
     people: Mutex<HashMap<String, String>>,
+    /// The local id of the account behind the access token.
+    bootstrap: OnceCell<String>,
+    /// Tells the open connections to close.
+    stopping: watch::Sender<bool>,
 }
 
 impl App {
-    pub fn new(config: Config) -> Result<Self, String> {
-        let provider: Box<dyn MarketProvider> = match config.demo {
-            Some(settings) => Box::new(DemoProvider::new(settings)),
-            None => return Err("this server has only demo data yet: set PROFITMAKER_DEMO=1".to_owned()),
+    pub async fn new(config: Config) -> Result<Self, String> {
+        let providers: Vec<Box<dyn MarketProvider>> = match config.demo {
+            Some(settings) => vec![Box::new(DemoProvider::new(settings))],
+            None => {
+                let (program, idle) = config.exchange_host.clone();
+                let ccxt = CcxtProvider::new(program, idle);
+                vec![
+                    Box::new(ccxt.account_data()),
+                    Box::new(TradersdkProvider::new(config.kucoin_partners.clone())),
+                    Box::new(ccxt),
+                ]
+            }
         };
+        let registry = Arc::new(Registry::new(providers));
+        let db = Db::open(&config.database)?;
         Ok(Self {
             catalog: Catalog::load(),
-            registry: Registry::new(vec![provider]),
-            db: Db::open(&config.database)?,
+            hub: Hub::new(Arc::clone(&registry)),
+            registry,
+            keys: Keys::open(&config.keys, &config.sso.auth_url, &db).await?,
+            db,
+            pages: Arc::default(),
+            attempts: Attempts::default(),
+            passwords: Passwords::default(),
+            proposals: Proposals::default(),
+            conditional: Conditional::default(),
+            modules: Arc::new(Modules::new(config.modules.clone())),
             started: Instant::now(),
             sso: Sso::new(config.sso.clone())?,
             people: Mutex::default(),
+            bootstrap: OnceCell::new(),
+            stopping: watch::Sender::new(false),
             config,
         })
     }
 
     /// `None`: the token is not known here.
     pub async fn authenticate(&self, token: &str) -> Option<Caller> {
-        if self.config.api_token.as_deref().is_some_and(|expected| same_secret(expected, token)) {
-            return Some(Caller::ApiToken);
+        if self.config.api_token.as_ref().is_some_and(|expected| same_secret(expected.expose(), token)) {
+            let id = self.bootstrap.get_or_try_init(|| self.db.run(users::bootstrap)).await.ok()?;
+            return Some(Caller::ApiToken(id.clone()));
+        }
+        if sessions::is_token(token) {
+            let token = token.to_owned();
+            let person = self.db.run(move |db| sessions::person(db, &token)).await.ok()??;
+            return Some(Caller::User(Owner { id: person.id, sso: None }));
         }
         let claims = self.sso.verify(token).await?;
-        self.person(claims).await.map(Caller::User)
+        let user_id = claims.user_id.clone();
+        let manages_modules = claims.manages_modules;
+        let id = self.person(claims).await?;
+        let token = Secret::from(token);
+        self.keys.held.offer(&user_id, &token);
+        Some(Caller::User(Owner { id, sso: Some(SsoSignIn { manages_modules, ..SsoSignIn::new(user_id, token) }) }))
     }
 
     async fn person(&self, claims: Claims) -> Option<String> {
@@ -88,18 +166,65 @@ impl App {
     pub fn runtime_info(&self) -> RuntimeInfo {
         let version = self.catalog.contract_version.clone();
         let major = version.split('.').next().and_then(|major| major.parse().ok()).unwrap_or_default();
+        let by_email = self.config.mode == Mode::Selfhost;
+        let needs_sign_in = self.keys.need_sign_in();
         RuntimeInfo {
             mode: self.config.mode,
             version: VERSION,
             contract: ContractInfo { version, major },
             demo: self.config.demo.is_some(),
-            features: Features { sso: true, ..Features::default() },
+            features: Features {
+                sso: true,
+                email_sign_in: by_email,
+                email_sign_up: by_email && self.config.registration_open,
+                stream_v2: true,
+                conditional_steps: true,
+                conditional_needs_sign_in: needs_sign_in,
+                ..Features::default()
+            },
+            limits: needs_sign_in.then_some(Limits { conditional_without_sign_in_us: self.config.without_sign_in_us }),
         }
+    }
+
+    /// Drops what is of no use any more: keys that nobody uses now, old sessions and counts of failed sign-ins.
+    pub async fn sweep(&self) {
+        self.attempts.sweep();
+        self.keys.sweep();
+        self.registry.sweep();
+        self.proposals.sweep(now_us());
+        // The database logs its own failures; the next sweep tries again.
+        let _ = self.db.run(|db| sessions::delete_expired(db)).await;
+        conditional::sweep(self).await;
+    }
+
+    /// Becomes `true` when open connections have to close.
+    pub fn stopping(&self) -> watch::Receiver<bool> {
+        self.stopping.subscribe()
+    }
+
+    pub fn stop(&self) {
+        self.stopping.send_replace(true);
+    }
+
+    /// Resolves when the last connection has closed.
+    pub async fn connections_closed(&self) {
+        self.stopping.closed().await;
     }
 }
 
-/// Compares digests in constant time: neither the length nor a common start shows.
-fn same_secret(expected: &str, given: &str) -> bool {
-    let hash = |text: &str| digest(&SHA256, text.as_bytes());
-    hash(expected).as_ref().ct_eq(hash(given).as_ref()).into()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_person_stays_the_same_with_a_new_token() {
+        let person = |id: &str, token: Option<&str>| {
+            Caller::User(Owner { id: id.to_owned(), sso: token.map(|token| SsoSignIn::new("person", token.into())) })
+        };
+        assert_eq!(person("a", Some("old-token")), person("a", Some("new-token")));
+        assert_eq!(person("a", Some("old-token")), person("a", None));
+        assert_ne!(person("a", None), person("b", None));
+        assert_ne!(person("a", None), Caller::ApiToken("a".to_owned()));
+        assert!(!format!("{:?}", person("a", Some("old-token"))).contains("old-token"));
+    }
 }

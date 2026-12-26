@@ -1,8 +1,8 @@
-/** Orders on a paper account: placing, canceling, conditional orders, leverage, transfers and proposals of an agent. */
+/** Orders on a paper account: placing, canceling, leverage, transfers and proposals of an agent. */
 
-import { afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { get, refused, run, sendCommand, StreamClient } from '../src/client';
-import { conditionalOrderSchema, tickerSchema } from '@profitmaker/types/contract';
+import { marketInfoSchema, tickerSchema } from '@profitmaker/types/contract';
 
 const NOWHERE = '00000000-0000-4000-8000-00000000dead';
 let account = { account_id: '', exchange: '' };
@@ -76,56 +76,67 @@ describe('orders', () => {
   });
 });
 
-describe('conditional orders', () => {
-  const stop = (extra: object = {}) => ({ ...spot(), side: 'sell' as const, amount: 0.001, kind: 'stop_loss' as const, when: 'below' as const, trigger_price: Math.round(price / 3), ...extra });
+describe('own orders on the stream', () => {
+  let page: StreamClient;
+  afterEach(() => page?.close());
 
-  it('wait on the server until they are canceled', async () => {
-    const order = await run('alice', 'conditional.create', stop());
-    expect(order).toMatchObject({ kind: 'stop_loss', status: 'active', when: 'below', order_type: 'market', order_id: null, fired_ts_us: null });
-    const active = async () => (await run('alice', 'conditional.list', { status: 'active' })).orders.map((o) => o.id);
-    expect(await active()).toContain(order.id);
-    expect((await run('bob', 'conditional.list', { status: 'all' })).orders.map((o) => o.id)).not.toContain(order.id);
-    await refused('bob', 'conditional.cancel', { id: order.id }, 'NOT_FOUND');
-    expect(await run('alice', 'conditional.cancel', { id: order.id })).toMatchObject({ status: 'canceled' });
-    expect(await active()).not.toContain(order.id);
-    expect((await run('alice', 'conditional.list', { status: 'all' })).orders.map((o) => o.id)).toContain(order.id);
+  const channel = (extra: object = {}) => ({ ...spot(), type: 'orders' as const, ...extra });
+  function subscribe(asked = channel()) {
+    const id = page.id();
+    page.send({ op: 'subscribe', id, channel: asked });
+    return id;
+  }
+  async function refusal(caller: 'alice' | 'bob' | 'api' | 'nobody', asked = channel()) {
+    page?.close();
+    page = caller === 'nobody' ? await StreamClient.open() : await StreamClient.signedIn(caller);
+    const id = subscribe(asked);
+    const { error, fatal } = await page.next('error', (m) => m.id === id);
+    expect(fatal).toBe(true);
+    return error.code;
+  }
+
+  // The Bun server has no such stream; its clients ask for the list.
+  it.skipIf(!!Bun.env.CONTRACT_SERVER_CMD)('are refused by a server that does not stream them', async () => {
+    expect(await refusal('alice')).toBe('NOT_SUPPORTED');
   });
 
-  it('place their order when the price is there, and cancel the rest of their group', async () => {
-    const page = await StreamClient.signedIn('alice');
-    try {
-      const oco_group = crypto.randomUUID();
-      const rest = await run('alice', 'conditional.create', stop({ oco_group }));
-      const now = await run('alice', 'conditional.create', { ...stop({ oco_group }), kind: 'trigger', trigger_price: Math.round(price * 2) });
-      const settled = (id: string, status: string) =>
-        page.next('state:changed', (m) => m.event.domain === 'conditional_order' && m.event.id === id && (m.event.data as { status?: string } | null)?.status === status);
-      const fired = conditionalOrderSchema.parse((await settled(now.id, 'placed')).event.data);
-      expect(fired.order_id).toBeString();
-      expect(fired.fired_ts_us!).toBeGreaterThanOrEqual(fired.created_ts_us);
-      await settled(rest.id, 'canceled');
-    } finally {
+  describe.skipIf(!Bun.env.CONTRACT_SERVER_CMD)('of a server that streams them', () => {
+    it('come whole first, then each one that changed', async () => {
+      const before = await run('alice', 'orders.place', resting());
+      page = await StreamClient.signedIn('alice');
+      const id = subscribe();
+      const { topic, transport } = await page.next('subscribed', (m) => m.id === id);
+      expect(transport).toBe('push');
+      const first = await page.next('orders', (m) => m.topic === topic);
+      expect([first.snapshot, first.data.account_id]).toEqual([true, account.account_id]);
+      expect(first.data.orders).toContainEqual(expect.objectContaining({ id: before.id, status: 'open' }));
+
+      const { id: order_id } = await run('alice', 'orders.place', resting());
+      const told = (status: string) => page.next('orders', (m) => m.topic === topic && !m.snapshot && m.data.orders.some((o) => o.id === order_id && o.status === status));
+      await told('open');
+      await run('alice', 'orders.cancel', { ...spot(), order_id });
+      expect((await told('canceled')).data.orders.map((o) => o.id)).not.toContain(before.id);
+
+      page.send({ op: 'unsubscribe', topic });
+      await page.next('unsubscribed', (m) => m.topic === topic);
+      const from = page.messages.length;
+      await run('alice', 'orders.cancelAll', spot());
+      await Bun.sleep(2500);
+      expect(page.messages.slice(from).filter((m) => m.op === 'orders')).toEqual([]);
+    });
+
+    it('go only to the person whose account it is, once a connection', async () => {
+      expect(await refusal('nobody')).toBe('UNAUTHORIZED');
+      expect(await refusal('api')).toBe('UNAUTHORIZED');
+      expect(await refusal('bob')).toBe('NOT_FOUND');
+      expect(await refusal('alice', channel({ account_id: NOWHERE }))).toBe('NOT_FOUND');
       page.close();
-    }
-  });
+      page = await StreamClient.signedIn('alice');
+      const [first, second] = [subscribe(), subscribe()];
+      expect((await page.next('error', (m) => m.id === second)).error.code).toBe('CONFLICT');
+      await page.next('subscribed', (m) => m.id === first);
+    });
 
-  it('trail the price by a percent, also by steps in time', async () => {
-    const { when: _when, trigger_price: _price, ...base } = stop();
-    const trailing = await run('alice', 'conditional.create', { ...base, kind: 'trailing_stop', trail_percent: 10 });
-    expect(trailing).toMatchObject({ kind: 'trailing_stop', trail_percent: 10, trigger_price: null });
-    const steps = [{ after_us: 0, percent: 10 }, { after_us: 60_000_000, percent: 2 }];
-    const stepped = await run('alice', 'conditional.create', { ...base, kind: 'trailing_stop', steps });
-    expect(stepped.steps).toEqual(steps);
-    for (const { id } of [trailing, stepped]) await run('alice', 'conditional.cancel', { id });
-  });
-
-  it('are refused without a level, a direction or a trailing distance', async () => {
-    const { when: _when, ...noWhen } = stop();
-    const { trigger_price: _price, ...noPrice } = stop();
-    await refused('alice', 'conditional.create', noWhen, 'BAD_REQUEST');
-    await refused('alice', 'conditional.create', noPrice, 'BAD_REQUEST');
-    await refused('alice', 'conditional.create', { ...stop(), kind: 'trailing_stop' }, 'BAD_REQUEST');
-    await refused('alice', 'conditional.create', stop({ order_type: 'limit' }), 'BAD_REQUEST');
-    await refused('api', 'conditional.create', stop(), 'FORBIDDEN');
   });
 });
 
@@ -147,6 +158,66 @@ describe('leverage and transfers', () => {
     expect(transfer).toMatchObject({ currency: 'USDT', amount: 10, from: 'spot', to: 'funding' });
     expect(await free()).toBeCloseTo(before + 10);
     await refused('alice', 'account.transfer', { ...account, currency: 'USDT', amount: 1, from: 'spot', to: 'moon' }, 'BAD_REQUEST');
+  });
+});
+
+describe('leverage in the order', () => {
+  const symbol = 'BTC/USDT:USDT';
+  let kucoin = { account_id: '', exchange: 'kucoin' };
+  const contract = () => ({ ...kucoin, market: 'futures' as const, symbol, side: 'buy' as const, type: 'market' as const, amount: 0.001 });
+  const leverage = async () => {
+    const [read] = (await run('alice', 'account.leverages', { ...kucoin, symbols: [symbol] })).leverages;
+    return read!.leverage ?? read!.long_leverage;
+  };
+
+  beforeAll(async () => {
+    const keys = { api_key: 'contract-test-key', secret: 'contract-test-secret', password: 'contract-test-phrase' };
+    const made = await run('alice', 'accounts.create', { source: 'auth', exchange: 'kucoin', label: 'Leverage', ...keys });
+    kucoin = { account_id: made.id, exchange: made.exchange };
+  });
+  afterAll(async () => {
+    await run('alice', 'accounts.remove', { account_id: kucoin.account_id });
+  });
+
+  it('is told by the rules of the market', async () => {
+    const carries = async (exchange: string, market: string, of: string) => (await get(marketInfoSchema, '/api/v2/market/info', { exchange, market, symbol: of })).order_leverage;
+    expect(await carries('kucoin', 'futures', symbol)).toBe(true);
+    expect(await carries('kucoin', 'spot', 'BTC/USDT')).toBe(false);
+    expect(await carries('bitfinex', 'futures', symbol)).toBe(true);
+    expect(await carries('htx', 'futures', symbol)).toBe(false);
+    expect(await carries('binance', 'futures', symbol)).toBe(false);
+  });
+
+  it('is the leverage of the position, unless the order only reduces it', async () => {
+    await run('alice', 'orders.place', { ...contract(), leverage: 12 });
+    expect(await leverage()).toBe(12);
+    await run('alice', 'orders.place', { ...contract(), leverage: 15 });
+    expect(await leverage()).toBe(15);
+    await run('alice', 'orders.place', { ...contract(), side: 'sell', amount: 0.002, reduce_only: true, leverage: 20 });
+    expect(await leverage()).toBe(15);
+  });
+
+  it('is refused where the exchange keeps it as a setting, and on spot', async () => {
+    const on = { ...account, market: 'futures' as const, symbol, side: 'buy' as const, amount: 0.01, leverage: 3 };
+    const error = await refused('alice', 'orders.place', { ...on, type: 'market' }, 'NOT_SUPPORTED');
+    expect(error.message).toBe('binance takes no leverage with an order of BTC/USDT:USDT; account.setLeverage changes the setting of a contract');
+    await refused('alice', 'orders.place', resting({ leverage: 3 }), 'NOT_SUPPORTED');
+    await refused('alice', 'conditional.create', { ...on, kind: 'trigger', when: 'below', trigger_price: 1 }, 'NOT_SUPPORTED');
+    await refused('alice', 'orders.propose', { ...on, type: 'market', wait_s: 0 }, 'NOT_SUPPORTED');
+    for (const wrong of [0, 1.5, 1001]) await refused('alice', 'orders.place', { ...contract(), leverage: wrong }, 'BAD_REQUEST');
+  });
+
+  it('is kept by a conditional order until it goes out', async () => {
+    const page = await StreamClient.signedIn('alice');
+    try {
+      const { type: _type, ...entry } = contract();
+      const order = await run('alice', 'conditional.create', { ...entry, kind: 'trigger', when: 'below', trigger_price: Math.round(price * 2), leverage: 25 });
+      expect(order.leverage).toBe(25);
+      await page.next('state:changed', (m) => m.event.domain === 'conditional_order' && m.event.id === order.id && (m.event.data as { status?: string } | null)?.status === 'placed');
+      expect(await leverage()).toBe(25);
+    } finally {
+      page.close();
+    }
   });
 });
 

@@ -3,6 +3,7 @@ import {
   clientMessageSchema,
   CONTRACT_VERSION,
   errorBody,
+  ordersTopicOf,
   type ErrorBody,
   type StreamServerMessage,
 } from '@profitmaker/types/contract';
@@ -32,8 +33,8 @@ export interface StreamSocketOptions {
   allowedOrigins: readonly string[];
   /** Resolve a token as the HTTP gate does: API token, session, SSO. */
   authenticate: (token: string) => Promise<StreamIdentity | null>;
-  /** A terminal page answered a ui:command. */
-  onUiResult: (result: { id: string; ok: boolean; error?: string; data?: unknown }) => void;
+  /** A terminal page of this user answered a ui:command. */
+  onUiResult: (userId: string, result: { id: string; ok: boolean; error?: string; data?: unknown }) => void;
   /** Run a catalog command as the signed-in caller (index.ts: POST /api/v2/commands/:name in-process). */
   runCommand: (token: string, connectionId: string, name: string, input: unknown) => Promise<StreamCommandResult>;
 }
@@ -121,6 +122,11 @@ export function createStreamSocket(options: StreamSocketOptions) {
           return;
         }
         case 'subscribe':
+          if (msg.channel.type === 'orders') {
+            const error = errorBody('NOT_SUPPORTED', 'this server does not stream orders: ask GET /api/v2/account/orders');
+            send(ws, { op: 'error', id: msg.id, topic: ordersTopicOf(msg.channel), error, fatal: true });
+            return;
+          }
           options.hub.subscribe(clientOf(ws), msg.id, msg.channel);
           return;
         case 'unsubscribe':
@@ -143,7 +149,7 @@ export function createStreamSocket(options: StreamSocketOptions) {
         }
         case 'ui:result':
           if (!ws.data.userId) return;
-          options.onUiResult({ id: msg.command_id, ok: msg.ok, error: msg.error, data: msg.data });
+          options.onUiResult(ws.data.userId, { id: msg.command_id, ok: msg.ok, error: msg.error, data: msg.data });
           return;
       }
     },

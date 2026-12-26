@@ -1,0 +1,57 @@
+name: Load
+
+# Memory and CPU of both servers under the same load, on Linux. Started by hand:
+#   gh workflow run load.yml -f real=okx,kraken
+# How to read the numbers: docs/server-load.md
+
+on:
+  workflow_dispatch:
+    inputs:
+      clients:
+        description: People with live topics open
+        default: "200"
+      seconds:
+        description: How long to measure
+        default: "60"
+      requests:
+        description: HTTP reads a second
+        default: "50"
+      real:
+        description: Real exchanges instead of the demo market (okx,kraken,...)
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Build the Rust server
+        run: cargo build --release --locked
+        working-directory: server-rs
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Measure both servers
+        working-directory: packages/contract-tests
+        env:
+          CLIENTS: ${{ inputs.clients }}
+          SECONDS_LONG: ${{ inputs.seconds }}
+          REQUESTS: ${{ inputs.requests }}
+          REAL: ${{ inputs.real }}
+        run: |
+          run() { bun run load --clients "$CLIENTS" --seconds "$SECONDS_LONG" --requests "$REQUESTS" ${REAL:+--real "$REAL"} | tee -a "$GITHUB_STEP_SUMMARY"; }
+          CONTRACT_SERVER_CMD=server-rs/target/release/profitmaker-server run
+          run

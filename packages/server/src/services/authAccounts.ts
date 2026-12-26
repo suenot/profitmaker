@@ -76,6 +76,8 @@ export interface ResolvedCredentials {
   readOnly: boolean;
   credentialId: string;
   ownerUserId: string;
+  /** The exchange of the account, where the service names it. */
+  exchange?: string;
 }
 
 /**
@@ -154,6 +156,7 @@ interface InternalCredsResponse {
   passphrase?: string;
   credential_id?: string;
   owner_user_id?: string;
+  exchange?: string;
   access_level?: AccessWant;
   read_only?: boolean;
   error?: string;
@@ -376,6 +379,7 @@ async function requestCredentials(
     readOnly,
     credentialId: payload.credential_id || credentialId,
     ownerUserId: payload.owner_user_id || '',
+    ...(payload.exchange ? { exchange: payload.exchange } : {}),
   };
 }
 

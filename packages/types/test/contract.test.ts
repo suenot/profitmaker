@@ -12,6 +12,8 @@ import {
   msFromUs,
   orderBookDeltaSchema,
   orderBookSchema,
+  ordersChannelSchema,
+  ordersTopicOf,
   providerCapabilitiesSchema,
   runtimeInfoSchema,
   serverMessageSchema,
@@ -137,6 +139,19 @@ describe('stream', () => {
     expect(clientMessageSchema.safeParse({ op: 'subscribe', id: 'a', channel: { ...btc, type: 'orderbook' } }).success).toBe(true);
     expect(clientMessageSchema.safeParse({ op: 'subscribe', id: 'a', channel: { ...btc, type: 'balance' } }).success).toBe(false);
     expect(clientMessageSchema.safeParse({ op: 'shutdown' }).success).toBe(false);
+    const candles = clientMessageSchema.safeParse({ op: 'subscribe', id: 'a', channel: { ...btc, type: 'candles' } });
+    expect(candles.error?.issues[0]?.message).toBe('candles need a timeframe');
+  });
+
+  test('the orders of an account: of a symbol or of all', () => {
+    const { symbol, ...venue } = btc;
+    const channel = { ...venue, type: 'orders', account_id: 'env:main' } as const;
+    expect(clientMessageSchema.safeParse({ op: 'subscribe', id: 'a', channel }).success).toBe(true);
+    expect(clientMessageSchema.safeParse({ op: 'subscribe', id: 'a', channel: { ...venue, type: 'orders' } }).success).toBe(false);
+    expect(ordersTopicOf(ordersChannelSchema.parse(channel))).toBe('account:env:main:binance:spot::orders');
+    expect(ordersTopicOf({ ...channel, symbol })).toBe('account:env:main:binance:spot:BTC/USDT:orders');
+    const message = { op: 'orders', topic: ordersTopicOf(channel), snapshot: true, data: { account_id: 'env:main', orders: [] } };
+    expect(serverMessageSchema.safeParse(message).success).toBe(true);
   });
 
   test('server messages', () => {

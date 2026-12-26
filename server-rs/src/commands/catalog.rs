@@ -61,6 +61,8 @@ impl Spec {
 
 pub struct Catalog {
     pub contract_version: String,
+    /// The widgets that the terminal itself has.
+    pub widget_types: Vec<String>,
     commands: HashMap<String, Spec>,
 }
 
@@ -69,12 +71,23 @@ impl Catalog {
         #[derive(Deserialize)]
         struct File {
             contract_version: String,
-            commands: Vec<Spec>,
+            commands: Vec<Entry>,
+        }
+        #[derive(Deserialize)]
+        struct Entry {
+            #[serde(flatten)]
+            spec: Spec,
+            output: Value,
         }
         let file: File = serde_json::from_str(JSON).expect("the embedded catalog is valid");
+        let types = file.commands.iter().find(|entry| entry.spec.name == "widgets.listTypes");
+        let types = types.map(|entry| entry.output["properties"]["builtin"]["items"]["enum"].clone());
         Self {
             contract_version: file.contract_version,
-            commands: file.commands.into_iter().map(|spec| (spec.name.clone(), spec)).collect(),
+            widget_types: types
+                .and_then(|types| serde_json::from_value(types).ok())
+                .expect("the catalog names the widget types"),
+            commands: file.commands.into_iter().map(|entry| (entry.spec.name.clone(), entry.spec)).collect(),
         }
     }
 

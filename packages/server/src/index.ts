@@ -11,7 +11,8 @@ import { initAgentHost } from './services/agentHost';
 import { agentRoutes } from './routes/agent';
 import { configuredApiToken } from './services/apiToken';
 import { repos } from './db';
-import { setFootprints, tradeQueries } from './market/queries';
+import type { ConditionalRow } from './db/repositories';
+import { sendsAnswered, setFootprints, tradeQueries } from './market/queries';
 import { emitStateChanged } from './services/stateEvents';
 import { ConditionalEngine, setConditionalEngine, toConditionalOrder } from './services/conditional';
 import { endGrant, longestWithoutSignInUs, sweepGrants } from './services/standingGrants';
@@ -208,6 +209,10 @@ const streamHub = new StreamHub({
   },
 });
 setFootprints(streamHub.footprints);
+/** The account and the pair of a conditional order. */
+const conditionalScope = (row: ConditionalRow) => ({ account_id: row.accountId, exchange: row.exchange, market: row.market as Market, symbol: row.symbol });
+/** Traceable on the exchange: pm + the row id without dashes (32 characters), or a digest of it where the exchange takes another form. */
+const conditionalClientId = (row: ConditionalRow) => `pm${row.id.replace(/-/g, '').slice(0, 30)}`;
 // Conditional orders (take profit, stop loss, trailing stop, trigger) kept and fired by this server.
 const conditionalOrders = new ConditionalEngine({
   repos: repos.conditional,
@@ -220,21 +225,24 @@ const conditionalOrders = new ConditionalEngine({
     const r = await tradeQueries.placeFor(
       row.ssoUserId,
       {
-        account_id: row.accountId,
-        exchange: row.exchange,
-        market: row.market as Market,
-        symbol: row.symbol,
+        ...conditionalScope(row),
         side: row.side as 'buy' | 'sell',
         type: row.orderType as 'market' | 'limit',
         amount: row.amount,
         ...(row.orderType === 'limit' && row.limitPrice !== null ? { price: row.limitPrice } : {}),
         ...(row.reduceOnly ? { reduce_only: true } : {}),
-        // Traceable on the exchange: pm + the row id without dashes (32 characters), or a digest of it where the exchange takes another form.
-        client_order_id: `pm${row.id.replace(/-/g, '').slice(0, 30)}`,
+        ...(row.leverage !== null ? { leverage: row.leverage } : {}),
+        client_order_id: conditionalClientId(row),
       },
       row.grantId,
     );
     return { id: r.value.id };
+  },
+  find: async (row) => {
+    // From a minute before it fired: the clock of the exchange may be behind.
+    const since_us = ((row.firedAt ?? row.updatedAt).getTime() - 60_000) * 1000;
+    const r = await tradeQueries.findFor(row.ssoUserId, { ...conditionalScope(row), client_order_id: conditionalClientId(row), since_us }, row.grantId);
+    return r.value && { id: r.value.id };
   },
   // Placing it hours later needs the owner's sign-in, unless it has a grant of its own: held from now until it fires or is canceled.
   hold: (row) => {
@@ -341,6 +349,20 @@ for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
     const id = moduleManager.blame(err);
     console.error(id ? `[modules] ${id} stopped after an error it did not catch:` : `[server] ${event}:`, err);
     if (id === null) process.exit(1);
+  });
+}
+
+// A clean stop: no conditional order fires any more, and the orders on their way get
+// their answers. Docker kills the server 10 seconds after it asked. A second signal ends it at once.
+const STOP_WAIT_MS = 8_000;
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    console.log(`[server] ${signal}: stopping`);
+    void bunServer?.stop();
+    const quiet = Promise.all([conditionalOrders.close(STOP_WAIT_MS), sendsAnswered()]);
+    const limit = new Promise((resolve) => setTimeout(resolve, STOP_WAIT_MS));
+    // A moment more, for the last answers to reach the pages.
+    void Promise.race([quiet, limit]).finally(() => setTimeout(() => process.exit(0), 200));
   });
 }
 

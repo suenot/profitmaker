@@ -1,6 +1,6 @@
 import { asTsUs, type ExchangeAccount } from '@profitmaker/types/contract';
 import { KeyCache } from './keyCache';
-import { exchangeId, keyPair, labelOf, readKeys, writeKeys } from './shape';
+import { exchangeId, keyPair, labelOf, onlyOf, readKeys, writeKeys } from './shape';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type KeyOwner, type KeySource, type NewKeyAccount } from './types';
 
 /**
@@ -150,11 +150,12 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
       const s = store();
       return s ? (await readIndex(s, owner.userId)).map(toAccount) : [];
     },
-    async resolve(owner: KeyOwner, localId: string, want: KeyAccess) {
+    async resolve(owner: KeyOwner, localId: string, want: KeyAccess, exchange?: string) {
       const userId = userOf(owner);
       const s = need();
       const entry = (await readIndex(s, userId)).find((e) => e.id === localId);
       if (!entry) throw new KeyError('NOT_FOUND', 'no such keychain account');
+      onlyOf(entry.exchange, exchange);
       if (want === 'trade' && entry.read_only) throw new KeyError('FORBIDDEN', 'this account can only read');
       return cache.get(localId, async () => {
         const raw = await s.get(`account:${localId}`);

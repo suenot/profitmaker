@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { tsUsSchema } from './time';
 
 /** Windows, in days, the mentions of a coin can be asked for. */
-export const ASSETFEED_DAYS = [7, 14, 30, 90, 180, 365] as const;
+export const ASSETFEED_DAYS = [7, 14, 30, 90] as const;
 export type AssetFeedDays = (typeof ASSETFEED_DAYS)[number];
 
 export const assetFeedPointSchema = z
@@ -20,7 +20,7 @@ export const assetFeedMentionsSchema = z
     ts_us: tsUsSchema.describe('When the server read the series from AssetFeed'),
     mentions: z.array(assetFeedPointSchema).describe('Social mentions a day, oldest first'),
     index: z.array(assetFeedPointSchema).nullable().describe('Sentiment index a day, 0 to 100, oldest first; null when it could not be read'),
-    index_problem: z.string().optional().describe('Why the sentiment index could not be read, when `index` is null'),
+    index_problem: z.string().optional().describe('Why the sentiment index could not be read, when `index` is null. Since contract 1.30.0.'),
   })
   .meta({ id: 'AssetFeedMentions', description: 'Social mentions and sentiment of one coin, from AssetFeed' });
 export type AssetFeedMentions = z.infer<typeof assetFeedMentionsSchema>;

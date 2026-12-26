@@ -192,6 +192,10 @@ export const marketInfoSchema = instrumentSchema
     max_price: z.number().nullable().optional(),
     trigger_orders: z.boolean().optional().describe('The exchange keeps trigger (stop) orders itself: orders.place takes trigger_price (1.9.0).'),
     attached_tp_sl: z.boolean().optional().describe('The exchange attaches a take profit and a stop loss to an entry: orders.place takes take_profit and stop_loss (1.9.0).'),
+    order_leverage: z
+      .boolean()
+      .optional()
+      .describe('Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).'),
   })
   .meta({ id: 'MarketInfo', description: 'Trading rules of one instrument: steps and limits.' });
 export type MarketInfo = z.infer<typeof marketInfoSchema>;

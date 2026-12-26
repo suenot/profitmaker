@@ -1,13 +1,14 @@
 {
   "name": "@profitmaker/server",
-  "version": "0.38.1",
+  "version": "0.40.2",
   "type": "module",
   "scripts": {
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
-    "test": "vitest run && bun test ./src/db/sqlite.bun.test.ts ./src/commands/state.bun.test.ts ./src/modules/manager.bun.test.ts",
+    "test": "vitest run && bun test ./src/db/sqlite.bun.test.ts ./src/commands/state.bun.test.ts ./src/modules/manager.bun.test.ts ./src/host.bun.test.ts",
     "test:watch": "vitest",
     "keys:rotate": "bun run src/keys/rotateCli.ts",
+    "exchanges:list": "vitest run src/host/exchangeList.test.ts --update",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",

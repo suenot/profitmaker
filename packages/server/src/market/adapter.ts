@@ -8,8 +8,9 @@ import {
   type TsUs,
 } from '@profitmaker/types/contract';
 import { carriesClientOrderId, clientOrderIdParams, exchangeOrderId, sameClientOrderId } from './clientOrderId';
+import { venueOf } from '../services/exchangeIds';
 import { ContractError } from './errors';
-import { LEVERAGE_WRITE_DELAY_MS, toLeverageMarket, toLeverageSetting } from './leverage';
+import { contractKind, LEVERAGE_WRITE_DELAY_MS, orderCarriesLeverage, orderLeverageParams, toLeverageMarket, toLeverageSetting } from './leverage';
 import { validateTransfer } from '../providers/transfers';
 import { STREAM_BOOK_DEPTH } from './book';
 import {
@@ -189,6 +190,9 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
           if (o.stop_loss) params.stopLoss = { triggerPrice: o.stop_loss.trigger_price };
         }
       }
+      // HTX keeps the long and the short of a coin-margined contract apart: each order says whether it opens or closes one.
+      if (venueOf(req.exchange) === 'htx' && contractKind(o.symbol) === 'inverse') params.offset = o.reduce_only || o.trigger_price !== undefined ? 'close' : 'open';
+      if (o.leverage !== undefined) Object.assign(params, orderLeverageParams(req.exchange, o.leverage));
       const raw = await trading.createOrder(o.symbol, o.type, o.side, o.amount, o.type === 'limit' ? o.price : undefined, params);
       const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());
       if (!order) throw ContractError.of('UPSTREAM_UNAVAILABLE', 'The exchange took the order but did not describe it. Check the open orders.', { retryable: false, outcome: 'unknown' });
@@ -296,7 +300,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const inst = await instance(req.exchange, req.market);
       const raw = (await inst.getMarket(req.symbol)) as Record<string, unknown> | null;
       if (!raw) return null;
-      return { ...toMarketInfo(raw, req, await inst.precisionMode?.()), ...nativeOrders((await inst.getCapabilities()).has) };
+      return { ...toMarketInfo(raw, req, await inst.precisionMode?.()), ...nativeOrders((await inst.getCapabilities()).has), order_leverage: orderCarriesLeverage(req.exchange, req.symbol) };
     },
 
     async ticker(req) {

@@ -57,6 +57,8 @@ describe('what an account holds', () => {
       expect(ascending(orders.map((o) => o.ts_us))).toBe(true);
       if (status === 'open') expect(orders.every((o) => o.status === 'open')).toBe(true);
     }
+    const { orders: byDefault } = await get(ordersSchema, '/api/v2/account/orders', instrument(), 'alice');
+    expect(byDefault.every((o) => o.status === 'open')).toBe(true);
     const { trades } = await get(myTradesSchema, '/api/v2/account/my-trades', instrument(), 'alice');
     expect(ascending(trades.map((t) => t.ts_us))).toBe(true);
     const { entries } = await get(ledgerSchema, '/api/v2/account/ledger', account, 'alice');
@@ -84,6 +86,11 @@ describe('refusals', () => {
 
   it('an account that is not theirs is not found', async () => {
     await expectError(await ask('balances', { ...account, account_id: NOWHERE }), 'NOT_FOUND');
+  });
+
+  it('an account is for its own exchange only, and any id of that exchange is right', async () => {
+    await expectError(await ask('balances', { ...account, exchange: 'bybit' }), 'BAD_REQUEST');
+    expect((await ask('balances', { ...account, exchange: 'binanceusdm' })).status).toBe(200);
   });
 
   it('missing or bad parameters are bad requests', async () => {

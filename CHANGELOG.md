@@ -8,11 +8,96 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Added
 
-- **The first part of a server in Rust, for less memory and CPU (#380, #395).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. Nothing runs on it yet: the stream and real exchanges come next.
+- **The first part of a server in Rust, for less memory and CPU (#380, #395, #402, #415).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 24 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about a tenth of the memory of the Bun server: 65 MB against 643 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. It keeps dashboards, widgets, groups and settings in the SQLite file of the Bun server, tells every open page of a person what changed, and passes commands on to an open page. People sign in with an email and a password too, and an account made on one server works on the other. They add, change, remove and share exchange accounts, and keys that the Bun server encrypted open in it, so nobody enters them again. It reads what an account holds: balances, positions, orders, own trades and leverage, on paper accounts of the demo market and on real exchanges. Open orders come from the private stream of the exchange, and an open page hears of each change at once (#420). It places and cancels orders and sets leverage, over the WebSocket of a real exchange first and over REST where there is none, and handles the orders that an agent proposes. An order whose answer is lost is looked for by its client order id and is never sent twice. On paper accounts it moves funds between wallets too. It keeps conditional orders and places them when the price is there, also after a restart and, with the owner's permission, while the owner is signed out. Modules work on it too, in a Bun process of their own that starts when a module is asked and stops when nothing uses it, without the secrets of the server (#437). The 80 exchanges that only ccxt knows work the same way: market data, streams, accounts and orders come from a second Bun process, apart from the modules, that runs only while somebody needs such an exchange (#437). On the other 24 exchanges it gives the ledger of an account, the transfers between its wallets and the leverage of contracts without a position (#443). Nothing runs on it yet.
 
 ### Fixed
 
-- **AssetFeed Mentions works with every AssetFeed key.** It asked for 30 days, which not every key includes, and reported that refusal as a wrong key. It now starts with 7 days, `assetfeed.mentions` too, and the buttons go from 7 to 365 days. A refused window, a wrong key and a key with no requests left each say what happened and what to do, also when only the sentiment was refused. The count is shown with its date instead of "today", and the server keeps an answer for six hours.
+- **AssetFeed Mentions works with a key of a small plan (#397, #455).** The widget asked for 30 days, which such a key does not include, and then said that the key was wrong. It now starts with 7 days. A window that the key does not include, used-up credits and a rate limit each have their own message, and only a rejected key asks for the key again. When only the sentiment request fails, the counts still show, with the reason next to them. There is also a window of 14 days.
+
+## [4.9.2] - 2026-12-26
+
+Server 0.40.2, web client 1.28.1, CLI 2.18.0, contract 1.29.0.
+
+### Fixed
+
+- Live trades, order books and tickers work on the 31 exchanges that ccxt has no live streams of, for example bitbank, Delta and bitFlyer: the server polls them. Before, such a subscription failed (#450).
+- An exchange that nobody knows is answered with `NO_PROVIDER`, over HTTP and in the stream. Before, the answer was an internal error (#450).
+
+## [4.9.1] - 2026-12-25
+
+Server 0.40.1, web client 1.28.1, CLI 2.18.0, contract 1.29.0.
+
+### Fixed
+
+- The live ticker of an exchange that does not push it is read every 5 seconds. It was read every 10 minutes, so the price in the order form could be that old (#442).
+- Orders on Bitvavo can be placed and canceled. The exchange wants a number for the trader or bot with each of them, and the server did not send one, so every order was refused before it left (#445).
+- A live subscription reports the failure of its exchange, and the server goes over to polling or to another provider, also when the connection to the exchange is gone. Before, the page could wait for data for ever (#441).
+- A request for a folder below `/modules/<id>/assets/` answers 404. Before, it answered 500 (#439).
+
+## [4.9.0] - 2026-12-25
+
+Server 0.40.0, web client 1.28.0, CLI 2.18.0, contract 1.29.0.
+
+### Added
+
+- The leverage of an order, on exchanges where each order carries its own: KuCoin futures, Bitfinex perpetuals and coin-margined contracts of HTX. Before, every order there went out with the default of the exchange, 1x on KuCoin and HTX and 10x on Bitfinex, whatever the owner meant. Place Order, DOM Ladder and Scalper have a field for it and remember it for the account and the pair. The confirmation, the estimate of the margin and the card of an agent's proposal name it (#428).
+- The same for scripts and agents: `leverage` in `orders.place`, `orders.propose` and `conditional.create`, and `order_leverage` in `market.info`, which says where it works. Other exchanges keep the leverage as a setting of the account and refuse the field with `NOT_SUPPORTED` (contract 1.29.0, #428).
+
+### Fixed
+
+- Orders on coin-margined contracts of HTX work. The exchange wants to know whether such an order opens or closes a position, and the server did not say it, so every one was refused (#435).
+- The trade buttons of the DOM Ladder go to a second line in a narrow window. Before, "Cancel all" could end up outside it (#428).
+
+## [4.8.0] - 2026-12-25
+
+Server 0.39.0, web client 1.27.0, CLI 2.17.0, contract 1.28.0.
+
+### Added
+
+- Own orders on the live stream: the channel `orders` of contract 1.28.0. A page gets the open orders of an account once and then each order that changed, so a fill shows at once and nobody asks for the list every two seconds. A fill also makes the page read the positions, own trades and balances of the account right away. Only the new server in Rust streams orders so far. This server answers `NOT_SUPPORTED`, and the page goes on asking for the list as before (#420).
+
+## [4.7.6] - 2026-12-25
+
+Server 0.38.6, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Fixed
+
+- The keys of an exchange account go only to the exchange of that account. A request that names an account of one exchange and another exchange gets `BAD_REQUEST` with the text "this account is of okx". Before, the server signed the request with these keys and sent it to the named exchange, which refused them. Other names of the same exchange still work, such as `binanceusdm` for `binance` (#413).
+
+## [4.7.5] - 2026-12-25
+
+Server 0.38.5, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Fixed
+
+- Two conditional orders of one OCO group can no longer both go to the exchange. Before, a take profit and a stop loss reached within the same second were both placed. Now the second one waits for the outcome of the first (#418).
+- A conditional order that was cut off by a stop of the server no longer stays `triggered` for good. At the next start the server looks it up on the exchange by its client order id and marks it placed or failed. It never sends the order twice (#414).
+- A conditional order whose price came while the database did not answer stays on watch. Before, the server forgot it until the next restart (#414).
+- The server stops cleanly. It waits up to 8 seconds for the orders on their way to the exchange, and the Docker container now passes the stop signal to it. Before, `docker stop` ended with a kill after 10 seconds (#414).
+
+## [4.7.4] - 2026-12-25
+
+Server 0.38.4, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Fixed
+
+- A command for an exchange account with the id `.` or `..` answers "not found". Before, the server asked auth.marketmaker.cc for another address, with the sign-in of the person who sent the command (#410).
+
+## [4.7.3] - 2026-12-25
+
+Server 0.38.3, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Fixed
+
+- The limit on failed sign-ins with an email and a password counts an attempt from its start. Before, it counted after the password was checked, so attempts sent at the same time passed it together. Update a server that people can reach from the internet (#406).
+
+## [4.7.2] - 2026-12-25
+
+Server 0.38.2, web client 1.26.0, CLI 2.17.0, contract 1.27.0.
+
+### Fixed
+
+- An answer to a command for an open page (`ui:result`) counts only when it comes from a page of the person the command was sent to. Before, the server took it from any signed-in page that knew the random id of the command (#403).
 
 ## [4.7.1] - 2026-12-25
 

@@ -1,5 +1,6 @@
 import type { Balances, MarketInfo, Ticker } from '@profitmaker/types/contract';
 import { ASSUMED_TAKER_FEE, formatDecimal, isStep, maxBuyAmount, product, roundToStep, withFee } from '../../trading/orderMath';
+import { leverageTerms } from '../../trading/leverage';
 import type { OrderType } from './config';
 
 export type Side = 'buy' | 'sell';
@@ -27,6 +28,8 @@ export interface Rules {
   nativeTrigger: boolean;
   /** The exchange attaches a take profit and a stop loss to an entry (market.info attached_tp_sl). */
   nativeAttached: boolean;
+  /** The kind of contract where each order names its leverage (market.info order_leverage), or null. */
+  orderLeverage: 'swap' | 'future' | null;
 }
 
 const positive = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
@@ -49,6 +52,7 @@ export function rulesOf(i: MarketInfo): Rules {
     maxPrice: positive(i.max_price),
     nativeTrigger: i.trigger_orders === true,
     nativeAttached: i.attached_tp_sl === true,
+    orderLeverage: leverageTerms(i),
   };
 }
 
@@ -94,7 +98,7 @@ export interface OrderDraft {
   price: number | undefined;
 }
 
-export type Field = 'amount' | 'price';
+export type Field = 'amount' | 'price' | 'leverage';
 export interface FormError {
   field: Field | 'form';
   message: string;

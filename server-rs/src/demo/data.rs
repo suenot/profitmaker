@@ -20,14 +20,14 @@ const TICKER_SAMPLE: i64 = 15 * MINUTE;
 const SLOTS_PER_TRADE: usize = 64;
 
 #[derive(Clone, Copy)]
-enum Rounding {
+pub(super) enum Rounding {
     Nearest,
     Down,
     Up,
 }
 
 /// Rounds to a number of decimals; a value already on a step stays there.
-fn snap(value: f64, decimals: usize, rounding: Rounding) -> f64 {
+pub(super) fn snap(value: f64, decimals: usize, rounding: Rounding) -> f64 {
     let scale = 10f64.powi(decimals as i32);
     let scaled = value * scale;
     let nearest = (scaled + 0.5).floor();
@@ -114,7 +114,7 @@ impl Feed {
         unit(self.seed, [self.key, a, b, c])
     }
 
-    fn price_at(&mut self, t_us: i64) -> f64 {
+    pub fn price_at(&mut self, t_us: i64) -> f64 {
         let mid = self.prices.mid(t_us);
         snap(mid, self.market.price_decimals, Rounding::Nearest).max(self.market.tick)
     }
@@ -135,6 +135,12 @@ impl Feed {
         }
         let level_step = snap(mid * 0.00002, decimals, Rounding::Up).max(tick);
         Top { ts_us, bucket, bid, ask, level_step }
+    }
+
+    /// The best bid and ask.
+    pub fn best(&mut self, t_us: i64) -> (f64, f64) {
+        let top = self.top(t_us.div_euclid(BUCKET));
+        (top.bid, top.ask)
     }
 
     fn levels(&self, top: &Top, side: Side, depth: usize, base_usd: f64) -> Vec<Level> {

@@ -1,13 +1,22 @@
 //! Settings from the environment. A bad value stops the start: nothing falls back in silence.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::time::parse_clock;
+use crate::host::{Environment, HostSettings, Program, Role};
+use crate::keys::KeySettings;
+use crate::modules::ModuleSettings;
+use crate::providers::KucoinPartners;
+use crate::secret::Secret;
+use crate::time::{DAY, now_us, parse_clock};
 
 const DEFAULT_PORT: u16 = 3001;
 const DEFAULT_AUTH_URL: &str = "https://auth.marketmaker.cc";
+const DEFAULT_WITHOUT_SIGN_IN_DAYS: u16 = 90;
+const MAX_WITHOUT_SIGN_IN_DAYS: u16 = 365;
 const DEFAULT_DEMO_SEED: u32 = 42;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -24,6 +33,12 @@ pub struct DemoSettings {
     pub now_us: Option<i64>,
 }
 
+impl DemoSettings {
+    pub fn now_us(self) -> i64 {
+        self.now_us.unwrap_or_else(now_us)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Database {
     Memory,
@@ -34,6 +49,8 @@ pub enum Database {
 pub struct SsoSettings {
     pub auth_url: String,
     pub required_service: Option<String>,
+    /// Admins of this service manage the modules.
+    pub modules_service: String,
     pub verify_issuer: bool,
     pub audience: Option<String>,
 }
@@ -45,23 +62,37 @@ pub struct Config {
     pub mode: Mode,
     pub demo: Option<DemoSettings>,
     /// An access token without a user of its own.
-    pub api_token: Option<String>,
+    pub(crate) api_token: Option<Secret>,
     pub allowed_origins: Vec<String>,
+    /// Anybody may make an account with an email.
+    pub registration_open: bool,
     pub database: Database,
     pub sso: SsoSettings,
+    pub(crate) keys: KeySettings,
+    pub(crate) modules: ModuleSettings,
+    /// The process that reaches the exchanges without a typed connector.
+    pub(crate) exchange_host: (Program, Duration),
+    /// The broker that KuCoin counts the orders for.
+    pub(crate) kucoin_partners: KucoinPartners,
+    /// How long a conditional order may work while its person is signed out. 0: not at all.
+    pub without_sign_in_us: i64,
 }
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        Self::read(|name| std::env::var(name).ok())
+        let vars =
+            std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+        Self::read(&vars.collect())
     }
 
-    fn read(var: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let text = |name: &str| var(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    fn read(vars: &HashMap<String, String>) -> Result<Self, String> {
+        let text = |name: &str| vars.get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let port = match text("PORT") {
             None => DEFAULT_PORT,
             Some(raw) => raw.parse().map_err(|_| format!("PORT: not a port number: {raw}"))?,
         };
+        let host = HostSettings::read(vars)?;
+        let modules = ModuleSettings::read(vars, &host)?;
         let allowed_origins: Vec<String> = text("ALLOWED_ORIGINS")
             .iter()
             .flat_map(|list| list.split(','))
@@ -73,8 +104,12 @@ impl Config {
             port,
             mode: mode(text("PROFITMAKER_MODE").as_deref())?,
             demo: demo(&text)?,
-            api_token: text("API_TOKEN"),
+            api_token: text("API_TOKEN").map(Secret::from),
             allowed_origins: if allowed_origins.is_empty() { dev_origins(port) } else { allowed_origins },
+            registration_open: matches!(
+                text("ALLOW_REGISTRATION").map(|raw| raw.to_lowercase()).as_deref(),
+                Some("1" | "true" | "yes" | "on")
+            ),
             database: database(text("DATABASE_URL").as_deref())?,
             sso: SsoSettings {
                 auth_url: text("AUTH_URL")
@@ -82,9 +117,15 @@ impl Config {
                     .trim_end_matches('/')
                     .to_owned(),
                 required_service: text("AUTH_REQUIRED_SERVICE"),
+                modules_service: modules.admin_service.clone(),
                 verify_issuer: text("AUTH_VERIFY_ISSUER").as_deref() == Some("1"),
                 audience: text("AUTH_AUDIENCE"),
             },
+            keys: KeySettings::read(vars)?,
+            modules,
+            exchange_host: (host.program(Role::Exchanges, Environment::without_keys(vars)), host.idle),
+            kucoin_partners: KucoinPartners::read(&text)?,
+            without_sign_in_us: without_sign_in(text("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS").as_deref())?,
         })
     }
 }
@@ -101,6 +142,16 @@ fn mode(raw: Option<&str>) -> Result<Mode, String> {
         Some("local") => Err("PROFITMAKER_MODE=local: this server does not serve local mode yet".to_owned()),
         Some(other) => Err(format!("PROFITMAKER_MODE: expected local, cloud or selfhost, got {other}")),
     }
+}
+
+fn without_sign_in(raw: Option<&str>) -> Result<i64, String> {
+    let days = match raw {
+        None => DEFAULT_WITHOUT_SIGN_IN_DAYS,
+        Some(raw) => raw.parse().ok().filter(|days| *days <= MAX_WITHOUT_SIGN_IN_DAYS).ok_or_else(|| {
+            format!("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS: expected whole days from 0 to 365, got \"{raw}\"")
+        })?,
+    };
+    Ok(i64::from(days) * DAY)
 }
 
 fn demo(text: &impl Fn(&str) -> Option<String>) -> Result<Option<DemoSettings>, String> {
@@ -142,14 +193,28 @@ fn database(url: Option<&str>) -> Result<Database, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn read(vars: &[(&str, &str)]) -> Result<Config, String> {
-        Config::read(|name| {
-            let mut all = vars.iter().chain(&[("DATABASE_URL", "file::memory:")]);
-            all.find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned())
-        })
+    pub fn read(vars: &[(&str, &str)]) -> Result<Config, String> {
+        let vars = [("DATABASE_URL", "file::memory:")].iter().chain(vars);
+        Config::read(&vars.map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect())
+    }
+
+    #[test]
+    fn a_printed_config_holds_no_secret() {
+        let master = "5f".repeat(32);
+        let config = read(&[
+            ("API_TOKEN", "token-in-clear"),
+            ("KEYS_MASTER_KEY", &master),
+            ("EXCHANGE__MAIN__EXCHANGE", "okx"),
+            ("EXCHANGE__MAIN__API_KEY", "key-in-clear"),
+            ("EXCHANGE__MAIN__SECRET", "secret-in-clear"),
+            ("EXCHANGE__MAIN__OWNER", "ann@example.com"),
+        ]);
+        let printed = format!("{:?}", config.unwrap());
+        assert!(printed.contains("ann@example.com"), "{printed}");
+        assert!(!printed.contains("in-clear") && !printed.contains(&master), "{printed}");
     }
 
     #[test]
@@ -164,6 +229,24 @@ mod tests {
     #[test]
     fn a_blank_token_is_no_token() {
         assert_eq!(read(&[("API_TOKEN", "  ")]).unwrap().api_token, None);
+    }
+
+    #[test]
+    fn registration_is_closed_unless_opened() {
+        let open = |raw: &str| read(&[("ALLOW_REGISTRATION", raw)]).unwrap().registration_open;
+        assert!(["1", "true", "Yes", " on "].into_iter().all(open));
+        assert!(!["", "0", "no", "maybe"].into_iter().any(open));
+    }
+
+    #[test]
+    fn days_that_an_order_works_without_a_sign_in() {
+        let days = |raw: &str| {
+            read(&[("PROFITMAKER_ORDERS_WITHOUT_SIGN_IN_DAYS", raw)]).map(|config| config.without_sign_in_us / DAY)
+        };
+        assert_eq!([days(""), days("0"), days("365")], [Ok(90), Ok(0), Ok(365)]);
+        for raw in ["366", "-1", "1.5", "a week"] {
+            assert!(days(raw).unwrap_err().ends_with(&format!("got \"{raw}\"")), "{raw}");
+        }
     }
 
     #[test]

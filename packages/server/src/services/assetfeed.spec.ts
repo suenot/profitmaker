@@ -102,7 +102,7 @@ describe('mentions of a coin', () => {
 
   it.each([
     [401, 'invalid_api_key', 7, 'FORBIDDEN', 'AssetFeed: the API key was not accepted. Check it, or get a new one at assetfeed.com.'],
-    [403, 'tier_restricted', 30, 'FORBIDDEN', 'AssetFeed: this key does not include 30 days, use 7 or fewer.'],
+    [403, 'tier_restricted', 30, 'FORBIDDEN', 'AssetFeed: this key does not include 30 days. Choose a shorter window.'],
     [403, 'tier_restricted', 7, 'FORBIDDEN', 'AssetFeed: this key does not include this data.'],
     [403, undefined, 7, 'FORBIDDEN', 'AssetFeed: this account cannot use the data right now. Check it at assetfeed.com.'],
     [429, 'credits_exhausted', 7, 'RATE_LIMITED', 'AssetFeed: this key has no requests left for now. Try again after 2026-12-20.'],
@@ -127,7 +127,7 @@ describe('mentions of a coin', () => {
 
   it('can be asked for up to a year, the longest window AssetFeed has', async () => {
     await setAssetFeedKey('u1', keyInput(KEY));
-    for (const days of [14, 180, 365]) expect((await assetFeedMentions('u1', input({ days }))).days).toBe(days);
+    for (const days of [14, 30, 90]) expect((await assetFeedMentions('u1', input({ days }))).days).toBe(days);
   });
 
   it('are kept for hours, since a day of data changes once', async () => {

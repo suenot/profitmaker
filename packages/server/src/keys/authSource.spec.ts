@@ -72,6 +72,15 @@ describe('central accounts (auth)', () => {
     await expect(createAccount(owner, 'auth', NEW)).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE', message: expect.not.stringContaining('secret') });
   });
 
+  it('does not take a step in the address for the id of an account', async () => {
+    answer = () => ({ status: 200, body: { ok: true } });
+    for (const id of ['', '.', '..']) {
+      await expect(authSource.remove!(owner, id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(authSource.sharing!.revoke(owner, 'c1', id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    expect(seen).toEqual([]);
+  });
+
   it('sends only what an edit changes', async () => {
     answer = () => ({ status: 200, body: { id: 'c/1', exchange: 'okx', label: 'Desk', read_only: true, has_ro_keys: true, api_key_suffix: null } });
     const account = await updateAccount(owner, 'c/1', { label: ' Desk ', readOnly: true });
@@ -143,6 +152,19 @@ describe('reading a shared account', () => {
     answer = () => ({ status: 429, body: { error: 'too many requests' } });
     await expect(authSource.resolve(owner, 'c5', 'read')).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
     expect(seen.map((c) => c.body?.want)).toEqual(['trade']);
+  });
+
+  it('refuses another exchange than the one the service names, also with the trading key', async () => {
+    const refusal = { code: 'BAD_REQUEST', message: 'this account is of okx' };
+    answer = (c) => (c.body?.want === 'trade' ? { status: 200, body: { ...keys('trade'), exchange: 'okx' } } : noReadKey);
+    for (const want of ['read', 'trade'] as const) {
+      await expect(authSource.resolve(owner, 'c6', want, 'bybit')).rejects.toMatchObject(refusal);
+      expect(await authSource.resolve(owner, 'c6', want, 'okx')).toEqual({ apiKey: 'trade-key', secret: 'trade-secret' });
+    }
+    // A service that does not name it: nothing to compare.
+    clearCredentialCache();
+    answer = () => ({ status: 200, body: keys('trade') });
+    expect(await authSource.resolve(owner, 'c6', 'trade', 'bybit')).toMatchObject({ apiKey: 'trade-key' });
   });
 
   it('uses the read-only key when there is one', async () => {

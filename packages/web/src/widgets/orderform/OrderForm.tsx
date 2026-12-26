@@ -10,6 +10,7 @@ import { Segmented, Switch } from '../../ui/controls';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped } from '../format';
+import { createOrderLeverage } from '../leverage';
 import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
 import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
@@ -124,6 +125,10 @@ export default function OrderForm(props: WidgetEnv) {
   };
   const [amountText, setAmountText] = createSignal('');
   const [priceText, setPriceText] = createSignal('');
+  // Where each order names its leverage. An order that only reduces a position has none to name.
+  const leverage = createOrderLeverage({ env: props, target, terms: () => (rules() ? rules()!.orderLeverage : undefined) });
+  const levered = () => !!rules()?.orderLeverage && !reduceOnly();
+  const sentLeverage = () => (levered() ? leverage.value() : undefined);
   const draft = createMemo((): OrderDraft => ({ type: type(), amount: parseDecimalDraft(amountText()), price: parseDecimalDraft(priceText()) }));
   // The model sees a stop as a limit at its price: rounded, valued and checked the same way.
   const modelDraft = createMemo((): OrderDraft => (draft().type === 'stop' ? { ...draft(), type: 'limit' } : draft()));
@@ -192,9 +197,9 @@ export default function OrderForm(props: WidgetEnv) {
   };
 
   // A field shows its error once it was edited and left; Buy or Sell shows them all.
-  const NONE = { amount: false, price: false, all: false };
+  const NONE = { amount: false, price: false, leverage: false, all: false };
   const [touched, setTouched] = createSignal(NONE);
-  const edited = { amount: false, price: false };
+  const edited = { amount: false, price: false, leverage: false };
   const leave = (f: Field) => {
     if (edited[f]) setTouched((t) => ({ ...t, [f]: true }));
   };
@@ -202,6 +207,8 @@ export default function OrderForm(props: WidgetEnv) {
     const r = rules();
     if (!r) return [];
     const list = validate(modelDraft(), r, live());
+    const problem = levered() ? leverage.problem() : null;
+    if (problem) list.push({ field: 'leverage', message: problem });
     return type() === 'stop' ? list.map((e) => ({ ...e, message: e.message.replace('limit price', 'stop price') })) : list;
   });
   const fieldError = (f: Field) => {
@@ -231,7 +238,7 @@ export default function OrderForm(props: WidgetEnv) {
   const clearEntry = () => {
     setAmountText('');
     setPriceText('');
-    edited.amount = edited.price = false;
+    edited.amount = edited.price = edited.leverage = false;
     setTouched(NONE);
   };
 
@@ -256,7 +263,7 @@ export default function OrderForm(props: WidgetEnv) {
     return t ? JSON.stringify([t.account_id, t.exchange, t.market, t.symbol]) : '';
   });
   createEffect(
-    () => [draft(), postOnly(), reduceOnly(), tif(), targetKey(), protection()] as const,
+    () => [draft(), postOnly(), reduceOnly(), tif(), targetKey(), protection(), sentLeverage()] as const,
     () => {
       setPending(null);
     },
@@ -333,8 +340,10 @@ export default function OrderForm(props: WidgetEnv) {
     const t = target();
     const r = rules();
     if (!t || !r || lock) return;
-    setTouched({ amount: true, price: true, all: true });
+    setTouched({ amount: true, price: true, leverage: true, all: true });
     const d = draft();
+    const lev = sentLeverage();
+    const withLev = lev === undefined ? '' : `, ${lev}x`;
     if (errors().length > 0 || check(side)?.level === 'block') return;
     // An entry must not go out alone when its protection would be refused after it.
     const unkept = nobodyKeeps() ?? (protecting() && !onExchange() && accountUnknown() ? ACCOUNT_UNKNOWN : null);
@@ -356,9 +365,10 @@ export default function OrderForm(props: WidgetEnv) {
           trigger_price: order.trigger_price!,
           trigger_when: order.when!,
           ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
+          ...(lev === undefined ? {} : { leverage: lev }),
           client_order_id: clientOrderId(),
         };
-        const nativeSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}, kept by the exchange`;
+        const nativeSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}${withLev}, kept by the exchange`;
         if (cfg().confirm) {
           setOutcome(null);
           return setPending({ side, summary: nativeSummary, key: targetKey(), run: () => send(side, native, nativeSummary) });
@@ -366,8 +376,8 @@ export default function OrderForm(props: WidgetEnv) {
         void send(side, native, nativeSummary);
         return;
       }
-      const stopInput: CommandInput<'conditional.create'> = { ...t, ...order, ...withoutSignIn(signInDays()) };
-      const stopSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}`;
+      const stopInput: CommandInput<'conditional.create'> = { ...t, ...order, ...(lev === undefined ? {} : { leverage: lev }), ...withoutSignIn(signInDays()) };
+      const stopSummary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} at market when the price ${order.when === 'above' ? 'rises to' : 'falls to'} ${showPrice(order.trigger_price!)} ${r.quote}${withLev}`;
       const run = () => sendStop(stopInput, stopSummary);
       if (cfg().confirm) {
         setOutcome(null);
@@ -400,11 +410,12 @@ export default function OrderForm(props: WidgetEnv) {
       ...(d.type === 'limit' && postOnly() ? { post_only: true } : {}),
       ...(d.type === 'limit' && sentTif() !== 'GTC' ? { time_in_force: sentTif() } : {}),
       ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
+      ...(lev === undefined ? {} : { leverage: lev }),
       ...attached,
       client_order_id: clientOrderId(),
     };
     const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
-    const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
+    const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${withLev}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
     const native = input.take_profit !== undefined || input.stop_loss !== undefined;
     const guard: Guard | null = protecting() && !native ? { ...protection(), signInDays: signInDays() } : null;
     const fullSummary = native
@@ -655,6 +666,26 @@ export default function OrderForm(props: WidgetEnv) {
             stepper={{ down: () => stepAmount(-1), up: () => stepAmount(1) }}
           />
 
+          <Show when={levered()}>
+            <DecimalField
+              label="Leverage"
+              unit="x"
+              text={leverage.text()}
+              placeholder="Exchange default"
+              error={fieldError('leverage')}
+              hint={leverage.max() !== null ? `Max ${leverage.max()}x` : undefined}
+              field="leverage"
+              onText={(s) => {
+                leverage.setText(s);
+                edited.leverage = true;
+              }}
+              onLeave={() => {
+                leave('leverage');
+                leverage.commit();
+              }}
+            />
+          </Show>
+
           <Show when={type() === 'limit' || rules()?.contract}>
             <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-terminal-text">
               <Show when={type() === 'limit'}>
@@ -764,6 +795,9 @@ export default function OrderForm(props: WidgetEnv) {
               <dl class="grid grid-cols-2 gap-x-3 gap-y-1 rounded-md bg-terminal-accent/10 p-3 text-xs" data-pm-order-estimate="">
                 <Row label="Order value" value={est()?.value != null ? `${showMoney(est()!.value!)} ${r().quote}` : '—'} />
                 <Row label={`Fee (${fmt(ASSUMED_TAKER_FEE * 100)}% est.)`} value={est()?.fee != null ? `~${showMoney(est()!.fee!)} ${r().quote}` : '—'} />
+                <Show when={sentLeverage()}>
+                  {(x) => <Row label={`Margin (${x()}x)`} value={est()?.value != null ? `${showMoney(est()!.value! / x())} ${r().quote}` : '—'} />}
+                </Show>
                 <Row label="Available" value={funds()?.quote != null ? `${showMoney(funds()!.quote!)} ${funds()!.quoteCurrency}` : '—'} />
                 <Show when={!r().contract}>
                   <Row label="Holdings" value={funds()?.base != null ? `${showAmount(funds()!.base!)} ${r().base}` : '—'} pick={est()?.maxSell ? () => fillAmount(est()!.maxSell!) : undefined} />

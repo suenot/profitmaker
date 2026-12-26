@@ -54,4 +54,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 # files; the previous `push` auto-diffed the schema against the live prod DB on
 # every boot and could drop columns. Fails closed — if migrations do not apply,
 # the chain stops and the server never serves a half-migrated schema.
-CMD ["sh", "-c", "cd packages/server && bun drizzle-kit migrate && cd /app && bun run server"]
+# exec: the server itself gets the signal of `docker stop` and ends cleanly.
+CMD ["sh", "-c", "cd packages/server && bun drizzle-kit migrate && exec bun src/index.ts"]

@@ -39,7 +39,7 @@ async function refusal(response: Response, days: number): Promise<ContractError>
   const code = typeof error.code === 'string' ? error.code : '';
   if (status === 401) return ContractError.of('FORBIDDEN', 'AssetFeed: the API key was not accepted. Check it, or get a new one at assetfeed.com.');
   if (status === 403 && code === 'tier_restricted') {
-    return ContractError.of('FORBIDDEN', days > 7 ? `AssetFeed: this key does not include ${days} days, use 7 or fewer.` : 'AssetFeed: this key does not include this data.');
+    return ContractError.of('FORBIDDEN', days > 7 ? `AssetFeed: this key does not include ${days} days. Choose a shorter window.` : 'AssetFeed: this key does not include this data.');
   }
   if (status === 403) return ContractError.of('FORBIDDEN', 'AssetFeed: this account cannot use the data right now. Check it at assetfeed.com.');
   if (status === 402 || (status === 429 && NO_REQUESTS_LEFT.includes(code))) {

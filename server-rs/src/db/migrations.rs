@@ -1,9 +1,10 @@
 //! Applies the drizzle migrations of packages/server and records them the way drizzle does, so both
 //! servers can open the same file.
 
-use ring::digest::{SHA256, digest};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
+
+use crate::hash::{hex, sha256};
 
 include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
@@ -37,15 +38,11 @@ pub fn apply(connection: &mut Connection) -> rusqlite::Result<()> {
         }
         tx.execute(
             "INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?1, ?2)",
-            params![hex(digest(&SHA256, sql.as_bytes()).as_ref()), entry.when],
+            params![hex(&sha256(sql)), entry.when],
         )?;
         tracing::info!("database: applied migration {}", entry.tag);
     }
     tx.commit()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

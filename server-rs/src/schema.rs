@@ -40,10 +40,13 @@ impl Checker<'_> {
             let names: Vec<String> = options.iter().map(Value::to_string).collect();
             return fail(path, format!("expected one of {}", names.join(", ")));
         }
-        if let Some(kind) = schema.get("type").and_then(Value::as_str)
-            && !is_kind(value, kind)
-        {
-            return fail(path, format!("expected {kind}, got {}", kind_of(value)));
+        let kinds: Vec<&str> = match schema.get("type") {
+            Some(Value::String(kind)) => vec![kind],
+            Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        if !kinds.is_empty() && !kinds.iter().any(|kind| is_kind(value, kind)) {
+            return fail(path, format!("expected {}, got {}", kinds.join(" or "), kind_of(value)));
         }
         if schema.get("type").is_some_and(|kind| kind == "integer") && !value.is_i64() && !value.is_u64() {
             // 1.0 is an integer in JSON, but not for serde.
@@ -236,16 +239,19 @@ mod tests {
             "properties": {
                 "symbols": { "type": "array", "minItems": 1, "items": { "type": "string" } },
                 "tags": { "type": "object", "propertyNames": { "maxLength": 2 }, "additionalProperties": { "type": "number" } },
+                "note": { "type": ["string", "null"], "maxLength": 3 },
                 "size": { "anyOf": [{ "type": "object", "properties": { "w": { "type": "number" } }, "required": ["w"] }, { "type": "null" }] }
             },
             "additionalProperties": false
         });
-        assert!(checked(&schema, json!({ "symbols": ["a"], "tags": { "x": 1 }, "size": null })).is_ok());
+        assert!(checked(&schema, json!({ "symbols": ["a"], "tags": { "x": 1 }, "note": null, "size": null })).is_ok());
         let refused = |value: Value| checked(&schema, value).unwrap_err();
         assert_eq!(refused(json!({ "symbols": ["a", 1] })), "symbols.1: expected string, got number");
         assert_eq!(refused(json!({ "symbols": [] })), "symbols: needs at least 1 items");
         assert_eq!(refused(json!({ "tags": { "x": "1" } })), "tags.x: expected number, got string");
         assert_eq!(refused(json!({ "tags": { "long": 1 } })), "tags.long: at most 2 characters");
+        assert_eq!(refused(json!({ "note": 1 })), "note: expected string or null, got number");
+        assert_eq!(refused(json!({ "note": "long" })), "note: at most 3 characters");
         assert_eq!(refused(json!({ "size": { "w": "1" } })), "size.w: expected number, got string");
         assert_eq!(refused(json!({ "colour": 1 })), "colour: unknown field");
     }

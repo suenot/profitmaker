@@ -10,8 +10,9 @@ import { coinFromTradingPair, latestIndexPoint, moodFromIndex, summarizeAttentio
 import { LEGACY_DAYS_STORAGE, assetFeedKeyOf, readStored, type AssetFeedKeyStore, type KeyState } from './key';
 
 /**
- * Once an hour the widget asks the terminal server, which keeps an AssetFeed
- * answer for hours and shares it between widgets of the same coin and window.
+ * Once an hour the widget asks the terminal server. Each AssetFeed answer is
+ * two paid requests, and a free key has 100 credits a month, so the server
+ * keeps it for hours and shares it between widgets of the same coin and window.
  * The user can ask AssetFeed again by hand.
  */
 const REFRESH_MS = 60 * 60 * 1000;
@@ -197,8 +198,12 @@ function KeyForm(props: { store: AssetFeedKeyStore; onCancel?: () => void }) {
       <Show when={problem()}>{(text) => <Problem text={text()} />}</Show>
       <Show when={!replacing()}>
         <p class="rounded border border-yellow-500/40 bg-yellow-500/5 p-2 text-xs">
-          AssetFeed limits how many requests a key can make. This widget makes two requests every six hours while it is open (every hour while the
-          sentiment request is failing), and two more each time you refresh it by hand.
+          AssetFeed is a paid API. A free key has 100 credits a month, so requests are limited. This widget makes two requests every six hours while it is
+          open (hourly if one fails), and two more each time you refresh it by hand. See{' '}
+          <a class="underline" href="https://assetfeed.com/pricing" target="_blank" rel="noreferrer">
+            AssetFeed pricing
+          </a>
+          .
         </p>
       </Show>
       <p class="text-xs text-terminal-muted" data-pm-assetfeed-key="">

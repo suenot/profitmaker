@@ -59,7 +59,7 @@ AI agents drive the terminal over **MCP**, and humans/scripts over a
 | Build | Vite 8 + @solidjs/vite-plugin |
 | Components | Kobalte, Tailwind CSS 4, lucide icons; themes from themes.marketmaker.cc |
 | State | Documents in IndexedDB (workspace, groups, settings), synced through API v2 commands and the v2 stream |
-| Data Fetching | DataClient: one shared subscription per market key over the v2 stream (WebSocket), REST polling as fallback |
+| Data Fetching | DataClient: one shared subscription per market key over the v2 stream (WebSocket), REST polling as fallback; account data over REST, own orders over the stream where the server has it |
 | Charts | Night Vision or TradingView Lightweight Charts (OHLCV), SVG (depth, donut) |
 | Exchange API | CCXT 4.5 (100+ exchanges, REST + WebSocket) |
 | Backend | **Bun + Elysia**: API v2 over HTTP and one WebSocket stream (`/api/v2/stream`) on the same port |

@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.27.0",
+  "contract_version": "1.30.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3149,6 +3149,10 @@
               "attached_tp_sl": {
                 "description": "The exchange attaches a take profit and a stop loss to an entry: orders.place takes take_profit and stop_loss (1.9.0).",
                 "type": "boolean"
+              },
+              "order_leverage": {
+                "description": "Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -4945,7 +4949,7 @@
     {
       "name": "assetfeed.mentions",
       "title": "Social mentions of a coin",
-      "description": "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. An answer that is not in the server's cache makes two requests with the user's own key, and a key can make only a limited number of requests, so do not poll and do not go through a list of coins unasked. Answers are kept for about six hours, or one hour when the sentiment request failed. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
+      "description": "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about six hours, or one hour when the sentiment request failed. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -4968,9 +4972,7 @@
               7,
               14,
               30,
-              90,
-              180,
-              365
+              90
             ]
           },
           "fresh": {
@@ -4999,9 +5001,7 @@
                   7,
                   14,
                   30,
-                  90,
-                  180,
-                  365
+                  90
                 ]
               },
               "ts_us": {
@@ -5030,7 +5030,7 @@
                 "description": "Sentiment index a day, 0 to 100, oldest first; null when it could not be read"
               },
               "index_problem": {
-                "description": "Why the sentiment index could not be read, when `index` is null",
+                "description": "Why the sentiment index could not be read, when `index` is null. Since contract 1.30.0.",
                 "type": "string"
               }
             },
@@ -7831,6 +7831,12 @@
             "required": [
               "trigger_price"
             ]
+          },
+          "leverage": {
+            "description": "The leverage of this order. Needs order_leverage in market.info; elsewhere the leverage is a setting of the account (account.setLeverage) and the order is refused. Left out: the default of the exchange. Since contract 1.29.0.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
           }
         },
         "required": [
@@ -8634,6 +8640,12 @@
             "required": [
               "trigger_price"
             ]
+          },
+          "leverage": {
+            "description": "The leverage of this order. Needs order_leverage in market.info; elsewhere the leverage is a setting of the account (account.setLeverage) and the order is refused. Left out: the default of the exchange. Since contract 1.29.0.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
           },
           "note": {
             "description": "Why this order: shown to the owner with it.",
@@ -9652,6 +9664,12 @@
             "default": false,
             "type": "boolean"
           },
+          "leverage": {
+            "description": "The leverage of the order placed when it fires, as in orders.place. Since contract 1.29.0.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
           "oco_group": {
             "type": "string",
             "minLength": 1,
@@ -9943,6 +9961,19 @@
                   {
                     "type": "number",
                     "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "leverage": {
+                "description": "The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
                   },
                   {
                     "type": "null"
@@ -10289,6 +10320,19 @@
                     "type": "null"
                   }
                 ]
+              },
+              "leverage": {
+                "description": "The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -10610,6 +10654,19 @@
                   {
                     "type": "number",
                     "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "leverage": {
+                "description": "The leverage the order carries when it is placed; null: none was given. Since contract 1.29.0.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
                   },
                   {
                     "type": "null"

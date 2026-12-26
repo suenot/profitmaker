@@ -299,11 +299,11 @@ class Scenario:
         self.page.mouse.click(x, VIEWPORT['height'] / 2)
         popover.wait_for(state='detached')
 
-    def select_instrument(self, wtype: str, shot: str | None = None, row_selector: str = f'[data-pm-instrument-row="{PAPER_ROW}"]') -> str:
+    def select_instrument(self, wtype: str, shot: str | None = None, row_selector: str = f'[data-pm-instrument-row="{PAPER_ROW}"]', query: str = PAPER_QUERY) -> str:
         self.press(wtype, 'instrument')
         popover = self.page.locator('[data-pm-instrument-menu]')
         popover.wait_for()
-        self.page.locator('[data-pm-instrument-search]').fill(PAPER_QUERY)
+        self.page.locator('[data-pm-instrument-search]').fill(query)
         row = self.page.locator(row_selector)
         try:
             row.wait_for(timeout=20000)
@@ -991,6 +991,72 @@ def timed_distance(s: Scenario) -> None:
     form.get_by_role('switch', name='Stop loss').click()
     form.get_by_role('button', name='Stop loss by time').click()
     s.check('reload', 'remembers the steps', '3s', form.get_by_label('Stop loss step 1 until').input_value())
+
+
+@checked_scenario
+def order_leverage(s: Scenario) -> None:
+    """The leverage of an order where the exchange takes it with the order: typed once, sent by Place Order, DOM Ladder and Scalper, remembered for the account and the pair."""
+    page = s.page
+    with page.expect_response(lambda r: r.url.endswith('/api/v1/auth/session')) as session:
+        page.reload(wait_until='load')
+    page.evaluate(
+        """async (token) => {
+          const body = { source: 'auth', exchange: 'kucoin', label: 'Paper KuCoin', api_key: 'e2e-key', secret: 'e2e-secret', password: 'e2e-phrase' };
+          const res = await fetch('/api/v2/commands/accounts.create', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+          const text = await res.text();
+          if (!res.ok) throw new Error(`accounts.create: ${res.status} ${text}`);
+        }""",
+        session.value.json()['token'],
+    )
+    page.reload(wait_until='load')
+    row = '[data-pm-instrument-row$="|kucoin|futures|BTC/USDT:USDT"]'
+    pick = {'row_selector': row, 'query': 'kucoin futures btc/usdt'}
+    form = s.widget('orderForm')
+
+    # Spot has no leverage, so the form does not offer one.
+    s.select_instrument('orderForm')
+    form.locator('[data-pm-order-form="ready"]').wait_for()
+    s.check('spot', 'no field on spot', 0, form.get_by_label('Leverage').count())
+
+    s.select_instrument('orderForm', **pick)
+    field = form.get_by_label('Leverage')
+    field.wait_for()
+    s.check('form', 'empty until the user types one', '', field.input_value())
+    form.locator('[data-pm-order-field="amount"]').fill('0.001')
+    s.shot('default', target=form, need=1)
+    field.fill('2000')
+    form.locator('[data-pm-order-side="buy"]').click()
+    form.get_by_text('Leverage is a whole number from 1 to 125').wait_for()
+    s.shot('wrong', target=form, need=1)
+    field.fill('20')
+    s.shot('typed', target=form, need=1)
+    form.locator('[data-pm-order-side="buy"]').click()
+    done = form.locator('[data-pm-order-outcome="ok"]')
+    done.wait_for()
+    s.check('form', 'names the leverage of the placed order', True, '20x' in done.inner_text())
+    s.shot('placed', target=form, need=1)
+
+    page.wait_for_timeout(1500)
+    page.reload(wait_until='load')
+    field.wait_for()
+    s.check('reload', 'remembers the leverage', '20', field.input_value())
+
+    for wtype in DEFAULT_RECTS:
+        s.close(wtype)
+    for wtype in ('dom', 'scalper'):
+        menu = open_menu(s, 60, 90)
+        menu.locator(f'[data-pm-menu-item="{wtype}"]').click()
+        widget = s.widget(wtype)
+        s.select_instrument(wtype, **pick)
+        inline = widget.get_by_label('Order leverage')
+        inline.wait_for()
+        s.check(wtype, 'has the leverage of the form', '20', inline.input_value())
+        cancel = widget.get_by_role('button', name='Cancel all').bounding_box()
+        frame = widget.bounding_box()
+        s.check(wtype, 'the last button is inside the window', True, cancel['x'] + cancel['width'] <= frame['x'] + frame['width'])
+        page.wait_for_timeout(1500)
+        s.shot(wtype, target=widget, need=1)
+        s.close(wtype)
 
 
 PERF_SCENARIOS: dict[str, Callable[[Scenario], None]] = {}

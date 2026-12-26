@@ -145,20 +145,27 @@ const channelKey = ({ dataType, symbol, timeframe }: WatchChannel): string =>
  */
 const channelConsumers = new WeakMap<object, Map<string, number>>();
 
+/** How long an exchange may take to confirm that a channel is stopped. */
+const UNWATCH_PATIENCE_MS = 3_000;
+
 /**
  * Stop one exchange-side channel. Exchanges whose ccxt class has no unWatch*
  * for this type keep the channel until the instance closes; that is ccxt's
  * limit, not ours.
+ *
+ * ccxt waits for the exchange to confirm, for ever when the connection is
+ * gone. A stream that failed reports its error only after this, so the wait
+ * has an end.
  */
 async function unwatchChannel(ex: any, { dataType, symbol, timeframe }: WatchChannel): Promise<void> {
   const method = UNWATCH_METHOD[dataType];
   if (!method || !ex.has?.[method] || typeof ex[method] !== 'function') return;
-  try {
-    if (dataType === 'ohlcv') await ex.unWatchOHLCV(symbol, timeframe);
-    else await ex[method](symbol);
-  } catch (error) {
-    console.warn(`Failed to ${method} ${symbol} on ${ex.id}:`, error);
-  }
+  const stopped = (async () => (dataType === 'ohlcv' ? ex.unWatchOHLCV(symbol, timeframe) : ex[method](symbol)))().catch((error: unknown) =>
+    console.warn(`Failed to ${method} ${symbol} on ${ex.id}:`, error),
+  );
+  let patience: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([stopped, new Promise<void>((resolve) => (patience = setTimeout(resolve, UNWATCH_PATIENCE_MS)))]);
+  clearTimeout(patience);
 }
 
 /**
@@ -167,8 +174,10 @@ async function unwatchChannel(ex: any, { dataType, symbol, timeframe }: WatchCha
  * same factory contract.
  */
 function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance {
-  // Lazily resolve the cached ccxt instance; one promise per request config.
-  const instanceP = getCCXTInstance(config);
+  // The cached ccxt instance, made by the first call that needs it. A stream
+  // never does: made here, a refusal would reach nobody.
+  let instanceP: Promise<any> | undefined;
+  const instance = (): Promise<any> => (instanceP ??= getCCXTInstance(config));
 
   // Streaming state. Only watch() leases: REST callers never dispose, so a
   // lease taken at create() would pin every instance forever.
@@ -188,20 +197,20 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
 
   const trading: ServerProviderTrading = {
     async createOrder(symbol, type, side, amount, price, params) {
-      const ex = await instanceP;
+      const ex = await instance();
       return ex.createOrder(symbol, type, side, amount, price, params || {});
     },
     async cancelOrder(orderId, symbol) {
-      const ex = await instanceP;
+      const ex = await instance();
       return ex.cancelOrder(orderId, symbol);
     },
     async fetchMyTrades(symbol, since, limit) {
-      const ex = await instanceP;
+      const ex = await instance();
       if (!ex.has?.fetchMyTrades) return [];
       return ex.fetchMyTrades(symbol, since, limit);
     },
     async fetchOrders(symbol, since, limit) {
-      const ex = await instanceP;
+      const ex = await instance();
       if (ex.has?.fetchOrders) return ex.fetchOrders(symbol, since, limit);
       // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
       const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
@@ -213,23 +222,23 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return limit ? orders.slice(-limit) : orders;
     },
     async fetchOpenOrders(symbol) {
-      const ex = await instanceP;
+      const ex = await instance();
       if (!ex.has?.fetchOpenOrders) return [];
       return ex.fetchOpenOrders(symbol);
     },
     async fetchPositions(symbols) {
-      const ex = await instanceP;
+      const ex = await instance();
       if (!ex.has?.fetchPositions) return [];
       return ex.fetchPositions(symbols);
     },
     async fetchLedger(code, since, limit, params) {
-      const ex = await instanceP;
+      const ex = await instance();
       if (!ex.has?.fetchLedger) return [];
       return ex.fetchLedger(code, since, limit, params ?? {});
     },
 
     async leverageMarkets(marketType) {
-      const ex = await instanceP;
+      const ex = await instance();
       const out: LeverageMarket[] = [];
       for (const market of Object.values(ex.markets || {}) as any[]) {
         if (!market) continue;
@@ -243,7 +252,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
 
     async fetchLeverages(symbols, options) {
-      const ex = await instanceP;
+      const ex = await instance();
       const now = Date.now();
 
       // 0) Serve what is still fresh, and only ask the exchange for the rest.
@@ -326,7 +335,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
 
     async setLeverage(leverage, symbol, params) {
-      const ex = await instanceP;
+      const ex = await instance();
       if (!ex.has?.setLeverage) {
         return { symbol, leverage, success: false, message: `${ex.id} does not support setLeverage` };
       }
@@ -353,32 +362,32 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       }
     },
     async fetchTransferBalances(account) {
-      return readTransferBalances(await instanceP, account);
+      return readTransferBalances(await instance(), account);
     },
     async transfer(request) {
-      return runTransfer(await instanceP, request);
+      return runTransfer(await instance(), request);
     },
   };
 
   return {
     async fetchTicker(symbol) {
-      return (await instanceP).fetchTicker(symbol);
+      return (await instance()).fetchTicker(symbol);
     },
     async fetchOrderBook(symbol, limit) {
-      const ex = await instanceP;
+      const ex = await instance();
       return ex.fetchOrderBook(symbol, bookDepth(ex.id, symbol, limit));
     },
     async fetchTrades(symbol, since, limit) {
-      return (await instanceP).fetchTrades(symbol, since, limit);
+      return (await instance()).fetchTrades(symbol, since, limit);
     },
     async fetchOHLCV(symbol, timeframe, since, limit) {
-      return (await instanceP).fetchOHLCV(symbol, timeframe, since, limit);
+      return (await instance()).fetchOHLCV(symbol, timeframe, since, limit);
     },
     async fetchBalance(params) {
-      return (await instanceP).fetchBalance(params ?? {});
+      return (await instance()).fetchBalance(params ?? {});
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
-      const ex = await instanceP;
+      const ex = await instance();
       return {
         has: ex.has ?? {},
         markets: Object.keys(ex.markets || {}),
@@ -390,26 +399,26 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       };
     },
     async getMarket(symbol) {
-      const ex = await instanceP;
+      const ex = await instance();
       return ex.markets?.[symbol] ?? null;
     },
     async listMarkets() {
-      const ex = await instanceP;
+      const ex = await instance();
       await ex.loadMarkets();
       return Object.values(ex.markets ?? {});
     },
     async precisionMode() {
-      const ex = await instanceP;
+      const ex = await instance();
       // ccxt constants: DECIMAL_PLACES 2, SIGNIFICANT_DIGITS 3, TICK_SIZE 4.
       if (ex.precisionMode === 4) return 'tick';
       if (ex.precisionMode === 2) return 'decimals';
       return 'significant';
     },
     async fetchFuturesStats(symbol) {
-      return readFuturesStats(await instanceP, symbol);
+      return readFuturesStats(await instance(), symbol);
     },
     async transferAccounts() {
-      return listTransferAccounts(await instanceP);
+      return listTransferAccounts(await instance());
     },
     async watch(dataType, symbol, timeframe) {
       if (disposed) throw new Error('Provider instance disposed');

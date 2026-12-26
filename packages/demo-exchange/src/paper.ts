@@ -151,6 +151,11 @@ export interface CreateOrderRequest {
   /** Attaches a take profit and a stop loss to the entry (plain orders only). */
   takeProfitPrice?: number;
   stopLossPrice?: number;
+  /**
+   * The order carries its leverage, as on KuCoin. The account keeps one for each
+   * contract, so it becomes that of the contract, unless the order only reduces.
+   */
+  leverage?: number;
 }
 
 export interface TransferRequest {
@@ -394,6 +399,17 @@ export class PaperAccount {
 
   createOrder(request: CreateOrderRequest, atUs?: number): PaperOrder {
     const t = this.at(atUs);
+    if (request.leverage === undefined || request.reduceOnly === true) return this.place(request, t);
+    const { symbol, previous } = this.setLeverage(request.leverage, request.symbol, t);
+    try {
+      return this.place(request, t);
+    } catch (error) {
+      this.setLeverage(previous, symbol, t);
+      throw error;
+    }
+  }
+
+  private place(request: CreateOrderRequest, t: number): PaperOrder {
     if (request.triggerPrice !== undefined) return copyOrder(this.hold(request, t).order);
     return this.submit(request, t);
   }

@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use super::TsUs;
 use crate::config::Mode;
 
 #[derive(Clone, Debug, Serialize)]
@@ -21,6 +22,14 @@ pub struct Features {
     pub news: bool,
     pub signals: bool,
     pub conditional_steps: bool,
+    /// Conditional orders need their person signed in, or a permission that outlives the sign-in.
+    pub conditional_needs_sign_in: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Limits {
+    /// The longest such permission. 0: this server asks for none.
+    pub conditional_without_sign_in_us: TsUs,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -30,4 +39,6 @@ pub struct RuntimeInfo {
     pub contract: ContractInfo,
     pub demo: bool,
     pub features: Features,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limits: Option<Limits>,
 }

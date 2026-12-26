@@ -12,19 +12,23 @@ bun run test                  # everything
 bun run test market stream    # only these groups
 ```
 
-A group is a file in `test/`: `runtime`, `auth`, `market`, `state`, `accounts`, `trading`, `stream`, `local`.
+A group is a file in `test/`: `runtime`, `auth`, `market`, `state`, `page`, `keys`, `accounts`, `trading`, `conditional`, `modules`, `modules-host`, `exchanges`, `exchanges-host`, `stream`, `storage`, `local`. The argument is a part of a file name, so `modules` runs both groups of modules.
 
 Without settings the suite starts the server from source by itself: demo mode, a fresh SQLite file, a stand-in for the sign-in service, and no way to the internet.
+
+The group `exchanges` runs the server without demo mode. Its exchange is `binanceus` of ccxt, whose methods are replaced by [a made-up exchange](../server/src/testing/fakeExchange.ts), so everything between the contract and ccxt is the real code and no order leaves the machine.
 
 ## Another server
 
 **Let the suite start it.** `CONTRACT_SERVER_CMD` is the command, run from the root of the repository. The server gets its settings from the environment, the same ones as the Bun server (`PORT`, `DATABASE_URL`, `PROFITMAKER_DEMO` and so on; the list is in `src/server.ts`), and must answer `GET /health` within a minute.
 
 ```bash
-CONTRACT_SERVER_CMD="server-rs/target/release/profitmaker-server" bun run test runtime market
+CONTRACT_SERVER_CMD="server-rs/target/release/profitmaker-server" bun run test runtime auth market stream state page keys storage accounts trading conditional modules exchanges
 ```
 
-**Point it at a running server.** The groups `auth` and `local` are skipped then: they use up the sign-in limit and need a server in another mode.
+The group `storage` needs this variable: it opens one database file with that server and with the Bun server in turn. The groups `modules-host` and `exchanges-host` need it too: they look at the processes that the Rust server runs for modules and for ccxt.
+
+**Point it at a running server.** The groups `auth`, `keys` and `local` are skipped then: they use up the sign-in limit, add exchange accounts and need a server with other settings.
 
 | Variable | Meaning |
 |---|---|
@@ -34,6 +38,16 @@ CONTRACT_SERVER_CMD="server-rs/target/release/profitmaker-server" bun run test r
 | `CONTRACT_OTHER_USER_TOKEN` | Sign-in token of another user |
 
 Only a server in demo mode will do. The tests place orders, move money between wallets and delete what they made, and both users need a paper account on Binance.
+
+## Load
+
+`bun run load` puts the same load on a server and prints its memory, CPU time and answer times: 200 people with live topics open and 50 HTTP reads a second. `CONTRACT_SERVER_CMD` chooses the server, as for the tests.
+
+```bash
+bun run load --clients 80 --requests 2 --seconds 60 --real okx,kraken
+```
+
+The flags, the numbers and what they mean are in [Server load](../../docs/server-load.md).
 
 ## Add a test
 

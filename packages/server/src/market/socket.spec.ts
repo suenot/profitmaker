@@ -41,7 +41,7 @@ function setup(identity: Identity | null = { userId: 'u1', billingUserId: 'b1' }
     serverVersion: '9.9.9',
     allowedOrigins: ['https://terminal.example'],
     authenticate: async (token) => (token === 'good' ? identity : (more[token] ?? null)),
-    onUiResult: (r) => results.push(r),
+    onUiResult: (userId, r) => results.push({ userId, ...r }),
     runCommand: async (token, connectionId, name, input) =>
       name === 'widgets.move'
         ? { ok: true, result: { token, connectionId, input } }
@@ -75,6 +75,15 @@ describe('/api/v2/stream socket', () => {
     expect(ws.topics.has(userTopic('u1'))).toBe(true);
     expect(ws.sent.map((m) => m.op)).toEqual(['authenticated']);
     expect(calls).toEqual(['sub:w1:s1:b1']);
+  });
+
+  it('says that it does not stream the orders of an account', async () => {
+    const { socket, calls } = setup();
+    const ws = fakeWs();
+    await msg(socket, ws, { op: 'auth', token: 'good' });
+    await msg(socket, ws, { op: 'subscribe', id: 'o1', channel: { type: 'orders', account_id: 'env:main', exchange: 'binance', market: 'spot' } });
+    expect(ws.sent.at(-1)).toMatchObject({ op: 'error', id: 'o1', topic: 'account:env:main:binance:spot::orders', fatal: true, error: { code: 'NOT_SUPPORTED' } });
+    expect(calls).toEqual([]);
   });
 
   it('takes a newer token of the same user on a signed-in socket', async () => {
@@ -120,7 +129,7 @@ describe('/api/v2/stream socket', () => {
     await msg(socket, ws, { op: 'auth', token: 'good' });
     await msg(socket, ws, { op: 'ui:result', command_id: 'c2', ok: false, error: 'no' });
     socket.websocket.close!(ws as unknown as ServerWebSocket<StreamSocketData>, 1000, '');
-    expect(results).toEqual([{ id: 'c2', ok: false, error: 'no', data: undefined }]);
+    expect(results).toEqual([{ userId: 'u1', id: 'c2', ok: false, error: 'no', data: undefined }]);
     expect(calls).toEqual(['drop:w1']);
   });
 

@@ -111,19 +111,19 @@ describe('AssetFeed Mentions body', () => {
     const { writes } = mount(s);
     await settle();
     expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }]);
-    for (const label of ['7d', '14d', '30d', '90d', '180d', '365d']) expect(screen.getByText(label)).toBeTruthy();
-    fireEvent.click(screen.getByText('365d'));
-    expect(writes).toEqual([{ days: 365 }]);
+    for (const label of ['7d', '14d', '30d', '90d']) expect(screen.getByText(label)).toBeTruthy();
+    fireEvent.click(screen.getByText('90d'));
+    expect(writes).toEqual([{ days: 90 }]);
     await settle();
-    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }, { coin: 'BTC', days: 365 }]);
+    expect(s.asked('assetfeed.mentions')).toEqual([{ coin: 'BTC', days: 7 }, { coin: 'BTC', days: 90 }]);
   });
 
   it('shows why a longer window was refused, with the way back on screen', async () => {
     const s = serve();
-    s.server.fails['assetfeed.mentions'] = refuse('FORBIDDEN', 'AssetFeed: this key does not include 30 days, use 7 or fewer.');
+    s.server.fails['assetfeed.mentions'] = refuse('FORBIDDEN', 'AssetFeed: this key does not include 30 days. Choose a shorter window.');
     mount(s);
     await settle();
-    expect(screen.getByRole('alert').textContent).toBe('AssetFeed: this key does not include 30 days, use 7 or fewer.');
+    expect(screen.getByRole('alert').textContent).toBe('AssetFeed: this key does not include 30 days. Choose a shorter window.');
     expect(screen.getByText('7d')).toBeTruthy();
   });
 
@@ -248,9 +248,9 @@ describe('AssetFeed Mentions body', () => {
   ] as const)('says where the key goes: %s', async (keptIn, words) => {
     mount(serve({ key: null, keptIn }));
     await settle();
-    expect(text().replace(/\s+/g, ' ')).toContain('This widget makes two requests every six hours while it is open (every hour while the sentiment request is failing)');
-    expect(text().replace(/\s+/g, ' ')).toContain('AssetFeed limits how many requests a key can make.');
-    expect(text()).not.toMatch(/paid|credit|pricing/i);
+    expect(text().replace(/\s+/g, ' ')).toContain('This widget makes two requests every six hours while it is open (hourly if one fails)');
+    expect(text().replace(/\s+/g, ' ')).toContain('AssetFeed is a paid API. A free key has 100 credits a month');
+    expect(screen.getByText('AssetFeed pricing').getAttribute('href')).toBe('https://assetfeed.com/pricing');
     expect(document.querySelector('[data-pm-assetfeed-key]')!.textContent).toContain(words);
   });
 

@@ -42,7 +42,8 @@ one). The live stream (`/api/v2/stream`) takes the same tokens.
 - Passwords hashed with **bcrypt** (12 rounds, `@node-rs/bcrypt`).
 - Login is throttled (`services/loginThrottle.ts`): 10 failures for one email or
   30 from one client IP within 15 minutes lock further attempts for 15 minutes
-  (`429` with `Retry-After`). Unknown emails count the same as real ones, so a
+  (`429` with `Retry-After`). An attempt counts from its start, so attempts sent
+  at the same time count too. Unknown emails count the same as real ones, so a
   lock does not reveal whether an account exists. Behind a private-network proxy
   (Traefik) the client IP comes from `X-Real-IP`; a public peer address is used
   as is.
@@ -98,7 +99,7 @@ server-to-server only when a call needs them.
 ### How a private call resolves keys
 
 For balances, orders, positions, own trades, the ledger and order entry the page
-sends the account's id (`account`) and the user's SSO JWT, nothing more.
+sends the account's id (`account_id`), the exchange and the user's SSO JWT, never keys.
 
 The server (`accountRequest` in `packages/server/src/market/queries.ts`) then:
 
@@ -112,7 +113,10 @@ The server (`accountRequest` in `packages/server/src/market/queries.ts`) then:
    given on the user's sign-in and not on the server's word alone. The endpoint
    is the auth service's (secret `AUTH_INTERNAL_SECRET`), or that of a separate
    key service when `EXCHANGE_KEYS_URL` is set (secret `EXCHANGE_KEYS_SECRET`).
-3. Attaches the keys to the CCXT config in-process and makes the exchange call.
+3. Compares the exchange of the account, which comes with the keys, with the one
+   the request names. Another one is `BAD_REQUEST`: keys never sign a request to
+   an exchange they are not for. Every [key source](key-sources.md) checks this.
+4. Attaches the keys to the CCXT config in-process and makes the exchange call.
 
 **The browser never holds exchange secrets, and never sees either server secret.**
 Resolved keys are cached in server memory only, for ≤60s, keyed by
@@ -357,7 +361,8 @@ rights.
 ## KuCoin Broker Pro (hosted only)
 
 When the hosted terminal routes KuCoin trades, it attributes them to the
-MarketMaker broker for rebate (`packages/server/src/services/ccxtCache.ts`). The
+MarketMaker broker for rebate (`packages/server/src/services/ccxtCache.ts`, and
+`server-rs/src/providers/tradersdk/partners.rs` in the Rust server). The
 broker partner leg is read from server-side env vars
 (`KUCOIN_BROKER_{SPOT,FUTURES}_{PARTNER,KEY,NAME}`); the **broker key is an HMAC
 secret kept server-side only** — it is never exposed to the browser and never
