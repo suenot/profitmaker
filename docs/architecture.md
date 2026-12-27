@@ -8,6 +8,12 @@ packages they share. The hosted terminal runs at **terminal.marketmaker.cc**
 **auth.marketmaker.cc**). A [self-hosted server](docker.md) and a
 [local install](../deploy/local/README.md) run the same code.
 
+<arch-scheme project="profitmaker">
+
+[The scheme of the terminal, its server and what they talk to](https://www.profitmaker.cc/docs/architecture/)
+
+</arch-scheme>
+
 ```
 packages/
 ├── types/          @profitmaker/types          The API contract: zod schemas, the command catalog, JSON Schema
