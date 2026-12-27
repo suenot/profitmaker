@@ -14,8 +14,11 @@ and the [docs index](README.md), what changed and when is in the
 
 ## Features
 
-### New API (Golang)
-- [ ] High-performance history and real-time API in Go
+### Terminal API in Rust
+Tracked in [#380](https://github.com/suenot/profitmaker/issues/380) and built in [server-rs](../server-rs/README.md).
+
+- [ ] Rewrite the terminal HTTP and WebSocket API in Rust for minimal CPU and memory use on small edge hosts
+- [ ] Provider modules and local mode (`PROFITMAKER_MODE=local`, `keychain`, `keybook`) in the Rust server
 - [ ] Aggregated order books across exchanges
 - [ ] Time-series storage for historical candles/trades
 
