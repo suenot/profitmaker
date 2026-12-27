@@ -66,6 +66,7 @@ export const caps = (over: Partial<ProviderCapabilities> = {}): ProviderCapabili
 export interface FakeOptions {
   id: string;
   priority?: number;
+  removed?: AbortSignal;
   capabilities?: ProviderCapabilities;
   /** Called by every fetch method; throw to fail. */
   onFetch?: (method: string, req: InstrumentRequest) => void;
@@ -87,6 +88,7 @@ export function fakeProvider(o: FakeOptions): MarketProvider & { calls: string[]
     displayName: o.id,
     kind: 'builtin',
     priority: o.priority ?? 100,
+    ...(o.removed ? { removed: o.removed } : {}),
     calls,
     capabilities: () => o.capabilities ?? caps(),
     exchanges: async () => ['binance'],

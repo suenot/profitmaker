@@ -132,6 +132,8 @@ export interface MarketProvider {
   /** Lower wins when several providers serve a request. */
   readonly priority: number;
   readonly moduleId?: string;
+  /** Aborted when the provider is unregistered; live sources served by it stop and the topic picks again. */
+  readonly removed?: AbortSignal;
 
   capabilities(): ProviderCapabilities;
   /** Exchange ids this provider serves, sorted. */

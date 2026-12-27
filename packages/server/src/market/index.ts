@@ -1,5 +1,4 @@
 import ccxt from 'ccxt';
-import type { ServerProviderFactory } from '@profitmaker/types';
 import { providerRegistry } from '../providers/registry';
 import { fromServerFactory } from './adapter';
 import type { MarketProvider } from './provider';
@@ -11,22 +10,23 @@ export { ContractError, toContractError } from './errors';
 export { loadRemoteProviders } from './remote';
 export type { MarketProvider } from './provider';
 
-const adapted = new WeakMap<ServerProviderFactory, MarketProvider>();
+const adapted = new WeakMap<AbortSignal, MarketProvider>();
 let remoteProviders: MarketProvider[] = [];
 
 const allExchanges = (): string[] => (ccxt as unknown as { exchanges: string[] }).exchanges;
 
-/** The factories of built-in and module providers as market providers, adapted once per factory. */
+/** The factories of built-in and module providers as market providers, adapted once per registration. */
 function adaptedFactories(): MarketProvider[] {
-  return providerRegistry.entries().map(({ factory, moduleId }) => {
-    let provider = adapted.get(factory);
+  return providerRegistry.entries().map(({ factory, moduleId, removed }) => {
+    let provider = adapted.get(removed);
     if (!provider) {
       provider = fromServerFactory(factory, {
         kind: moduleId ? 'module' : 'builtin',
         ...(moduleId ? { moduleId } : {}),
         allExchanges,
+        removed,
       });
-      adapted.set(factory, provider);
+      adapted.set(removed, provider);
     }
     return provider;
   });

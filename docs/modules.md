@@ -273,7 +273,10 @@ and health.
 ### Lifecycle
 
 All providers a module registers are **auto-unregistered when the module stops
-or is disabled** — no manual cleanup needed.
+or is disabled** — no manual cleanup needed. Live subscriptions that were served
+by the provider stop with it: the topic moves to another provider that serves the
+exchange, or ends with `NO_PROVIDER` when none does. Enabling the module again
+lets new subscriptions use its provider once more.
 
 A full working example lives in [`examples/provider-module`](../examples/provider-module).
 

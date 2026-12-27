@@ -404,3 +404,69 @@ describe('StreamHub, back to the better provider', () => {
     expect([two.opened, two.closed]).toEqual([1, 1]);
   });
 });
+
+describe('StreamHub, provider removal', () => {
+  it('ends an open topic with NO_PROVIDER when no other provider serves it, and a new one works after re-register', async () => {
+    const removed = new AbortController();
+    const src = manualStream();
+    const providers: MarketProvider[] = [fakeProvider({ id: 'mod', priority: 1, stream: src.stream, removed: removed.signal })];
+    const { hub, client, registry } = setup(providers);
+    const a = client('a');
+    hub.subscribe(a, 'r', ch({ type: 'ticker' }));
+    await tick();
+    src.push({ type: 'ticker', data: ticker(inst) });
+    await tick();
+    expect(ops(a)).toEqual(['subscribed', 'ticker']);
+
+    removed.abort();
+    await tick();
+    expect(a.got.at(-1)).toMatchObject({ op: 'error', fatal: true, error: { code: 'NO_PROVIDER' } });
+    expect(src.closed).toBe(1);
+    expect(hub.stats()).toEqual({ topics: 0, clients: 0 });
+    expect(registry.health.isDown('mod', inst.exchange)).toBe(false);
+
+    const again = new AbortController();
+    const next = manualStream();
+    providers.push(fakeProvider({ id: 'mod', priority: 1, stream: next.stream, removed: again.signal }));
+    const b = client('b');
+    hub.subscribe(b, 'r2', ch({ type: 'ticker' }));
+    await tick();
+    next.push({ type: 'ticker', data: ticker(inst, 2) });
+    await tick();
+    expect(b.got).toMatchObject([{ op: 'subscribed', provider: 'mod' }, { op: 'ticker', data: { last: 2 } }]);
+    hub.close();
+    await tick();
+  });
+
+  it('moves an open topic to another provider that serves the exchange', async () => {
+    const removed = new AbortController();
+    const first = manualStream();
+    const second = manualStream();
+    const providers: MarketProvider[] = [
+      fakeProvider({ id: 'mod', priority: 1, stream: first.stream, removed: removed.signal }),
+      fakeProvider({ id: 'builtin', priority: 2, stream: second.stream }),
+    ];
+    const { hub, client, registry } = setup(providers);
+    const a = client('a');
+    hub.subscribe(a, 'r', ch({ type: 'ticker' }));
+    await tick();
+    first.push({ type: 'ticker', data: ticker(inst, 1) });
+    await tick();
+    expect(a.got[0]).toMatchObject({ op: 'subscribed', provider: 'mod' });
+
+    removed.abort();
+    await tick();
+    expect(first.closed).toBe(1);
+    second.push({ type: 'ticker', data: ticker(inst, 2) });
+    await tick();
+    expect(a.got).toMatchObject([
+      { op: 'subscribed', provider: 'mod' },
+      { op: 'ticker', data: { last: 1 } },
+      { op: 'status', state: 'live', provider: 'builtin' },
+      { op: 'ticker', data: { last: 2 } },
+    ]);
+    expect(registry.health.isDown('mod', inst.exchange)).toBe(false);
+    hub.close();
+    await tick();
+  });
+});

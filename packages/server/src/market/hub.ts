@@ -449,15 +449,20 @@ export class StreamHub {
     const { registry } = this.options;
     const req = topic.req;
     let back: Source | null = null;
-    while (!signal.aborted) {
+    scan: while (!signal.aborted) {
+      if (back?.provider.removed?.aborted) {
+        back.stop();
+        back = null;
+      }
       let candidates: MarketProvider[];
       try {
-        candidates = registry.candidates(resolveRequest(topic.channel));
+        candidates = registry.candidates(resolveRequest(topic.channel)).filter((p) => !p.removed?.aborted);
       } catch (error) {
         back?.stop();
         return this.fatal(topic, toContractError(error));
       }
       if (candidates.length === 0) {
+        back?.stop();
         return this.fatal(topic, ContractError.of('NO_PROVIDER', `no provider streams ${req.type} for ${req.exchange} ${req.market}`));
       }
       // The one that is back runs already; the others stay behind it.
@@ -466,15 +471,33 @@ export class StreamHub {
       let last: ContractError | null = null;
       for (const provider of candidates) {
         if (signal.aborted) return;
+        if (provider.removed?.aborted) {
+          if (back?.provider === provider) {
+            back.stop();
+            back = null;
+          }
+          continue scan;
+        }
         const source: Source = back ?? this.open(provider, req, signal);
         back = null;
         try {
           back = await this.serve(topic, source, signal);
           if (signal.aborted) return back?.stop();
+          if (provider.removed?.aborted) {
+            back?.stop();
+            back = null;
+            // The registration is gone: choose again from who serves the exchange now.
+            continue scan;
+          }
           if (back) break;
           throw ContractError.of('UPSTREAM_UNAVAILABLE', 'the stream ended');
         } catch (error) {
           if (signal.aborted) return;
+          if (provider.removed?.aborted) {
+            back?.stop();
+            back = null;
+            continue scan;
+          }
           last = this.failed(topic, provider, error);
           if (!allowsFailover(last.body.code)) return this.fatal(topic, last);
         }
@@ -510,7 +533,8 @@ export class StreamHub {
 
   private open(provider: MarketProvider, req: StreamRequest, signal: AbortSignal): Source {
     const own = new AbortController();
-    const updates = this.updates(provider, req, AbortSignal.any([signal, own.signal]));
+    const signals = provider.removed ? [signal, own.signal, provider.removed] : [signal, own.signal];
+    const updates = this.updates(provider, req, AbortSignal.any(signals));
     return {
       provider,
       updates,
@@ -554,7 +578,7 @@ export class StreamHub {
   }
 
   private better(topic: Topic, current: MarketProvider): MarketProvider[] {
-    return this.options.registry.better(resolveRequest(topic.channel), current.id).filter((p) => !topic.refused.has(p.id));
+    return this.options.registry.better(resolveRequest(topic.channel), current.id).filter((p) => !topic.refused.has(p.id) && !p.removed?.aborted);
   }
 
   /** Try the better providers now and then, beside the one serving; the first that delivers wins. */
@@ -563,14 +587,14 @@ export class StreamHub {
       await this.sleep(RETURN_MS, signal);
       for (const provider of this.better(topic, current)) {
         if (signal.aborted) return null;
-        if (this.options.registry.health.isDown(provider.id, topic.req.exchange)) continue;
+        if (provider.removed?.aborted || this.options.registry.health.isDown(provider.id, topic.req.exchange)) continue;
         const source = this.open(provider, topic.req, topic.abort.signal);
         signal.addEventListener('abort', source.stop, { once: true });
         try {
           const first = await source.updates.next();
-          if (!first.done && !signal.aborted) return { ...source, first: first.value };
+          if (!first.done && !signal.aborted && !provider.removed?.aborted) return { ...source, first: first.value };
         } catch (error) {
-          if (!signal.aborted) this.failed(topic, provider, error);
+          if (!signal.aborted && !provider.removed?.aborted) this.failed(topic, provider, error);
         } finally {
           signal.removeEventListener('abort', source.stop);
         }
