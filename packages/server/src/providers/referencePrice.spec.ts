@@ -16,9 +16,11 @@ const { ccxtProviderFactory } = await import('./ccxtProvider');
 
 const PERP = 'BTC/USDC:USDC';
 const SPOT = 'PURR/USDC';
+const BUILDER = 'XYZ-TSLA/USDC:USDC';
 const MARKETS = [
   ...JSON.parse(readFileSync(new URL('../testing/ccxtMarkets.json', import.meta.url), 'utf8')).hyperliquid,
   { id: 'PURR/USDC', symbol: SPOT, base: 'PURR', quote: 'USDC', baseId: '10000', baseName: 'PURR', quoteId: 'USDC', type: 'spot', spot: true, swap: false, contract: false, active: true, precision: { amount: 1, price: 1e-5 }, limits: {} },
+  { id: '110001', symbol: BUILDER, base: 'XYZ-TSLA', quote: 'USDC', settle: 'USDC', baseId: '110001', baseName: 'xyz:TSLA', quoteId: 'USDC', settleId: 'USDC', type: 'swap', spot: false, swap: true, contract: true, linear: true, contractSize: 1, active: true, precision: { amount: 0.001, price: 0.01 }, limits: {}, info: { hip3: true } },
 ];
 
 const perpPrices = (prices: object) => [{ universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }] }, [prices]];
@@ -92,6 +94,22 @@ describe('a market order on Hyperliquid', () => {
     await place({ symbol: SPOT, amount: 100 });
     expect(reads.filter((type) => type in PRICES)).toEqual(['metaAndAssetCtxs', 'metaAndAssetCtxs', 'spotMetaAndAssetCtxs']);
     expect(orders).toHaveLength(3);
+  });
+
+  it('asks only the venue of a market that a builder runs', async () => {
+    const { orders } = hyperliquid();
+    const ask = vi.fn(async (_request: object) => [{ universe: [{ name: 'xyz:GOLD' }, { name: 'xyz:TSLA' }] }, [{ markPx: '4000' }, { markPx: '400', midPx: '401' }]]);
+    ccxtInstance.current.publicPostInfo = ask;
+    await place({ symbol: BUILDER, amount: 1 });
+    expect(ask.mock.calls.filter(([request]) => 'dex' in request)).toEqual([[{ type: 'metaAndAssetCtxs', dex: 'xyz' }]]);
+    expect(orders[0].action.orders).toMatchObject([{ a: 110001, b: true, p: '420', t: { limit: { tif: 'Ioc' } } }]);
+  });
+
+  it('is refused when the venue of the builder does not list the market', async () => {
+    const { orders } = hyperliquid();
+    ccxtInstance.current.publicPostInfo = async () => [{ universe: [{ name: 'xyz:GOLD' }] }, [{ markPx: '4000' }]];
+    await refused(place({ symbol: BUILDER, amount: 1 }));
+    expect(orders).toEqual([]);
   });
 
   it('takes the price in the middle of the book where there is no mark price', async () => {

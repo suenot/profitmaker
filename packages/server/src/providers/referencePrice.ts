@@ -23,13 +23,25 @@ export interface PricedOrder {
 const refusal = (ex: any, symbol: string) =>
   ContractError.of('INVALID_ORDER', `${ex.name ?? ex.id} takes a market order only with a current price, and the price of ${symbol} could not be read. The order was not sent.`, { retryable: true });
 
+/**
+ * The prices of a market that a builder runs (HIP-3), from its own venue. For
+ * one such market ccxt asks every venue in turn, which takes longer than an
+ * order may wait.
+ */
+async function builderPrices(ex: any, name: string) {
+  const [meta, prices] = await ex.publicPostInfo({ type: 'metaAndAssetCtxs', dex: name.split(':')[0] });
+  const at = meta.universe.findIndex((listed: { name: string }) => listed.name === name);
+  return { markPrice: prices[at]?.markPx, last: prices[at]?.midPx };
+}
+
 /** The mark price, or the last one; undefined when the exchange gives neither in time. */
 async function readPrice(ex: any, symbol: string): Promise<number | undefined> {
   const read = async () => {
     // Nothing to do unless the markets could not be loaded when the instance was made.
     await ex.loadMarkets();
+    const { type, info, baseName } = ex.market(symbol);
+    if (info?.hip3) return builderPrices(ex, baseName);
     // Without a type ccxt asks for every market of the exchange.
-    const { type } = ex.market(symbol);
     return ex.fetchTicker(symbol, { type });
   };
   let patience: ReturnType<typeof setTimeout> | undefined;
