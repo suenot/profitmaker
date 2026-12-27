@@ -68,9 +68,11 @@ transfers and leverage need an account with the right to trade.
   status line says so. Cancel all, close and flatten do not wait either, and the status line says when an order was still on the way,
   because they may have missed it.
 
-- **Trades.** The live tape, newest first. After a lost connection it reads the trades it missed. When the exchange gives
-  no history that far back, a dashed line marks the place and says for how long there is no data. The tape of the Scalper
-  does the same.
+- **Trades.** The live tape, newest first. It follows new prints while you stand at the newest one. Scroll away and the
+  rows you read stay in place while prints are added. It follows again once you scroll back to the newest print or press
+  Newest, a button that shows until then. The setting Auto-scroll turns the following off. After a lost connection the
+  tape reads the trades it missed. When the exchange gives no history that far back, a dashed line marks the place and
+  says for how long there is no data. The tape of the Scalper does the same.
 
 - **Scalper.** Several views of one instrument on one shared price axis, so a price sits at the same height in all of
   them. Clusters, bubbles and the book are on by default; tick candles and the tape are off. The keys 1 to 5 toggle the
