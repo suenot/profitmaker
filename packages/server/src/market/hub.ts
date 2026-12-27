@@ -592,8 +592,7 @@ export class StreamHub {
         signal.addEventListener('abort', source.stop, { once: true });
         try {
           const first = await source.updates.next();
-          if (provider.removed?.aborted) continue;
-          if (!first.done && !signal.aborted) return { ...source, first: first.value };
+          if (!first.done && !signal.aborted && !provider.removed?.aborted) return { ...source, first: first.value };
         } catch (error) {
           if (!signal.aborted && !provider.removed?.aborted) this.failed(topic, provider, error);
         } finally {
