@@ -158,6 +158,36 @@ describe('fromServerFactory on the demo provider', () => {
     });
   });
 
+
+  it('ends a live stream and disposes its instance when the registration is removed (#453)', async () => {
+    const removed = new AbortController();
+    let disposed = 0;
+    const provider = fromServerFactory(
+      {
+        id: 'mod',
+        displayName: 'Module provider',
+        supportedExchanges: ['binance'],
+        priority: 150,
+        create: async () =>
+          ({
+            supportsWatch: () => true,
+            watch: () => new Promise(() => undefined),
+            dispose: () => {
+              disposed += 1;
+            },
+          }) as never,
+      },
+      { kind: 'module', moduleId: 'mod', allExchanges: () => ['binance'], removed: removed.signal },
+    );
+    expect(provider.removed).toBe(removed.signal);
+    const abort = new AbortController();
+    const next = provider.stream!({ ...spot, type: 'ticker' }, abort.signal)[Symbol.asyncIterator]().next();
+    await Promise.resolve();
+    removed.abort();
+    await expect(next).resolves.toEqual({ done: true, value: undefined });
+    expect(disposed).toBe(1);
+  });
+
   it('does not look for an order where the exchange keeps no client order id (#356)', async () => {
     const config = withCentralAccount({ exchangeId: 'deribit', apiKey: 'k', secret: 's' }, 'acc-find');
     const look = { exchange: 'deribit', accountId: 'acc-find', config, symbol: 'BTC/USDT', client_order_id: 'a', since_us: asTsUs(T0) } as const;

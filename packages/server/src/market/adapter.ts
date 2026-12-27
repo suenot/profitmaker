@@ -44,6 +44,8 @@ export interface AdapterOptions {
   moduleId?: string;
   /** Exchange ids for a provider that serves '*'. */
   allExchanges: () => string[];
+  /** Aborted when the provider's registration is removed; its live streams end with it. */
+  removed?: AbortSignal;
   now?: () => TsUs;
 }
 
@@ -282,6 +284,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
     kind: options.kind,
     priority: factory.priority,
     moduleId: options.moduleId,
+    ...(options.removed ? { removed: options.removed } : {}),
     capabilities: () => caps,
 
     async exchanges() {
@@ -337,7 +340,7 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
     },
 
     stream(req, signal) {
-      return watchLoop(factory, req, signal, now);
+      return watchLoop(factory, req, signal, now, options.removed);
     },
 
     ...(caps.trading ? { account } : {}),
@@ -349,14 +352,24 @@ async function* watchLoop(
   req: StreamRequest,
   signal: AbortSignal,
   now: () => TsUs,
+  removed?: AbortSignal,
 ): AsyncGenerator<StreamUpdate> {
   const dataType = WATCH_TYPE[req.type];
+  const active = removed ? AbortSignal.any([signal, removed]) : signal;
   const inst = await factory.create({ exchangeId: req.exchange, marketType: req.market, ccxtType: 'pro' });
   try {
+    if (active.aborted) return;
     if (!inst.supportsWatch(dataType)) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} cannot stream ${req.type}`);
     if (req.type === 'candles' && !req.timeframe) throw ContractError.of('BAD_REQUEST', 'candles need a timeframe');
-    while (!signal.aborted) {
-      const raw = await untilAborted(inst.watch(dataType, req.symbol, req.timeframe), signal);
+    while (!active.aborted) {
+      let raw: unknown;
+      try {
+        raw = await untilAborted(inst.watch(dataType, req.symbol, req.timeframe), active);
+      } catch (error) {
+        if (active.aborted) return;
+        throw error;
+      }
+      if (active.aborted) return;
       switch (req.type) {
         case 'ticker':
           yield { type: 'ticker', data: toTicker(raw as Record<string, unknown>, req, now()) };
