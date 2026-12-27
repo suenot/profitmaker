@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush, onSettled } from 'solid-js';
 import type { Candle, NewsItem, RuntimeInfo } from '@profitmaker/types/contract';
@@ -32,6 +32,12 @@ vi.mock('./chart/NightVisionChart', () => ({
 
 const item = (id: string, hour: number, over: Partial<NewsItem> = {}): NewsItem =>
   ({ id, ts_us: T0 + hour * H_US, first_seen_us: T0 + hour * H_US, source: 'demo', kind: 'media', lang: 'en', title: `Title ${id}`, url: `https://example.com/${id}`, coins: ['BTC'], ...over }) as NewsItem;
+
+// Chart loads the marks lazily; evaluate the module once up front so the first
+// assertion does not race its import under a loaded test runner.
+beforeAll(async () => {
+  await import('./chart/NewsMarks');
+});
 
 beforeEach(() => {
   engine.shift = 0;
