@@ -30,16 +30,18 @@ export function formatTime(iso: string | null, now: Date = new Date()): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const time = d.toLocaleTimeString([], { hour12: false });
-  if (d.toDateString() === now.toDateString()) return time;
-  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+  return d.toDateString() === now.toDateString() ? clock(d) : dateTime(d);
 }
+
+const clock = (d: Date): string => d.toLocaleTimeString([], { hour12: false });
+const dateTime = (d: Date): string => `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${clock(d)}`;
 
 /** Title for a row whose listing is later than its detection (an announcement); empty otherwise. */
 export function startsTitle(listing: ModuleListing): string | undefined {
   if (!listing.listedAt || !listing.detectedAt) return undefined;
   if (timeMs(listing.listedAt) <= timeMs(listing.detectedAt)) return undefined;
-  return `Listing starts ${formatTime(listing.listedAt)}`;
+  // Always with the date: a listing later today must not read as a time of another day.
+  return `Listing starts ${dateTime(new Date(listing.listedAt))}`;
 }
 
 let audioCtx: AudioContext | null = null;

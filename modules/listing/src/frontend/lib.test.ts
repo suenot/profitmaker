@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLiveConfig, formatTime, passFilters, rowTime, sortByTime } from './lib';
+import { defaultLiveConfig, formatTime, passFilters, rowTime, sortByTime, startsTitle } from './lib';
 import type { ModuleListing } from '../shared/types';
 
 const L = (over: Partial<ModuleListing> = {}): ModuleListing => ({
@@ -50,5 +50,18 @@ describe('sortByTime', () => {
     const x = L({ id: 2, detectedAt: '2026-12-26T10:00:00Z' });
     const y = L({ id: 3, detectedAt: '2026-12-26T10:00:00Z' });
     expect(sortByTime([none, x, y]).map((l) => l.id)).toEqual([2, 3, 1]);
+  });
+});
+
+describe('startsTitle', () => {
+  it('names the date even when the listing starts today', () => {
+    const detected = new Date();
+    detected.setHours(0, 0, 0, 0);
+    const listed = new Date(detected.getTime() + 60_000);
+    const title = startsTitle(L({ detectedAt: detected.toISOString(), listedAt: listed.toISOString() }));
+    expect(title).toContain(listed.toLocaleDateString([], { month: 'short', day: 'numeric' }));
+  });
+  it('is empty when the listing is not later than the detection', () => {
+    expect(startsTitle(L({ detectedAt: '2026-12-26T12:00:00Z', listedAt: '2026-12-26T11:00:00Z' }))).toBeUndefined();
   });
 });
