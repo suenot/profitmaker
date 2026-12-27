@@ -112,16 +112,52 @@ describe('a market order on Hyperliquid', () => {
     expect(orders[1].action.orders).toMatchObject([{ b: false, r: true, p: '95000' }]);
   });
 
-  it('expires at the exchange a few seconds after the price was asked for', async () => {
-    const { orders } = hyperliquid(async (type) => {
-      await new Promise((done) => setTimeout(done, 50));
-      return PRICES[type];
-    });
-    const before = Date.now();
+  it.each(['GTC', 'IOC', 'gtc', undefined])('never rests on the book: time in force %s goes out as IOC', async (timeInForce) => {
+    const { orders } = hyperliquid();
+    await place({ params: timeInForce ? { timeInForce } : {} });
+    expect(orders[0].action.orders).toMatchObject([{ p: '105000', t: { limit: { tif: 'Ioc' } } }]);
+  });
+
+  it.each([{ timeInForce: 'FOK' }, { postOnly: true }, { postOnly: true, timeInForce: 'GTC' }])('is refused with %o, which Hyperliquid cannot do', async (params) => {
+    const { reads, orders } = hyperliquid();
+    await expect(place({ params })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') } });
+    expect(reads).toEqual([]);
+    expect(orders).toEqual([]);
+  });
+
+  it('expires at the exchange 5 seconds after the price was asked for, not after it came', async () => {
+    vi.useFakeTimers();
+    const { orders } = hyperliquid((type) => new Promise((resolve) => setTimeout(() => resolve(PRICES[type]), 1_000)));
+    const asked = Date.now();
+    const placed = place({});
+    await vi.advanceTimersByTimeAsync(1_000);
+    await placed;
+    expect(orders[0].expiresAfter).toBe(asked + PRICE_MAX_AGE_MS);
+  });
+
+  it('says when the exchange does not list the symbol', async () => {
+    const { orders } = hyperliquid();
+    const error = await place({ symbol: 'NOPE/USDC:USDC' }).then(() => null, (e: unknown) => e);
+    expect(sentOnceError(error, 'orders.place').body).toMatchObject({ code: 'BAD_SYMBOL' });
+    expect(orders).toEqual([]);
+  });
+
+  it('loads the markets first when that failed before', async () => {
+    const { orders } = hyperliquid();
+    const ex = ccxtInstance.current;
+    const { markets, markets_by_id } = ex;
+    Object.assign(ex, { markets: undefined, markets_by_id: undefined });
+    ex.loadMarkets = vi.fn(async () => Object.assign(ex, { markets, markets_by_id }).markets);
     await place({});
-    expect(orders[0].expiresAfter).toBeGreaterThanOrEqual(before + PRICE_MAX_AGE_MS);
-    // Not counted from the answer.
-    expect(orders[0].expiresAfter).toBeLessThan(before + PRICE_MAX_AGE_MS + 50);
+    expect(orders).toHaveLength(1);
+  });
+
+  it('is refused when the markets cannot be loaded', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { orders } = hyperliquid();
+    Object.assign(ccxtInstance.current, { markets: undefined, markets_by_id: undefined, loadMarkets: async () => { throw new ccxt.NetworkError('down'); } });
+    await refused(place({}));
+    expect(orders).toEqual([]);
   });
 
   it.each([

@@ -1,3 +1,4 @@
+import ccxt from 'ccxt';
 import { ContractError } from '../market/errors';
 import { venueOf } from '../services/exchangeIds';
 
@@ -24,17 +25,23 @@ const refusal = (ex: any, symbol: string) =>
 
 /** The mark price, or the last one; undefined when the exchange gives neither in time. */
 async function readPrice(ex: any, symbol: string): Promise<number | undefined> {
-  // Without a type ccxt asks for every market of the exchange.
-  const { type } = ex.market(symbol);
+  const read = async () => {
+    // Nothing to do unless the markets could not be loaded when the instance was made.
+    await ex.loadMarkets();
+    // Without a type ccxt asks for every market of the exchange.
+    const { type } = ex.market(symbol);
+    return ex.fetchTicker(symbol, { type });
+  };
   let patience: ReturnType<typeof setTimeout> | undefined;
   try {
     const ticker: any = await Promise.race([
-      ex.fetchTicker(symbol, { type }),
+      read(),
       new Promise<undefined>((resolve) => (patience = setTimeout(() => resolve(undefined), PRICE_PATIENCE_MS))),
     ]);
     return [ticker?.markPrice, ticker?.last].map(Number).find((price) => Number.isFinite(price) && price > 0);
   } catch (error) {
-    console.warn(`[orders] ${ex.id} fetchTicker(${symbol}) failed:`, error instanceof Error ? error.message : error);
+    if (error instanceof ccxt.BadSymbol) throw error;
+    console.warn(`[orders] ${ex.id} price of ${symbol} failed:`, error instanceof Error ? error.message : error);
     return undefined;
   } finally {
     clearTimeout(patience);
@@ -45,9 +52,16 @@ async function readPrice(ex: any, symbol: string): Promise<number | undefined> {
 export async function withReferencePrice(ex: any, order: PricedOrder & { symbol: string; type: string }): Promise<PricedOrder> {
   const { symbol, type, price, params } = order;
   if (type !== 'market' || venueOf(String(ex.id ?? '')) !== 'hyperliquid') return { price, params };
+  // What a market order does not fill must never rest at the price with the slippage: ccxt would keep a GTC there.
+  // Hyperliquid has no fill-or-kill, and a market order cannot wait on the book.
+  const { timeInForce, postOnly, ...rest } = params;
+  const tif = String(timeInForce ?? 'IOC').toUpperCase();
+  if (postOnly || (tif !== 'IOC' && tif !== 'GTC')) {
+    throw ContractError.of('NOT_SUPPORTED', `${ex.name ?? ex.id} does not take a market order that is ${postOnly ? 'post only' : tif}. The order was not sent.`);
+  }
   const asked = Date.now();
   const reference = await readPrice(ex, symbol);
   if (reference === undefined) throw refusal(ex, symbol);
   // ccxt may have more to ask before it sends the order. The exchange itself refuses one that comes too late.
-  return { price: reference, params: { ...params, expiresAfter: asked + PRICE_MAX_AGE_MS } };
+  return { price: reference, params: { ...rest, timeInForce: 'IOC', expiresAfter: asked + PRICE_MAX_AGE_MS } };
 }
