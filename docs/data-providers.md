@@ -13,6 +13,16 @@ provider. Three kinds exist:
   in the file named by `PROFITMAKER_REMOTE_PROVIDERS`, see
   [Remote providers](api-v2.md#remote-providers).
 
+The [server in Rust](../server-rs/README.md) reaches its 24 exchanges through the
+open source library [TraderSDK](https://github.com/suenot/tradersdk) and asks ccxt for the
+others, see [ccxt on the server](#ccxt-on-the-server). An order in TraderSDK takes this way:
+
+<arch-scheme project="tradersdk">
+
+[The scheme of TraderSDK, from a call to the exchange](https://www.profitmaker.cc/docs/data-providers/)
+
+</arch-scheme>
+
 **Data Provider Setup** in the terminal and `GET /api/v2/providers` list the
 providers of a server with their capabilities and health.
 
