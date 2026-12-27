@@ -13,6 +13,7 @@ import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
+import { withReferencePrice } from './referencePrice';
 import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
 /**
@@ -199,7 +200,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
   const trading: ServerProviderTrading = {
     async createOrder(symbol, type, side, amount, price, params) {
       const ex = await instance();
-      return ex.createOrder(symbol, type, side, amount, price, await nativeOrderParams(ex, { symbol, type, side, params: params ?? {} }));
+      const native = await nativeOrderParams(ex, { symbol, type, side, params: params ?? {} });
+      const sent = await withReferencePrice(ex, { symbol, type, price, params: native });
+      return ex.createOrder(symbol, type, side, amount, sent.price, sent.params);
     },
     async cancelOrder(orderId, symbol) {
       const ex = await instance();
