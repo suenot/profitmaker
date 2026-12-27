@@ -235,8 +235,8 @@ import type { ServerProviderFactory } from '@profitmaker/module-sdk';
 const factory: ServerProviderFactory = {
   id: 'mock',                       // stable id used for explicit selection + listing
   displayName: 'Mock Provider',
-  supportedExchanges: ['mockex'],   // or '*' for all
-  priority: 50,                     // lower wins; built-in ccxt is 100
+  supportedExchanges: ['mockex'],   // every exchange by its id; '*' is refused
+  priority: 150,                    // lower wins; 101 is the lowest for a module
   create: (config) => makeInstance(config), // -> ServerProviderInstance
 };
 
@@ -262,9 +262,10 @@ of a request the same way:
   provider, and there is no failover then.
 - **By priority:** otherwise the provider with the lowest `priority` whose
   `supportedExchanges` covers the exchange wins, and the next one stands in while
-  it fails. The built-in `ccxt` has priority `100`, so a module provider with a
-  lower number takes precedence for the exchanges it serves. Give a provider that
-  only adds an exchange a higher number.
+  it fails. The built-in `ccxt` has priority `100` and comes first for the
+  exchanges it knows. An exchange that only a module names goes to that module.
+- **Orders have no stand-in:** placing, canceling and transfers go to the first
+  provider only, so nothing is sent twice.
 
 Every answer names its provider in the `X-Profitmaker-Provider` header.
 `GET /api/v2/providers` lists all registered providers with their capabilities
