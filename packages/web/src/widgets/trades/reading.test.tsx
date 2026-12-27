@@ -46,14 +46,26 @@ describe('keptScrollTop', () => {
 
 describe('the Trades tape while its reader scrolls', () => {
   // jsdom has no layout: a scroller of 100 px that keeps its position inside its content, as a browser does.
+  let viewH = VIEW;
+  let resized: (() => void)[] = [];
   const positions = new WeakMap<Element, number>();
   const height = (el: Element) => parseFloat((el.firstElementChild as HTMLElement | null)?.style.height ?? '') || 0;
   beforeEach(() => {
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(VIEW);
-    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
-      return Math.max(VIEW, height(this));
+    viewH = VIEW;
+    resized = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(changed: () => void) {
+        resized.push(changed);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
     });
-    const inside = (el: Element, top: number) => Math.min(Math.max(0, top), Math.max(0, height(el) - VIEW));
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => viewH);
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
+      return Math.max(viewH, height(this));
+    });
+    const inside = (el: Element, top: number) => Math.min(Math.max(0, top), Math.max(0, height(el) - viewH));
     vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (this: Element) {
       return inside(this, positions.get(this) ?? 0);
     });
@@ -64,6 +76,7 @@ describe('the Trades tape while its reader scrolls', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   async function tape(config: Record<string, unknown>, first: Trade[], gaps?: TradeGap[]) {
@@ -193,6 +206,31 @@ describe('the Trades tape while its reader scrolls', () => {
       await t.show(pairs(last));
       expect(t.inView()).toEqual(seen);
     }
+  });
+
+  it.each(orders)('keeps the place when a filter makes the list shorter ($order)', async ({ order }) => {
+    const mixed = prints(1, 100).map((t, i) => ({ ...t, side: i % 2 ? ('sell' as const) : ('buy' as const) }));
+    const t = await tape({ sortOrder: order }, mixed);
+    // The place lies past the end of the shorter list; print 25 or 76 is the first in view.
+    await t.scroll(1500);
+    const [y, price] = t.inView()[0]!;
+    expect([y, price]).toEqual([0, order === 'desc' ? '125.00' : '176.00']);
+    t.env.setConfig({ filters: { side: order === 'desc' ? 'buy' : 'sell' } });
+    await t.settle();
+    expect(t.scroller().scrollHeight).toBe(50 * ROW);
+    expect(t.inView()[0]).toEqual([y, price]);
+  });
+
+  it('follows again when a taller widget brings the reader to the edge', async () => {
+    const t = await tape({ sortOrder: 'asc' }, prints(1, 30));
+    await t.scroll(30 * ROW - VIEW - 40);
+    expect(t.newest()).toBeTruthy();
+    viewH = VIEW + 40;
+    resized.forEach((changed) => changed());
+    await t.settle();
+    expect(t.newest()).toBeNull();
+    await t.show(prints(1, 40));
+    expect(t.scroller().scrollTop).toBe(40 * ROW - viewH);
   });
 
   it('starts at the newest print in another order', async () => {

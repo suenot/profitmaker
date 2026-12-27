@@ -213,12 +213,15 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
     if (props.follow) setReading(!standsAtEdge(props.follow, el));
   };
   createEffect(
-    () => ({ market: props.market, follow: props.follow, lines: props.lines, rowH: rowH(), viewH: viewH(), reading: untrack(reading) }),
+    () => ({ market: props.market, follow: props.follow, lines: props.lines, rowH: rowH(), viewH: viewH(), ...untrack(() => ({ reading: reading(), top: scrollTop() })) }),
     (now, before) => {
       if (!scroller || !now.follow) return;
-      const kept = now.reading && before && now.market === before.market && now.follow === before.follow ? keptScrollTop(before, now, scroller.scrollTop) : null;
-      if (kept === null) toNewest();
-      else if (kept !== scroller.scrollTop) scrollTo(kept);
+      // From the place before the change: a browser has moved the scroller already when the list got shorter.
+      const kept = now.reading && before && now.market === before.market && now.follow === before.follow ? keptScrollTop(before, now, now.top) : null;
+      if (kept === null) return toNewest();
+      if (kept !== scroller.scrollTop) scrollTo(kept);
+      // A taller widget or a shorter list can put the reader at the edge without a scroll event.
+      if (standsAtEdge(now.follow, scroller)) setReading(false);
     },
   );
 
