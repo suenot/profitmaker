@@ -9,7 +9,9 @@ use crate::contract::{
     ApiError, Balances, Ledger, LeverageMarketType, LeverageMarkets, LeverageResult, LeverageResults, Leverages,
     Market, MyTrades, Order, Orders, Positions, Transfer, TransferBalances, TransferResult, TransferWallets, TsUs,
 };
-use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest};
+use crate::market::{
+    AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest, refuse_margin_orders,
+};
 
 /// A request for an account, the way `AccountRequest` in `market/provider.ts` takes it.
 #[derive(Serialize)]
@@ -132,6 +134,10 @@ impl AccountReader for Calls {
 
 #[async_trait]
 impl Trader for Calls {
+    fn accepts(&self, exchange: &str, market: Market) -> Answer<()> {
+        refuse_margin_orders(exchange, market)
+    }
+
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
         let request = signed(account, order.market, json!({ "order": order_of(order) }));
         self.send("placeOrder", &request).await.map_err(|failure| match failure {

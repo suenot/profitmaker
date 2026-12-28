@@ -12,7 +12,8 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ### Fixed
 
-- **The Rust server no longer uses the spot account for margin (#498).** On the exchanges that go through tradersdk, orders, cancels, open orders, own trades, positions and balances with `market: "margin"` went to the spot account. Now they are refused with `NOT_SUPPORTED` and nothing is sent, as on the Bun server. Prices, order books, trades and candles of margin markets work as before.
+- **The Rust server no longer uses the spot account for margin (#498).** On the exchanges that go through tradersdk, orders, cancels, open orders, own trades, positions and balances with `market: "margin"` went to the spot account. Now they are refused with `NOT_SUPPORTED` and nothing is sent, as on the Bun server. Prices, order books, trades and candles of margin markets work as before. Thanks to PatrikPavlin (#500).
+- **The Rust server refuses a margin stop loss at once (#501).** `conditional.create` and `orders.propose` took a margin order that could never be placed, so a stop looked set and failed only when its price was reached. Both now answer `NOT_SUPPORTED`, as on the Bun server.
 
 ## [4.13.0] - 2026-12-28
 
