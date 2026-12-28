@@ -24,7 +24,7 @@ use super::{PATIENCE, TradersdkProvider, in_time, records, within};
 use crate::contract::{
     ApiError, ErrorCode, LeverageResult, Market, Order, OrderStatus, Reach, Side, TimeInForce, TsUs,
 };
-use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, find_listed};
+use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, find_listed, refuse_margin_orders};
 
 /// The page waits 15 s for an answer, so an order that is found has to be back
 /// well before that.
@@ -48,9 +48,12 @@ enum Sent {
 
 #[async_trait]
 impl Trader for TradersdkProvider {
+    fn accepts(&self, exchange: &str, market: Market) -> Answer<()> {
+        refuse_margin_orders(exchange, market)
+    }
+
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
-        let what = "margin orders yet; cross or isolated margin and borrowing are not set. The order was not sent.";
-        refuse_margin(account, order.market, what)?;
+        refuse_margin_orders(&account.exchange, order.market)?;
         let Adapter { exchange, orders, .. } = self.adapter(account, order.market)?;
         let request = request_of(exchange.as_ref(), order)?;
         // A failure here says for sure that nothing was sent.

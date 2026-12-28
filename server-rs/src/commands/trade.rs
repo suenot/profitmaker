@@ -77,6 +77,13 @@ impl OrderInput {
         Err(ApiError::with(ErrorCode::BadRequest, problem))
     }
 
+    /// Refuses, before it is kept or shown, an order that can never be placed.
+    pub fn check_placeable(&self, app: &App) -> Result<(), ApiError> {
+        let market = self.target.market.unwrap_or_default();
+        let trader = app.registry.trader(&self.target.exchange, market);
+        trader.map_or(Ok(()), |trader| trader.accepts(&self.target.exchange, market))
+    }
+
     fn request(self) -> OrderRequest {
         OrderRequest {
             market: self.target.market.unwrap_or_default(),
