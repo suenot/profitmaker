@@ -13,6 +13,7 @@ import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
+import { isMarginMarket, marginVenueName, refuseMarginOrder, type MarginOrderAction } from './marginOrders';
 import { withReferencePrice } from './referencePrice';
 import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -197,15 +198,25 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     return streamP;
   };
 
+  const checkMarginOrder = (action: MarginOrderAction, ex?: { id?: unknown; name?: unknown; options?: { defaultType?: unknown } }): void => {
+    if (isMarginMarket(config.marketType, ex)) {
+      refuseMarginOrder(action, marginVenueName(ex, config.exchangeId));
+    }
+  };
+
   const trading: ServerProviderTrading = {
     async createOrder(symbol, type, side, amount, price, params) {
+      checkMarginOrder('place');
       const ex = await instance();
+      checkMarginOrder('place', ex);
       const native = await nativeOrderParams(ex, { symbol, type, side, params: params ?? {} });
       const sent = await withReferencePrice(ex, { symbol, type, price, params: native });
       return ex.createOrder(symbol, type, side, amount, sent.price, sent.params);
     },
     async cancelOrder(orderId, symbol) {
+      checkMarginOrder('cancel');
       const ex = await instance();
+      checkMarginOrder('cancel', ex);
       return cancelAnyOrder(ex, orderId, symbol);
     },
     async fetchMyTrades(symbol, since, limit) {
@@ -214,7 +225,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return ex.fetchMyTrades(symbol, since, limit);
     },
     async fetchOrders(symbol, since, limit) {
+      checkMarginOrder('list');
       const ex = await instance();
+      checkMarginOrder('list', ex);
       if (ex.has?.fetchOrders) return ex.fetchOrders(symbol, since, limit);
       // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
       const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
@@ -227,7 +240,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return limit ? orders.slice(-limit) : orders;
     },
     async fetchOpenOrders(symbol) {
+      checkMarginOrder('list');
       const ex = await instance();
+      checkMarginOrder('list', ex);
       if (!ex.has?.fetchOpenOrders) return [];
       return readOpenOrders(ex, symbol);
     },
@@ -426,6 +441,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return listTransferAccounts(await instance());
     },
     async nativeOrders(symbol) {
+      if (isMarginMarket(config.marketType)) return { trigger_orders: false, attached_tp_sl: false };
       return nativeOrdersOf(await instance(), symbol);
     },
     async watch(dataType, symbol, timeframe) {

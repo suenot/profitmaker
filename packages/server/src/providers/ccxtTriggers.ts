@@ -178,9 +178,10 @@ const DATED = /-\d{6}$/;
 const OPTION = /-[CP]$/;
 
 function kindOf(ex: any, symbol?: string): Kind | null {
-  if (symbol) return OPTION.test(symbol) ? null : (contractKind(symbol) ?? 'spot');
   const type = ex.options?.defaultType;
-  if (type === undefined || type === 'spot' || type === 'margin') return 'spot';
+  if (type === 'margin') return null;
+  if (symbol) return OPTION.test(symbol) ? null : (contractKind(symbol) ?? 'spot');
+  if (type === undefined || type === 'spot') return 'spot';
   return type === 'delivery' || ex.options?.defaultSubType === 'inverse' ? 'inverse' : 'linear';
 }
 
