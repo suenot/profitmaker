@@ -71,7 +71,8 @@ export function createDbSource(
     if (!value) throw new KeyError('UPSTREAM_UNAVAILABLE', 'this server cannot open the keys of this account: its KEYS_MASTER_KEY changed. Enter the API key again');
     return value;
   };
-  const toAccount = (row: CredentialRow): ExchangeAccount => ({
+  /** `value`: the keys of the row, where they are open anyway; without them nothing tells whether a sub-account is among them. */
+  const toAccount = (row: CredentialRow, value?: ExchangeKeys): ExchangeAccount => ({
     id: `db:${row.id}`,
     exchange: row.exchange,
     label: row.label,
@@ -79,6 +80,7 @@ export function createDbSource(
     access_level: null,
     shared: false,
     source: 'db',
+    ...(value ? { has_sub_account: value.subAccount !== undefined } : {}),
     created_ts_us: asTsUs(row.createdAtUs),
   });
 
@@ -89,7 +91,7 @@ export function createDbSource(
     writable: () => keys() !== null,
     async list(owner) {
       const userId = owner.kind === 'local' ? owner.userId : await userOfSso(owner.ssoUserId);
-      return userId ? (await store.list(userId)).map(toAccount) : [];
+      return userId ? (await store.list(userId)).map((row) => toAccount(row)) : [];
     },
     async resolve(owner, localId, want, exchange) {
       need();
@@ -107,7 +109,7 @@ export function createDbSource(
       if ((await store.list(userId)).length >= MAX_DB_ACCOUNTS) throw new KeyError('CONFLICT', `at most ${MAX_DB_ACCOUNTS} exchange accounts here; remove one first`);
       const bound: Bound = { id: newId(), userId, exchange, readOnly: input.readOnly };
       const at = now() * 1000;
-      return toAccount(await store.insert({ ...bound, label: labelOf(input.label), ...sealAccount(master, bound, value), createdAtUs: at, updatedAtUs: at }));
+      return toAccount(await store.insert({ ...bound, label: labelOf(input.label), ...sealAccount(master, bound, value), createdAtUs: at, updatedAtUs: at }), value);
     },
     async update(owner, localId, edit) {
       const master = need();
@@ -118,18 +120,15 @@ export function createDbSource(
       const bound: Bound = { ...row, readOnly: edit.readOnly ?? row.readOnly };
       const resealed = fresh !== null || edit.password !== undefined || edit.subAccount !== undefined || bound.readOnly !== row.readOnly;
       let sealed = {};
+      let value: ExchangeKeys | undefined;
       if (resealed) {
         // New keys repair a row that no longer opens; anything else needs the keys it holds.
         const kept = fresh ? openAccount(master, row) : opened(row);
         const { apiKey, secret } = fresh ?? kept!;
         const password = edit.password?.trim() ?? kept?.password;
         const subAccount = edit.subAccount?.trim() ?? kept?.subAccount;
-        sealed = sealAccount(master, bound, {
-          apiKey,
-          secret,
-          ...(password ? { password } : {}),
-          ...(subAccount ? { subAccount } : {}),
-        });
+        value = { apiKey, secret, ...(password ? { password } : {}), ...(subAccount ? { subAccount } : {}) };
+        sealed = sealAccount(master, bound, value);
       }
       const next = await store.update(userId, row.id, row.sealed, {
         ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }),
@@ -139,7 +138,7 @@ export function createDbSource(
       });
       if (!next) throw new KeyError('CONFLICT', 'this account was changed or removed meanwhile; try again');
       cache.clear();
-      return toAccount(next);
+      return toAccount(next, value);
     },
     async remove(owner, localId) {
       need();

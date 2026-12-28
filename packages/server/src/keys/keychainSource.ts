@@ -55,6 +55,8 @@ interface Entry {
   exchange: string;
   label: string | null;
   read_only: boolean;
+  /** Absent in entries from before it was kept (1.32.0), until their keys are saved again. */
+  has_sub_account?: boolean;
   created_ts_us: number;
 }
 
@@ -130,6 +132,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
     access_level: null,
     shared: false,
     source: 'keychain',
+    ...(typeof e.has_sub_account === 'boolean' ? { has_sub_account: e.has_sub_account } : {}),
     ...(Number.isSafeInteger(e.created_ts_us) && e.created_ts_us >= 0 ? { created_ts_us: asTsUs(e.created_ts_us) } : {}),
   });
   const parseKeys = (raw: string): ExchangeKeys => {
@@ -174,7 +177,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
         const id = newId();
         // The keys first: an index entry never points at nothing.
         await s.set(`account:${id}`, writeKeys(keys));
-        const entry: Entry = { id, exchange, label, read_only: input.readOnly, created_ts_us: now() * 1000 };
+        const entry: Entry = { id, exchange, label, read_only: input.readOnly, has_sub_account: keys.subAccount !== undefined, created_ts_us: now() * 1000 };
         try {
           await s.set(indexName(userId), JSON.stringify([...(await readIndex(s, userId)), entry]));
         } catch (error) {
@@ -196,6 +199,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
         if (!old) throw new KeyError('NOT_FOUND', 'no such keychain account');
         const item = `account:${localId}`;
         let kept: string | null = null;
+        let named = old.has_sub_account;
         if (edit.keys || edit.password !== undefined || edit.subAccount !== undefined) {
           kept = await s.get(item);
           // New keys repair a damaged item; a new passphrase or sub-account alone needs the keys it goes with.
@@ -206,10 +210,11 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
           const password = edit.password?.trim() ?? keptKeys?.password;
           const subAccount = edit.subAccount?.trim() ?? keptKeys?.subAccount;
           const { apiKey, secret } = base;
+          named = !!subAccount;
           await s.set(item, writeKeys({ apiKey, secret, ...(password ? { password } : {}), ...(subAccount ? { subAccount } : {}) }));
           cache.forget(localId);
         }
-        const next: Entry = { ...old, ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }), ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }) };
+        const next: Entry = { ...old, ...(named === undefined ? {} : { has_sub_account: named }), ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }), ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }) };
         try {
           await s.set(indexName(userId), JSON.stringify(list.map((e) => (e.id === localId ? next : e))));
         } catch (error) {

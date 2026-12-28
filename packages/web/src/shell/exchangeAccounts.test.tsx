@@ -578,4 +578,45 @@ describe('Exchange accounts and the sign-in', () => {
       { source: 'auth', exchange: 'cex', api_key: 'ro-k', secret: 'ro-s', read_only: true },
     ]);
   });
+
+  it('says that a sub-account is stored, keeps it through other changes and removes it', async () => {
+    const { sent, bus } = setup({
+      accounts: [cloud({ id: 'keychain:a', exchange: 'cex', label: 'CEX', source: 'keychain', has_sub_account: true })],
+      answers: {
+        'accounts.update': (i) => ({ ...bus.accounts()[0]!, ...(i.label ? { label: i.label } : {}), ...(i.sub_account === undefined ? {} : { has_sub_account: i.sub_account !== '' }) }),
+      },
+    });
+    await tick();
+    const form = () => document.querySelector('[data-pm-edit-account]')!;
+
+    press(screen.getByLabelText('Edit CEX'));
+    expect(form().textContent).toContain('A sub-account name is stored.');
+    type('New account name', 'Desk');
+    await submit('[data-pm-edit-account]');
+    expect(sent()).toEqual([['accounts.update', { account_id: 'keychain:a', label: 'Desk' }]]);
+
+    press(screen.getByLabelText('Edit Desk'));
+    type('Sub-account', 'half-typed');
+    press(screen.getByLabelText('Remove the stored sub-account'));
+    expect(input('Sub-account').disabled).toBe(true);
+    await submit('[data-pm-edit-account]');
+    expect(sent()[1]).toEqual(['accounts.update', { account_id: 'keychain:a', sub_account: '' }]);
+
+    press(screen.getByLabelText('Edit Desk'));
+    expect(form().textContent).not.toContain('A sub-account name is stored.');
+    expect(screen.queryByLabelText('Remove the stored sub-account')).toBeNull();
+    expect(input('Sub-account').placeholder).toBe('None stored');
+  });
+
+  it('offers to remove a sub-account where the server cannot tell, but not on a MarketMaker account', async () => {
+    hosted({ sources: [HOSTED, DB], accounts: [cloud({ id: 'db:a', exchange: 'cex', label: 'Here', source: 'db' }), cloud({ id: 'c2', exchange: 'cex', label: 'Central' }), cloud({ id: 'db:b', label: 'Bybit', source: 'db', has_sub_account: true })] });
+    await tick();
+    press(screen.getByLabelText('Edit Here'));
+    expect(document.querySelector('[data-pm-edit-account]')!.textContent).not.toContain('is stored.');
+    expect(screen.getByLabelText('Remove the stored sub-account')).toBeTruthy();
+    press(screen.getByLabelText('Edit Central'));
+    expect(screen.queryByLabelText('Remove the stored sub-account')).toBeNull();
+    press(screen.getByLabelText('Edit Bybit'));
+    expect(screen.queryByLabelText('Remove the stored sub-account')).toBeNull();
+  });
 });

@@ -97,7 +97,7 @@ describe('accounts in the server settings: whose they are', () => {
     for (const owner of [{ kind: 'local', userId: 'u1' }, { kind: 'sso', ssoUserId: 'sso-1' }] as const) {
       expect(source.accepts(owner)).toBe(true);
       expect(source.writable(owner)).toBe(false);
-      expect(await source.list(owner)).toEqual([{ id: 'env:binance-main', exchange: 'binance', label: 'binance main', read_only: true, access_level: null, shared: false, source: 'env' }]);
+      expect(await source.list(owner)).toEqual([{ id: 'env:binance-main', exchange: 'binance', label: 'binance main', read_only: true, access_level: null, shared: false, source: 'env', has_sub_account: false }]);
       expect(await source.resolve(owner, 'binance-main', 'read')).toEqual({ apiKey: KEY, secret: SECRET });
       await expect(source.resolve(owner, 'binance-main', 'trade')).rejects.toMatchObject({ code: 'FORBIDDEN' });
       await expect(source.resolve(owner, 'other', 'read')).rejects.toMatchObject({ code: 'NOT_FOUND' });

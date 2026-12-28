@@ -134,25 +134,22 @@ describe.skipIf(!STARTS_SERVER)('exchange accounts', () => {
     );
     const madeRaw = await madeRes.text();
     expect(madeRes.status, madeRaw).toBe(200);
-    expect(madeRaw).not.toContain('sub_account');
     expect(madeRaw).not.toContain('sub-main');
     const made = COMMANDS['accounts.create'].output.parse(JSON.parse(madeRaw));
-    expect(made).toMatchObject({ exchange: 'cex', label: 'CEX' });
+    expect(made).toMatchObject({ exchange: 'cex', label: 'CEX', has_sub_account: true });
 
     const updatedRes = await sendCommand('alice', 'accounts.update', { account_id: made.id, sub_account: 'sub-desk' }, { on });
     const updatedRaw = await updatedRes.text();
     expect(updatedRes.status, updatedRaw).toBe(200);
-    expect(updatedRaw).not.toContain('sub_account');
     expect(updatedRaw).not.toContain('sub-desk');
     const updated = COMMANDS['accounts.update'].output.parse(JSON.parse(updatedRaw));
-    expect(updated).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX' });
+    expect(updated).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX', has_sub_account: true });
 
     const clearedRes = await sendCommand('alice', 'accounts.update', { account_id: made.id, sub_account: '' }, { on });
     const clearedRaw = await clearedRes.text();
     expect(clearedRes.status, clearedRaw).toBe(200);
-    expect(clearedRaw).not.toContain('sub_account');
     const cleared = COMMANDS['accounts.update'].output.parse(JSON.parse(clearedRaw));
-    expect(cleared).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX' });
+    expect(cleared).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX', has_sub_account: false });
 
     await run('alice', 'accounts.remove', { account_id: made.id }, { on });
   });
