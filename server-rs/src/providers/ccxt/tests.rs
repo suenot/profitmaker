@@ -279,6 +279,20 @@ async fn ccxt_gets_its_own_name_of_the_exchange_and_the_account_keeps_its_own() 
     assert_eq!(ccxt.asked().1["exchange"], "gate");
 }
 
+#[test]
+fn a_margin_order_is_not_taken_on_any_real_exchange() {
+    let ccxt = provider("exit 1");
+    let account_data = ccxt.account_data();
+    let library = TradersdkProvider::new(KucoinPartners::default());
+    let registry = Registry::new(vec![Box::new(ccxt), Box::new(account_data), Box::new(library)]);
+    for exchange in ["bitvavo", "binance"] {
+        let trader = registry.trader(exchange, Market::Margin).expect(exchange);
+        let error = trader.accepts(exchange, Market::Margin).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotSupported, "{}", error.message);
+        assert!(trader.accepts(exchange, Market::Spot).is_ok(), "{exchange}");
+    }
+}
+
 #[tokio::test]
 async fn what_ccxt_cannot_do_is_known_without_starting_it() {
     let provider = provider("exit 1").account_data();

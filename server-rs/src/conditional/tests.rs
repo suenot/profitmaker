@@ -221,4 +221,5 @@ async fn a_margin_order_that_can_never_be_placed_is_not_taken() {
         db.query_row("SELECT count(*) FROM conditional_orders WHERE user_id = ?1", [user], |row| row.get::<_, i64>(0))
     });
     assert_eq!(kept.await.unwrap(), 0);
+    assert!(app.proposals.is_empty());
 }

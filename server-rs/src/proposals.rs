@@ -51,6 +51,11 @@ impl Proposals {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.held().is_empty()
+    }
+
     pub fn add(&self, user: &str, input: OrderInput, now_us: i64) -> OrderProposal {
         let proposal = OrderProposal {
             proposal_id: Uuid::new_v4().to_string(),
