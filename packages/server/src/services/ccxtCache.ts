@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import ccxt from 'ccxt';
 import { ContractError } from '../market/errors';
 import { canonicalExchangeId } from './exchangeIds';
+import { isSandboxKey, requireEmulated, toSandbox } from './sandbox';
 
 export { canonicalExchangeId };
 
@@ -280,10 +281,15 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
     throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} has no ${ccxtType === 'pro' ? 'live streams' : 'connector'} in ccxt`);
   }
 
+  // Before anything is built: such a key must not reach an exchange.
+  const sandboxAccount = isSandboxKey(config.apiKey);
+  if (sandboxAccount) requireEmulated(exchangeId);
+
   const marketType = config.marketType || 'spot';
   const instanceConfig: any = {
     enableRateLimit: true,
-    sandbox: config.sandbox || false,
+    // The testnet switch of ccxt means nothing to a sandbox key.
+    sandbox: !sandboxAccount && (config.sandbox || false),
     headers: {
       'User-Agent': 'Profitmaker-Server/3.0',
       Accept: 'application/json',
@@ -341,6 +347,7 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
   }
 
   const exchangeInstance = new ExchangeClass(instanceConfig);
+  if (sandboxAccount) await toSandbox(exchangeInstance);
 
   // A failed market load yields a usable-but-degraded instance (ccxt lazy-loads
   // markets on the next call), so cache it — briefly. See DEGRADED_CACHE_TTL.
