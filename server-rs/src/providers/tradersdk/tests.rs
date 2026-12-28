@@ -332,6 +332,17 @@ async fn a_ticker_keeps_the_digits_and_the_time_of_the_exchange() {
 }
 
 #[tokio::test]
+async fn a_margin_market_has_the_prices_of_spot() {
+    let (provider, script) = provider(Script { ticker: Some(ticker()), ..Script::default() });
+    let margin = at("binance", Market::Margin, "BTC/USDT");
+    let read = provider.ticker(&margin).await.unwrap();
+    assert_eq!((read.last, read.instrument.market), (Some(50100.1), Market::Margin));
+    // The instrument is the one that only the spot exchange lists, and no keys were used.
+    assert!(!provider.info(&margin).await.unwrap().unwrap().contract);
+    assert_eq!(*script.connected.lock().unwrap(), [None]);
+}
+
+#[tokio::test]
 async fn an_error_of_the_exchange_has_a_code_and_not_its_words() {
     let cases = [
         (ErrorKind::Timeout, ErrorCode::Timeout),
