@@ -413,8 +413,8 @@ describe('open orders', () => {
   it('without a symbol are those of the market the account is on', async () => {
     const read = async (id: string, defaultType: string) => paths((await list(id, undefined, { defaultType }, empty(id))).sent).sort();
     expect(await read('binance', 'spot')).toEqual(['/api/v3/openOrders']);
-    // Margin orders go to the spot account until they are routed.
-    expect(await read('binance', 'margin')).toEqual(['/api/v3/openOrders']);
+    // Margin open orders are refused instead of reading the spot account (#468).
+    await expect(read('binance', 'margin')).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
     expect(await read('binance', 'future')).toEqual(['/fapi/v1/openAlgoOrders', '/fapi/v1/openOrders']);
     expect(await read('gate', 'future')).toEqual(['/api/v4/futures/usdt/orders', '/api/v4/futures/usdt/price_orders']);
     expect(await read('gate', 'spot')).toEqual(['/api/v4/spot/open_orders', '/api/v4/spot/price_orders']);
