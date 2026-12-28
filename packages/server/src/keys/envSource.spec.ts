@@ -28,16 +28,16 @@ describe('accounts in the server settings: reading them', () => {
     expect(readEnvAccounts({ ...main, PATH: '/bin' })).toEqual([
       { id: 'binance-main', exchange: 'binance', label: 'binance main', owner: null, readOnly: true, keys: { apiKey: KEY, secret: SECRET } },
     ]);
-    const full = { ...main, EXCHANGE__BINANCE_MAIN__PASSWORD: 'phrase', EXCHANGE__BINANCE_MAIN__READ_ONLY: 'false', EXCHANGE__BINANCE_MAIN__OWNER: 'Bot@Example.com', EXCHANGE_ACCOUNTS_OWNER: 'me@example.com' };
-    expect(readEnvAccounts(full)[0]).toMatchObject({ owner: 'bot@example.com', readOnly: false, keys: { password: 'phrase' } });
+    const full = { ...main, EXCHANGE__BINANCE_MAIN__PASSWORD: 'phrase', EXCHANGE__BINANCE_MAIN__SUB_ACCOUNT: 'sub1', EXCHANGE__BINANCE_MAIN__READ_ONLY: 'false', EXCHANGE__BINANCE_MAIN__OWNER: 'Bot@Example.com', EXCHANGE_ACCOUNTS_OWNER: 'me@example.com' };
+    expect(readEnvAccounts(full)[0]).toMatchObject({ owner: 'bot@example.com', readOnly: false, keys: { password: 'phrase', subAccount: 'sub1' } });
     expect(readEnvAccounts({ ...main, EXCHANGE_ACCOUNTS_OWNER: 'Me@Example.com' })[0]).toMatchObject({ owner: 'me@example.com' });
     expect(readEnvAccounts({})).toEqual([]);
   });
 
   it('takes accounts from a file only its owner can read', () => {
-    const accounts = [{ label: 'OKX desk', exchange: 'okx', api_key: KEY, secret: SECRET, password: 'phrase', read_only: false }];
+    const accounts = [{ label: 'CEX desk', exchange: 'cex', api_key: KEY, secret: SECRET, password: 'phrase', sub_account: 'sub1', read_only: false }];
     expect(readEnvAccounts({ EXCHANGE_ACCOUNTS_FILE: accountsFile({ accounts }) })).toEqual([
-      { id: 'okx-desk', exchange: 'okx', label: 'OKX desk', owner: null, readOnly: false, keys: { apiKey: KEY, secret: SECRET, password: 'phrase' } },
+      { id: 'cex-desk', exchange: 'cex', label: 'CEX desk', owner: null, readOnly: false, keys: { apiKey: KEY, secret: SECRET, password: 'phrase', subAccount: 'sub1' } },
     ]);
     expect(() => readEnvAccounts({ EXCHANGE_ACCOUNTS_FILE: accountsFile({ accounts }, 0o644) })).toThrow(/chmod 600/);
     expect(() => readEnvAccounts({ EXCHANGE_ACCOUNTS_FILE: join(dir, 'missing.json') })).toThrow(/ENOENT/);

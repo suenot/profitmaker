@@ -9,6 +9,7 @@ import type {
   LeverageMarketType,
   LeverageSetting,
 } from '@profitmaker/types';
+import { ContractError } from '../market/errors';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
@@ -202,6 +203,12 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       const ex = await instance();
       const native = await nativeOrderParams(ex, { symbol, type, side, params: params ?? {} });
       const sent = await withReferencePrice(ex, { symbol, type, price, params: native });
+      if (ex.id === 'cex' && !ex.options?.createOrder?.accountId && !sent.params.accountId) {
+        throw ContractError.of(
+          'BAD_REQUEST',
+          'CEX.IO needs the name of a sub-account to place an order. Set it on the exchange account. The order was not sent.',
+        );
+      }
       return ex.createOrder(symbol, type, side, amount, sent.price, sent.params);
     },
     async cancelOrder(orderId, symbol) {

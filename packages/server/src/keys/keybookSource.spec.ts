@@ -27,7 +27,8 @@ const keybook: Keybook = {
     return answer(field);
   },
 };
-const source = (folder = 'profitmaker') => createKeybookSource({ keybook, folder, userId: 'u1', needsPassphrase: (e) => e === 'okx', now: () => now });
+const source = (folder = 'profitmaker') =>
+  createKeybookSource({ keybook, folder, userId: 'u1', needsPassphrase: (e) => e === 'okx', needsSubAccount: (e) => e === 'cex', now: () => now });
 const refuse = () => Promise.reject(new KeybookRefused('no'));
 
 beforeEach(() => {
@@ -128,6 +129,16 @@ describe('keys from KeyBook', () => {
     expect(asked).toHaveLength(2);
     entries = [entry({ folder: 'profitmaker/okx' })];
     await expect(source().resolve(me, 'e1', 'trade')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('passphrase: ...') });
+  });
+
+  it('come with the sub-account from the notes where the exchange needs one', async () => {
+    entries = [entry({ folder: 'profitmaker/cex', hasNotes: true })];
+    answer = async (field) => (field === 'notes' ? 'Sub-account: desk-1 \n' : 'paper-secret');
+    expect(await source().resolve(me, 'e1', 'trade')).toEqual({ apiKey: 'paper-key', secret: 'paper-secret', subAccount: 'desk-1' });
+    entries = [entry({ folder: 'profitmaker/cex', hasNotes: false })];
+    // Reads work without a sub-account; trading refuses before leaving the server.
+    expect(await source().resolve(me, 'e1', 'read')).toEqual({ apiKey: 'paper-key', secret: 'paper-secret' });
+    await expect(source().resolve(me, 'e1', 'trade')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('sub-account: ...') });
   });
 
   it('put one question on the screen, however many requests wait for it', async () => {

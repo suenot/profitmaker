@@ -134,7 +134,12 @@ export const authSource: KeySource = {
     });
     // The service names the exchange together with the keys, so this is the first moment to compare.
     onlyOf(c.exchange, exchange);
-    return { apiKey: c.apiKey, secret: c.secret, ...(c.password ? { password: c.password } : {}) };
+    return {
+      apiKey: c.apiKey,
+      secret: c.secret,
+      ...(c.password ? { password: c.password } : {}),
+      ...(c.subAccount ? { subAccount: c.subAccount } : {}),
+    };
   },
   standing: {
     async grant(owner, localId, forUs) {
@@ -156,6 +161,7 @@ export const authSource: KeySource = {
         api_key: input.apiKey.trim(),
         api_secret: input.secret.trim(),
         ...(input.password?.trim() ? { passphrase: input.password.trim() } : {}),
+        ...(input.subAccount?.trim() ? { sub_account: input.subAccount.trim() } : {}),
         read_only: input.readOnly,
       },
       secrets: [input.apiKey.trim(), input.secret.trim(), input.password?.trim()],
@@ -172,6 +178,7 @@ export const authSource: KeySource = {
         ...(edit.label === undefined ? {} : { label: edit.label?.trim() ?? '' }),
         ...(edit.keys ? { api_key: edit.keys.apiKey.trim(), api_secret: edit.keys.secret.trim() } : {}),
         ...(edit.password === undefined ? {} : { passphrase: edit.password.trim() }),
+        ...(edit.subAccount === undefined ? {} : { sub_account: edit.subAccount.trim() }),
         ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }),
         ...(readKey ? { api_key_ro: readKey.apiKey.trim(), api_secret_ro: readKey.secret.trim(), passphrase_ro: readKey.password?.trim() ?? '' } : {}),
       },

@@ -70,6 +70,7 @@ export interface ResolvedCredentials {
   apiKey: string;
   secret: string;
   password?: string;
+  subAccount?: string;
   /** The access level the auth service actually granted for this fetch. */
   accessLevel: AccessWant;
   /** True when the credential/grant is read-only (server must never trade). */
@@ -154,6 +155,7 @@ interface InternalCredsResponse {
   api_key?: string;
   api_secret?: string;
   passphrase?: string;
+  sub_account?: string;
   credential_id?: string;
   owner_user_id?: string;
   exchange?: string;
@@ -375,6 +377,7 @@ async function requestCredentials(
     apiKey: payload.api_key,
     secret: payload.api_secret,
     password: payload.passphrase || undefined,
+    ...(payload.sub_account?.trim() ? { subAccount: payload.sub_account.trim() } : {}),
     accessLevel,
     readOnly,
     credentialId: payload.credential_id || credentialId,

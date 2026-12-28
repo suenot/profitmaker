@@ -5,7 +5,7 @@ import { formatDay } from '../../lib/time';
 import type { Bus } from '../../sync/bus';
 import { Icon } from '../../ui/Icon';
 import { createChange } from './change';
-import { Field, FormError, KeyFields, SubmitButton, Toggle, createKeyInputs, field, quietButton } from './fields';
+import { Field, FormError, KeyFields, SubmitButton, Toggle, createKeyInputs, field, needsSubAccount, quietButton } from './fields';
 
 /** Exchanges offered first; any ccxt id can be typed. */
 const EXCHANGES = ['binance', 'bybit', 'okx', 'bitget', 'kucoin', 'gate', 'mexc', 'htx', 'kraken', 'coinbase', 'bingx', 'bitmart'];
@@ -31,6 +31,7 @@ export function AddAccount(props: {
 }) {
   const [exchange, setExchange] = createSignal('binance');
   const [label, setLabel] = createSignal('');
+  const [subAccount, setSubAccount] = createSignal('');
   const [readOnly, setReadOnly] = createSignal(false);
   const change = createChange(() => props.onSignedOut());
   const inputs = createKeyInputs();
@@ -38,11 +39,16 @@ export function AddAccount(props: {
   /** The place of the new account: the picked one while the server still has it, else its first. */
   const place = () => (props.sources.some((s) => s.id === picked()) ? picked()! : (props.sources[0]?.id ?? ''));
   const keychain = () => place() === 'keychain';
+  const wantsSubAccount = () => needsSubAccount(exchange());
 
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
     const keys = inputs.read();
     if (typeof keys === 'string') return change.fail(keys);
+    const sub = wantsSubAccount() ? subAccount().trim() : '';
+    if (wantsSubAccount() && !readOnly() && !sub) {
+      return change.fail('Enter the sub-account name, or mark the account read only.');
+    }
     // Taken before the request: the handler belongs to the identity that sent it.
     const saved = props.onSaved;
     void change.run(async () => {
@@ -51,10 +57,12 @@ export function AddAccount(props: {
         exchange: exchange().trim().toLowerCase(),
         ...(label().trim() ? { label: label().trim() } : {}),
         ...keys,
+        ...(sub ? { sub_account: sub } : {}),
         read_only: readOnly(),
       });
       inputs.clear();
       setLabel('');
+      setSubAccount('');
       setReadOnly(false);
       saved(account);
     });
@@ -94,6 +102,20 @@ export function AddAccount(props: {
         </fieldset>
       </Show>
       <KeyFields inputs={inputs} exchange={exchange()} />
+      <Show when={wantsSubAccount()}>
+        <Field label="Sub-account">
+          <input
+            class={field}
+            value={subAccount()}
+            maxlength={128}
+            placeholder="sub1"
+            autocomplete="off"
+            spellcheck={false}
+            onInput={(e) => setSubAccount(e.currentTarget.value)}
+            aria-label="Sub-account"
+          />
+        </Field>
+      </Show>
       <Toggle label="Read only" text="Read only" title="The terminal never trades through a read-only account" checked={readOnly()} onChange={setReadOnly} />
       <FormError text={change.error()} />
       <div class="flex items-center gap-2">
@@ -124,10 +146,12 @@ export function EditAccount(props: {
 }) {
   // The values at opening: a refresh of the list must not undo what is typed.
   const [label, setLabel] = createSignal(untrack(() => props.account.label ?? ''));
+  const [subAccount, setSubAccount] = createSignal('');
   const [readOnly, setReadOnly] = createSignal(untrack(() => props.account.read_only));
   const [replacing, setReplacing] = createSignal(false);
   const change = createChange(() => props.onSignedOut());
   const inputs = createKeyInputs();
+  const wantsSubAccount = () => needsSubAccount(props.account.exchange);
   const about = () =>
     [
       props.account.created_ts_us === undefined ? '' : `Added ${formatDay(props.account.created_ts_us, props.tz)}.`,
@@ -142,9 +166,11 @@ export function EditAccount(props: {
     const keys = replacing() ? inputs.read() : null;
     if (typeof keys === 'string') return change.fail(keys);
     const name = label().trim();
+    const sub = wantsSubAccount() ? subAccount().trim() : '';
     const edit = {
       ...(name !== (account.label ?? '') ? { label: name } : {}),
       ...(readOnly() !== account.read_only ? { read_only: readOnly() } : {}),
+      ...(sub ? { sub_account: sub } : {}),
       // A new key without a passphrase does not keep the old key's one.
       ...(keys ? { password: '', ...keys } : {}),
     };
@@ -153,6 +179,7 @@ export function EditAccount(props: {
     void change.run(async () => {
       const answer = await props.bus.query('accounts.update', { account_id: account.id, ...edit });
       inputs.clear();
+      setSubAccount('');
       // The answer leaves out what the edit did not touch (the date, the key's last characters).
       saved({ ...account, ...answer }, keys !== null);
     });
@@ -163,6 +190,20 @@ export function EditAccount(props: {
       <Field label="Name">
         <input class={field} value={label()} maxlength={64} onInput={(e) => setLabel(e.currentTarget.value)} aria-label="New account name" />
       </Field>
+      <Show when={wantsSubAccount()}>
+        <Field label="Sub-account">
+          <input
+            class={field}
+            value={subAccount()}
+            maxlength={128}
+            placeholder="Leave empty to keep current"
+            autocomplete="off"
+            spellcheck={false}
+            onInput={(e) => setSubAccount(e.currentTarget.value)}
+            aria-label="Sub-account"
+          />
+        </Field>
+      </Show>
       <Toggle label="Only read through this account" text="Read only" title="The terminal never trades through a read-only account" checked={readOnly()} onChange={setReadOnly} />
       <Toggle label="Replace the API key" text="Replace the API key" checked={replacing()} onChange={setReplacing} />
       <Show when={about()}>{(text) => <p class="text-xs text-terminal-muted">{text()}</p>}</Show>

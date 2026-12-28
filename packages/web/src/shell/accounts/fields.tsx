@@ -11,6 +11,11 @@ export const quietButton = 'rounded-ui px-2 py-1 text-xs text-terminal-muted hov
 /** Exchanges whose API keys come with a passphrase. */
 const WITH_PASSPHRASE = new Set(['okx', 'kucoin', 'kucoinfutures', 'bitget']);
 
+/** Exchanges whose orders and transfers take the name of a sub-account. */
+const WITH_SUB_ACCOUNT = new Set(['cex']);
+
+export const needsSubAccount = (exchange: string): boolean => WITH_SUB_ACCOUNT.has(exchange.trim().toLowerCase());
+
 export interface Keys {
   api_key: string;
   secret: string;

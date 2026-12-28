@@ -122,4 +122,21 @@ describe.skipIf(!STARTS_SERVER)('exchange accounts', () => {
     await refused('alice', 'accounts.create', input, 'BAD_REQUEST', from('other'));
     await run('alice', 'accounts.create', input, from('demo'));
   });
+
+  // sub_account edits are implemented in the Bun server (#454); server-rs tracks key sources separately (#380).
+  it.skipIf(!!Bun.env.CONTRACT_SERVER_CMD)('accept and update a sub-account name on CEX.IO without echoing it (#454)', async () => {
+    const made = await run(
+      'alice',
+      'accounts.create',
+      { source: 'db', exchange: 'cex', label: 'CEX', ...KEYS, sub_account: 'sub-main' },
+      { on },
+    );
+    expect(made).toMatchObject({ exchange: 'cex', label: 'CEX' });
+    expect(JSON.stringify(made)).not.toContain('sub-main');
+    const updated = await run('alice', 'accounts.update', { account_id: made.id, sub_account: 'sub-desk' }, { on });
+    expect(updated).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX' });
+    const cleared = await run('alice', 'accounts.update', { account_id: made.id, sub_account: '' }, { on });
+    expect(cleared).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX' });
+    await run('alice', 'accounts.remove', { account_id: made.id }, { on });
+  });
 });

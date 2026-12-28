@@ -507,4 +507,75 @@ describe('Exchange accounts and the sign-in', () => {
     expect(screen.getByText(/This server has no place to keep exchange keys/)).toBeTruthy();
     expect(document.querySelector('[data-pm-add-account]')).toBeNull();
   });
+
+  it('shows the sub-account field only for exchanges that need it (CEX.IO)', async () => {
+    const { sent } = setup();
+    await tick();
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+
+    type('Exchange', 'cex');
+    expect(screen.getByLabelText('Sub-account')).toBeTruthy();
+    input('API key').value = 'cex-k';
+    input('Secret').value = 'cex-s';
+    await submit('[data-pm-add-account]');
+    expect(screen.getByRole('alert').textContent).toBe('Enter the sub-account name, or mark the account read only.');
+    expect(sent()).toEqual([]);
+
+    // Read-only CEX.IO accounts do not need a sub-account; trading ones send it.
+    type('Sub-account', ' sub1 ');
+    await submit('[data-pm-add-account]');
+    expect(sent()[0]).toEqual([
+      'accounts.create',
+      { source: 'keychain', exchange: 'cex', api_key: 'cex-k', secret: 'cex-s', sub_account: 'sub1', read_only: false },
+    ]);
+
+    // Switching away from cex hides the field and never sends sub_account.
+    press(document.querySelector('[data-pm-add-account-open]')!);
+    type('Exchange', 'cex');
+    type('Sub-account', 'leftover');
+    type('Exchange', 'binance');
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+    input('API key').value = 'bn-k';
+    input('Secret').value = 'bn-s';
+    await submit('[data-pm-add-account]');
+    expect(sent()[1]).toEqual([
+      'accounts.create',
+      { source: 'keychain', exchange: 'binance', api_key: 'bn-k', secret: 'bn-s', read_only: false },
+    ]);
+  });
+
+  it('allows adding a read-only CEX.IO account without a sub-account and editing sub-account on cex only', async () => {
+    const { sent } = hosted({
+      accounts: [cloud({ id: 'c1', exchange: 'bybit', label: 'Bybit' }), cloud({ id: 'c2', exchange: 'cex', label: 'CEX' })],
+    });
+    await tick();
+
+    // Non-cex edit form does not show Sub-account.
+    press(screen.getByLabelText('Edit Bybit'));
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+
+    // cex edit form shows Sub-account and updates it without replacing keys.
+    press(screen.getByLabelText('Edit CEX'));
+    expect(screen.getByLabelText('Sub-account')).toBeTruthy();
+    type('Sub-account', ' sub2 ');
+    await submit('[data-pm-edit-account]');
+    expect(sent()[0]).toEqual(['accounts.update', { account_id: 'c2', sub_account: 'sub2' }]);
+
+    // Share form for cex read-only key does not ask for a sub-account.
+    press(screen.getByLabelText('Share CEX'));
+    await tick();
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+
+    // Adding a read-only CEX.IO account succeeds without a sub-account.
+    press(document.querySelector('[data-pm-add-account-open]')!);
+    type('Exchange', 'cex');
+    input('API key').value = 'ro-k';
+    input('Secret').value = 'ro-s';
+    press(screen.getByLabelText('Read only'));
+    await submit('[data-pm-add-account]');
+    expect(sent()[1]).toEqual([
+      'accounts.create',
+      { source: 'auth', exchange: 'cex', api_key: 'ro-k', secret: 'ro-s', read_only: true },
+    ]);
+  });
 });

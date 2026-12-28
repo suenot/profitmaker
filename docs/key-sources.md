@@ -118,6 +118,7 @@ EXCHANGE_ACCOUNTS_OWNER=me@example.com
 | `exchange` | `__EXCHANGE` | Required: the [ccxt](https://github.com/ccxt/ccxt) id, for example `binance`. |
 | `api_key`, `secret` | `__API_KEY`, `__SECRET` | Required. |
 | `password` | `__PASSWORD` | The passphrase, on exchanges that have one. |
+| `sub_account` | `__SUB_ACCOUNT` | The sub-account name, on exchanges whose orders and transfers need one (CEX.IO). |
 | `owner` | `__OWNER` | The email of the user who has this account. Without it, `EXCHANGE_ACCOUNTS_OWNER`. A local install needs neither: its accounts belong to its owner. |
 | `read_only` | `__READ_ONLY` | `true` unless you say `false`: an account trades only when you allow it. |
 
@@ -141,7 +142,7 @@ On a [local install](../README.md#run-it-on-your-mac) keys go to the keychain of
    | Name | The name of the account in the terminal |
    | User name | The API key |
    | Password | The secret of the API key |
-   | Notes | `passphrase: ...` on a line of its own, on exchanges that have one (OKX, KuCoin, Bitget) |
+   | Notes | `passphrase: ...` on a line of its own, on exchanges that have one (OKX, KuCoin, Bitget); `sub-account: ...` on exchanges whose orders and transfers need one (CEX.IO) |
 
 2. Name the first part of the folder in the settings of the server, `~/.profitmaker/state/env`. This also turns the source on:
 

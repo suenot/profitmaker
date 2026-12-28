@@ -20,6 +20,7 @@ export interface ExchangeKeys {
   apiKey: string;
   secret: string;
   password?: string;
+  subAccount?: string;
   uid?: string;
 }
 
@@ -29,6 +30,7 @@ export interface NewKeyAccount {
   apiKey: string;
   secret: string;
   password?: string;
+  subAccount?: string;
   readOnly: boolean;
 }
 
@@ -38,6 +40,8 @@ export interface KeyAccountEdit {
   keys?: { apiKey: string; secret: string };
   /** An empty passphrase removes it. */
   password?: string;
+  /** An empty sub-account removes it. */
+  subAccount?: string;
   readOnly?: boolean;
   /** The read-only key pair for people the account is shared with; null removes it. */
   readKey?: { apiKey: string; secret: string; password?: string } | null;

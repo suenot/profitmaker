@@ -658,6 +658,7 @@ export const COMMANDS = {
       api_key: z.string().min(1).max(512),
       secret: z.string().min(1).max(4096),
       password: z.string().max(512).optional().describe('The passphrase some exchanges add (OKX, KuCoin).'),
+      sub_account: z.string().max(128).optional().describe('The sub-account name some exchanges need for orders and transfers (CEX.IO) (1.31.0).'),
       read_only: z.boolean().default(false).describe('The keys can only read: the terminal never trades through them.'),
     }),
     output: exchangeAccountSchema,
@@ -674,6 +675,7 @@ export const COMMANDS = {
       api_key: z.string().min(1).max(512).optional().describe('A new API key: together with its secret.'),
       secret: z.string().min(1).max(4096).optional(),
       password: z.string().max(512).optional().describe('A new passphrase; an empty one removes it.'),
+      sub_account: z.string().max(128).optional().describe('A new sub-account name; an empty one removes it (1.31.0).'),
       read_only: z.boolean().optional(),
       read_key: z
         .object({ api_key: z.string().min(1).max(512), secret: z.string().min(1).max(4096), password: z.string().max(512).optional() })

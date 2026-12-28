@@ -10,7 +10,7 @@ import { KeyError, type ExchangeKeys, type KeyAccess, type KeyOwner, type KeySou
  *            <KEYBOOK_FOLDER>/<exchange>/read-only  the account only reads
  *   name     the label of the account
  *   username, password   the API key and its secret
- *   notes    a line "passphrase: ..." on exchanges that have one
+ *   notes    a line "passphrase: ..." on exchanges that have one, and "sub-account: ..." where orders need one (CEX.IO)
  *
  * KeyBook asks its owner before it gives a secret: once to read, and once more
  * before the first trade. Then the keys stay in memory while they are used. An
@@ -56,11 +56,13 @@ export interface KeybookSourceDeps {
   userId: string;
   /** Whether the exchange signs with a passphrase too. */
   needsPassphrase(exchange: string): boolean;
+  /** Whether orders and transfers on the exchange need a sub-account name. */
+  needsSubAccount?(exchange: string): boolean;
   now?: () => number;
 }
 
 export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
-  const { keybook, userId, needsPassphrase, now = Date.now } = deps;
+  const { keybook, userId, needsPassphrase, needsSubAccount = () => false, now = Date.now } = deps;
   const root = deps.folder.toLowerCase();
   const kept = new Map<string, Kept>();
   const held = new Map<string, { until: number; error: KeyError }>();
@@ -138,13 +140,26 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
     const reason = owner.kind === 'local' && owner.agent ? `${what} (asked by the agent)` : what;
     try {
       const secret = await keybook.secret(a.id, 'password', reason);
+      const wantPassphrase = needsPassphrase(a.exchange);
+      const wantSubAccount = needsSubAccount(a.exchange);
+      let notes: string | undefined;
+      if (wantPassphrase || (wantSubAccount && (a.hasNotes || want === 'trade'))) {
+        const noteKind = wantPassphrase && wantSubAccount ? 'passphrase and sub-account' : wantPassphrase ? 'passphrase' : 'sub-account';
+        notes = a.hasNotes ? await keybook.secret(a.id, 'notes', `${noteKind} to ${reason}`) : '';
+      }
       let password: string | undefined;
-      if (needsPassphrase(a.exchange)) {
-        const notes = a.hasNotes ? await keybook.secret(a.id, 'notes', `passphrase to ${reason}`) : '';
-        password = /^\s*passphrase\s*:\s*(\S.*?)\s*$/im.exec(notes)?.[1];
+      if (wantPassphrase) {
+        password = /^\s*passphrase\s*:\s*(\S.*?)\s*$/im.exec(notes ?? '')?.[1];
         if (!password) throw new KeyError('BAD_REQUEST', `${a.exchange} also needs a passphrase: add a line "passphrase: ..." to the notes of "${a.label}" in KeyBook`);
       }
-      const keys = keyPair({ apiKey: a.apiKey, secret, password });
+      let subAccount: string | undefined;
+      if (wantSubAccount) {
+        subAccount = /^\s*sub[-_\s]?account\s*:\s*(\S.*?)\s*$/im.exec(notes ?? '')?.[1];
+        if (!subAccount && want === 'trade') {
+          throw new KeyError('BAD_REQUEST', `${a.exchange} also needs a sub-account: add a line "sub-account: ..." to the notes of "${a.label}" in KeyBook`);
+        }
+      }
+      const keys = keyPair({ apiKey: a.apiKey, secret, password, subAccount });
       const at = now();
       kept.set(a.id, { want, keys, since: at, used: at });
       held.delete(a.id);
