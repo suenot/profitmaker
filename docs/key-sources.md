@@ -167,6 +167,10 @@ On a [local install](../README.md#run-it-on-your-mac) keys go to the keychain of
 
 People who sign in with a MarketMaker account keep their exchange accounts there. They see them on every server with this sign-in, and can share one with another user, to read or to trade. The name of a sub-account is kept there too, on exchanges whose orders and transfers need one (CEX.IO). The server needs `AUTH_INTERNAL_SECRET`, or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET` ([configuration.md](configuration.md#single-sign-on-marketmaker-accounts)).
 
+## Sandbox keys
+
+In every source, a key that starts with `mk_live_` is a key of the [trading sandbox](https://sandbox.marketmaker.cc), never of an exchange. A Binance, Bybit or OKX account with it trades on the sandbox (the key is also the secret, and the passphrase of OKX). On any other exchange it is refused and nothing is sent.
+
 ## Audit
 
 Each time the server takes the keys of an account it writes one JSON line to its log:

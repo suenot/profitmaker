@@ -10,6 +10,9 @@ import { Field, FormError, KeyFields, SubmitButton, Toggle, createKeyInputs, fie
 /** Exchanges offered first; any ccxt id can be typed. */
 const EXCHANGES = ['binance', 'bybit', 'okx', 'bitget', 'kucoin', 'gate', 'mexc', 'htx', 'kraken', 'coinbase', 'bingx', 'bitmart'];
 
+/** Exchanges the trading sandbox answers as; the server sends their sandbox keys there. */
+const SANDBOXED = new Set(['binance', 'bybit', 'okx']);
+
 type Source = CommandOutput<'accounts.sources'>['sources'][number];
 
 /** What each place means for the person choosing one. */
@@ -102,6 +105,11 @@ export function AddAccount(props: {
         </fieldset>
       </Show>
       <KeyFields inputs={inputs} exchange={exchange()} />
+      <Show when={SANDBOXED.has(exchange().trim().toLowerCase())}>
+        <p class="text-xs text-terminal-muted">
+          For virtual money, use a <a class="underline" href="https://sandbox.marketmaker.cc" target="_blank" rel="noopener noreferrer">sandbox</a> key as both the API key and the secret, and as the passphrase on OKX.
+        </p>
+      </Show>
       <Show when={wantsSubAccount()}>
         <Field label="Sub-account">
           <input

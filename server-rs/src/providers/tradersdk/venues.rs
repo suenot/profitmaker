@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tradersdk_providers as sdk;
 use tradersdk_providers::Credentials;
-use tradersdk_providers::exchange::{Exchange, ExchangeConfig, ExchangeResult, MarketType};
+use tradersdk_providers::exchange::{Exchange, ExchangeConfig, ExchangeError, ExchangeResult, MarketType};
 use tradersdk_providers::tradersdk_core::traits::MarketDataStream;
 
 use super::partners::KucoinPartners;
@@ -38,6 +38,13 @@ pub const VENUES: [&str; 24] = [
     "whitebit",
     "xt",
 ];
+
+/// How a key of the trading sandbox (sandbox.marketmaker.cc) starts. It is a marketmaker.cc key, which no
+/// exchange issues, so the key alone says where an account belongs.
+const SANDBOX_KEY: &str = "mk_live_";
+
+/// The exchanges the sandbox answers as.
+const SANDBOXED: [&str; 3] = ["binance", "bybit", "okx"];
 
 /// The library's id of an exchange, if it has this market.
 pub fn find(exchange: &str, market: MarketType) -> Option<&'static str> {
@@ -88,6 +95,25 @@ impl Real {
         config.partner = self.partners.of(id, market).cloned();
         config
     }
+
+    /// The config that signs with these keys. A sandbox key goes to the sandbox or nowhere.
+    fn signing(
+        &self,
+        id: &'static str,
+        market: MarketType,
+        keys: Option<&ExchangeKeys>,
+    ) -> ExchangeResult<ExchangeConfig> {
+        let mut config = self.config(id, market);
+        config.credentials = keys.map(credentials);
+        if !keys.is_some_and(|keys| keys.api_key.expose().starts_with(SANDBOX_KEY)) {
+            return Ok(config);
+        }
+        if !SANDBOXED.contains(&id) {
+            let what = "the sandbox, a sandbox key works with binance, bybit and okx";
+            return Err(ExchangeError::unsupported(id, what));
+        }
+        Ok(config.sandbox())
+    }
 }
 
 fn credentials(keys: &ExchangeKeys) -> Credentials {
@@ -105,12 +131,32 @@ impl Connector for Real {
         market: MarketType,
         keys: Option<&ExchangeKeys>,
     ) -> ExchangeResult<Arc<dyn Exchange>> {
-        let mut config = self.config(id, market);
-        config.credentials = keys.map(credentials);
-        sdk::create_exchange(id, config)
+        sdk::create_exchange(id, self.signing(id, market, keys)?)
     }
 
     fn stream(&self, id: &'static str, market: MarketType) -> ExchangeResult<Arc<dyn MarketDataStream>> {
         sdk::create_market_stream(id, self.config(id, market))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(api_key: &str) -> ExchangeKeys {
+        ExchangeKeys::new(api_key.to_owned().into(), "secret".to_owned().into(), None).unwrap()
+    }
+
+    #[test]
+    fn a_sandbox_key_goes_to_the_sandbox_and_nowhere_else() {
+        let real = Real::new(KucoinPartners::default());
+        let host =
+            |id, api_key| real.signing(id, MarketType::Spot, Some(&keys(api_key))).map(|config| config.http_host);
+        for id in SANDBOXED {
+            assert!(host(id, "mk_live_abc").unwrap().unwrap().contains("sandbox-api.marketmaker.cc"));
+            assert_eq!(host(id, "a key of the exchange").unwrap(), None);
+        }
+        assert!(host("kraken", "mk_live_abc").is_err());
+        assert_eq!(host("kraken", "a key of the exchange").unwrap(), None);
     }
 }

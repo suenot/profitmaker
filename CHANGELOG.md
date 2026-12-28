@@ -15,6 +15,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 - **The Rust server no longer uses the spot account for margin (#498).** On the exchanges that go through tradersdk, orders, cancels, open orders, own trades, positions and balances with `market: "margin"` went to the spot account. Now they are refused with `NOT_SUPPORTED` and nothing is sent, as on the Bun server. Prices, order books, trades and candles of margin markets work as before. Thanks to PatrikPavlin (#500).
 - **The Rust server refuses a margin stop loss at once (#501).** `conditional.create` and `orders.propose` took a margin order that could never be placed, so a stop looked set and failed only when its price was reached. Both now answer `NOT_SUPPORTED`, as on the Bun server.
 
+## [4.14.0] - 2026-12-29
+
+Server 0.45.0, web client 1.32.0, CLI 2.19.0, contract 1.32.0, listing module 0.4.1.
+
+### Added
+
+- **Trade on virtual money in the sandbox (#503).** A Binance, Bybit or OKX account with a key of sandbox.marketmaker.cc places orders there, with no other setting. Orders, balances and the private stream go to the sandbox, market data stays that of the exchange. On any other exchange such a key is refused. The Rust server does the same, on tradersdk 0.16.0.
+
 ## [4.13.0] - 2026-12-28
 
 Server 0.44.0, web client 1.31.0, CLI 2.19.0, contract 1.32.0, listing module 0.4.1.

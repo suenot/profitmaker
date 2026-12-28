@@ -271,6 +271,10 @@ Own orders and positions are read again every 2 seconds while a widget shows the
 
 100+ exchanges via CCXT including: Binance, Bybit, OKX, Coinbase, Kraken, Bitfinex, Gate.io, KuCoin, MEXC, Huobi, Bitget, and many more.
 
+## Trading sandbox
+
+Try order entry with virtual money on [sandbox.marketmaker.cc](https://sandbox.marketmaker.cc). Add a Binance, Bybit or OKX account and paste the sandbox API key (`mk_live_…`) as the key, as the secret and, for OKX, as the passphrase. No other setting: no exchange issues such a key, so every signed request and private stream of that account goes to the sandbox, and on any other exchange the key is refused. Public market data stays that of the real exchange.
+
 ## Related Projects
 
 - **[profitmaker.cc](https://profitmaker.cc/)** -- the open source crypto trading terminal and modular server in this repository
