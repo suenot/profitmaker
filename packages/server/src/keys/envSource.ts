@@ -180,7 +180,6 @@ export function createEnvSource(accounts: readonly EnvAccount[]): KeySource {
     access_level: null,
     shared: false,
     source: 'env',
-    has_sub_account: a.keys.subAccount !== undefined,
   });
   return {
     id: 'env',

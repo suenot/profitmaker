@@ -5341,7 +5341,7 @@
                 "type": "boolean"
               },
               "has_sub_account": {
-                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them (1.32.0).",
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, and for accounts in the settings of the server, which are not edited here (1.32.0).",
                 "type": "boolean"
               },
               "created_ts_us": {
@@ -5553,7 +5553,7 @@
                 "type": "boolean"
               },
               "has_sub_account": {
-                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them (1.32.0).",
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, and for accounts in the settings of the server, which are not edited here (1.32.0).",
                 "type": "boolean"
               },
               "created_ts_us": {
@@ -5729,7 +5729,7 @@
                 "type": "boolean"
               },
               "has_sub_account": {
-                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them (1.32.0).",
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, and for accounts in the settings of the server, which are not edited here (1.32.0).",
                 "type": "boolean"
               },
               "created_ts_us": {
