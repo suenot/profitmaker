@@ -19,6 +19,7 @@ export interface CCXTInstanceConfig {
   apiKey?: string;
   secret?: string;
   password?: string;
+  subAccount?: string;
   sandbox?: boolean;
   /**
    * Optional isolation key, not an access control (the credential fingerprint
@@ -139,7 +140,7 @@ const BITVAVO_OPERATOR_ID = 4001;
  */
 const credentialFingerprint = (config: CCXTInstanceConfig): string => {
   const hash = createHash('sha256');
-  for (const field of [config.apiKey, config.secret, config.password]) {
+  for (const field of [config.apiKey, config.secret, config.password, config.subAccount]) {
     const value = field ?? '';
     hash.update(`${value.length}\0${value}\0`);
   }
@@ -327,6 +328,16 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
 
   if (exchangeId === 'bitvavo') {
     instanceConfig.options = { ...instanceConfig.options, operatorId: BITVAVO_OPERATOR_ID };
+  }
+
+  // CEX.IO refuses API orders from the main account: every order (and transfer)
+  // names a sub-account (#454).
+  const subAccount = config.subAccount?.trim();
+  if (exchangeId === 'cex' && subAccount) {
+    instanceConfig.options = {
+      ...instanceConfig.options,
+      createOrder: { ...instanceConfig.options?.createOrder, accountId: subAccount },
+    };
   }
 
   const exchangeInstance = new ExchangeClass(instanceConfig);

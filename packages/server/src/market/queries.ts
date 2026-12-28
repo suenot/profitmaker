@@ -157,7 +157,17 @@ export async function accountRequestForOwner(owner: KeyOwner, q: AccountScope, w
     const creds = await resolveKeys(owner, q.account_id, want, q.exchange);
     // One identity per account whatever its spelling: a provider keys its state (a paper account) on it.
     const accountId = canonicalAccountId(q.account_id);
-    const config = withCentralAccount({ exchangeId: q.exchange, marketType: q.market, apiKey: creds.apiKey, secret: creds.secret, password: creds.password }, accountId);
+    const config = withCentralAccount(
+      {
+        exchangeId: q.exchange,
+        marketType: q.market,
+        apiKey: creds.apiKey,
+        secret: creds.secret,
+        password: creds.password,
+        ...(creds.subAccount ? { subAccount: creds.subAccount } : {}),
+      },
+      accountId,
+    );
     return { exchange: q.exchange, ...(q.market ? { market: q.market } : {}), accountId, config };
   } catch (error) {
     if (error instanceof KeyError) throw ContractError.of(error.code, error.message);

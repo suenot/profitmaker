@@ -73,14 +73,16 @@ describe('keychain key source', () => {
 
   it('edits the name, the access and the keys, and trades with the new keys at once', async () => {
     const { source, store } = make();
-    await source.create!(owner, { exchange: 'okx', label: 'a', apiKey: KEY, secret: SECRET, password: 'pass', readOnly: true });
+    await source.create!(owner, { exchange: 'okx', label: 'a', apiKey: KEY, secret: SECRET, password: 'pass', subAccount: ' sub1 ', readOnly: true });
     await expect(source.resolve(owner, 'id1', 'trade')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(await source.update!(owner, 'id1', { label: ' desk ', readOnly: false })).toMatchObject({ id: 'keychain:id1', label: 'desk', read_only: false });
-    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: KEY, secret: SECRET, password: 'pass' });
-    // New keys keep the passphrase unless it is changed as well.
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: KEY, secret: SECRET, password: 'pass', subAccount: 'sub1' });
+    // New keys keep the passphrase and sub-account unless they are changed as well.
     await source.update!(owner, 'id1', { keys: { apiKey: ' new-key ', secret: ' new-secret ' } });
-    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: 'new-key', secret: 'new-secret', password: 'pass' });
-    await source.update!(owner, 'id1', { password: '' });
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: 'new-key', secret: 'new-secret', password: 'pass', subAccount: 'sub1' });
+    await source.update!(owner, 'id1', { subAccount: 'sub2' });
+    expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: 'new-key', secret: 'new-secret', password: 'pass', subAccount: 'sub2' });
+    await source.update!(owner, 'id1', { password: '', subAccount: '' });
     expect(await source.resolve(owner, 'id1', 'trade')).toEqual({ apiKey: 'new-key', secret: 'new-secret' });
     expect((await source.list(owner)).map((a) => [a.label, a.read_only])).toEqual([['desk', false]]);
     expect(store.items.get('accounts:u1')).not.toContain('new-secret');

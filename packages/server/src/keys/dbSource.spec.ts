@@ -96,11 +96,13 @@ describe('accounts in the database of the server', () => {
 
   it('change only what an edit names', async () => {
     const { source } = make();
-    const id = local((await source.create!(me, { ...NEW_ACCOUNT, password: PHRASE })).id);
+    const id = local((await source.create!(me, { ...NEW_ACCOUNT, password: PHRASE, subAccount: ' sub1 ' })).id);
     expect(await source.update!(me, id, { label: 'Desk' })).toMatchObject({ label: 'Desk', read_only: false });
     expect(await source.update!(me, id, { readOnly: true })).toMatchObject({ label: 'Desk', read_only: true });
-    expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET, password: PHRASE });
-    await source.update!(me, id, { password: '' });
+    expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET, password: PHRASE, subAccount: 'sub1' });
+    await source.update!(me, id, { subAccount: ' sub2 ' });
+    expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET, password: PHRASE, subAccount: 'sub2' });
+    await source.update!(me, id, { password: '', subAccount: '' });
     expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET });
     await expect(source.update!(me, id, { readKey: { apiKey: 'a', secret: 'b' } })).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
   });

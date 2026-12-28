@@ -20,12 +20,13 @@ export function onlyOf(accountExchange: string | undefined, asked: string | unde
 export const labelOf = (label: string | null | undefined): string | null => (label?.trim() ? label.trim().slice(0, 64) : null);
 
 /** A key pair as typed: trimmed, both halves present. */
-export function keyPair(input: Pick<NewKeyAccount, 'apiKey' | 'secret' | 'password'>): ExchangeKeys {
+export function keyPair(input: Pick<NewKeyAccount, 'apiKey' | 'secret' | 'password' | 'subAccount'>): ExchangeKeys {
   const apiKey = input.apiKey.trim();
   const secret = input.secret.trim();
   if (!apiKey || !secret) throw new KeyError('BAD_REQUEST', 'an API key and a secret are needed');
   const password = input.password?.trim();
-  return { apiKey, secret, ...(password ? { password } : {}) };
+  const subAccount = input.subAccount?.trim();
+  return { apiKey, secret, ...(password ? { password } : {}), ...(subAccount ? { subAccount } : {}) };
 }
 
 export const writeKeys = (keys: ExchangeKeys): string => JSON.stringify(keys);
@@ -35,7 +36,12 @@ export function readKeys(raw: string): ExchangeKeys | null {
   try {
     const p = JSON.parse(raw) as Partial<ExchangeKeys> | null;
     if (typeof p?.apiKey !== 'string' || typeof p.secret !== 'string') return null;
-    return { apiKey: p.apiKey, secret: p.secret, ...(typeof p.password === 'string' && p.password ? { password: p.password } : {}) };
+    return {
+      apiKey: p.apiKey,
+      secret: p.secret,
+      ...(typeof p.password === 'string' && p.password ? { password: p.password } : {}),
+      ...(typeof p.subAccount === 'string' && p.subAccount ? { subAccount: p.subAccount } : {}),
+    };
   } catch {
     return null;
   }

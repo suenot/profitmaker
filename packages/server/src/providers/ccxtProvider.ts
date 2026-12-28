@@ -9,12 +9,13 @@ import type {
   LeverageMarketType,
   LeverageSetting,
 } from '@profitmaker/types';
+import { ContractError } from '../market/errors';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
 import { withReferencePrice } from './referencePrice';
-import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
+import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
 /**
  * Highest leverage a market allows, read from the metadata ccxt already loaded.
@@ -202,6 +203,12 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       const ex = await instance();
       const native = await nativeOrderParams(ex, { symbol, type, side, params: params ?? {} });
       const sent = await withReferencePrice(ex, { symbol, type, price, params: native });
+      if (ex.id === 'cex' && !ex.options?.createOrder?.accountId && !sent.params.accountId) {
+        throw ContractError.of(
+          'BAD_REQUEST',
+          'CEX.IO needs the name of a sub-account to place an order. Set it on the exchange account. The order was not sent.',
+        );
+      }
       return ex.createOrder(symbol, type, side, amount, sent.price, sent.params);
     },
     async cancelOrder(orderId, symbol) {
@@ -389,7 +396,8 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return (await instance()).fetchOHLCV(symbol, timeframe, since, limit);
     },
     async fetchBalance(params) {
-      return (await instance()).fetchBalance(params ?? {});
+      const ex = await instance();
+      return ex.fetchBalance(cexBalanceParams(ex, params?.type) ?? params ?? {});
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
       const ex = await instance();

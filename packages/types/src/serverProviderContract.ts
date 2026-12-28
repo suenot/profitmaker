@@ -45,6 +45,7 @@ export interface ProviderRequestConfig {
   apiKey?: string;
   secret?: string;
   password?: string;
+  subAccount?: string;
   sandbox?: boolean;
 }
 

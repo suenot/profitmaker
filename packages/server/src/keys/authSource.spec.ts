@@ -61,6 +61,13 @@ describe('central accounts (auth)', () => {
     expect(account).toEqual({ id: 'c1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, key_suffix: 'cdef' });
   });
 
+  it('refuses a sub-account, which the service would drop without a word (#454)', async () => {
+    const refusal = { code: 'NOT_SUPPORTED', message: expect.stringContaining('Nothing was saved') };
+    await expect(createAccount(owner, 'auth', { ...NEW, exchange: 'cex', subAccount: ' sub1 ' })).rejects.toMatchObject(refusal);
+    await expect(updateAccount(owner, 'auth:c1', { label: 'Desk', subAccount: 'sub2' })).rejects.toMatchObject(refusal);
+    expect(seen).toEqual([]);
+  });
+
   it('says what to do when the name is taken, and never repeats a submitted key', async () => {
     answer = () => ({ status: 409, body: { error: 'failed to save credentials (duplicate exchange+label?)' } });
     await expect(createAccount(owner, 'auth', NEW)).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('another name') });
@@ -171,5 +178,10 @@ describe('reading a shared account', () => {
     answer = () => ({ status: 200, body: keys('read') });
     expect(await authSource.resolve(owner, 'c3', 'read')).toEqual({ apiKey: 'read-key', secret: 'read-secret' });
     expect(seen).toHaveLength(1);
+  });
+
+  it('passes through sub_account from the accounts service', async () => {
+    answer = () => ({ status: 200, body: { ...keys('trade'), exchange: 'cex', sub_account: 'sub1' } });
+    expect(await authSource.resolve(owner, 'c7', 'trade', 'cex')).toEqual({ apiKey: 'trade-key', secret: 'trade-secret', subAccount: 'sub1' });
   });
 });

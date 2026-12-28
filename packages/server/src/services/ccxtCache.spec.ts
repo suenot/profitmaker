@@ -54,6 +54,14 @@ describe('createCacheKey — credential isolation', () => {
     expect(a).not.toBe(b);
   });
 
+  it('does NOT collide when only the subAccount differs', () => {
+    const a = createCacheKey({ ...base, exchangeId: 'cex', apiKey: 'k', secret: 's', subAccount: 'sub-a' });
+    const b = createCacheKey({ ...base, exchangeId: 'cex', apiKey: 'k', secret: 's', subAccount: 'sub-b' });
+    const c = createCacheKey({ ...base, exchangeId: 'cex', apiKey: 'k', secret: 's' });
+
+    expect(new Set([a, b, c]).size).toBe(3);
+  });
+
   it('does NOT collide across credential field boundaries', () => {
     // ('ab','c') vs ('a','bc') must differ — guards the length-prefixing in the
     // fingerprint against a naive concatenation.
@@ -85,10 +93,12 @@ describe('createCacheKey — credential isolation', () => {
     const apiKey = 'AKIAJ7QX-victim-key';
     const secret = 'super-secret-value';
     const password = 'trading-passphrase';
-    const key = createCacheKey({ ...base, apiKey, secret, password });
+    const subAccount = 'desk-sub-account';
+    const key = createCacheKey({ ...base, apiKey, secret, password, subAccount });
 
     expect(key).not.toContain(secret);
     expect(key).not.toContain(password);
+    expect(key).not.toContain(subAccount);
     expect(key).not.toContain(apiKey);
     // Not even the 8-char prefix the old implementation embedded verbatim.
     expect(key).not.toContain(apiKey.substring(0, 8));

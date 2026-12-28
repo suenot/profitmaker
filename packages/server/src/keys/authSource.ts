@@ -69,6 +69,12 @@ async function callAuth(owner: KeyOwner, call: Call): Promise<unknown> {
 const NAME_TAKEN = 'You already have an account with this name on this exchange. Give it another name.';
 const NOT_OWN = 'No such account among your own ones.';
 
+/** The accounts service drops a sub-account without a word, and orders that need it would fail later: refuse it up front (#454). */
+function refuseSubAccount(subAccount: string | undefined): void {
+  if (!subAccount?.trim()) return;
+  throw new KeyError('NOT_SUPPORTED', 'A MarketMaker account cannot keep the name of a sub-account yet. Nothing was saved. Add this exchange account in another place, or add it as read only without a sub-account.');
+}
+
 /**
  * Accounts whose owner added no separate read-only key: auth gives nobody else
  * their only key for reading, even to a person who may trade with it. For such
@@ -134,7 +140,12 @@ export const authSource: KeySource = {
     });
     // The service names the exchange together with the keys, so this is the first moment to compare.
     onlyOf(c.exchange, exchange);
-    return { apiKey: c.apiKey, secret: c.secret, ...(c.password ? { password: c.password } : {}) };
+    return {
+      apiKey: c.apiKey,
+      secret: c.secret,
+      ...(c.password ? { password: c.password } : {}),
+      ...(c.subAccount ? { subAccount: c.subAccount } : {}),
+    };
   },
   standing: {
     async grant(owner, localId, forUs) {
@@ -148,6 +159,7 @@ export const authSource: KeySource = {
     revoke: revokeStandingGrant,
   },
   async create(owner, input) {
+    refuseSubAccount(input.subAccount);
     const row = await callAuth(owner, {
       method: 'POST',
       body: {
@@ -164,6 +176,7 @@ export const authSource: KeySource = {
     return ownAccount(row);
   },
   async update(owner, localId, edit) {
+    refuseSubAccount(edit.subAccount);
     const readKey = edit.readKey === null ? { apiKey: '', secret: '', password: '' } : edit.readKey;
     const row = await callAuth(owner, {
       method: 'PATCH',

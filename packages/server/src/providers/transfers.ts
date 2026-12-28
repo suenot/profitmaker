@@ -59,11 +59,39 @@ export function labelOf(key: string): string {
 interface TransferCapable {
   id?: string;
   has?: Record<string, unknown>;
-  options?: { accountsByType?: Record<string, unknown> };
+  options?: { accountsByType?: Record<string, unknown>; createOrder?: { accountId?: string } };
+}
+
+/** Sub-account configured on a CEX.IO instance (`options.createOrder.accountId`, #454). */
+function cexSubAccount(ex: TransferCapable): string | undefined {
+  if (ex.id !== 'cex') return undefined;
+  const name = ex.options?.createOrder?.accountId;
+  return typeof name === 'string' && name.trim() ? name.trim() : undefined;
+}
+
+/**
+ * fetchBalance() params on a CEX.IO instance with a sub-account: orders spend the
+ * sub-account, so it is the wallet of the account, and `funding` is the main one
+ * (#454). ccxt alone reads the main wallet for both. Null leaves the call as it is.
+ */
+export function cexBalanceParams(ex: TransferCapable, wallet?: unknown): { method: string; account: string } | null {
+  const sub = cexSubAccount(ex);
+  if (!sub) return null;
+  return { method: 'privatePostGetMyAccountStatusV3', account: wallet === 'funding' ? '' : sub };
 }
 
 /** Wallets funds can move between, one entry per real exchange wallet. */
 export function listTransferAccounts(ex: TransferCapable): TransferAccounts {
+  const sub = cexSubAccount(ex);
+  if (sub) {
+    return {
+      supported: !!ex.has?.transfer,
+      accounts: [
+        { id: 'main', label: 'Main' },
+        { id: 'subaccount', label: sub },
+      ],
+    };
+  }
   const byType = ex.options?.accountsByType ?? {};
   const groups = new Map<string, string>(); // wallet value -> chosen key
   const order: string[] = [];
@@ -107,10 +135,14 @@ export function balanceParamsFor(account: string): Record<string, string> {
 
 /** Free amounts above zero in one wallet. */
 export async function readTransferBalances(
-  ex: { fetchBalance(params?: Record<string, unknown>): Promise<unknown> },
+  ex: TransferCapable & { fetchBalance(params?: Record<string, unknown>): Promise<unknown> },
   account: string,
 ): Promise<TransferBalances> {
-  const balance = (await ex.fetchBalance(balanceParamsFor(account))) as { free?: Record<string, unknown> } | undefined;
+  const sub = cexSubAccount(ex);
+  const params = sub
+    ? { method: 'privatePostGetMyAccountStatusV3', account: account === 'main' ? '' : account === 'subaccount' ? sub : account }
+    : balanceParamsFor(account);
+  const balance = (await ex.fetchBalance(params)) as { free?: Record<string, unknown> } | undefined;
   const out: TransferBalances = {};
   for (const [code, value] of Object.entries(balance?.free ?? {})) {
     const n = Number(value);
@@ -151,6 +183,8 @@ export async function runTransfer(
   ex: TransferCapable & { transfer(code: string, amount: number, from: string, to: string, params?: Record<string, unknown>): Promise<unknown> },
   request: TransferRequest,
 ): Promise<TransferResult> {
-  const raw = await ex.transfer(request.code, request.amount, request.fromAccount, request.toAccount);
+  const sub = cexSubAccount(ex);
+  const wallet = (id: string) => (sub ? (id === 'main' ? '' : id === 'subaccount' ? sub : id) : id);
+  const raw = await ex.transfer(request.code, request.amount, wallet(request.fromAccount), wallet(request.toAccount));
   return toTransferResult(raw, request);
 }

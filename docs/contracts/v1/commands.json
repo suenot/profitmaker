@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.30.0",
+  "contract_version": "1.31.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -5469,6 +5469,11 @@
             "type": "string",
             "maxLength": 512
           },
+          "sub_account": {
+            "description": "The sub-account name some exchanges need for orders and transfers (CEX.IO) (1.31.0).",
+            "type": "string",
+            "maxLength": 128
+          },
           "read_only": {
             "default": false,
             "description": "The keys can only read: the terminal never trades through them.",
@@ -5609,6 +5614,11 @@
             "description": "A new passphrase; an empty one removes it.",
             "type": "string",
             "maxLength": 512
+          },
+          "sub_account": {
+            "description": "A new sub-account name; an empty one removes it (1.31.0).",
+            "type": "string",
+            "maxLength": 128
           },
           "read_only": {
             "type": "boolean"

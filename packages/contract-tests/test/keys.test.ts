@@ -1,6 +1,7 @@
 /** Adding, changing and sharing exchange accounts. The keys go in and never come out. */
 
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { COMMANDS } from '@profitmaker/types/contract';
 import { refused, run, sendCommand } from '../src/client';
 import { openTarget, STARTS_SERVER, type Target } from '../src/server';
 
@@ -121,5 +122,38 @@ describe.skipIf(!STARTS_SERVER)('exchange accounts', () => {
     await refused('alice', 'accounts.create', input, 'CONFLICT', from('live'));
     await refused('alice', 'accounts.create', input, 'BAD_REQUEST', from('other'));
     await run('alice', 'accounts.create', input, from('demo'));
+  });
+
+  // sub_account edits are implemented in the Bun server (#454); server-rs tracks key sources separately (#380).
+  it.skipIf(!!Bun.env.CONTRACT_SERVER_CMD)('accept and update a sub-account name on CEX.IO without echoing it (#454)', async () => {
+    const madeRes = await sendCommand(
+      'alice',
+      'accounts.create',
+      { source: 'db', exchange: 'cex', label: 'CEX', ...KEYS, sub_account: 'sub-main' },
+      { on },
+    );
+    const madeRaw = await madeRes.text();
+    expect(madeRes.status, madeRaw).toBe(200);
+    expect(madeRaw).not.toContain('sub_account');
+    expect(madeRaw).not.toContain('sub-main');
+    const made = COMMANDS['accounts.create'].output.parse(JSON.parse(madeRaw));
+    expect(made).toMatchObject({ exchange: 'cex', label: 'CEX' });
+
+    const updatedRes = await sendCommand('alice', 'accounts.update', { account_id: made.id, sub_account: 'sub-desk' }, { on });
+    const updatedRaw = await updatedRes.text();
+    expect(updatedRes.status, updatedRaw).toBe(200);
+    expect(updatedRaw).not.toContain('sub_account');
+    expect(updatedRaw).not.toContain('sub-desk');
+    const updated = COMMANDS['accounts.update'].output.parse(JSON.parse(updatedRaw));
+    expect(updated).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX' });
+
+    const clearedRes = await sendCommand('alice', 'accounts.update', { account_id: made.id, sub_account: '' }, { on });
+    const clearedRaw = await clearedRes.text();
+    expect(clearedRes.status, clearedRaw).toBe(200);
+    expect(clearedRaw).not.toContain('sub_account');
+    const cleared = COMMANDS['accounts.update'].output.parse(JSON.parse(clearedRaw));
+    expect(cleared).toMatchObject({ id: made.id, exchange: 'cex', label: 'CEX' });
+
+    await run('alice', 'accounts.remove', { account_id: made.id }, { on });
   });
 });

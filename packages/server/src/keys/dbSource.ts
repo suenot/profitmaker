@@ -116,14 +116,20 @@ export function createDbSource(
       const userId = await userOf(owner);
       const row = await load(userId, localId);
       const bound: Bound = { ...row, readOnly: edit.readOnly ?? row.readOnly };
-      const resealed = fresh !== null || edit.password !== undefined || bound.readOnly !== row.readOnly;
+      const resealed = fresh !== null || edit.password !== undefined || edit.subAccount !== undefined || bound.readOnly !== row.readOnly;
       let sealed = {};
       if (resealed) {
         // New keys repair a row that no longer opens; anything else needs the keys it holds.
         const kept = fresh ? openAccount(master, row) : opened(row);
         const { apiKey, secret } = fresh ?? kept!;
         const password = edit.password?.trim() ?? kept?.password;
-        sealed = sealAccount(master, bound, { apiKey, secret, ...(password ? { password } : {}) });
+        const subAccount = edit.subAccount?.trim() ?? kept?.subAccount;
+        sealed = sealAccount(master, bound, {
+          apiKey,
+          secret,
+          ...(password ? { password } : {}),
+          ...(subAccount ? { subAccount } : {}),
+        });
       }
       const next = await store.update(userId, row.id, row.sealed, {
         ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }),

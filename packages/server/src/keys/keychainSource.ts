@@ -196,15 +196,17 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
         if (!old) throw new KeyError('NOT_FOUND', 'no such keychain account');
         const item = `account:${localId}`;
         let kept: string | null = null;
-        if (edit.keys || edit.password !== undefined) {
+        if (edit.keys || edit.password !== undefined || edit.subAccount !== undefined) {
           kept = await s.get(item);
-          // New keys repair a damaged item; a new passphrase alone needs the keys it goes with.
+          // New keys repair a damaged item; a new passphrase or sub-account alone needs the keys it goes with.
           const base = fresh ?? (kept ? parseKeys(kept) : null);
           if (!base) throw new KeyError('NOT_FOUND', 'the keychain holds no keys for this account');
-          // Nothing readable to keep of a damaged item: no passphrase then.
-          const password = edit.password?.trim() ?? (kept ? readKeys(kept)?.password : undefined);
+          // Nothing readable to keep of a damaged item: no passphrase or sub-account then.
+          const keptKeys = kept ? readKeys(kept) : null;
+          const password = edit.password?.trim() ?? keptKeys?.password;
+          const subAccount = edit.subAccount?.trim() ?? keptKeys?.subAccount;
           const { apiKey, secret } = base;
-          await s.set(item, writeKeys({ apiKey, secret, ...(password ? { password } : {}) }));
+          await s.set(item, writeKeys({ apiKey, secret, ...(password ? { password } : {}), ...(subAccount ? { subAccount } : {}) }));
           cache.forget(localId);
         }
         const next: Entry = { ...old, ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }), ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }) };
