@@ -29,6 +29,14 @@ export async function toSandbox(exchange: any, host: string = SANDBOX_URL): Prom
   exchange.urls.api = rehost(exchange.urls.api);
   // ccxt tells Binance spot streams from futures ones by `/stream` in the address.
   if (exchange.id.startsWith('binance') && exchange.urls.api.ws) exchange.urls.api.ws.spot = `${socket}/stream/ws`;
+  // ccxt picks the error tables of Binance by the host of the request, so hand it
+  // the host the path belongs to: -4164 of futures stays an invalid order.
+  if (exchange.id.startsWith('binance')) {
+    const tables = exchange.getExceptionsByUrl.bind(exchange);
+    const home = (url: string) =>
+      url.replace(`${host}/fapi/`, 'https://fapi.binance.com/fapi/').replace(`${host}/dapi/`, 'https://dapi.binance.com/dapi/').replace(`${host}/api/`, 'https://api.binance.com/api/');
+    exchange.getExceptionsByUrl = (url: string, kind: string) => tables(home(url), kind);
+  }
   // ccxt needs this for a plain ws:// sandbox, as in local runs.
   if (host.startsWith('http://')) await exchange.loadHttpProxyAgent?.();
 }

@@ -22,6 +22,14 @@ describe('sandbox', () => {
     }
   });
 
+  it('keeps the error classes of Binance futures', async () => {
+    const exchange = new ccxt.binanceusdm();
+    await toSandbox(exchange);
+    const url = 'https://sandbox-api.marketmaker.cc/fapi/v1/order';
+    const answer = { code: -4164, msg: 'too small' };
+    expect(() => exchange.handleErrors(400, 'Bad Request', url, 'POST', {}, JSON.stringify(answer), answer, {}, '')).toThrow(ccxt.InvalidOrder);
+  });
+
   it('refuses an exchange it does not stand for', () => {
     expect(() => requireEmulated('kraken')).toThrow(/sandbox has no kraken/);
     expect(() => requireEmulated('okx')).not.toThrow();

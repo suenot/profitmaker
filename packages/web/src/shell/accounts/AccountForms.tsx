@@ -107,7 +107,7 @@ export function AddAccount(props: {
       <KeyFields inputs={inputs} exchange={exchange()} />
       <Show when={SANDBOXED.has(exchange().trim().toLowerCase())}>
         <p class="text-xs text-terminal-muted">
-          For virtual money, use a <a class="underline" href="https://sandbox.marketmaker.cc" target="_blank" rel="noopener noreferrer">sandbox</a> key as both the API key and the secret.
+          For virtual money, use a <a class="underline" href="https://sandbox.marketmaker.cc" target="_blank" rel="noopener noreferrer">sandbox</a> key as both the API key and the secret, and as the passphrase on OKX.
         </p>
       </Show>
       <Show when={wantsSubAccount()}>
