@@ -91,9 +91,10 @@ describe('order proposals', () => {
     // Settled as failed: only Close is left.
     expect(screen.queryByText('Confirm and place')).toBeNull();
     fireEvent.click(screen.getByText('Close'));
-    await new Promise((r) => setTimeout(r, 5));
-    flush();
-    expect(list()).toEqual([]);
+    await vi.waitFor(() => {
+      flush();
+      expect(list()).toEqual([]);
+    });
   });
 
   it('rejects', async () => {
@@ -124,8 +125,9 @@ describe('order proposals', () => {
     const { bus, list } = fakeBus(vi.fn(async () => ({ status: 'rejected' })));
     render(() => <OrderProposals bus={bus} />);
     fireEvent.click(screen.getByText('Reject'));
-    await new Promise((r) => setTimeout(r, 5));
-    flush();
-    expect(list()).toEqual([]);
+    await vi.waitFor(() => {
+      flush();
+      expect(list()).toEqual([]);
+    });
   });
 });
