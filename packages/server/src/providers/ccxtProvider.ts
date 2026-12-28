@@ -15,7 +15,7 @@ import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
 import { withReferencePrice } from './referencePrice';
-import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
+import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
 /**
  * Highest leverage a market allows, read from the metadata ccxt already loaded.
@@ -396,7 +396,8 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return (await instance()).fetchOHLCV(symbol, timeframe, since, limit);
     },
     async fetchBalance(params) {
-      return (await instance()).fetchBalance(params ?? {});
+      const ex = await instance();
+      return ex.fetchBalance(cexBalanceParams(ex, params?.type) ?? params ?? {});
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
       const ex = await instance();

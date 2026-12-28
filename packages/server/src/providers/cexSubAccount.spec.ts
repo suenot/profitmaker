@@ -256,6 +256,13 @@ describe('orders and transfers on CEX.IO (#454)', () => {
     ]);
   });
 
+  it('reads the balance of the sub-account that orders spend, and the main wallet as funding', async () => {
+    const { provider, sent } = await setupCex('sub1');
+    expect(await provider.fetchBalance()).toMatchObject({ total: { USDT: 80, BTC: 0.25 }, free: { USDT: 70 } });
+    expect(await provider.fetchBalance({ type: 'funding' })).toMatchObject({ total: { USDT: 250.5 }, free: { USDT: 200 } });
+    expect(sent.map((r) => r.path)).toEqual(['get_my_account_status_v3', 'get_my_account_status_v3']);
+  });
+
   it('marks transfers unsupported when the CEX.IO account has no sub-account', async () => {
     const { provider } = await setupCex();
     expect(await provider.transferAccounts!()).toEqual({ supported: false, accounts: [] });

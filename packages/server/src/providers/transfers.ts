@@ -69,6 +69,17 @@ function cexSubAccount(ex: TransferCapable): string | undefined {
   return typeof name === 'string' && name.trim() ? name.trim() : undefined;
 }
 
+/**
+ * fetchBalance() params on a CEX.IO instance with a sub-account: orders spend the
+ * sub-account, so it is the wallet of the account, and `funding` is the main one
+ * (#454). ccxt alone reads the main wallet for both. Null leaves the call as it is.
+ */
+export function cexBalanceParams(ex: TransferCapable, wallet?: unknown): { method: string; account: string } | null {
+  const sub = cexSubAccount(ex);
+  if (!sub) return null;
+  return { method: 'privatePostGetMyAccountStatusV3', account: wallet === 'funding' ? '' : sub };
+}
+
 /** Wallets funds can move between, one entry per real exchange wallet. */
 export function listTransferAccounts(ex: TransferCapable): TransferAccounts {
   const sub = cexSubAccount(ex);

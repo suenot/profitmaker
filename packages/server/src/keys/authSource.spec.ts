@@ -49,16 +49,23 @@ describe('central accounts (auth)', () => {
 
   it('adds an account on the user\'s own sign-in and answers without the keys', async () => {
     answer = () => ({ status: 201, body: { id: 'c1', exchange: 'binance', label: 'Main', read_only: false, api_key_suffix: 'cdef' } });
-    const account = await createAccount(owner, 'auth', { ...NEW, password: ' pass ', subAccount: ' sub1 ' });
+    const account = await createAccount(owner, 'auth', { ...NEW, password: ' pass ' });
     expect(seen).toEqual([
       {
         method: 'POST',
         path: '/api/v1/me/exchanges',
         authorization: 'Bearer jwt-u1',
-        body: { exchange: 'binance', label: 'Main', api_key: 'key-abcdef', api_secret: 'secret-abcdef', passphrase: 'pass', sub_account: 'sub1', read_only: false },
+        body: { exchange: 'binance', label: 'Main', api_key: 'key-abcdef', api_secret: 'secret-abcdef', passphrase: 'pass', read_only: false },
       },
     ]);
     expect(account).toEqual({ id: 'c1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, key_suffix: 'cdef' });
+  });
+
+  it('refuses a sub-account, which the service would drop without a word (#454)', async () => {
+    const refusal = { code: 'NOT_SUPPORTED', message: expect.stringContaining('Nothing was saved') };
+    await expect(createAccount(owner, 'auth', { ...NEW, exchange: 'cex', subAccount: ' sub1 ' })).rejects.toMatchObject(refusal);
+    await expect(updateAccount(owner, 'auth:c1', { label: 'Desk', subAccount: 'sub2' })).rejects.toMatchObject(refusal);
+    expect(seen).toEqual([]);
   });
 
   it('says what to do when the name is taken, and never repeats a submitted key', async () => {
@@ -88,8 +95,8 @@ describe('central accounts (auth)', () => {
     expect(Object.keys(seen[0]!.body!)).toEqual(['label', 'read_only']);
     expect(account).toEqual({ id: 'c/1', exchange: 'okx', label: 'Desk', read_only: true, access_level: 'trade', shared: false, has_read_key: true });
 
-    await updateAccount(owner, 'auth:c1', { keys: { apiKey: ' k2 ', secret: ' s2 ' }, password: '', subAccount: ' sub2 ', readKey: { apiKey: 'rk', secret: 'rs' } });
-    expect(seen[1]).toMatchObject({ path: '/api/v1/me/exchanges/c1', body: { api_key: 'k2', api_secret: 's2', passphrase: '', sub_account: 'sub2', api_key_ro: 'rk', api_secret_ro: 'rs', passphrase_ro: '' } });
+    await updateAccount(owner, 'auth:c1', { keys: { apiKey: ' k2 ', secret: ' s2 ' }, password: '', readKey: { apiKey: 'rk', secret: 'rs' } });
+    expect(seen[1]).toMatchObject({ path: '/api/v1/me/exchanges/c1', body: { api_key: 'k2', api_secret: 's2', passphrase: '', api_key_ro: 'rk', api_secret_ro: 'rs', passphrase_ro: '' } });
     await updateAccount(owner, 'c1', { readKey: null });
     expect(seen[2]!.body).toEqual({ api_key_ro: '', api_secret_ro: '', passphrase_ro: '' });
     await expect(updateAccount(owner, 'c1', {})).rejects.toMatchObject({ code: 'BAD_REQUEST' });

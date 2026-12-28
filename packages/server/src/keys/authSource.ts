@@ -69,6 +69,12 @@ async function callAuth(owner: KeyOwner, call: Call): Promise<unknown> {
 const NAME_TAKEN = 'You already have an account with this name on this exchange. Give it another name.';
 const NOT_OWN = 'No such account among your own ones.';
 
+/** The accounts service drops a sub-account without a word, and orders that need it would fail later: refuse it up front (#454). */
+function refuseSubAccount(subAccount: string | undefined): void {
+  if (!subAccount?.trim()) return;
+  throw new KeyError('NOT_SUPPORTED', 'A MarketMaker account cannot keep the name of a sub-account yet. Nothing was saved. Add this exchange account in another place, or add it as read only without a sub-account.');
+}
+
 /**
  * Accounts whose owner added no separate read-only key: auth gives nobody else
  * their only key for reading, even to a person who may trade with it. For such
@@ -153,6 +159,7 @@ export const authSource: KeySource = {
     revoke: revokeStandingGrant,
   },
   async create(owner, input) {
+    refuseSubAccount(input.subAccount);
     const row = await callAuth(owner, {
       method: 'POST',
       body: {
@@ -161,7 +168,6 @@ export const authSource: KeySource = {
         api_key: input.apiKey.trim(),
         api_secret: input.secret.trim(),
         ...(input.password?.trim() ? { passphrase: input.password.trim() } : {}),
-        ...(input.subAccount?.trim() ? { sub_account: input.subAccount.trim() } : {}),
         read_only: input.readOnly,
       },
       secrets: [input.apiKey.trim(), input.secret.trim(), input.password?.trim()],
@@ -170,6 +176,7 @@ export const authSource: KeySource = {
     return ownAccount(row);
   },
   async update(owner, localId, edit) {
+    refuseSubAccount(edit.subAccount);
     const readKey = edit.readKey === null ? { apiKey: '', secret: '', password: '' } : edit.readKey;
     const row = await callAuth(owner, {
       method: 'PATCH',
@@ -178,7 +185,6 @@ export const authSource: KeySource = {
         ...(edit.label === undefined ? {} : { label: edit.label?.trim() ?? '' }),
         ...(edit.keys ? { api_key: edit.keys.apiKey.trim(), api_secret: edit.keys.secret.trim() } : {}),
         ...(edit.password === undefined ? {} : { passphrase: edit.password.trim() }),
-        ...(edit.subAccount === undefined ? {} : { sub_account: edit.subAccount.trim() }),
         ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }),
         ...(readKey ? { api_key_ro: readKey.apiKey.trim(), api_secret_ro: readKey.secret.trim(), passphrase_ro: readKey.password?.trim() ?? '' } : {}),
       },
