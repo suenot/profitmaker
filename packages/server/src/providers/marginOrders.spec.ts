@@ -123,6 +123,7 @@ describe('margin order operations are refused on ccxt before anything is sent (#
     await expect(trading.fetchOpenOrders(SPOT)).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
     await expect(trading.fetchOpenOrders()).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
     await expect(trading.fetchOrders(SPOT)).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+    await expect(trading.fetchMyTrades(SPOT)).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('margin trades') } });
     await expect(trading.cancelOrder('123', SPOT)).rejects.toMatchObject({
       body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
     });
@@ -142,6 +143,7 @@ describe('margin order operations are refused on ccxt before anything is sent (#
     });
     await expect(trading.fetchOpenOrders(SPOT)).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
     await expect(trading.fetchOrders(SPOT)).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+    await expect(trading.fetchMyTrades(SPOT)).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('margin trades') } });
     await expect(trading.cancelOrder('123', SPOT)).rejects.toMatchObject({
       body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
     });

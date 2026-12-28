@@ -220,7 +220,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return cancelAnyOrder(ex, orderId, symbol);
     },
     async fetchMyTrades(symbol, since, limit) {
+      checkMarginOrder('trades');
       const ex = await instance();
+      checkMarginOrder('trades', ex);
       if (!ex.has?.fetchMyTrades) return [];
       return ex.fetchMyTrades(symbol, since, limit);
     },

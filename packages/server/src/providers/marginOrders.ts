@@ -14,7 +14,7 @@ import { ContractError } from '../market/errors';
  * NOT_SUPPORTED before anything leaves the server.
  */
 
-export type MarginOrderAction = 'place' | 'list' | 'cancel';
+export type MarginOrderAction = 'place' | 'list' | 'cancel' | 'trades';
 
 interface MarginExchangeLike {
   id?: unknown;
@@ -37,7 +37,7 @@ export function marginVenueName(ex?: MarginExchangeLike, fallback?: string): str
   return 'This exchange';
 }
 
-/** Refuses margin order placement, listing or cancellation with NOT_SUPPORTED before anything is sent. */
+/** Refuses margin order placement, listing, cancellation or reading own trades with NOT_SUPPORTED before anything is sent. */
 export function refuseMarginOrder(action: MarginOrderAction, venue?: string): never {
   const who = venue?.trim() || 'This exchange';
   if (action === 'place') {
@@ -52,5 +52,6 @@ export function refuseMarginOrder(action: MarginOrderAction, venue?: string): ne
       `${who} does not support canceling margin orders yet. The cancel was not sent.`,
     );
   }
+  if (action === 'trades') throw ContractError.of('NOT_SUPPORTED', `${who} does not support reading margin trades yet.`);
   throw ContractError.of('NOT_SUPPORTED', `${who} does not support reading margin orders yet.`);
 }
