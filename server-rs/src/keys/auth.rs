@@ -24,8 +24,6 @@ pub(super) const SIGN_IN_AGAIN: &str = "The accounts service did not accept the 
 const NOT_OWN: &str = "No such account among your own ones.";
 const NAME_TAKEN: &str = "You already have an account with this name on this exchange. Give it another name.";
 
-const NO_SUB_ACCOUNT: &str = "A MarketMaker account cannot keep the name of a sub-account yet. Nothing was saved. Add this exchange account in another place, or add it as read only without a sub-account.";
-
 /// Words for a refusal that say more than the ones of the service.
 type Say = &'static [(u16, &'static str)];
 
@@ -111,8 +109,8 @@ impl AuthSource {
     }
 }
 
-const SECRET_FIELDS: [&str; 6] =
-    ["api_key", "api_secret", "passphrase", "api_key_ro", "api_secret_ro", "passphrase_ro"];
+const SECRET_FIELDS: [&str; 7] =
+    ["api_key", "api_secret", "passphrase", "sub_account", "api_key_ro", "api_secret_ro", "passphrase_ro"];
 
 fn refusal(status: u16, answer: &Value, say: Say, secrets: &[&str]) -> ApiError {
     let code = match status {
@@ -223,18 +221,9 @@ impl Standing for AuthSource {
     }
 }
 
-/// The accounts service drops a sub-account without a word, and orders that need it would fail later.
-fn refuse_sub_account(name: Option<&Secret>) -> Result<(), ApiError> {
-    if name.is_none_or(Secret::is_empty) {
-        return Ok(());
-    }
-    Err(ApiError::with(ErrorCode::NotSupported, NO_SUB_ACCOUNT))
-}
-
 #[async_trait]
 impl Editor for AuthSource {
     async fn create(&self, owner: &Owner, new: NewAccount) -> Result<Account, ApiError> {
-        refuse_sub_account(new.keys.sub_account.as_ref())?;
         let mut body = Map::new();
         body.insert("exchange".to_owned(), new.exchange.trim().to_lowercase().into());
         if let Some(label) = new.label.as_deref().map(str::trim).filter(|label| !label.is_empty()) {
@@ -245,12 +234,15 @@ impl Editor for AuthSource {
         if let Some(password) = &new.keys.password {
             put(&mut body, "passphrase", password);
         }
+        if let Some(sub_account) = &new.keys.sub_account {
+            put(&mut body, "sub_account", sub_account);
+        }
         body.insert("read_only".to_owned(), new.read_only.into());
-        kept(&self.call(owner, Method::POST, &[], Some(body), &[(409, NAME_TAKEN)]).await?)
+        let named = Some(new.keys.sub_account.is_some());
+        kept(&self.call(owner, Method::POST, &[], Some(body), &[(409, NAME_TAKEN)]).await?, named)
     }
 
     async fn update(&self, owner: &Owner, id: &str, edit: Edit) -> Result<Account, ApiError> {
-        refuse_sub_account(edit.sub_account.as_ref())?;
         let mut body = Map::new();
         if let Some(label) = &edit.label {
             body.insert("label".to_owned(), label.trim().into());
@@ -261,6 +253,9 @@ impl Editor for AuthSource {
         }
         if let Some(password) = &edit.password {
             put(&mut body, "passphrase", password);
+        }
+        if let Some(sub_account) = &edit.sub_account {
+            put(&mut body, "sub_account", sub_account);
         }
         if let Some(read_only) = edit.read_only {
             body.insert("read_only".to_owned(), read_only.into());
@@ -274,7 +269,8 @@ impl Editor for AuthSource {
             put(&mut body, "passphrase_ro", part(|keys| keys.password.as_ref()).unwrap_or(&none));
         }
         let say: Say = &[(404, NOT_OWN), (409, NAME_TAKEN)];
-        kept(&self.call(owner, Method::PATCH, &[id], Some(body), say).await?)
+        let named = edit.sub_account.as_ref().map(|name| !name.is_empty());
+        kept(&self.call(owner, Method::PATCH, &[id], Some(body), say).await?, named)
     }
 
     async fn remove(&self, owner: &Owner, id: &str) -> Result<(), ApiError> {
@@ -329,14 +325,20 @@ fn put(body: &mut Map<String, Value>, field: &str, secret: &Secret) {
 }
 
 /// The account in the answer to a change. The person who changed it owns it.
-fn kept(row: &Value) -> Result<Account, ApiError> {
+/// The service names a sub-account in the list alone: `named` is what the change itself tells about it.
+fn kept(row: &Value, named: Option<bool>) -> Result<Account, ApiError> {
     let account = account(row).ok_or_else(|| {
         ApiError::with(
             ErrorCode::UpstreamUnavailable,
             "The accounts service kept the change but did not describe the account. Reload the list.",
         )
     })?;
-    Ok(Account { access_level: account.access_level.or(Some(AccessLevel::Trade)), shared: false, ..account })
+    Ok(Account {
+        access_level: account.access_level.or(Some(AccessLevel::Trade)),
+        shared: false,
+        has_sub_account: account.has_sub_account.or(named),
+        ..account
+    })
 }
 
 /// `None`: the row does not say which account it is.
@@ -355,6 +357,7 @@ fn account(row: &Value) -> Option<Account> {
             suffix.chars().skip(skipped).collect()
         }),
         has_read_key: is_true("has_ro_keys"),
+        has_sub_account: is_true("has_sub_account"),
         created_ts_us: created(row),
     })
 }
@@ -444,8 +447,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_sub_account_before_it_sends_anything() {
-        let (source, asked) = service(200, ROW).await;
+    async fn keeps_a_sub_account_there_and_never_repeats_it() {
         let new = |name: &str| NewAccount {
             exchange: "cex".to_owned(),
             label: None,
@@ -453,15 +455,17 @@ mod tests {
             read_only: false,
         };
         let edit = |name: &str| Edit { sub_account: Some(name.into()), ..Edit::default() };
-        let refused = [source.create(&owner(), new("desk")).await, source.update(&owner(), "c1", edit(" desk ")).await];
-        for answer in refused {
-            let error = answer.unwrap_err();
-            assert_eq!((error.code, error.message.as_str()), (ErrorCode::NotSupported, NO_SUB_ACCOUNT));
-        }
-        assert!(asked.lock().unwrap().is_empty());
-        source.create(&owner(), new(" ")).await.unwrap();
-        source.update(&owner(), "c1", edit("")).await.unwrap();
-        assert_eq!(asked.lock().unwrap().len(), 2);
+        let (source, asked) = service(200, ROW).await;
+        assert_eq!(source.create(&owner(), new(" desk ")).await.unwrap().has_sub_account, Some(true));
+        assert_eq!(source.create(&owner(), new(" ")).await.unwrap().has_sub_account, Some(false));
+        assert_eq!(source.update(&owner(), "c1", edit(" desk ")).await.unwrap().has_sub_account, Some(true));
+        assert_eq!(source.update(&owner(), "c1", edit("")).await.unwrap().has_sub_account, Some(false));
+        assert_eq!(source.update(&owner(), "c1", Edit::default()).await.unwrap().has_sub_account, None);
+        let sent: Vec<_> = asked.lock().unwrap().iter().map(|asked| asked.3.get("sub_account").cloned()).collect();
+        assert_eq!(sent, [Some(json!("desk")), None, Some(json!("desk")), Some(json!("")), None]);
+        let (source, _) = service(400, r#"{"error":"no sub-account desk here"}"#).await;
+        let error = source.create(&owner(), new("desk")).await.unwrap_err();
+        assert_eq!(error.message, "The accounts service refused the change.");
     }
 
     #[tokio::test]

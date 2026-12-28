@@ -124,12 +124,11 @@ describe.skipIf(!STARTS_SERVER)('exchange accounts', () => {
     await run('alice', 'accounts.create', input, from('demo'));
   });
 
-  // sub_account edits are implemented in the Bun server (#454); server-rs tracks key sources separately (#380).
-  it.skipIf(!!Bun.env.CONTRACT_SERVER_CMD)('accept and update a sub-account name on CEX.IO without echoing it (#454)', async () => {
+  it.each(['auth', 'db'])('accept and update a sub-account name on CEX.IO in %s without echoing it (#454, #491)', async (source) => {
     const madeRes = await sendCommand(
       'alice',
       'accounts.create',
-      { source: 'db', exchange: 'cex', label: 'CEX', ...KEYS, sub_account: 'sub-main' },
+      { source, exchange: 'cex', label: 'CEX', ...KEYS, sub_account: 'sub-main' },
       { on },
     );
     const madeRaw = await madeRes.text();

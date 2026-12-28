@@ -44,8 +44,7 @@ fn person(token: &str) -> SsoSignIn {
 }
 
 const FOR_READING: &str = r#"{"api_key":"the-key","api_secret":"the-secret","passphrase":"","access_level":"read"}"#;
-const FOR_TRADING: &str =
-    r#"{"api_key":"the-key","api_secret":"the-secret","passphrase":"words","access_level":"trade"}"#;
+const FOR_TRADING: &str = r#"{"api_key":"the-key","api_secret":"the-secret","passphrase":"words","sub_account":"desk","access_level":"trade"}"#;
 
 #[tokio::test]
 async fn asks_with_the_secret_of_the_server_and_keeps_the_keys_for_a_while() {
@@ -142,10 +141,11 @@ async fn an_account_for_reading_does_not_trade() {
 }
 
 #[tokio::test]
-async fn keys_for_trading_come_with_their_passphrase() {
+async fn keys_for_trading_come_with_their_passphrase_and_sub_account() {
     let (service, _) = service(false, vec![(200, FOR_TRADING)]).await;
     let given = service.keys(&person("sign-in"), "c1", AccessLevel::Trade).await.unwrap();
     assert_eq!(given.keys.password.unwrap().expose(), "words");
+    assert_eq!(given.keys.sub_account.unwrap().expose(), "desk");
 }
 
 #[tokio::test]

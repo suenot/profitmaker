@@ -28,6 +28,9 @@ pub struct Account {
     pub key_suffix: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub has_read_key: Option<bool>,
+    /// Absent where only the opened keys would tell, and for accounts that nobody edits here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_sub_account: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_ts_us: Option<TsUs>,
 }

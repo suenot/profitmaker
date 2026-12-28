@@ -58,14 +58,20 @@ describe('central accounts (auth)', () => {
         body: { exchange: 'binance', label: 'Main', api_key: 'key-abcdef', api_secret: 'secret-abcdef', passphrase: 'pass', read_only: false },
       },
     ]);
-    expect(account).toEqual({ id: 'c1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, key_suffix: 'cdef' });
+    expect(account).toEqual({ id: 'c1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, key_suffix: 'cdef', has_sub_account: false });
   });
 
-  it('refuses a sub-account, which the service would drop without a word (#454)', async () => {
-    const refusal = { code: 'NOT_SUPPORTED', message: expect.stringContaining('Nothing was saved') };
-    await expect(createAccount(owner, 'auth', { ...NEW, exchange: 'cex', subAccount: ' sub1 ' })).rejects.toMatchObject(refusal);
-    await expect(updateAccount(owner, 'auth:c1', { label: 'Desk', subAccount: 'sub2' })).rejects.toMatchObject(refusal);
-    expect(seen).toEqual([]);
+  it('keeps the name of a sub-account there and never repeats it (#491)', async () => {
+    const row = { id: 'c1', exchange: 'cex', label: 'Main', read_only: false };
+    answer = () => ({ status: 200, body: row });
+    expect((await createAccount(owner, 'auth', { ...NEW, exchange: 'cex', subAccount: ' sub1 ' })).has_sub_account).toBe(true);
+    expect((await updateAccount(owner, 'auth:c1', { subAccount: ' sub2 ' })).has_sub_account).toBe(true);
+    expect((await updateAccount(owner, 'auth:c1', { subAccount: '' })).has_sub_account).toBe(false);
+    expect('has_sub_account' in (await updateAccount(owner, 'auth:c1', { label: 'Desk' }))).toBe(false);
+    expect(seen.map((call) => call.body?.sub_account)).toEqual(['sub1', 'sub2', '', undefined]);
+    expect('sub_account' in seen[3]!.body!).toBe(false);
+    answer = () => ({ status: 400, body: { error: 'no sub-account sub1 here' } });
+    await expect(createAccount(owner, 'auth', { ...NEW, exchange: 'cex', subAccount: 'sub1' })).rejects.toMatchObject({ message: 'The accounts service refused the change.' });
   });
 
   it('says what to do when the name is taken, and never repeats a submitted key', async () => {
