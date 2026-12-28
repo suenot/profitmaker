@@ -150,7 +150,7 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
       }
       let password: string | undefined;
       if (wantPassphrase) {
-        password = /^\s*passphrase\s*:\s*(\S.*?)\s*$/im.exec(notes ?? '')?.[1];
+        password = /^[ \t]*passphrase[ \t]*:[ \t]*(\S[^\r\n]*?)[ \t]*$/im.exec(notes ?? '')?.[1];
         if (!password) throw new KeyError('BAD_REQUEST', `${a.exchange} also needs a passphrase: add a line "passphrase: ..." to the notes of "${a.label}" in KeyBook`);
       }
       let subAccount: string | undefined;
@@ -163,11 +163,9 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
       hold(a.id, said);
       throw said;
     }
-    if (wantSubAccount && !keys.subAccount && want === 'trade') {
-      throw new KeyError('BAD_REQUEST', `${a.exchange} also needs a sub-account: add a line "sub-account: ..." to the notes of "${a.label}" in KeyBook`);
-    }
     const at = now();
-    kept.set(a.id, { want, keys, since: at, used: at });
+    const cachedWant: KeyAccess = want === 'trade' && wantSubAccount && !keys.subAccount ? 'read' : want;
+    kept.set(a.id, { want: cachedWant, keys, since: at, used: at });
     held.delete(a.id);
     return keys;
   }
@@ -198,16 +196,22 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
       onlyOf(a.exchange, exchange);
       if (want === 'trade' && a.readOnly) throw new KeyError('FORBIDDEN', 'this account can only read');
       if (!a.complete) throw new KeyError('BAD_REQUEST', `"${a.label}" in KeyBook needs the API key as its user name and the secret as its password`);
+      const requireSubAccount = (pair: ExchangeKeys) => {
+        if (want === 'trade' && needsSubAccount(a.exchange) && !pair.subAccount) {
+          throw new KeyError('BAD_REQUEST', `${a.exchange} also needs a sub-account: add a line "sub-account: ..." to the notes of "${a.label}" in KeyBook`);
+        }
+        return pair;
+      };
       const keys = inHand(a, want);
-      if (keys) return keys;
+      if (keys) return requireSubAccount(keys);
       // Keys for trading also read: a read waits for the question that is already on the screen.
       const pending = asking.get(`${a.id}|trade`) ?? (want === 'read' ? asking.get(`${a.id}|read`) : undefined);
-      if (pending) return pending;
+      if (pending) return requireSubAccount(await pending);
       const no = held.get(a.id);
       if (want === 'read' && no && no.until > now()) throw no.error;
       const question = ask(owner, a, want).finally(() => asking.delete(`${a.id}|${want}`));
       asking.set(`${a.id}|${want}`, question);
-      return question;
+      return requireSubAccount(await question);
     },
     forget(localId) {
       // The exchange refused these keys. Asking at once would put a question on the screen with every read.
