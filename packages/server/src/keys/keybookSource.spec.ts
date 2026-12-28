@@ -141,6 +141,21 @@ describe('keys from KeyBook', () => {
     await expect(source().resolve(me, 'e1', 'trade')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('sub-account: ...') });
   });
 
+  it('keep the sub-account value on the same note line', async () => {
+    entries = [entry({ folder: 'profitmaker/cex', hasNotes: true })];
+    answer = async (field) => (field === 'notes' ? 'Sub-account:\nComment: test' : 'paper-secret');
+    await expect(source().resolve(me, 'e1', 'trade')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('sub-account: ...') });
+    answer = async (field) => (field === 'notes' ? 'Sub-account: desk-1\nComment: test' : 'paper-secret');
+    expect(await source().resolve(me, 'e1', 'trade')).toEqual({ apiKey: 'paper-key', secret: 'paper-secret', subAccount: 'desk-1' });
+  });
+
+  it('keep reads working after a cold trade rejects for a missing sub-account', async () => {
+    entries = [entry({ folder: 'profitmaker/cex', hasNotes: false })];
+    const s = source();
+    await expect(s.resolve(me, 'e1', 'trade')).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('sub-account: ...') });
+    expect(await s.resolve(me, 'e1', 'read')).toEqual({ apiKey: 'paper-key', secret: 'paper-secret' });
+  });
+
   it('put one question on the screen, however many requests wait for it', async () => {
     const s = source();
     let give!: (v: string) => void;

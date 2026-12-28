@@ -138,10 +138,11 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
   async function ask(owner: KeyOwner, a: Account, want: KeyAccess): Promise<ExchangeKeys> {
     const what = `${want === 'trade' ? 'trade' : 'read balances and orders'} on ${a.exchange}, ${a.label}`;
     const reason = owner.kind === 'local' && owner.agent ? `${what} (asked by the agent)` : what;
+    const wantSubAccount = needsSubAccount(a.exchange);
+    let keys: ExchangeKeys;
     try {
       const secret = await keybook.secret(a.id, 'password', reason);
       const wantPassphrase = needsPassphrase(a.exchange);
-      const wantSubAccount = needsSubAccount(a.exchange);
       let notes: string | undefined;
       if (wantPassphrase || (wantSubAccount && (a.hasNotes || want === 'trade'))) {
         const noteKind = wantPassphrase && wantSubAccount ? 'passphrase and sub-account' : wantPassphrase ? 'passphrase' : 'sub-account';
@@ -154,21 +155,21 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
       }
       let subAccount: string | undefined;
       if (wantSubAccount) {
-        subAccount = /^\s*sub[-_\s]?account\s*:\s*(\S.*?)\s*$/im.exec(notes ?? '')?.[1];
-        if (!subAccount && want === 'trade') {
-          throw new KeyError('BAD_REQUEST', `${a.exchange} also needs a sub-account: add a line "sub-account: ..." to the notes of "${a.label}" in KeyBook`);
-        }
+        subAccount = /^[ \t]*sub[-_ \t]?account[ \t]*:[ \t]*(\S[^\r\n]*?)[ \t]*$/im.exec(notes ?? '')?.[1];
       }
-      const keys = keyPair({ apiKey: a.apiKey, secret, password, subAccount });
-      const at = now();
-      kept.set(a.id, { want, keys, since: at, used: at });
-      held.delete(a.id);
-      return keys;
+      keys = keyPair({ apiKey: a.apiKey, secret, password, subAccount });
     } catch (error) {
       const said = error instanceof KeyError ? error : failure(error, `KeyBook did not give the keys of "${a.label}": the request was not confirmed. ${AGAIN}`);
       hold(a.id, said);
       throw said;
     }
+    if (wantSubAccount && !keys.subAccount && want === 'trade') {
+      throw new KeyError('BAD_REQUEST', `${a.exchange} also needs a sub-account: add a line "sub-account: ..." to the notes of "${a.label}" in KeyBook`);
+    }
+    const at = now();
+    kept.set(a.id, { want, keys, since: at, used: at });
+    held.delete(a.id);
+    return keys;
   }
 
   return {
