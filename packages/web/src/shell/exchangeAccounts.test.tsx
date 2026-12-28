@@ -608,6 +608,21 @@ describe('Exchange accounts and the sign-in', () => {
     expect(input('Sub-account').placeholder).toBe('None stored');
   });
 
+  it('lets the owner take the removal back after a refresh says that no sub-account is stored', async () => {
+    const cex = cloud({ id: 'keychain:a', exchange: 'cex', label: 'CEX', source: 'keychain', has_sub_account: true });
+    const { sent, setAccounts } = setup({ accounts: [cex] });
+    await tick();
+    press(screen.getByLabelText('Edit CEX'));
+    press(screen.getByLabelText('Remove the stored sub-account'));
+    setAccounts([{ ...cex, has_sub_account: false }]);
+    flush();
+    press(screen.getByLabelText('Remove the stored sub-account'));
+    expect(input('Sub-account').disabled).toBe(false);
+    type('Sub-account', 'desk-8');
+    await submit('[data-pm-edit-account]');
+    expect(sent()).toEqual([['accounts.update', { account_id: 'keychain:a', sub_account: 'desk-8' }]]);
+  });
+
   it('offers to remove a sub-account where the server cannot tell, but not on a MarketMaker account', async () => {
     hosted({ sources: [HOSTED, DB], accounts: [cloud({ id: 'db:a', exchange: 'cex', label: 'Here', source: 'db' }), cloud({ id: 'c2', exchange: 'cex', label: 'Central' }), cloud({ id: 'db:b', label: 'Bybit', source: 'db', has_sub_account: true })] });
     await tick();

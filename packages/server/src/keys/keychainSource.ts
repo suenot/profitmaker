@@ -55,8 +55,11 @@ interface Entry {
   exchange: string;
   label: string | null;
   read_only: boolean;
-  /** Absent in entries from before it was kept (1.32.0), until their keys are saved again. */
-  has_sub_account?: boolean;
+  /**
+   * Only ever true. The list and the keys are two items, so an interrupted edit or an older
+   * version can leave a name in the keys that the list does not mention: absent means unknown.
+   */
+  has_sub_account?: true;
   created_ts_us: number;
 }
 
@@ -124,7 +127,8 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
       return [];
     }
   }
-  const toAccount = (e: Entry): ExchangeAccount => ({
+  /** `named`: whether a sub-account is among the keys, where they were just written; otherwise the list can only vouch for a stored one. */
+  const toAccount = (e: Entry, named: boolean | undefined = e.has_sub_account === true || undefined): ExchangeAccount => ({
     id: `keychain:${e.id}`,
     exchange: e.exchange,
     label: e.label,
@@ -132,7 +136,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
     access_level: null,
     shared: false,
     source: 'keychain',
-    ...(typeof e.has_sub_account === 'boolean' ? { has_sub_account: e.has_sub_account } : {}),
+    ...(named === undefined ? {} : { has_sub_account: named }),
     ...(Number.isSafeInteger(e.created_ts_us) && e.created_ts_us >= 0 ? { created_ts_us: asTsUs(e.created_ts_us) } : {}),
   });
   const parseKeys = (raw: string): ExchangeKeys => {
@@ -151,7 +155,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
     async list(owner) {
       if (owner.kind !== 'local') return [];
       const s = store();
-      return s ? (await readIndex(s, owner.userId)).map(toAccount) : [];
+      return s ? (await readIndex(s, owner.userId)).map((e) => toAccount(e)) : [];
     },
     async resolve(owner: KeyOwner, localId: string, want: KeyAccess, exchange?: string) {
       const userId = userOf(owner);
@@ -177,7 +181,8 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
         const id = newId();
         // The keys first: an index entry never points at nothing.
         await s.set(`account:${id}`, writeKeys(keys));
-        const entry: Entry = { id, exchange, label, read_only: input.readOnly, has_sub_account: keys.subAccount !== undefined, created_ts_us: now() * 1000 };
+        const named = keys.subAccount !== undefined;
+        const entry: Entry = { id, exchange, label, read_only: input.readOnly, ...(named ? { has_sub_account: named } : {}), created_ts_us: now() * 1000 };
         try {
           await s.set(indexName(userId), JSON.stringify([...(await readIndex(s, userId)), entry]));
         } catch (error) {
@@ -185,7 +190,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
           await s.delete(`account:${id}`).catch(() => false);
           throw error;
         }
-        return toAccount(entry);
+        return toAccount(entry, named);
       });
     },
     async update(owner: KeyOwner, localId: string, edit: KeyAccountEdit) {
@@ -199,7 +204,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
         if (!old) throw new KeyError('NOT_FOUND', 'no such keychain account');
         const item = `account:${localId}`;
         let kept: string | null = null;
-        let named = old.has_sub_account;
+        let named: boolean | undefined;
         if (edit.keys || edit.password !== undefined || edit.subAccount !== undefined) {
           kept = await s.get(item);
           // New keys repair a damaged item; a new passphrase or sub-account alone needs the keys it goes with.
@@ -214,7 +219,8 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
           await s.set(item, writeKeys({ apiKey, secret, ...(password ? { password } : {}), ...(subAccount ? { subAccount } : {}) }));
           cache.forget(localId);
         }
-        const next: Entry = { ...old, ...(named === undefined ? {} : { has_sub_account: named }), ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }), ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }) };
+        const { has_sub_account: listed, ...rest } = old;
+        const next: Entry = { ...rest, ...((named ?? listed) ? { has_sub_account: true } : {}), ...(edit.label === undefined ? {} : { label: labelOf(edit.label) }), ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }) };
         try {
           await s.set(indexName(userId), JSON.stringify(list.map((e) => (e.id === localId ? next : e))));
         } catch (error) {
@@ -223,7 +229,7 @@ export function createKeychainSource(open: () => SecretStore | null, opts: Keych
           cache.forget(localId);
           throw error;
         }
-        return toAccount(next);
+        return toAccount(next, named);
       });
     },
     async remove(owner: KeyOwner, localId: string) {

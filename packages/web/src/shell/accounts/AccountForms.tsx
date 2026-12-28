@@ -210,7 +210,7 @@ export function EditAccount(props: {
         <Show when={props.account.has_sub_account}>
           <p class="text-xs text-terminal-muted">A sub-account name is stored. It is never shown here.</p>
         </Show>
-        <Show when={mayHaveSubAccount()}>
+        <Show when={mayHaveSubAccount() || removing()}>
           <Toggle label="Remove the stored sub-account" text="Remove the stored sub-account" title="Orders and transfers of this exchange need one" checked={removing()} onChange={setRemoving} />
         </Show>
       </Show>
