@@ -153,8 +153,8 @@ export function EditAccount(props: {
   const change = createChange(() => props.onSignedOut());
   const inputs = createKeyInputs();
   const wantsSubAccount = () => needsSubAccount(props.account.exchange);
-  /** A MarketMaker account keeps no sub-account; another place that cannot tell may hold one. */
-  const mayHaveSubAccount = () => props.account.has_sub_account ?? !['auth', undefined].includes(props.account.source);
+  /** A place that cannot tell may hold one. */
+  const mayHaveSubAccount = () => props.account.has_sub_account ?? true;
   const about = () =>
     [
       props.account.created_ts_us === undefined ? '' : `Added ${formatDay(props.account.created_ts_us, props.tz)}.`,

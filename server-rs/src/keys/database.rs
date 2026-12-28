@@ -38,7 +38,7 @@ impl KeySource for DatabaseSource {
     async fn list(&self, owner: &Owner) -> Result<Vec<Account>, ApiError> {
         let user = owner.id.clone();
         let rows = self.db.run(move |db| credentials::list(db, &user)).await?;
-        Ok(rows.into_iter().map(shown).collect())
+        Ok(rows.into_iter().map(|row| shown(row, None)).collect())
     }
 
     async fn resolve(
@@ -78,6 +78,7 @@ impl Editor for DatabaseSource {
             created_at_us: now_us(),
         };
         seal(&self.master, &mut row, &account.keys);
+        let named = account.keys.sub_account.is_some();
         let row = self.db.write(move |db| {
             if credentials::count(db, &row.user_id)? >= MAX_ACCOUNTS {
                 let reason = format!("at most {MAX_ACCOUNTS} exchange accounts here; remove one first");
@@ -86,7 +87,7 @@ impl Editor for DatabaseSource {
             credentials::insert(db, &row)?;
             Ok(row)
         });
-        row.await.map(shown)
+        row.await.map(|row| shown(row, Some(named)))
     }
 
     async fn update(&self, owner: &Owner, id: &str, edit: Edit) -> Result<Account, ApiError> {
@@ -97,7 +98,7 @@ impl Editor for DatabaseSource {
             ));
         }
         let (user, id, master) = (owner.id.clone(), id.to_owned(), self.master.clone());
-        self.db.write(move |db| change(db, &master, &user, &id, edit)).await.map(shown)
+        self.db.write(move |db| change(db, &master, &user, &id, edit)).await.map(|(row, named)| shown(row, named))
     }
 
     async fn remove(&self, owner: &Owner, id: &str) -> Result<(), ApiError> {
@@ -107,7 +108,9 @@ impl Editor for DatabaseSource {
     }
 }
 
-fn change(db: &Connection, master: &MasterKeys, user: &str, id: &str, edit: Edit) -> Done<Credential> {
+/// The changed account, and if it has a sub-account: only the opened keys tell.
+fn change(db: &Connection, master: &MasterKeys, user: &str, id: &str, edit: Edit) -> Done<(Credential, Option<bool>)> {
+    let mut named = None;
     let mut row = credentials::get(db, user, id)?.ok_or_else(no_such_account)?;
     let read_only = edit.read_only.unwrap_or(row.read_only);
     let new_keys = edit.keys.is_some() || edit.password.is_some() || edit.sub_account.is_some();
@@ -123,12 +126,13 @@ fn change(db: &Connection, master: &MasterKeys, user: &str, id: &str, edit: Edit
             .with_sub_account(edit.sub_account.or(kept_sub_account));
         row.read_only = read_only;
         seal(master, &mut row, &keys);
+        named = Some(keys.sub_account.is_some());
     }
     if let Some(label) = edit.label {
         row.label = shape::label(&label);
     }
     credentials::update(db, &row)?;
-    Ok(row)
+    Ok((row, named))
 }
 
 /// What rotation did with the accounts that another key had sealed.
@@ -176,7 +180,7 @@ fn sealed_name(row: &Credential) -> String {
     format!("exchange_credentials:{}:{}:{access}", row.id, row.exchange)
 }
 
-fn shown(row: Credential) -> Account {
+fn shown(row: Credential, has_sub_account: Option<bool>) -> Account {
     Account {
         id: format!("{}:{}", Kind::Database.id(), row.id),
         exchange: row.exchange,
@@ -187,6 +191,7 @@ fn shown(row: Credential) -> Account {
         source: Some(Kind::Database.id()),
         key_suffix: None,
         has_read_key: None,
+        has_sub_account,
         created_ts_us: Some(row.created_at_us),
     }
 }
@@ -242,7 +247,9 @@ mod tests {
         let (alice, bob) = (person(&db, "alice").await, person(&db, "bob").await);
         let made = source.create(&alice, account(Some("pass"))).await.unwrap();
         assert_eq!((made.exchange.as_str(), made.label.as_deref()), ("binance", Some("main")));
-        assert_eq!(source.list(&alice).await.unwrap(), std::slice::from_ref(&made));
+        assert_eq!(made.has_sub_account, Some(false));
+        // The list does not open the keys, so it cannot tell.
+        assert_eq!(source.list(&alice).await.unwrap(), [Account { has_sub_account: None, ..made.clone() }]);
         assert!(source.list(&bob).await.unwrap().is_empty());
         let id = made.id.strip_prefix("db:").unwrap();
         let rename = || Edit { label: Some("mine".to_owned()), ..Edit::default() };

@@ -27,6 +27,7 @@ export function toExchangeAccount(v: unknown): ExchangeAccount | null {
     shared: r.shared === true,
     ...(suffix ? { key_suffix: suffix.slice(-8) } : {}),
     ...(typeof r.has_ro_keys === 'boolean' ? { has_read_key: r.has_ro_keys } : {}),
+    ...(typeof r.has_sub_account === 'boolean' ? { has_sub_account: r.has_sub_account } : {}),
     ...createdAt(r.created_at),
   };
 }
@@ -68,12 +69,6 @@ async function callAuth(owner: KeyOwner, call: Call): Promise<unknown> {
 
 const NAME_TAKEN = 'You already have an account with this name on this exchange. Give it another name.';
 const NOT_OWN = 'No such account among your own ones.';
-
-/** The accounts service drops a sub-account without a word, and orders that need it would fail later: refuse it up front (#454). */
-function refuseSubAccount(subAccount: string | undefined): void {
-  if (!subAccount?.trim()) return;
-  throw new KeyError('NOT_SUPPORTED', 'A MarketMaker account cannot keep the name of a sub-account yet. Nothing was saved. Add this exchange account in another place, or add it as read only without a sub-account.');
-}
 
 /**
  * Accounts whose owner added no separate read-only key: auth gives nobody else
@@ -159,7 +154,6 @@ export const authSource: KeySource = {
     revoke: revokeStandingGrant,
   },
   async create(owner, input) {
-    refuseSubAccount(input.subAccount);
     const row = await callAuth(owner, {
       method: 'POST',
       body: {
@@ -168,15 +162,15 @@ export const authSource: KeySource = {
         api_key: input.apiKey.trim(),
         api_secret: input.secret.trim(),
         ...(input.password?.trim() ? { passphrase: input.password.trim() } : {}),
+        ...(input.subAccount?.trim() ? { sub_account: input.subAccount.trim() } : {}),
         read_only: input.readOnly,
       },
-      secrets: [input.apiKey.trim(), input.secret.trim(), input.password?.trim()],
+      secrets: [input.apiKey.trim(), input.secret.trim(), input.password?.trim(), input.subAccount?.trim()],
       say: { 409: NAME_TAKEN },
     });
-    return ownAccount(row);
+    return ownAccount(row, !!input.subAccount?.trim());
   },
   async update(owner, localId, edit) {
-    refuseSubAccount(edit.subAccount);
     const readKey = edit.readKey === null ? { apiKey: '', secret: '', password: '' } : edit.readKey;
     const row = await callAuth(owner, {
       method: 'PATCH',
@@ -185,14 +179,15 @@ export const authSource: KeySource = {
         ...(edit.label === undefined ? {} : { label: edit.label?.trim() ?? '' }),
         ...(edit.keys ? { api_key: edit.keys.apiKey.trim(), api_secret: edit.keys.secret.trim() } : {}),
         ...(edit.password === undefined ? {} : { passphrase: edit.password.trim() }),
+        ...(edit.subAccount === undefined ? {} : { sub_account: edit.subAccount.trim() }),
         ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }),
         ...(readKey ? { api_key_ro: readKey.apiKey.trim(), api_secret_ro: readKey.secret.trim(), passphrase_ro: readKey.password?.trim() ?? '' } : {}),
       },
-      secrets: [edit.keys?.apiKey.trim(), edit.keys?.secret.trim(), edit.password?.trim(), readKey?.apiKey.trim(), readKey?.secret.trim(), readKey?.password?.trim()],
+      secrets: [edit.keys?.apiKey.trim(), edit.keys?.secret.trim(), edit.password?.trim(), edit.subAccount?.trim(), readKey?.apiKey.trim(), readKey?.secret.trim(), readKey?.password?.trim()],
       say: { 404: NOT_OWN, 409: NAME_TAKEN },
     });
     invalidateCredentialCache(localId);
-    return ownAccount(row);
+    return ownAccount(row, edit.subAccount === undefined ? undefined : !!edit.subAccount.trim());
   },
   async remove(owner, localId) {
     await callAuth(owner, { method: 'DELETE', path: [localId], say: { 404: NOT_OWN } });
@@ -232,9 +227,12 @@ export const authSource: KeySource = {
   },
 };
 
-/** The row auth answers a write with: always the caller's own account, though it does not say so. */
-function ownAccount(row: unknown): ExchangeAccount {
-  const account = toExchangeAccount({ access_level: 'trade', ...record(row), shared: false });
+/**
+ * The row auth answers a write with: always the caller's own account, though it does not say so.
+ * It names a sub-account in the list alone, so `named` is what the write itself tells about it.
+ */
+function ownAccount(row: unknown, named: boolean | undefined): ExchangeAccount {
+  const account = toExchangeAccount({ access_level: 'trade', has_sub_account: named, ...record(row), shared: false });
   if (!account) throw new KeyError('UPSTREAM_UNAVAILABLE', 'The accounts service kept the change but did not describe the account. Reload the list.');
   return account;
 }

@@ -34,6 +34,7 @@ export const E2E_ACCOUNTS = [
     label: 'Paper Binance',
     read_only: false,
     has_ro_keys: false,
+    has_sub_account: false,
     owner_user_id: E2E_USER.id,
     access_level: 'trade',
     shared: false,
@@ -51,6 +52,7 @@ interface StubAccount {
   label: string | null;
   read_only: boolean;
   has_ro_keys: boolean;
+  has_sub_account: boolean;
   owner_user_id: string;
   created_at: string;
   api_key_suffix: string;
@@ -143,13 +145,13 @@ export async function startAuthStub(opts: {
     return own;
   };
   const ownRow = ({ grants: _grants, ...a }: StubAccount) => ({ ...a, access_level: 'trade' as const, shared: false });
-  /** What auth lists: own accounts, then those other users share (without the key suffix, never above what the account allows). */
+  /** What auth lists: own accounts, then those other users share (without the key suffix and the word on a sub-account, never above what the account allows). */
   const listFor = (userId: string) => {
     const own = accountsOf(userId).map(ownRow);
     const shared = [...accounts.values()].flat().flatMap((a) => {
       const grant = a.grants.find((g) => g.grantee_user_id === userId);
       if (!grant) return [];
-      const { api_key_suffix: _suffix, ...row } = ownRow(a);
+      const { api_key_suffix: _suffix, has_sub_account: _named, ...row } = ownRow(a);
       return [{ ...row, access_level: a.read_only ? ('read' as const) : grant.access_level, shared: true }];
     });
     return [...own, ...shared];
@@ -169,7 +171,7 @@ export async function startAuthStub(opts: {
       if (!exchange || !str(body.api_key) || !str(body.api_secret)) return [400, { error: 'exchange, api_key and api_secret are required' }];
       if (taken(exchange, label)) return [409, { error: 'an account with this exchange and label already exists' }];
       const account: StubAccount = {
-        id: crypto.randomUUID(), exchange, label, read_only: body.read_only === true, has_ro_keys: false, owner_user_id: userId,
+        id: crypto.randomUUID(), exchange, label, read_only: body.read_only === true, has_ro_keys: false, has_sub_account: str(body.sub_account) !== '', owner_user_id: userId,
         created_at: new Date().toISOString(), api_key_suffix: str(body.api_key).slice(-4), grants: [],
       };
       own.push(account);
@@ -187,6 +189,7 @@ export async function startAuthStub(opts: {
       if (typeof body.label === 'string') account.label = str(body.label) || null;
       if (typeof body.read_only === 'boolean') account.read_only = body.read_only;
       if (typeof body.api_key_ro === 'string') account.has_ro_keys = str(body.api_key_ro) !== '';
+      if (typeof body.sub_account === 'string') account.has_sub_account = str(body.sub_account) !== '';
       if (str(body.api_key)) account.api_key_suffix = str(body.api_key).slice(-4);
       return [200, {
         id, exchange: account.exchange, label: account.label, read_only: account.read_only, has_ro_keys: account.has_ro_keys,

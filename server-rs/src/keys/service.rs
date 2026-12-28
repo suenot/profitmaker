@@ -300,7 +300,8 @@ impl Request {
         let text = |field: &str| answer.get(field).and_then(Value::as_str).unwrap_or_default();
         let password = Some(text("passphrase").into());
         let keys = ExchangeKeys::new(text("api_key").into(), text("api_secret").into(), password)
-            .map_err(|_| unavailable("auth returned an incomplete credential"))?;
+            .map_err(|_| unavailable("auth returned an incomplete credential"))?
+            .with_sub_account(Some(text("sub_account").into()));
         let given_to_read = match answer.get("access_level").and_then(Value::as_str) {
             Some(level) => level != "trade",
             None => want == AccessLevel::Read,

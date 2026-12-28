@@ -623,8 +623,8 @@ describe('Exchange accounts and the sign-in', () => {
     expect(sent()).toEqual([['accounts.update', { account_id: 'keychain:a', sub_account: 'desk-8' }]]);
   });
 
-  it('offers to remove a sub-account where the server cannot tell, but not on a MarketMaker account', async () => {
-    hosted({ sources: [HOSTED, DB], accounts: [cloud({ id: 'db:a', exchange: 'cex', label: 'Here', source: 'db' }), cloud({ id: 'c2', exchange: 'cex', label: 'Central' }), cloud({ id: 'db:b', label: 'Bybit', source: 'db', has_sub_account: true })] });
+  it('offers to remove a sub-account where the server cannot tell, but not where none is stored', async () => {
+    hosted({ sources: [HOSTED, DB], accounts: [cloud({ id: 'db:a', exchange: 'cex', label: 'Here', source: 'db' }), cloud({ id: 'c2', exchange: 'cex', label: 'Central', has_sub_account: false }), cloud({ id: 'db:b', label: 'Bybit', source: 'db', has_sub_account: true })] });
     await tick();
     press(screen.getByLabelText('Edit Here'));
     expect(document.querySelector('[data-pm-edit-account]')!.textContent).not.toContain('is stored.');

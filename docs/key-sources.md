@@ -165,7 +165,7 @@ On a [local install](../README.md#run-it-on-your-mac) keys go to the keychain of
 
 ## auth
 
-People who sign in with a MarketMaker account keep their exchange accounts there. They see them on every server with this sign-in, and can share one with another user, to read or to trade. The server needs `AUTH_INTERNAL_SECRET`, or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET` ([configuration.md](configuration.md#single-sign-on-marketmaker-accounts)).
+People who sign in with a MarketMaker account keep their exchange accounts there. They see them on every server with this sign-in, and can share one with another user, to read or to trade. The name of a sub-account is kept there too, on exchanges whose orders and transfers need one (CEX.IO). The server needs `AUTH_INTERNAL_SECRET`, or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET` ([configuration.md](configuration.md#single-sign-on-marketmaker-accounts)).
 
 ## Audit
 
