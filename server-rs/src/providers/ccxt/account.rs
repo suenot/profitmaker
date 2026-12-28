@@ -31,6 +31,8 @@ struct Keys<'a> {
     api_key: &'a str,
     secret: &'a str,
     password: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sub_account: Option<&'a str>,
 }
 
 /// `rest`: an object with what the method takes besides the account.
@@ -42,6 +44,7 @@ fn signed(account: &OpenAccount, market: Market, rest: Value) -> Signed<'_> {
         api_key: keys.api_key.expose(),
         secret: keys.secret.expose(),
         password: keys.password.as_ref().map(|password| password.expose()),
+        sub_account: keys.sub_account.as_ref().map(|name| name.expose()),
     };
     Signed { exchange, market, account_id: id, config, rest }
 }

@@ -15,6 +15,9 @@ pub struct ExchangeKeys {
     pub api_key: Secret,
     pub secret: Secret,
     pub password: Option<Secret>,
+    /// The name of a sub-account, on exchanges whose orders and transfers need one.
+    #[serde(rename = "subAccount")]
+    pub sub_account: Option<Secret>,
 }
 
 impl ExchangeKeys {
@@ -23,7 +26,12 @@ impl ExchangeKeys {
         if api_key.is_empty() || secret.is_empty() {
             return Err(ApiError::with(ErrorCode::BadRequest, "an API key and a secret are needed"));
         }
-        Ok(Self { api_key, secret, password: password.filter(|password| !password.is_empty()) })
+        Ok(Self { api_key, secret, password: password.filter(|password| !password.is_empty()), sub_account: None })
+    }
+
+    /// An empty name is none.
+    pub fn with_sub_account(self, name: Option<Secret>) -> Self {
+        Self { sub_account: name.filter(|name| !name.is_empty()), ..self }
     }
 
     /// The text that gets sealed.
@@ -31,6 +39,9 @@ impl ExchangeKeys {
         let mut text = json!({ "apiKey": self.api_key.expose(), "secret": self.secret.expose() });
         if let Some(password) = &self.password {
             text["password"] = password.expose().into();
+        }
+        if let Some(sub_account) = &self.sub_account {
+            text["subAccount"] = sub_account.expose().into();
         }
         text.to_string()
     }
@@ -70,6 +81,23 @@ mod tests {
         assert_eq!(ExchangeKeys::from_text(&keys.to_text()), Some(keys));
         assert!(ExchangeKeys::new("key".into(), " ".into(), None).is_err());
         assert!(ExchangeKeys::new("".into(), "secret".into(), None).is_err());
+    }
+
+    #[test]
+    fn a_sub_account_survives_as_text() {
+        let keys = |name: Option<&str>| {
+            let keys = ExchangeKeys::new("key".into(), "secret".into(), None).unwrap();
+            keys.with_sub_account(name.map(Secret::from))
+        };
+        let named = keys(Some(" desk "));
+        assert_eq!(named.to_text(), r#"{"apiKey":"key","secret":"secret","subAccount":"desk"}"#);
+        assert_eq!(ExchangeKeys::from_text(&named.to_text()), Some(named));
+        for empty in [None, Some(""), Some(" ")] {
+            assert_eq!(keys(empty).to_text(), r#"{"apiKey":"key","secret":"secret"}"#);
+        }
+        // What was sealed before there were sub-accounts.
+        let old = ExchangeKeys::from_text(r#"{"apiKey":"key","secret":"secret"}"#).unwrap();
+        assert_eq!(old.sub_account, None);
     }
 
     #[test]

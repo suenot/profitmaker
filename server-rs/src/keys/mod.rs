@@ -208,6 +208,8 @@ pub struct Edit {
     pub keys: Option<(Secret, Secret)>,
     /// An empty one takes the password away.
     pub password: Option<Secret>,
+    /// An empty one takes the sub-account away.
+    pub sub_account: Option<Secret>,
     pub read_only: Option<bool>,
     /// The key pair for people who may only read; `Some(None)` takes it away.
     pub read_key: Option<Option<ExchangeKeys>>,
@@ -218,6 +220,7 @@ impl Edit {
         self.label.is_none()
             && self.keys.is_none()
             && self.password.is_none()
+            && self.sub_account.is_none()
             && self.read_only.is_none()
             && self.read_key.is_none()
     }
