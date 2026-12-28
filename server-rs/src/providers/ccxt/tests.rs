@@ -307,3 +307,15 @@ async fn a_transfer_is_sent_once_on_an_exchange_of_the_library_too() {
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert_eq!(ccxt.asked().0, "/exchanges/transfer");
 }
+
+#[tokio::test]
+async fn the_name_of_a_sub_account_goes_along() {
+    let ccxt = Ccxt::answering(|_| refusal(StatusCode::BAD_REQUEST, json!({ "code": "BAD_REQUEST" }))).await;
+    let mut account = account_on("cex");
+    account.keys = account.keys.with_sub_account(Some("desk".into()));
+    assert!(ccxt.provider.calls.place(&account, &order()).await.is_err());
+    let config = json!({
+        "exchangeId": "cex", "marketType": "spot", "apiKey": "key", "secret": "secret", "subAccount": "desk",
+    });
+    assert_eq!(without_nulls(ccxt.asked().1)["config"], config);
+}

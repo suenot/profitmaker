@@ -24,6 +24,8 @@ pub(super) const SIGN_IN_AGAIN: &str = "The accounts service did not accept the 
 const NOT_OWN: &str = "No such account among your own ones.";
 const NAME_TAKEN: &str = "You already have an account with this name on this exchange. Give it another name.";
 
+const NO_SUB_ACCOUNT: &str = "A MarketMaker account cannot keep the name of a sub-account yet. Nothing was saved. Add this exchange account in another place, or add it as read only without a sub-account.";
+
 /// Words for a refusal that say more than the ones of the service.
 type Say = &'static [(u16, &'static str)];
 
@@ -221,9 +223,18 @@ impl Standing for AuthSource {
     }
 }
 
+/// The accounts service drops a sub-account without a word, and orders that need it would fail later.
+fn refuse_sub_account(name: Option<&Secret>) -> Result<(), ApiError> {
+    if name.is_none_or(Secret::is_empty) {
+        return Ok(());
+    }
+    Err(ApiError::with(ErrorCode::NotSupported, NO_SUB_ACCOUNT))
+}
+
 #[async_trait]
 impl Editor for AuthSource {
     async fn create(&self, owner: &Owner, new: NewAccount) -> Result<Account, ApiError> {
+        refuse_sub_account(new.keys.sub_account.as_ref())?;
         let mut body = Map::new();
         body.insert("exchange".to_owned(), new.exchange.trim().to_lowercase().into());
         if let Some(label) = new.label.as_deref().map(str::trim).filter(|label| !label.is_empty()) {
@@ -239,6 +250,7 @@ impl Editor for AuthSource {
     }
 
     async fn update(&self, owner: &Owner, id: &str, edit: Edit) -> Result<Account, ApiError> {
+        refuse_sub_account(edit.sub_account.as_ref())?;
         let mut body = Map::new();
         if let Some(label) = &edit.label {
             body.insert("label".to_owned(), label.trim().into());
@@ -429,6 +441,27 @@ mod tests {
         assert_eq!(asked[1].1, "/base/api/v1/me/exchanges/a%2Fb%3Fc");
         assert_eq!(asked[1].3, json!({"label":"","api_key_ro":"","api_secret_ro":"","passphrase_ro":""}));
         assert_eq!((asked[2].0.as_str(), asked[2].1.as_str()), ("DELETE", "/base/api/v1/me/exchanges/c1/grants/g%201"));
+    }
+
+    #[tokio::test]
+    async fn refuses_a_sub_account_before_it_sends_anything() {
+        let (source, asked) = service(200, ROW).await;
+        let new = |name: &str| NewAccount {
+            exchange: "cex".to_owned(),
+            label: None,
+            keys: keys().with_sub_account(Some(name.into())),
+            read_only: false,
+        };
+        let edit = |name: &str| Edit { sub_account: Some(name.into()), ..Edit::default() };
+        let refused = [source.create(&owner(), new("desk")).await, source.update(&owner(), "c1", edit(" desk ")).await];
+        for answer in refused {
+            let error = answer.unwrap_err();
+            assert_eq!((error.code, error.message.as_str()), (ErrorCode::NotSupported, NO_SUB_ACCOUNT));
+        }
+        assert!(asked.lock().unwrap().is_empty());
+        source.create(&owner(), new(" ")).await.unwrap();
+        source.update(&owner(), "c1", edit("")).await.unwrap();
+        assert_eq!(asked.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]

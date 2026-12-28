@@ -110,15 +110,17 @@ impl Editor for DatabaseSource {
 fn change(db: &Connection, master: &MasterKeys, user: &str, id: &str, edit: Edit) -> Done<Credential> {
     let mut row = credentials::get(db, user, id)?.ok_or_else(no_such_account)?;
     let read_only = edit.read_only.unwrap_or(row.read_only);
-    if edit.keys.is_some() || edit.password.is_some() || read_only != row.read_only {
+    let new_keys = edit.keys.is_some() || edit.password.is_some() || edit.sub_account.is_some();
+    if new_keys || read_only != row.read_only {
         let kept = open(master, &row);
-        let (kept_pair, kept_password) = match kept {
-            Some(kept) => (Some((kept.api_key, kept.secret)), kept.password),
-            None => (None, None),
+        let (kept_pair, kept_password, kept_sub_account) = match kept {
+            Some(kept) => (Some((kept.api_key, kept.secret)), kept.password, kept.sub_account),
+            None => (None, None, None),
         };
         // A new key repairs an account that does not open any more.
         let (api_key, secret) = edit.keys.or(kept_pair).ok_or_else(does_not_open)?;
-        let keys = ExchangeKeys::new(api_key, secret, edit.password.or(kept_password))?;
+        let keys = ExchangeKeys::new(api_key, secret, edit.password.or(kept_password))?
+            .with_sub_account(edit.sub_account.or(kept_sub_account));
         row.read_only = read_only;
         seal(master, &mut row, &keys);
     }
@@ -268,6 +270,38 @@ mod tests {
         assert_eq!(foreign.code, ErrorCode::NotFound);
         source.remove(&alice, id).await.unwrap();
         assert!(source.remove(&alice, id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_edit_keeps_the_sub_account_unless_it_names_one() {
+        let db = Db::open(&Database::Memory).unwrap();
+        let source = server(KEY, None, &db).await;
+        let alice = person(&db, "alice").await;
+        let mut new = account(Some("pass"));
+        new.keys = new.keys.with_sub_account(Some("desk-1".into()));
+        let made = source.create(&alice, new).await.unwrap();
+        let id = made.id.strip_prefix("db:").unwrap();
+        let name = async || {
+            let keys = kept(&source, &alice).await.unwrap();
+            keys.sub_account.map(|name| name.expose().to_owned())
+        };
+
+        for edit in [
+            Edit { read_only: Some(true), ..Edit::default() },
+            Edit { password: Some("other".into()), ..Edit::default() },
+            Edit { keys: Some(("new".into(), "pair".into())), ..Edit::default() },
+            Edit { label: Some("mine".to_owned()), ..Edit::default() },
+        ] {
+            source.update(&alice, id, edit).await.unwrap();
+            assert_eq!(name().await.as_deref(), Some("desk-1"));
+        }
+        let to = |name: &str| Edit { sub_account: Some(name.into()), ..Edit::default() };
+        source.update(&alice, id, to(" desk-2 ")).await.unwrap();
+        assert_eq!(name().await.as_deref(), Some("desk-2"));
+        source.update(&alice, id, to("")).await.unwrap();
+        assert_eq!(name().await, None);
+        let keys = kept(&source, &alice).await.unwrap();
+        assert_eq!((keys.api_key.expose(), keys.password.unwrap().expose()), ("new", "other"));
     }
 
     #[tokio::test]

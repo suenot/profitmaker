@@ -18,6 +18,7 @@ struct Create {
     api_key: Secret,
     secret: Secret,
     password: Option<Secret>,
+    sub_account: Option<Secret>,
     #[serde(default)]
     read_only: bool,
 }
@@ -29,6 +30,7 @@ struct Update {
     api_key: Option<Secret>,
     secret: Option<Secret>,
     password: Option<Secret>,
+    sub_account: Option<Secret>,
     read_only: Option<bool>,
     #[serde(default, deserialize_with = "also_null")]
     read_key: Option<Option<ReadKey>>,
@@ -84,7 +86,7 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
             let account = NewAccount {
                 exchange: new.exchange,
                 label: new.label,
-                keys: ExchangeKeys::new(new.api_key, new.secret, new.password)?,
+                keys: ExchangeKeys::new(new.api_key, new.secret, new.password)?.with_sub_account(new.sub_account),
                 read_only: new.read_only,
             };
             answer(&keys.create(owner, &new.source, account).await?, None)
@@ -141,7 +143,14 @@ fn edit(update: Update) -> Result<Edit, ApiError> {
         Some(None) => Some(None),
         None => None,
     };
-    Ok(Edit { label: update.label, keys, password: update.password, read_only: update.read_only, read_key })
+    Ok(Edit {
+        label: update.label,
+        keys,
+        password: update.password,
+        sub_account: update.sub_account,
+        read_only: update.read_only,
+        read_key,
+    })
 }
 
 #[cfg(test)]
@@ -170,6 +179,18 @@ mod tests {
         assert!(update(json!({"account_id":"a","api_key":" ","secret":"x"})).is_err());
         let password = update(json!({"account_id":"a","password":""})).unwrap().password;
         assert!(password.is_some_and(|password| password.is_empty()));
+    }
+
+    #[test]
+    fn a_missing_sub_account_stays_and_an_empty_one_takes_it_away() {
+        let catalog = Catalog::load();
+        let sent = |mut input: Value| {
+            catalog.get("accounts.update").unwrap().check(&mut input).unwrap();
+            update(input).unwrap().sub_account
+        };
+        assert!(sent(json!({"account_id":"a","label":"b"})).is_none());
+        assert_eq!(sent(json!({"account_id":"a","sub_account":"desk"})).unwrap().expose(), "desk");
+        assert!(sent(json!({"account_id":"a","sub_account":""})).unwrap().is_empty());
     }
 
     #[test]
