@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.31.0",
+  "contract_version": "1.32.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountGrant.schema.json",

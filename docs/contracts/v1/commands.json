@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.31.0",
+  "contract_version": "1.32.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -5340,6 +5340,10 @@
                 "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
                 "type": "boolean"
               },
+              "has_sub_account": {
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, and for accounts in the settings of the server, which are not edited here (1.32.0).",
+                "type": "boolean"
+              },
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
@@ -5548,6 +5552,10 @@
                 "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
                 "type": "boolean"
               },
+              "has_sub_account": {
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, and for accounts in the settings of the server, which are not edited here (1.32.0).",
+                "type": "boolean"
+              },
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
@@ -5718,6 +5726,10 @@
               },
               "has_read_key": {
                 "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
+                "type": "boolean"
+              },
+              "has_sub_account": {
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, and for accounts in the settings of the server, which are not edited here (1.32.0).",
                 "type": "boolean"
               },
               "created_ts_us": {

@@ -29,7 +29,7 @@ describe('keychain key source', () => {
   it('keeps keys in their own item and lists metadata only', async () => {
     const { source, store } = make();
     const account = await source.create!(owner, { exchange: 'Binance', label: ' main ', apiKey: KEY, secret: SECRET, readOnly: false });
-    expect(account).toEqual({ id: 'keychain:id1', exchange: 'binance', label: 'main', read_only: false, access_level: null, shared: false, source: 'keychain', created_ts_us: 1_000_000_000 });
+    expect(account).toEqual({ id: 'keychain:id1', exchange: 'binance', label: 'main', read_only: false, access_level: null, shared: false, source: 'keychain', has_sub_account: false, created_ts_us: 1_000_000_000 });
     expect(JSON.parse(store.items.get('account:id1')!)).toEqual({ apiKey: KEY, secret: SECRET });
     const listed = JSON.stringify(await source.list(owner));
     expect(listed).not.toContain(KEY);
@@ -89,6 +89,51 @@ describe('keychain key source', () => {
     await expect(source.update!(owner, 'nope', { label: 'x' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(source.update!({ kind: 'local', userId: 'u2' }, 'id1', { label: 'x' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(source.update!(owner, 'id1', { readKey: null })).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+  });
+
+  it('says whether a sub-account is stored, never its name', async () => {
+    const { source, store } = make();
+    const has = async () => (await source.list(owner)).map((a) => a.has_sub_account);
+    expect((await source.create!(owner, { exchange: 'cex', label: 'a', apiKey: KEY, secret: SECRET, readOnly: true })).has_sub_account).toBe(false);
+    // The keys may hold a name the list does not know of, so the list never says there is none.
+    expect(await has()).toEqual([undefined]);
+    const named = await source.update!(owner, 'id1', { subAccount: 'desk-7' });
+    expect(named.has_sub_account).toBe(true);
+    expect(JSON.stringify([named, await source.list(owner)])).not.toContain('desk-7');
+    expect(store.items.get('accounts:u1')).not.toContain('desk-7');
+    // Edits of something else leave it as it is.
+    expect((await source.update!(owner, 'id1', { label: 'b' })).has_sub_account).toBe(true);
+    expect((await source.update!(owner, 'id1', { keys: { apiKey: 'new-key', secret: 'new-secret' } })).has_sub_account).toBe(true);
+    expect((await source.update!(owner, 'id1', { subAccount: '' })).has_sub_account).toBe(false);
+    expect(await has()).toEqual([undefined]);
+
+    // An entry from before this was kept: unknown until its keys are saved again.
+    const [entry] = JSON.parse(store.items.get('accounts:u1')!) as Record<string, unknown>[];
+    delete entry!.has_sub_account;
+    store.items.set('accounts:u1', JSON.stringify([entry]));
+    expect(await has()).toEqual([undefined]);
+    expect('has_sub_account' in (await source.update!(owner, 'id1', { label: 'c' }))).toBe(false);
+    expect((await source.update!(owner, 'id1', { password: 'p' })).has_sub_account).toBe(false);
+  });
+
+  it('never says that no sub-account is stored when an edit broke off between the keys and the list', async () => {
+    const store = fakeStore();
+    const { source } = make(store);
+    await source.create!(owner, { exchange: 'cex', label: 'a', apiKey: KEY, secret: SECRET, readOnly: false });
+    // The keys go in; then neither the list nor the old keys can be written.
+    let writes = 0;
+    const set = vi.spyOn(store, 'set').mockImplementation(async (n, v) => {
+      if (++writes > 1) throw new Error('keychain busy');
+      store.items.set(n, v);
+    });
+    await expect(source.update!(owner, 'id1', { subAccount: 'desk-7' })).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+    set.mockRestore();
+    expect((await source.resolve(owner, 'id1', 'trade')).subAccount).toBe('desk-7');
+    expect((await source.list(owner))[0]!.has_sub_account).toBeUndefined();
+    expect((await source.update!(owner, 'id1', { label: 'b' })).has_sub_account).toBeUndefined();
+    // Any edit that opens the keys finds the name.
+    expect((await source.update!(owner, 'id1', { password: 'p' })).has_sub_account).toBe(true);
+    expect((await source.list(owner))[0]!.has_sub_account).toBe(true);
   });
 
   it('an edit that fails half way leaves the old keys, and a read that began before it caches nothing', async () => {

@@ -148,10 +148,13 @@ export function EditAccount(props: {
   const [label, setLabel] = createSignal(untrack(() => props.account.label ?? ''));
   const [subAccount, setSubAccount] = createSignal('');
   const [readOnly, setReadOnly] = createSignal(untrack(() => props.account.read_only));
+  const [removing, setRemoving] = createSignal(false);
   const [replacing, setReplacing] = createSignal(false);
   const change = createChange(() => props.onSignedOut());
   const inputs = createKeyInputs();
   const wantsSubAccount = () => needsSubAccount(props.account.exchange);
+  /** A MarketMaker account keeps no sub-account; another place that cannot tell may hold one. */
+  const mayHaveSubAccount = () => props.account.has_sub_account ?? !['auth', undefined].includes(props.account.source);
   const about = () =>
     [
       props.account.created_ts_us === undefined ? '' : `Added ${formatDay(props.account.created_ts_us, props.tz)}.`,
@@ -166,11 +169,11 @@ export function EditAccount(props: {
     const keys = replacing() ? inputs.read() : null;
     if (typeof keys === 'string') return change.fail(keys);
     const name = label().trim();
-    const sub = wantsSubAccount() ? subAccount().trim() : '';
+    const sub = wantsSubAccount() && !removing() ? subAccount().trim() : '';
     const edit = {
       ...(name !== (account.label ?? '') ? { label: name } : {}),
       ...(readOnly() !== account.read_only ? { read_only: readOnly() } : {}),
-      ...(sub ? { sub_account: sub } : {}),
+      ...(sub || (wantsSubAccount() && removing()) ? { sub_account: sub } : {}),
       // A new key without a passphrase does not keep the old key's one.
       ...(keys ? { password: '', ...keys } : {}),
     };
@@ -196,13 +199,20 @@ export function EditAccount(props: {
             class={field}
             value={subAccount()}
             maxlength={128}
-            placeholder="Leave empty to keep current"
+            placeholder={props.account.has_sub_account === false ? 'None stored' : 'Leave empty to keep current'}
+            disabled={removing()}
             autocomplete="off"
             spellcheck={false}
             onInput={(e) => setSubAccount(e.currentTarget.value)}
             aria-label="Sub-account"
           />
         </Field>
+        <Show when={props.account.has_sub_account}>
+          <p class="text-xs text-terminal-muted">A sub-account name is stored. It is never shown here.</p>
+        </Show>
+        <Show when={mayHaveSubAccount() || removing()}>
+          <Toggle label="Remove the stored sub-account" text="Remove the stored sub-account" title="Orders and transfers of this exchange need one" checked={removing()} onChange={setRemoving} />
+        </Show>
       </Show>
       <Toggle label="Only read through this account" text="Read only" title="The terminal never trades through a read-only account" checked={readOnly()} onChange={setReadOnly} />
       <Toggle label="Replace the API key" text="Replace the API key" checked={replacing()} onChange={setReplacing} />

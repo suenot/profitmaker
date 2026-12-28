@@ -15,6 +15,7 @@ export const exchangeAccountSchema = z
     source: z.string().optional().describe('Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only), db (the database of the server) (1.20.0) or keybook (the KeyBook vault of the owner of a local install) (1.21.0).'),
     key_suffix: z.string().max(8).optional().describe('Last characters of the API key, to tell keys apart; own accounts only, absent when not reported (1.12.0).'),
     has_read_key: z.boolean().optional().describe('A separate read-only key is kept for the people the account is shared with (1.12.0).'),
+    has_sub_account: z.boolean().optional().describe('The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, and for accounts in the settings of the server, which are not edited here (1.32.0).'),
     created_ts_us: tsUsSchema.optional().describe('When the account was added (1.12.0).'),
     attended: z.boolean().optional().describe('A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).'),
   })
