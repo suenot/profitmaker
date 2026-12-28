@@ -100,7 +100,8 @@ impl TradersdkProvider {
 
     fn venue(exchange: &str, market: Market) -> Answer<(&'static str, MarketType)> {
         let market = match market {
-            // A margin account trades the spot market.
+            // Margin has the prices of the spot market. What an account does on margin never comes here:
+            // see `refuse_margin`.
             Market::Spot | Market::Margin => MarketType::Spot,
             Market::Futures => MarketType::Swap,
         };

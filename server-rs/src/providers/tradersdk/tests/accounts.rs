@@ -280,3 +280,34 @@ async fn lists_the_contracts_that_have_a_leverage() {
     let swaps = provider.leverage_markets(&account, Some(LeverageMarketType::Swap)).await.unwrap().markets;
     assert!(swaps.len() == 3 && swaps.is_sorted_by(|a, b| a.symbol < b.symbol));
 }
+
+#[tokio::test]
+async fn a_margin_account_is_not_read_from_the_spot_account() {
+    let (provider, script) = with(Books::default());
+    let (account, query) = (account("k1"), query(Market::Margin));
+    let orders = "binance does not support reading margin orders yet.";
+    let refused = [
+        (
+            provider.balances(&account, Market::Margin, None).await.err(),
+            "binance does not support reading margin balances yet.",
+        ),
+        (provider.orders(&account, &query, true).await.err(), orders),
+        (provider.orders(&account, &query, false).await.err(), orders),
+        (provider.orders_now(&account, &query, &HashMap::new()).await.err(), orders),
+        (provider.order_signal(&account, Market::Margin).err(), orders),
+        (provider.my_trades(&account, &query).await.err(), "binance does not support reading margin trades yet."),
+        (
+            provider.positions(&account, Market::Margin, None).await.err(),
+            "binance does not support margin accounts yet.",
+        ),
+    ];
+    for (error, message) in refused {
+        let error = error.unwrap();
+        assert_eq!((error.code, error.message.as_str()), (ErrorCode::NotSupported, message));
+    }
+    assert!(script.account.asked.lock().unwrap().is_empty());
+    assert!(script.connected.lock().unwrap().is_empty());
+    // A wallet that is named says itself which account it is.
+    provider.balances(&account, Market::Margin, Some("spot")).await.unwrap();
+    assert_eq!(*script.account.asked.lock().unwrap(), ["balances Spot"]);
+}

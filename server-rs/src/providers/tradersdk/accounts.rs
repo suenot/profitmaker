@@ -187,6 +187,8 @@ fn window<T>(mut rows: Vec<T>, query: &HistoryQuery, time: impl Fn(&T) -> TsUs) 
     rows
 }
 
+const MARGIN_ORDERS: &str = "reading margin orders yet.";
+
 /// The market of a wallet. Exchanges name the wallets differently.
 fn market_of(market: Market, wallet: Option<&str>) -> Answer<Market> {
     let Some(name) = wallet else { return Ok(market) };
@@ -197,8 +199,18 @@ fn market_of(market: Market, wallet: Option<&str>) -> Answer<Market> {
     }
 }
 
+/// The library knows no margin accounts: it would trade on the spot account and read that one. So this is refused
+/// here, before anything is sent, in the words of the Bun server (`marginOrders.ts`).
+pub(super) fn refuse_margin(account: &OpenAccount, market: Market, what: &str) -> Answer<()> {
+    if market != Market::Margin {
+        return Ok(());
+    }
+    Err(ApiError::with(ErrorCode::NotSupported, format!("{} does not support {what}", account.exchange)))
+}
+
 impl TradersdkProvider {
     pub(super) fn adapter(&self, account: &OpenAccount, market: Market) -> Answer<Adapter> {
+        refuse_margin(account, market, "margin accounts yet.")?;
         let (id, market) = Self::venue(&account.exchange, market)?;
         let make = || answered(self.connector.exchange(id, market, Some(&account.keys)));
         self.signed.get(account, id, market, make)
@@ -209,6 +221,10 @@ impl TradersdkProvider {
     }
 
     pub(super) fn keep(&self, account_id: &str, exchange: &str, market: Market) -> bool {
+        // Nothing is ever opened for margin.
+        if market == Market::Margin {
+            return true;
+        }
         Self::venue(exchange, market).is_ok_and(|(id, market)| self.signed.keep(account_id, id, market))
     }
 
@@ -252,7 +268,9 @@ impl TradersdkProvider {
 #[async_trait]
 impl AccountReader for TradersdkProvider {
     async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances> {
-        let exchange = self.signed(account, market_of(market, wallet)?)?;
+        let market = market_of(market, wallet)?;
+        refuse_margin(account, market, "reading margin balances yet.")?;
+        let exchange = self.signed(account, market)?;
         let balances = records::balances(within(exchange.balances()).await?);
         Ok(Balances {
             account_id: account.id.clone(),
@@ -265,6 +283,7 @@ impl AccountReader for TradersdkProvider {
     }
 
     async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders> {
+        refuse_margin(account, query.market, MARGIN_ORDERS)?;
         let Adapter { exchange, orders, .. } = self.adapter(account, query.market)?;
         let symbol = query.symbol.as_deref();
         let open = (Capability::OpenOrders, "open orders");
@@ -288,6 +307,7 @@ impl AccountReader for TradersdkProvider {
     }
 
     fn order_signal(&self, account: &OpenAccount, market: Market) -> Answer<OrderSignal> {
+        refuse_margin(account, market, MARGIN_ORDERS)?;
         let orders = self.adapter(account, market)?.orders;
         if orders.is_refused() {
             let message = format!("{} does not tell of the orders of this account by itself", account.exchange);
@@ -302,6 +322,7 @@ impl AccountReader for TradersdkProvider {
         query: &HistoryQuery,
         known: &HashMap<OrderKey, Order>,
     ) -> Answer<OrdersNow> {
+        refuse_margin(account, query.market, MARGIN_ORDERS)?;
         let Adapter { exchange, orders, .. } = self.adapter(account, query.market)?;
         let open = orders.list(exchange.as_ref(), query.symbol.as_deref());
         let open = listed(exchange.as_ref(), query, (Capability::OpenOrders, "open orders"), open).await?;
@@ -319,6 +340,7 @@ impl AccountReader for TradersdkProvider {
     }
 
     async fn my_trades(&self, account: &OpenAccount, query: &HistoryQuery) -> Answer<MyTrades> {
+        refuse_margin(account, query.market, "reading margin trades yet.")?;
         let exchange = self.signed(account, query.market)?;
         let limit = count(query.limit.unwrap_or(RECORDS));
         let fills = exchange.fills(query.symbol.as_deref(), query.since_us, limit);
