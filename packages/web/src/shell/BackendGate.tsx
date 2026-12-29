@@ -52,6 +52,8 @@ export function BackendGate(props: {
   /** An authenticated read: false when the server refuses the token. */
   const authed = async (): Promise<boolean> => {
     if (props.hasSso()) return true;
+    // Without a token the answer is a certain 401: do not ask for one.
+    if (!props.token()) return false;
     try {
       await request(target, 'GET', '/api/v2/providers', undefined, { timeoutMs: 5000 });
       return true;

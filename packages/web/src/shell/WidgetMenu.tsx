@@ -33,6 +33,10 @@ export function WidgetMenu(props: {
   /** What the server says it has. */
   features?: () => RuntimeInfo['features'] | undefined;
   dev?: boolean;
+  /** Phone layout: a sheet over the bottom bar instead of a menu at the pointer. */
+  sheet?: boolean;
+  /** The version line, shown under the sheet: a phone has no free corner for it. */
+  note?: string;
 }) {
   let menu: HTMLDivElement | undefined;
   let submenu: HTMLDivElement | undefined;
@@ -47,6 +51,7 @@ export function WidgetMenu(props: {
 
   const placeSubmenu = () => {
     if (!diagButton || !menu) return;
+    if (props.sheet) return void setSub({ x: PADDING, y: PADDING, placement: 'top' });
     const main = pos();
     const b = diagButton.getBoundingClientRect();
     const m = menu.getBoundingClientRect();
@@ -79,6 +84,8 @@ export function WidgetMenu(props: {
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (menu?.contains(t) || submenu?.contains(t)) return;
+      // The button that opened the sheet closes it itself.
+      if (props.sheet && t instanceof Element && t.closest('[data-pm-phone-add]')) return;
       props.onClose();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -170,8 +177,15 @@ export function WidgetMenu(props: {
         ref={(el) => (menu = el)}
         data-pm-widget-menu=""
         role="menu"
-        class="absolute z-[10002] flex flex-col overflow-hidden rounded-lg border border-terminal-border bg-terminal-widget/95 text-terminal-text shadow-lg backdrop-blur-md"
-        style={{ left: `${pos().x}px`, top: `${pos().y}px`, width: `${MENU_WIDTH}px`, 'max-height': `${Math.max(200, window.innerHeight - pos().y - 10)}px` }}
+        class={[
+          'pm-add-menu absolute z-[10002] flex flex-col overflow-hidden rounded-lg border border-terminal-border text-terminal-text shadow-lg',
+          props.sheet ? 'bg-terminal-bg' : 'bg-terminal-widget/95 backdrop-blur-md',
+        ]}
+        style={
+          props.sheet
+            ? { position: 'fixed', left: '8px', right: '8px', bottom: '56px', 'max-height': '70dvh' }
+            : { left: `${pos().x}px`, top: `${pos().y}px`, width: `${MENU_WIDTH}px`, 'max-height': `${Math.max(200, window.innerHeight - pos().y - 10)}px` }
+        }
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -240,7 +254,14 @@ export function WidgetMenu(props: {
             </Show>
           </div>
         </div>
-        <div class="shrink-0 border-t border-terminal-border/50 p-2 px-3 text-xs text-terminal-muted">Select a widget to add to the workspace</div>
+        <div class="shrink-0 border-t border-terminal-border/50 p-2 px-3 text-xs text-terminal-muted">
+          Select a widget to add to the workspace
+          <Show when={props.note}>
+            <div class="mt-1 text-[10px] opacity-60" data-testid="app-version" data-pm-volatile="env">
+              {props.note}
+            </div>
+          </Show>
+        </div>
       </div>
       <Show when={showDiag()}>
         <div

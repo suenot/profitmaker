@@ -572,9 +572,9 @@ describe('data client', () => {
       });
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    let token: string | undefined;
+    let token: string | undefined = 'ended';
     const { stream, data, runFrame } = setup({}, () => token);
-    // The widget is on screen before the sign-in is done, and the stream starts after it.
+    // The widget is on screen before the sign-in is renewed, and the stream starts after it.
     const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
     token = 'good';
     stream.start();
@@ -588,6 +588,17 @@ describe('data client', () => {
     expect(c.historyPending()).toBe(false);
     c.release();
     warn.mockRestore();
+  });
+
+  it('makes no history request while the page has no token', async () => {
+    const calls = restStub();
+    const { data } = setup({}, () => undefined);
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    await tick(10);
+    expect(calls).toEqual([]);
+    expect(c.historyPending()).toBe(false);
+    expect(c.historyError()?.code).toBe('UNAUTHORIZED');
+    c.release();
   });
 
   it('says why the history was refused until another sign-in asks for it again', async () => {

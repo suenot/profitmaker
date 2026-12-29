@@ -79,6 +79,7 @@ AI agents drive the terminal over **MCP**, and humans/scripts over a
 - **Right-click context menu** to add new widgets
 - **Per-widget settings** stored per user on the server
 - **Editable titles** -- double-click any widget header
+- **Phones** -- below 768px wide one widget fills the screen and a bottom bar switches between widgets
 
 ### Trading Widgets
 

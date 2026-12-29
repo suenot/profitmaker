@@ -13,7 +13,7 @@ export function RightClickHint(props: { prefs: Prefs }) {
   });
   return (
     <Show when={!props.prefs.state.right_click_info_dismissed}>
-      <div class="fixed bottom-2 left-[calc(50%-var(--pm-dock,0px)/2)] z-[5000] -translate-x-1/2 in-data-pm-docked:bottom-12 rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted" data-testid="right-click-hint">
+      <div class="fixed bottom-2 left-[calc(50%-var(--pm-dock,0px)/2)] z-[5000] -translate-x-1/2 max-md:hidden in-data-pm-docked:bottom-12 rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted" data-testid="right-click-hint">
         <span>Right-click to add widgets</span>
       </div>
     </Show>
@@ -28,7 +28,7 @@ export function CookieNotice(props: { prefs: Prefs }) {
   onCleanup(() => clearTimeout(timer));
   return (
     <Show when={visible() && !closed() && !props.prefs.state.cookie_consent}>
-      <div class="fixed bottom-4 left-4 right-4 z-[9999] mx-auto max-w-md rounded-lg border border-terminal-border bg-terminal-widget/95 shadow-lg backdrop-blur sm:bottom-6 sm:left-6 sm:right-auto" data-testid="cookie-notice">
+      <div class="fixed bottom-4 left-4 right-4 max-md:bottom-16 z-[9999] mx-auto max-w-md rounded-lg border border-terminal-border bg-terminal-widget/95 shadow-lg backdrop-blur sm:bottom-6 sm:left-6 sm:right-auto" data-testid="cookie-notice">
         <div class="relative overflow-hidden">
           <div class="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand/40 via-brand to-brand/40" />
           <div class="flex items-start p-5">

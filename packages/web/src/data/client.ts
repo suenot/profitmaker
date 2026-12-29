@@ -682,9 +682,16 @@ export function createDataClient(opts: DataClientOptions) {
    */
   function loadHistory(e: MarketEntry) {
     if (e.historyLoaded || (e.channel.type !== 'candles' && e.channel.type !== 'trades')) return;
+    const asked = target.token();
+    if (!asked) {
+      // Signed out: the server refuses every read without a token, so none is made.
+      e.historyPending = false;
+      e.historyRefusal = { code: 'UNAUTHORIZED', message: 'Access token required', token: asked };
+      touch(e);
+      return;
+    }
     e.historyLoaded = true;
     e.historyPending = true;
-    const asked = target.token();
     fetchOnce(e, 'history').then(
       () => {
         e.historyPending = false; // shown with the version the read has just marked

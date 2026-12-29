@@ -1,0 +1,15 @@
+# Profitmaker
+
+> Open-source trading terminal: charts, order books, trades and orders on 100+ exchanges in one workspace. The hosted terminal asks for a MarketMaker sign-in; you can also run it yourself.
+
+## Documentation
+
+- [README](https://github.com/suenot/profitmaker/blob/master/README.md): features, install and run
+- [HTTP API](https://github.com/suenot/profitmaker/blob/master/docs/server-api.md): endpoints of the terminal server
+- [MCP](https://github.com/suenot/profitmaker/blob/master/docs/mcp.md): tools for agents
+- [Widgets](https://github.com/suenot/profitmaker/blob/master/docs/widgets.md): what each widget does
+
+## Project
+
+- [Source code](https://github.com/suenot/profitmaker): repository and issues
+- [Website](https://www.profitmaker.cc/): product page
