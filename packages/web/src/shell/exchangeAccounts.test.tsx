@@ -644,7 +644,7 @@ describe('Exchange accounts and the sign-in', () => {
         'accounts.update': (i) => {
           const base = bus.accounts().find((x) => x.id === i.account_id)!;
           const { sandbox: _old, ...rest } = base;
-          const isSandbox = typeof i.api_key === 'string' ? i.api_key.startsWith('mk_live_') : base.sandbox;
+          const isSandbox = typeof i.api_key === 'string' && i.api_key.startsWith('mk_live_');
           return {
             ...rest,
             ...(i.label === undefined ? {} : { label: i.label || null }),
