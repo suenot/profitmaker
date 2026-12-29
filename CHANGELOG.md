@@ -6,13 +6,17 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.16.0] - 2026-12-29
+
+Server 0.47.0, web client 1.33.0, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
 ### Added
 
-- **Cross margin orders on Binance, Bitget and KuCoin, contract and server (#494).** Contract 1.34.0 adds `margin_mode` (`cross` or `isolated`, required with `market: "margin"`, refused elsewhere) on `orders.place`, `orders.propose`, `orders.cancel`, `orders.cancelAll`, `account.orders` and `account.myTrades`, `loan` (`none`, `borrow`, `repay`, defaulting to `none`) on `orders.place` and `orders.propose`, and `margin_modes` / `margin_loans` on `market.info`. The Bun server maps cross margin and explicit loan fields per exchange (`sideEffectType` on Binance, `loanType` on Bitget, `autoBorrow`/`autoRepay` on KuCoin) for placing, listing, canceling and own trades, always sending the loan field including for `none`. Other exchanges, `isolated`, trigger orders, attached take profit or stop loss, `reduce_only` and `conditional.create` on margin are refused with `NOT_SUPPORTED` before anything is sent.
+- **Cross margin orders on Binance, Bitget and KuCoin, contract and server (#494, #510, thanks @KasenDing).** Contract 1.34.0 adds `margin_mode` (`cross` or `isolated`, required with `market: "margin"`, refused elsewhere) on `orders.place`, `orders.propose`, `orders.cancel`, `orders.cancelAll`, `account.orders` and `account.myTrades`, `loan` (`none`, `borrow`, `repay`, defaulting to `none`) on `orders.place` and `orders.propose`, and `margin_modes` / `margin_loans` on `market.info`. The Bun server maps cross margin and explicit loan fields per exchange (`sideEffectType` on Binance, `loanType` on Bitget, `autoBorrow`/`autoRepay` on KuCoin) for placing, listing, canceling and own trades, always sending the loan field including for `none`. Other exchanges, `isolated`, trigger orders, attached take profit or stop loss, `reduce_only` and `conditional.create` on margin are refused with `NOT_SUPPORTED` before anything is sent.
 
 ### Changed
 
-- **Orders and cancellations through ccxt use WebSocket where supported (#444).** Reading an account's orders or positions warms its `ccxt.pro` order WebSocket in the background; once open and authenticated, matching orders and cancellations go over that socket instead of REST, with a reply deadline tied to the exchange timeout and no REST resend if an answer is lost. Margin orders, unchecked exchanges, sockets not ready yet, and orders with parameters an exchange's WebSocket method drops or rejects stay on REST.
+- **Orders and cancellations through ccxt use WebSocket where supported (#444, #507, thanks @KasenDing).** Reading an account's orders or positions warms its `ccxt.pro` order WebSocket in the background; once open and authenticated, matching orders and cancellations go over that socket instead of REST, with a reply deadline tied to the exchange timeout and no REST resend if an answer is lost. Margin orders, unchecked exchanges, sockets not ready yet, and orders with parameters an exchange's WebSocket method drops or rejects stay on REST.
 
 ## [4.15.0] - 2026-12-29
 
