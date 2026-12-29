@@ -12,6 +12,7 @@ import { canonicalExchangeId, venueOf } from '../services/exchangeIds';
 import { ContractError } from './errors';
 import { contractKind, LEVERAGE_WRITE_DELAY_MS, orderCarriesLeverage, orderLeverageParams, toLeverageMarket, toLeverageSetting } from './leverage';
 import { validateTransfer } from '../providers/transfers';
+import { marginOrderCapabilities } from '../providers/marginOrders';
 import { STREAM_BOOK_DEPTH } from './book';
 import {
   inMarket,
@@ -126,10 +127,13 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
     },
     async orders(req) {
       const { trading } = await tradingOf(req);
+      const params = req.margin_mode ? { marginMode: req.margin_mode } : undefined;
       const raw =
         req.status === 'open'
-          ? await trading.fetchOpenOrders(req.symbol)
-          : await trading.fetchOrders(req.symbol, req.since_us === undefined ? undefined : msFromUs(req.since_us), req.limit);
+          ? await (params ? trading.fetchOpenOrders(req.symbol, params) : trading.fetchOpenOrders(req.symbol))
+          : await (params
+              ? trading.fetchOrders(req.symbol, req.since_us === undefined ? undefined : msFromUs(req.since_us), req.limit, params)
+              : trading.fetchOrders(req.symbol, req.since_us === undefined ? undefined : msFromUs(req.since_us), req.limit));
       const scope = { exchange: req.exchange, market: req.market ?? 'spot' };
       const at = now();
       const orders = raw
@@ -150,9 +154,9 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
     async myTrades(req) {
       const { trading } = await tradingOf(req);
       const scope = { exchange: req.exchange, market: req.market ?? 'spot' };
-      const trades = (
-        await trading.fetchMyTrades(req.symbol, req.since_us === undefined ? undefined : msFromUs(req.since_us), req.limit)
-      )
+      const params = req.margin_mode ? { marginMode: req.margin_mode } : undefined;
+      const since = req.since_us === undefined ? undefined : msFromUs(req.since_us);
+      const trades = (await (params ? trading.fetchMyTrades(req.symbol, since, req.limit, params) : trading.fetchMyTrades(req.symbol, since, req.limit)))
         .map((t) => toMyTrade(t as Record<string, unknown>, scope))
         .filter((t) => t !== null)
         .sort((a, b) => a.ts_us - b.ts_us);
@@ -184,14 +188,28 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       if (o.trigger_price !== undefined || o.take_profit || o.stop_loss) {
         const can = await nativeOrdersOf(inst, o.symbol);
         if (o.trigger_price !== undefined) {
-          if (!can.trigger_orders) throw ContractError.of('NOT_SUPPORTED', `${req.exchange} does not keep trigger orders; conditional.create keeps one on the server`);
+          if (!can.trigger_orders) {
+            throw ContractError.of(
+              'NOT_SUPPORTED',
+              req.market === 'margin'
+                ? `${req.exchange} does not support trigger orders on margin. The order was not sent.`
+                : `${req.exchange} does not keep trigger orders; conditional.create keeps one on the server`,
+            );
+          }
           // ccxt places triggers through stopLossPrice and takeProfitPrice: a stop loss fires against
           // the order's side (a buy above, a sell below), a take profit with it.
           const breakout = (o.side === 'buy') === (o.trigger_when === 'above');
           params[breakout ? 'stopLossPrice' : 'takeProfitPrice'] = o.trigger_price;
         }
         if (o.take_profit || o.stop_loss) {
-          if (!can.attached_tp_sl) throw ContractError.of('NOT_SUPPORTED', `${req.exchange} does not attach a take profit or a stop loss to an order; conditional.create keeps them on the server`);
+          if (!can.attached_tp_sl) {
+            throw ContractError.of(
+              'NOT_SUPPORTED',
+              req.market === 'margin'
+                ? `${req.exchange} does not support attached take profit or stop loss on margin. The order was not sent.`
+                : `${req.exchange} does not attach a take profit or a stop loss to an order; conditional.create keeps them on the server`,
+            );
+          }
           if (o.take_profit) params.takeProfit = { triggerPrice: o.take_profit.trigger_price };
           if (o.stop_loss) params.stopLoss = { triggerPrice: o.stop_loss.trigger_price };
         }
@@ -199,6 +217,8 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       // HTX keeps the long and the short of a coin-margined contract apart: each order says whether it opens or closes one.
       if (venueOf(req.exchange) === 'htx' && contractKind(o.symbol) === 'inverse') params.offset = o.reduce_only ? 'close' : 'open';
       if (o.leverage !== undefined) Object.assign(params, orderLeverageParams(req.exchange, o.leverage));
+      if (o.margin_mode) params.marginMode = o.margin_mode;
+      if (o.loan !== undefined) params.marginLoan = o.loan;
       const raw = await trading.createOrder(o.symbol, o.type, o.side, o.amount, o.type === 'limit' ? o.price : undefined, params);
       const order = toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now());
       if (!order) throw ContractError.of('UPSTREAM_UNAVAILABLE', 'The exchange took the order but did not describe it. Check the open orders.', { retryable: false, outcome: 'unknown' });
@@ -209,15 +229,22 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const { trading } = await tradingOf(req);
       const scope = { exchange: req.exchange, market: req.market ?? ('spot' as const) };
       const sent = exchangeOrderId(scope.exchange, scope.market, req.client_order_id);
+      const params = req.margin_mode ? { marginMode: req.margin_mode } : undefined;
       const pick = (raw: unknown[]) =>
         raw.map((o) => toOrder(o as Record<string, unknown>, scope, now())).find((o) => o !== null && sameClientOrderId(sent, o.client_order_id)) ?? null;
       return (
-        pick(await trading.fetchOpenOrders(req.symbol)) ?? pick(await trading.fetchOrders(req.symbol, msFromUs(req.since_us), RECENT_ORDERS))
+        pick(await (params ? trading.fetchOpenOrders(req.symbol, params) : trading.fetchOpenOrders(req.symbol))) ??
+        pick(
+          await (params
+            ? trading.fetchOrders(req.symbol, msFromUs(req.since_us), RECENT_ORDERS, params)
+            : trading.fetchOrders(req.symbol, msFromUs(req.since_us), RECENT_ORDERS)),
+        )
       );
     },
     async cancelOrder(req) {
       const { trading } = await tradingOf(req);
-      const raw = await trading.cancelOrder(req.order_id, req.symbol);
+      const params = req.margin_mode ? { marginMode: req.margin_mode } : undefined;
+      const raw = await (params ? trading.cancelOrder(req.order_id, req.symbol, params) : trading.cancelOrder(req.order_id, req.symbol));
       return raw && typeof raw === 'object' ? toOrder(raw as Record<string, unknown>, { exchange: req.exchange, market: req.market ?? 'spot' }, now()) : null;
     },
     async leverageMarkets(req) {
@@ -309,7 +336,13 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const inst = await instance(req.exchange, req.market);
       const raw = (await inst.getMarket(req.symbol)) as Record<string, unknown> | null;
       if (!raw) return null;
-      return { ...toMarketInfo(raw, req, await inst.precisionMode?.()), ...(await nativeOrdersOf(inst, req.symbol)), order_leverage: orderCarriesLeverage(req.exchange, req.symbol) };
+      const margin = raw.margin === false ? { margin_modes: [], margin_loans: [] } : marginOrderCapabilities(req.exchange, req.market);
+      return {
+        ...toMarketInfo(raw, req, await inst.precisionMode?.()),
+        ...(await nativeOrdersOf(inst, req.symbol)),
+        order_leverage: orderCarriesLeverage(req.exchange, req.symbol),
+        ...margin,
+      };
     },
 
     async ticker(req) {

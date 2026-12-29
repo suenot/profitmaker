@@ -14,7 +14,7 @@ import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
-import { isMarginMarket, marginVenueName, refuseMarginOrder, type MarginOrderAction } from './marginOrders';
+import { isMarginMarket, marginOrderParams, prepareMarginList, prepareMarginTrades, type MarginOrderAction } from './marginOrders';
 import { withReferencePrice } from './referencePrice';
 import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -199,18 +199,21 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     return streamP;
   };
 
-  const checkMarginOrder = (action: MarginOrderAction, ex?: { id?: unknown; name?: unknown; options?: { defaultType?: unknown } }): void => {
-    if (isMarginMarket(config.marketType, ex)) {
-      refuseMarginOrder(action, marginVenueName(ex, config.exchangeId));
-    }
+  const resolveMargin = (
+    action: MarginOrderAction,
+    params?: Record<string, unknown>,
+    ex?: { id?: unknown; name?: unknown; options?: { defaultType?: unknown } },
+  ): Record<string, unknown> | undefined => {
+    if (!isMarginMarket(config.marketType, ex)) return params;
+    return marginOrderParams(action, ex, config.exchangeId, params);
   };
 
   const trading: ServerProviderTrading = {
     async createOrder(symbol, type, side, amount, price, params) {
-      checkMarginOrder('place');
+      resolveMargin('place', params);
       const ex = await instance();
-      checkMarginOrder('place', ex);
-      const native = await nativeOrderParams(ex, { symbol, type, side, params: params ?? {} });
+      const checked = resolveMargin('place', params, ex);
+      const native = await nativeOrderParams(ex, { symbol, type, side, params: checked ?? {} });
       const sent = await withReferencePrice(ex, { symbol, type, price, params: native });
       if (ex.id === 'cex' && !ex.options?.createOrder?.accountId && !sent.params.accountId) {
         throw ContractError.of(
@@ -220,40 +223,50 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       }
       return ex.createOrder(symbol, type, side, amount, sent.price, sent.params);
     },
-    async cancelOrder(orderId, symbol) {
-      checkMarginOrder('cancel');
+    async cancelOrder(orderId, symbol, params) {
+      resolveMargin('cancel', params);
       const ex = await instance();
-      checkMarginOrder('cancel', ex);
-      return cancelAnyOrder(ex, orderId, symbol);
+      const checked = resolveMargin('cancel', params, ex);
+      return cancelAnyOrder(ex, orderId, symbol, checked);
     },
-    async fetchMyTrades(symbol, since, limit) {
-      checkMarginOrder('trades');
+    async fetchMyTrades(symbol, since, limit, params) {
+      resolveMargin('trades', params);
       const ex = await instance();
-      checkMarginOrder('trades', ex);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? await prepareMarginTrades(ex, config.exchangeId, symbol, params)
+        : params;
       if (!ex.has?.fetchMyTrades) return [];
-      return ex.fetchMyTrades(symbol, since, limit);
+      return checked ? ex.fetchMyTrades(symbol, since, limit, checked) : ex.fetchMyTrades(symbol, since, limit);
     },
-    async fetchOrders(symbol, since, limit) {
-      checkMarginOrder('list');
+    async fetchOrders(symbol, since, limit, params) {
+      resolveMargin('list', params);
       const ex = await instance();
-      checkMarginOrder('list', ex);
-      if (ex.has?.fetchOrders) return ex.fetchOrders(symbol, since, limit);
+      let openParams = params;
+      let historyParams = params;
+      if (isMarginMarket(config.marketType, ex)) {
+        ({ openParams, historyParams } = await prepareMarginList(ex, config.exchangeId, symbol, params, { includeHistory: true }));
+      }
+      if (ex.has?.fetchOrders) return openParams ? ex.fetchOrders(symbol, since, limit, openParams) : ex.fetchOrders(symbol, since, limit);
       // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
       const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
       const lists = await Promise.all([
-        ex.has?.fetchOpenOrders ? readOpenOrders(ex, symbol, since, limit) : [],
-        ...past.filter((method) => ex.has?.[method]).map((method) => ex[method](symbol, since, limit)),
+        ex.has?.fetchOpenOrders ? readOpenOrders(ex, symbol, since, limit, openParams) : [],
+        ...past
+          .filter((method) => ex.has?.[method])
+          .map((method) => (historyParams ? ex[method](symbol, since, limit, historyParams) : ex[method](symbol, since, limit))),
       ]);
       const byId = new Map(lists.flat().map((order: any) => [order.id, order]));
       const orders = [...byId.values()].sort((a: any, b: any) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
       return limit ? orders.slice(-limit) : orders;
     },
-    async fetchOpenOrders(symbol) {
-      checkMarginOrder('list');
+    async fetchOpenOrders(symbol, params) {
+      resolveMargin('list', params);
       const ex = await instance();
-      checkMarginOrder('list', ex);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? (await prepareMarginList(ex, config.exchangeId, symbol, params)).openParams
+        : params;
       if (!ex.has?.fetchOpenOrders) return [];
-      return readOpenOrders(ex, symbol);
+      return readOpenOrders(ex, symbol, undefined, undefined, checked);
     },
     async fetchPositions(symbols) {
       const ex = await instance();

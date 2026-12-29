@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   instrumentSchema,
+  marginLoanSchema,
+  marginModeSchema,
   sideSchema,
   timeframeSchema,
   footprintTimeframeSchema,
@@ -196,6 +198,14 @@ export const marketInfoSchema = instrumentSchema
       .boolean()
       .optional()
       .describe('Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).'),
+    margin_modes: z
+      .array(marginModeSchema)
+      .optional()
+      .describe('Margin modes the server takes for margin orders, open orders, cancels and own trades on this exchange: cross, isolated. Empty when margin orders are not supported (1.34.0).'),
+    margin_loans: z
+      .array(marginLoanSchema)
+      .optional()
+      .describe('Loan choices the server takes on margin orders of this exchange: none, borrow, repay. Empty when margin orders are not supported (1.34.0).'),
   })
   .meta({ id: 'MarketInfo', description: 'Trading rules of one instrument: steps and limits.' });
 export type MarketInfo = z.infer<typeof marketInfoSchema>;

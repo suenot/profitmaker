@@ -128,10 +128,10 @@ export interface ServerProviderTrading {
     price?: number,
     params?: Record<string, unknown>,
   ): Promise<unknown>;
-  cancelOrder(orderId: string, symbol: string): Promise<unknown>;
-  fetchMyTrades(symbol?: string, since?: number, limit?: number): Promise<unknown[]>;
-  fetchOrders(symbol?: string, since?: number, limit?: number): Promise<unknown[]>;
-  fetchOpenOrders(symbol?: string): Promise<unknown[]>;
+  cancelOrder(orderId: string, symbol: string, params?: Record<string, unknown>): Promise<unknown>;
+  fetchMyTrades(symbol?: string, since?: number, limit?: number, params?: Record<string, unknown>): Promise<unknown[]>;
+  fetchOrders(symbol?: string, since?: number, limit?: number, params?: Record<string, unknown>): Promise<unknown[]>;
+  fetchOpenOrders(symbol?: string, params?: Record<string, unknown>): Promise<unknown[]>;
   fetchPositions(symbols?: string[]): Promise<unknown[]>;
   /** Account balance-movement history (deposits/withdrawals/trades/fees/transfers). */
   fetchLedger(code?: string, since?: number, limit?: number, params?: Record<string, unknown>): Promise<unknown[]>;

@@ -72,3 +72,17 @@ export type Instrument = z.infer<typeof instrumentSchema>;
 
 export const sideSchema = z.enum(['buy', 'sell']).meta({ id: 'Side' });
 export type Side = z.infer<typeof sideSchema>;
+
+export const MARGIN_MODES = ['cross', 'isolated'] as const;
+export const marginModeSchema = z
+  .enum(MARGIN_MODES)
+  .meta({ id: 'MarginMode', description: 'Margin mode of an order or account read: cross or isolated (1.34.0).' });
+export type MarginMode = z.infer<typeof marginModeSchema>;
+
+export const MARGIN_LOANS = ['none', 'borrow', 'repay'] as const;
+export const marginLoanSchema = z.enum(MARGIN_LOANS).meta({
+  id: 'MarginLoan',
+  description:
+    'Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0).',
+});
+export type MarginLoan = z.infer<typeof marginLoanSchema>;

@@ -1,4 +1,4 @@
-import { asTsUs, type ExchangeAccounts, type FootprintTimeframe, type Market, type Timeframe } from '@profitmaker/types/contract';
+import { asTsUs, type ExchangeAccounts, type FootprintTimeframe, type MarginMode, type Market, type Timeframe } from '@profitmaker/types/contract';
 import type { SentOnceCommand } from '@profitmaker/types/unknown-outcome';
 import { withCentralAccount } from '../providers/centralAccount';
 import { getBootstrapUser } from '../services/bootstrapUser';
@@ -236,13 +236,14 @@ export const accountQueries = {
     return readAccount(req, scope(q, 'balances', 'spot'), (p) => p.account!.balances({ ...req, ...(q.wallet ? { wallet: q.wallet } : {}) }));
   },
 
-  async orders(request: Request, q: AccountScope & { symbol?: string; status: 'open' | 'all'; since_us?: number; limit?: number }) {
+  async orders(request: Request, q: AccountScope & { symbol?: string; status: 'open' | 'all'; margin_mode?: MarginMode; since_us?: number; limit?: number }) {
     const req = await accountRequest(request, q);
     return readAccount(req, scope(q, 'orders', 'spot'), (p) =>
       p.account!.orders({
         ...req,
         status: q.status,
         ...(q.symbol ? { symbol: q.symbol } : {}),
+        ...(q.margin_mode ? { margin_mode: q.margin_mode } : {}),
         ...(q.since_us === undefined ? {} : { since_us: asTsUs(q.since_us) }),
         ...(q.limit === undefined ? {} : { limit: q.limit }),
       }),
@@ -294,12 +295,13 @@ export const accountQueries = {
     return readAccount(req, scope(q, 'transfers', 'spot'), (p) => need(p, 'transferBalances').transferBalances!({ ...req, wallet: q.wallet }));
   },
 
-  async myTrades(request: Request, q: AccountScope & { symbol?: string; since_us?: number; limit?: number }) {
+  async myTrades(request: Request, q: AccountScope & { symbol?: string; margin_mode?: MarginMode; since_us?: number; limit?: number }) {
     const req = await accountRequest(request, q);
     return readAccount(req, scope(q, 'my_trades', 'spot'), (p) =>
       p.account!.myTrades({
         ...req,
         ...(q.symbol ? { symbol: q.symbol } : {}),
+        ...(q.margin_mode ? { margin_mode: q.margin_mode } : {}),
         ...(q.since_us === undefined ? {} : { since_us: asTsUs(q.since_us) }),
         ...(q.limit === undefined ? {} : { limit: q.limit }),
       }),
@@ -341,6 +343,8 @@ function placeWith(req: AccountRequest, q: OrderInput) {
     ...(q.take_profit ? { take_profit: { trigger_price: q.take_profit.trigger_price } } : {}),
     ...(q.stop_loss ? { stop_loss: { trigger_price: q.stop_loss.trigger_price } } : {}),
     ...(q.leverage !== undefined ? { leverage: q.leverage } : {}),
+    ...(q.margin_mode ? { margin_mode: q.margin_mode } : {}),
+    ...(q.loan !== undefined ? { loan: q.loan } : {}),
   };
   return sendOnce('orders.place', req, scope(q, 'orders', 'spot'), (p) => placeOnce(p, req, order));
 }
@@ -366,22 +370,25 @@ export const tradeQueries = {
     const find = { ...req, symbol: q.symbol, client_order_id: q.client_order_id, since_us: asTsUs(q.since_us) };
     return tradeAccount(req, scope(q, 'orders', 'spot'), (p) => need(p, 'findOrder').findOrder!(find));
   },
-  async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string }) {
+  async cancel(request: Request, q: AccountScope & { symbol: string; order_id: string; margin_mode?: MarginMode }) {
     const req = await accountRequest(request, q, 'trade');
-    const r = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) => cancelOf(p)({ ...req, symbol: q.symbol, order_id: q.order_id }));
+    const r = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) =>
+      cancelOf(p)({ ...req, symbol: q.symbol, order_id: q.order_id, ...(q.margin_mode ? { margin_mode: q.margin_mode } : {}) }),
+    );
     return { ...r, value: { account_id: q.account_id, order_id: q.order_id, order: r.value } };
   },
 
   /** Cancels the open orders of a symbol one by one; each failure is reported, the rest go on. */
-  async cancelAll(request: Request, q: AccountScope & { symbol: string }) {
+  async cancelAll(request: Request, q: AccountScope & { symbol: string; margin_mode?: MarginMode }) {
     const req = await accountRequest(request, q, 'trade');
-    const open = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) => p.account!.orders({ ...req, status: 'open', symbol: q.symbol }));
+    const margin = q.margin_mode ? { margin_mode: q.margin_mode } : {};
+    const open = await tradeAccount(req, scope(q, 'orders', 'spot'), (p) => p.account!.orders({ ...req, status: 'open', symbol: q.symbol, ...margin }));
     const provider = marketRegistry.get(open.provider)!;
     const canceled: string[] = [];
     const failed: { order_id: string; message: string }[] = [];
     for (const o of open.value.orders) {
       try {
-        await cancelOf(provider)({ ...req, symbol: q.symbol, order_id: o.id });
+        await cancelOf(provider)({ ...req, symbol: q.symbol, order_id: o.id, ...margin });
         canceled.push(o.id);
       } catch (error) {
         failed.push({ order_id: o.id, message: toContractError(error).body.message });

@@ -20,6 +20,15 @@ export async function placeOnce(p: MarketProvider, req: AccountRequest, order: O
   const canFind = account.findOrder && carriesClientOrderId(req.exchange) && order.trigger_price === undefined;
   return placeAndFind(
     () => place({ ...order, client_order_id: id }),
-    canFind ? () => account.findOrder!({ ...req, symbol: order.symbol, client_order_id: id, since_us }) : null,
+    canFind
+      ? () =>
+          account.findOrder!({
+            ...req,
+            symbol: order.symbol,
+            client_order_id: id,
+            since_us,
+            ...(order.margin_mode ? { margin_mode: order.margin_mode } : {}),
+          })
+      : null,
   );
 }

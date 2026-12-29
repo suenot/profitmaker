@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
-import { COMMAND_NAMES, COMMANDS, describeCommands, isCommandName, isToolCommand, toolNameOf, type CommandOutput, type CommandSpec } from '../src/contract';
+import { COMMAND_NAMES, COMMANDS, describeCommands, isCommandName, isToolCommand, marketInfoSchema, toolNameOf, type CommandOutput, type CommandSpec } from '../src/contract';
 
 describe('command catalog', () => {
   test('every key is the name of its command, unique as an MCP tool name too', () => {
@@ -114,5 +114,68 @@ describe('conditional.create with steps', () => {
     expect(problem({ kind: 'trailing_stop', steps: [{ after_us: 0, percent: 60 }] })).toMatch(/50%/);
     expect(problem({ steps: [{ after_us: 0, percent: 100 }] })).toMatch(/under 100%/);
     expect(problem({ order_type: 'limit', limit_price: 90 })).toMatch(/market/);
+  });
+});
+
+describe('margin order contract fields (#494)', () => {
+  const acct = { account_id: 'a1', exchange: 'binance' };
+  const order = { ...acct, symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.01, price: 100 };
+
+  test('margin_mode is required with market: "margin" and refused on other markets', () => {
+    const cases = [
+      ['orders.place', order],
+      ['orders.propose', { ...order, wait_s: 0 }],
+      ['orders.cancel', { ...acct, symbol: 'BTC/USDT', order_id: 'o1' }],
+      ['orders.cancelAll', { ...acct, symbol: 'BTC/USDT' }],
+      ['account.orders', { ...acct, status: 'open' }],
+      ['account.myTrades', acct],
+    ] as const;
+
+    for (const [name, input] of cases) {
+      const schema = COMMANDS[name].input;
+      expect(schema.safeParse({ ...input, market: 'margin' }).success, `${name}: margin without margin_mode`).toBe(false);
+      expect(schema.safeParse({ ...input, market: 'margin', margin_mode: 'cross' }).success, `${name}: margin cross`).toBe(true);
+      expect(schema.safeParse({ ...input, market: 'margin', margin_mode: 'isolated' }).success, `${name}: margin isolated`).toBe(true);
+      expect(schema.safeParse({ ...input, market: 'spot', margin_mode: 'cross' }).success, `${name}: spot with margin_mode`).toBe(false);
+      expect(schema.safeParse({ ...input, market: 'futures', margin_mode: 'cross' }).success, `${name}: futures with margin_mode`).toBe(false);
+      expect(schema.safeParse({ ...input, margin_mode: 'cross' }).success, `${name}: default market with margin_mode`).toBe(false);
+    }
+  });
+
+  test('loan is allowed only on margin orders.place and orders.propose', () => {
+    for (const [name, input] of [
+      ['orders.place', order],
+      ['orders.propose', { ...order, wait_s: 0 }],
+    ] as const) {
+      const schema = COMMANDS[name].input;
+      expect(schema.parse({ ...input, market: 'margin', margin_mode: 'cross' })).toMatchObject({ market: 'margin', margin_mode: 'cross' });
+      for (const loan of ['none', 'borrow', 'repay'] as const) {
+        expect(schema.parse({ ...input, market: 'margin', margin_mode: 'cross', loan })).toMatchObject({ loan });
+        expect(schema.safeParse({ ...input, market: 'spot', loan }).success, `${name}: spot loan=${loan}`).toBe(false);
+        expect(schema.safeParse({ ...input, market: 'futures', loan }).success, `${name}: futures loan=${loan}`).toBe(false);
+      }
+      expect(schema.safeParse({ ...input, market: 'margin', margin_mode: 'cross', loan: 'auto' }).success).toBe(false);
+    }
+  });
+
+  test('market.info carries margin_modes and margin_loans', () => {
+    const base = {
+      exchange: 'binance',
+      market: 'margin',
+      symbol: 'BTC/USDT',
+      base: 'BTC',
+      quote: 'USDT',
+      active: true,
+      contract: false,
+      price_step: 0.01,
+      amount_step: 0.0001,
+      order_leverage: false,
+    };
+    expect(marketInfoSchema.parse({ ...base, margin_modes: ['cross'], margin_loans: ['none', 'borrow', 'repay'] })).toMatchObject({
+      margin_modes: ['cross'],
+      margin_loans: ['none', 'borrow', 'repay'],
+    });
+    expect(marketInfoSchema.safeParse({ ...base, margin_modes: ['spot'] }).success).toBe(false);
+    expect(marketInfoSchema.safeParse({ ...base, margin_loans: ['auto'] }).success).toBe(false);
   });
 });
