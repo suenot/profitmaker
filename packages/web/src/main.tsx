@@ -84,9 +84,12 @@ data.start();
 // An email session that the server has ended is dropped before the stream would use it.
 void Promise.allSettled([sso.bootstrap().then((asked) => void renewal.start(asked)), email.check()]).then(() => stream.start());
 
+const root = document.getElementById('app')!;
+// The loading screen of index.html: render() adds to the element, it does not replace.
+root.replaceChildren();
 render(
   () => <App app={app} stream={stream} sso={sso} sessions={sessions} email={email} renewal={renewal} bus={bus} data={data} token={token} identity={identity} />,
-  document.getElementById('app')!,
+  root,
 );
 
 function safeStorage(): Storage | null {
