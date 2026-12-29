@@ -15,6 +15,7 @@ export const MAX_ROWS = 200;
 export interface Instrument {
   account: string;
   accountLabel: string;
+  sandbox?: boolean;
   exchange: string;
   market: Market;
   pair: string;
@@ -48,12 +49,12 @@ export function exchangesToLoad(opts: { accounts: readonly ExchangeAccount[]; ex
 /** Instruments of the loaded catalogs: each account's exchange under that account, other exchanges as public data. */
 export function buildInstruments(accounts: readonly ExchangeAccount[], catalogs: Readonly<Record<string, MarketCatalog>>): Instrument[] {
   const out: Instrument[] = [];
-  const add = (exchange: string, account: string, label: string) => {
+  const add = (exchange: string, account: string, label: string, sandbox?: boolean) => {
     const catalog = catalogs[exchange];
     if (!catalog) return;
-    for (const market of MARKETS) for (const pair of catalog[market] ?? []) out.push({ account, accountLabel: label, exchange, market, pair });
+    for (const market of MARKETS) for (const pair of catalog[market] ?? []) out.push({ account, accountLabel: label, ...(sandbox ? { sandbox: true } : {}), exchange, market, pair });
   };
-  for (const a of accounts) add(a.exchange, a.id, accountLabel(a));
+  for (const a of accounts) add(a.exchange, a.id, accountLabel(a), a.sandbox);
   const connected = new Set(accounts.map((a) => a.exchange));
   for (const exchange of Object.keys(catalogs)) if (!connected.has(exchange)) add(exchange, PUBLIC_ACCOUNT, PUBLIC_ACCOUNT);
   return out;
@@ -67,7 +68,16 @@ export function buildInstruments(accounts: readonly ExchangeAccount[], catalogs:
 export function searchInstruments(all: readonly Instrument[], query: string, current: Instrument | null): { rows: Instrument[]; total: number } {
   const ws = words(query);
   const matches = ws.length
-    ? all.filter((i) => ws.every((w) => i.accountLabel.toLowerCase().includes(w) || i.exchange.toLowerCase().includes(w) || i.market.toLowerCase().includes(w) || i.pair.toLowerCase().includes(w)))
+    ? all.filter((i) =>
+        ws.every(
+          (w) =>
+            i.accountLabel.toLowerCase().includes(w) ||
+            (i.sandbox === true && 'sandbox'.includes(w)) ||
+            i.exchange.toLowerCase().includes(w) ||
+            i.market.toLowerCase().includes(w) ||
+            i.pair.toLowerCase().includes(w),
+        ),
+      )
     : [...all];
   const at = current ? matches.findIndex((i) => sameInstrument(i, current)) : -1;
   const ordered = at > 0 ? [matches[at]!, ...matches.slice(0, at), ...matches.slice(at + 1)] : matches;
@@ -79,7 +89,14 @@ export function groupInstrument(g: Group | undefined, accounts: readonly Exchang
   if (!g || !g.exchange || !g.market || !g.trading_pair) return null;
   const account = g.account || PUBLIC_ACCOUNT;
   const known = accounts.find((a) => a.id === account);
-  return { account, accountLabel: known ? accountLabel(known) : account, exchange: g.exchange, market: g.market as Market, pair: g.trading_pair };
+  return {
+    account,
+    accountLabel: known ? accountLabel(known) : account,
+    ...(known?.sandbox ? { sandbox: true } : {}),
+    exchange: g.exchange,
+    market: g.market as Market,
+    pair: g.trading_pair,
+  };
 }
 
 /** The group fields an instrument (or a cleared choice) writes. */

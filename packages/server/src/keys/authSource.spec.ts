@@ -109,6 +109,34 @@ describe('central accounts (auth)', () => {
     expect(seen).toHaveLength(3);
   });
 
+  it('reports sandbox: true for mk_live_ keys and passes through sandbox on list without leaking keys (#505)', async () => {
+    const sandboxKey = 'mk_live_auth_secret_0001';
+    answer = () => ({ status: 201, body: { id: 'c1', exchange: 'binance', label: 'Virtual', read_only: false, api_key_suffix: '0001' } });
+    const created = await createAccount(owner, 'auth', { ...NEW, apiKey: ` ${sandboxKey} `, secret: sandboxKey });
+    expect(created.sandbox).toBe(true);
+    expect(JSON.stringify(created)).not.toContain(sandboxKey);
+
+    answer = () => ({ status: 200, body: { id: 'c1', exchange: 'binance', label: 'Virtual', read_only: false } });
+    expect((await updateAccount(owner, 'auth:c1', { keys: { apiKey: 'live-key-1', secret: 'live-secret-1' } })).sandbox).toBeUndefined();
+    expect((await updateAccount(owner, 'auth:c1', { keys: { apiKey: sandboxKey, secret: sandboxKey } })).sandbox).toBe(true);
+
+    answer = () => ({
+      status: 200,
+      body: {
+        accounts: [
+          { id: 'c1', exchange: 'binance', label: 'Virtual', read_only: false, sandbox: true },
+          { id: 'c2', exchange: 'binance', label: 'Live', read_only: false, sandbox: false },
+          { id: 'c3', exchange: 'okx', label: 'Other', read_only: false },
+        ],
+      },
+    });
+    expect((await authSource.list(owner)).map((a) => [a.id, a.sandbox])).toEqual([
+      ['c1', true],
+      ['c2', undefined],
+      ['c3', undefined],
+    ]);
+  });
+
   it('shares an account by email, lists who has it and ends the access', async () => {
     answer = () => ({ status: 201, body: { id: 'g1', credential_id: 'c1', grantee_user_id: 'u2', access_level: 'read' } });
     expect(await shareAccount(owner, 'c1', ' friend@example.com ', 'read')).toEqual({ id: 'g1', email: 'friend@example.com', access_level: 'read' });

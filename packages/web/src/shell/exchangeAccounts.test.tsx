@@ -634,4 +634,52 @@ describe('Exchange accounts and the sign-in', () => {
     press(screen.getByLabelText('Edit Bybit'));
     expect(screen.queryByLabelText('Remove the stored sub-account')).toBeNull();
   });
+
+  it('shows a Sandbox mark next to sandbox account names only and updates it when keys change (#505)', async () => {
+    const live = cloud({ id: 'c1', label: 'Live Desk' });
+    const virtual = cloud({ id: 'c2', label: 'Virtual Desk', sandbox: true });
+    const { bus } = hosted({
+      accounts: [live, virtual],
+      answers: {
+        'accounts.update': (i) => {
+          const base = bus.accounts().find((x) => x.id === i.account_id)!;
+          const { sandbox: _old, ...rest } = base;
+          const isSandbox = typeof i.api_key === 'string' ? i.api_key.startsWith('mk_live_') : base.sandbox;
+          return {
+            ...rest,
+            ...(i.label === undefined ? {} : { label: i.label || null }),
+            ...(isSandbox ? { sandbox: true } : {}),
+          };
+        },
+      },
+    });
+    await tick();
+
+    expect(row('c1')!.querySelector('[data-pm-sandbox]')).toBeNull();
+    expect(row('c1')!.textContent).not.toContain('Sandbox');
+    expect(row('c2')!.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+
+    // Renaming a sandbox account keeps its Sandbox mark even if the update response omits sandbox.
+    press(screen.getByLabelText('Edit Virtual Desk'));
+    type('New account name', 'Paper Desk');
+    await submit('[data-pm-edit-account]');
+    expect(row('c2')!.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+
+    // Replacing a sandbox key with a live key clears the Sandbox mark immediately.
+    press(screen.getByLabelText('Edit Paper Desk'));
+    press(screen.getByLabelText('Replace the API key'));
+    input('New API key').value = 'live-key-9999';
+    input('New Secret').value = 'live-secret-9999';
+    await submit('[data-pm-edit-account]');
+    expect(row('c2')!.querySelector('[data-pm-sandbox]')).toBeNull();
+    expect(row('c2')!.textContent).not.toContain('Sandbox');
+
+    // Replacing a live key with an mk_live_ key shows the Sandbox mark immediately.
+    press(screen.getByLabelText('Edit Live Desk'));
+    press(screen.getByLabelText('Replace the API key'));
+    input('New API key').value = 'mk_live_replaced_key';
+    input('New Secret').value = 'mk_live_replaced_key';
+    await submit('[data-pm-edit-account]');
+    expect(row('c1')!.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+  });
 });

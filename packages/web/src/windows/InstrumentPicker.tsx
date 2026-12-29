@@ -4,6 +4,7 @@ import { Search, X } from 'lucide';
 import type { ExchangeAccount, Group, Widget } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
+import { SandboxMark } from '../ui/SandboxMark';
 import { isTransparentGroup } from './frames';
 import {
   MARKETS,
@@ -206,8 +207,11 @@ export function InstrumentPicker(props: {
                             </button>
                           </div>
                         </Show>
-                        <div class="font-medium text-terminal-text">
-                          <span class="text-terminal-muted">Account:</span> {i.accountLabel}
+                        <div class="flex items-center gap-1.5 font-medium text-terminal-text">
+                          <span><span class="text-terminal-muted">Account:</span> {i.accountLabel}</span>
+                          <Show when={i.sandbox}>
+                            <SandboxMark />
+                          </Show>
                         </div>
                         <div class="text-terminal-text">
                           <span class="text-terminal-muted">Exchange:</span> {i.exchange}

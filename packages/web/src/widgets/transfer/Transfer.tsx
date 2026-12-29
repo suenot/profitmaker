@@ -290,7 +290,7 @@ export function AccountSelect(props: { accounts: readonly ExchangeAccount[]; val
         <For each={props.accounts}>
           {(a) => (
             <option selected={a.id === props.value}>
-              {a.label || a.exchange} ({a.exchange}){canTrade(a) ? '' : ', read only'}
+              {a.label || a.exchange} ({a.exchange}){a.sandbox ? ', sandbox' : ''}{canTrade(a) ? '' : ', read only'}
             </option>
           )}
         </For>

@@ -8,6 +8,7 @@ import { formatClock } from '../../lib/time';
 import { conditionalLabel, conditionalsOf, priceText } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
+import { SandboxMark } from '../../ui/SandboxMark';
 import { useAccountHandle } from '../account';
 import { themeVersion } from '../chart/palette';
 import { createTradeActions } from '../dom/actions';
@@ -70,6 +71,7 @@ export default function Scalper(props: WidgetEnv) {
     const t = trade();
     return 'block' in t ? t.block : null;
   };
+  const sandbox = () => props.bus.accounts().some((a) => a.id === target()?.account_id && a.sandbox === true);
   // "Today" moves at midnight of the terminal's time zone.
   const [clock, setClock] = createSignal(Date.now());
   const timer = setInterval(() => setClock(Date.now()), 60_000);
@@ -463,6 +465,9 @@ export default function Scalper(props: WidgetEnv) {
             <Show when={cfg().showHeader}>
               <div class="mb-1 flex shrink-0 flex-wrap items-center gap-1.5 whitespace-nowrap" data-pm-scalper-header="">
                 <span class="font-medium text-terminal-text">{inst().symbol}</span>
+                <Show when={sandbox()}>
+                  <SandboxMark />
+                </Show>
                 <span class="font-mono text-terminal-text" title="Last print">
                   {lastPrint() ? lastPrint()!.price.toFixed(printDecimals()) : '—'}
                 </span>
@@ -647,6 +652,9 @@ export default function Scalper(props: WidgetEnv) {
             </Show>
 
             <div class="mb-1 flex shrink-0 items-center gap-3 whitespace-nowrap text-[10px] text-terminal-muted" data-pm-scalper-status="">
+              <Show when={!cfg().showHeader && sandbox()}>
+                <SandboxMark />
+              </Show>
               <span>
                 {inst().exchange} · {inst().market} · step {step() ? formatStep(step()) : '—'}
                 <Show when={spreadText()}>{(s) => <> · spread {s()}</>}</Show>

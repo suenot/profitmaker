@@ -169,7 +169,7 @@ People who sign in with a MarketMaker account keep their exchange accounts there
 
 ## Sandbox keys
 
-In every source, a key that starts with `mk_live_` is a key of the [trading sandbox](https://sandbox.marketmaker.cc), never of an exchange. A Binance, Bybit or OKX account with it trades on the sandbox (the key is also the secret, and the passphrase of OKX). On any other exchange it is refused and nothing is sent.
+In every source, a key that starts with `mk_live_` is a key of the [trading sandbox](https://sandbox.marketmaker.cc), never of an exchange. A Binance, Bybit or OKX account with it trades on the sandbox (the key is also the secret, and the passphrase of OKX). On any other exchange it is refused and nothing is sent. The server marks such accounts with `sandbox: true` in the account list without sending any key material to the client.
 
 ## Audit
 

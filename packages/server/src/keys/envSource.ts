@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import type { ExchangeAccount } from '@profitmaker/types/contract';
+import { isSandboxKey } from '../services/sandbox';
 import { exchangeId, keyPair, labelOf, onlyOf } from './shape';
 import { KeyError, type ExchangeKeys, type KeyOwner, type KeySource } from './types';
 
@@ -180,6 +181,7 @@ export function createEnvSource(accounts: readonly EnvAccount[]): KeySource {
     access_level: null,
     shared: false,
     source: 'env',
+    ...(isSandboxKey(a.keys.apiKey) ? { sandbox: true } : {}),
   });
   return {
     id: 'env',

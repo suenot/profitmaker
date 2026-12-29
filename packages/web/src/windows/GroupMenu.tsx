@@ -5,6 +5,7 @@ import type { ExchangeAccount, Group, Widget } from '@profitmaker/types/contract
 import type { Groups } from '../state/groups';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
+import { SandboxMark } from '../ui/SandboxMark';
 import { GROUP_COLOR_NAMES } from './frames';
 import { accountName, instrumentPatch } from './instruments';
 
@@ -57,7 +58,16 @@ export function GroupMenu(props: {
                           <span class="font-medium text-terminal-text">{colorName(g)} - Configured</span>
                         </div>
                         <div class="pl-3.5 text-xs text-terminal-muted">
-                          <Show when={g.account}>{(a) => <span class="mr-2">{accountName(a(), props.accounts())}</span>}</Show>
+                          <Show when={g.account}>
+                            {(a) => (
+                              <span class="mr-2 inline-flex items-center gap-1">
+                                {accountName(a(), props.accounts())}
+                                <Show when={props.accounts().some((x) => x.id === a() && x.sandbox === true)}>
+                                  <SandboxMark />
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
                           <Show when={g.exchange}>{(x) => <span class="mr-2">• {x()}</span>}</Show>
                           <Show when={g.market}>{(m) => <span class="mr-2">• {m()}</span>}</Show>
                           <Show when={g.trading_pair}>{(p) => <span>• {p()}</span>}</Show>

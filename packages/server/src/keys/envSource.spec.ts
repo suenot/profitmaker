@@ -115,4 +115,21 @@ describe('accounts in the server settings: whose they are', () => {
     const source = createEnvSource(await bindEnvAccounts(readEnvAccounts(main), users({}, { userId: 'u1', ssoUserId: null })));
     expect(source.accepts({ kind: 'sso', ssoUserId: 'null' })).toBe(false);
   });
+
+  it('report sandbox: true only for mk_live_ keys without leaking key material (#505)', async () => {
+    const sandboxKey = 'mk_live_env_secret_0001';
+    const env = {
+      ...main,
+      EXCHANGE__SANDBOX_DESK__API_KEY: sandboxKey,
+      EXCHANGE__SANDBOX_DESK__SECRET: sandboxKey,
+      EXCHANGE__SANDBOX_DESK__EXCHANGE: 'bybit',
+    };
+    const source = createEnvSource(await bindEnvAccounts(readEnvAccounts(env), users({}, me)));
+    const listed = await source.list({ kind: 'local', userId: 'u1' });
+    expect(listed.map((a) => [a.id, a.sandbox])).toEqual([
+      ['env:binance-main', undefined],
+      ['env:sandbox-desk', true],
+    ]);
+    expect(JSON.stringify(listed)).not.toContain(sandboxKey);
+  });
 });

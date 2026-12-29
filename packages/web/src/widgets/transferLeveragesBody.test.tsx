@@ -91,6 +91,14 @@ describe('Transfer body', () => {
     expect(screen.getByLabelText('From')).toBeTruthy();
   });
 
+  it('marks sandbox accounts in the account selector only (#505)', async () => {
+    const sb: ExchangeAccount = { ...A1, id: 'acc-sb', label: 'Virtual Binance', sandbox: true };
+    mount(TransferBody, 'transfer', bus(), [A1, sb, RO]);
+    await settle();
+    const options = [...(screen.getByLabelText('Account') as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(options).toEqual(['Paper Binance (binance)', 'Virtual Binance (binance), sandbox', 'Watch (bybit), read only']);
+  });
+
   it('withdraws the confirmation when the form changes, and fills Max without exponent', async () => {
     const query = vi.fn(async (name: string, i: Record<string, unknown>) => {
       if (name === 'account.transferWallets') return { account_id: i.account_id, exchange: 'binance', supported: true, wallets: [{ id: 'spot', label: 'Spot' }, { id: 'funding', label: 'Funding' }] };

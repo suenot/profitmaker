@@ -1,4 +1,5 @@
 import type { ExchangeAccount } from '@profitmaker/types/contract';
+import { isSandboxKey } from '../services/sandbox';
 import { KeybookRefused, type Keybook, type KeybookEntry } from './keybookClient';
 import { exchangeId, keyPair, labelOf, onlyOf } from './shape';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyOwner, type KeySource } from './types';
@@ -180,7 +181,16 @@ export function createKeybookSource(deps: KeybookSourceDeps): KeySource {
       !accepts(owner)
         ? []
         : (await accounts(LIST_FRESH_MS, LIST_FRESH_MS).catch(lastKnown)).map(
-            (a): ExchangeAccount => ({ id: `keybook:${a.id}`, exchange: a.exchange, label: a.label, read_only: a.readOnly, access_level: null, shared: false, source: 'keybook' }),
+            (a): ExchangeAccount => ({
+              id: `keybook:${a.id}`,
+              exchange: a.exchange,
+              label: a.label,
+              read_only: a.readOnly,
+              access_level: null,
+              shared: false,
+              source: 'keybook',
+              ...(isSandboxKey(a.apiKey) ? { sandbox: true } : {}),
+            }),
           ),
     async resolve(owner, localId, want, exchange) {
       const find = (list: Account[]) => (accepts(owner) ? list.find((x) => x.id === localId) : undefined);

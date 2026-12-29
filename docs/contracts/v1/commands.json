@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.32.0",
+  "contract_version": "1.33.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -5351,6 +5351,10 @@
               "attended": {
                 "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
                 "type": "boolean"
+              },
+              "sandbox": {
+                "description": "The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5563,6 +5567,10 @@
               "attended": {
                 "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
                 "type": "boolean"
+              },
+              "sandbox": {
+                "description": "The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5738,6 +5746,10 @@
               },
               "attended": {
                 "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
+                "type": "boolean"
+              },
+              "sandbox": {
+                "description": "The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).",
                 "type": "boolean"
               }
             },

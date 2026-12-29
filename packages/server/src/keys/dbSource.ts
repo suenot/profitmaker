@@ -1,5 +1,6 @@
 import { asTsUs, type ExchangeAccount } from '@profitmaker/types/contract';
 import type { CredentialRow, Repositories } from '../db/repositories';
+import { isSandboxKey } from '../services/sandbox';
 import { open, seal } from '../services/sealed';
 import { KeyCache } from './keyCache';
 import { keyById, type MasterKeys } from './masterKeys';
@@ -72,17 +73,22 @@ export function createDbSource(
     return value;
   };
   /** `value`: the keys of the row, where they are open anyway; without them nothing tells whether a sub-account is among them. */
-  const toAccount = (row: CredentialRow, value?: ExchangeKeys): ExchangeAccount => ({
-    id: `db:${row.id}`,
-    exchange: row.exchange,
-    label: row.label,
-    read_only: row.readOnly,
-    access_level: null,
-    shared: false,
-    source: 'db',
-    ...(value ? { has_sub_account: value.subAccount !== undefined } : {}),
-    created_ts_us: asTsUs(row.createdAtUs),
-  });
+  const toAccount = (row: CredentialRow, value?: ExchangeKeys): ExchangeAccount => {
+    const master = value ? null : keys();
+    const sandbox = isSandboxKey((value ?? (master ? openAccount(master, row) : null))?.apiKey);
+    return {
+      id: `db:${row.id}`,
+      exchange: row.exchange,
+      label: row.label,
+      read_only: row.readOnly,
+      access_level: null,
+      shared: false,
+      source: 'db',
+      ...(value ? { has_sub_account: value.subAccount !== undefined } : {}),
+      ...(sandbox ? { sandbox: true } : {}),
+      created_ts_us: asTsUs(row.createdAtUs),
+    };
+  };
 
   return {
     id: 'db',

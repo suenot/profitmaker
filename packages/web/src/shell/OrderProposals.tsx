@@ -3,6 +3,7 @@ import { Bot } from 'lucide';
 import type { Bus, ProposalView } from '../sync/bus';
 import { ApiError } from '../server/http';
 import { Icon } from '../ui/Icon';
+import { SandboxMark } from '../ui/SandboxMark';
 
 const message = (err: unknown) => {
   // No trade grant here (an API token, local mode without exchange keys): say what is missing, not the command name.
@@ -105,8 +106,11 @@ function ProposalCard(props: { bus: Bus; p: ProposalView; fluid?: boolean }) {
           {o().stop_loss ? ` · stop loss ${o().stop_loss!.trigger_price}` : ''}
         </span>
       </div>
-      <div class="mb-2 text-terminal-muted">
-        {account()?.label || o().account_id} · {o().exchange} · {o().market}
+      <div class="mb-2 flex items-center gap-1.5 text-terminal-muted">
+        <span>{account()?.label || o().account_id} · {o().exchange} · {o().market}</span>
+        <Show when={account()?.sandbox}>
+          <SandboxMark />
+        </Show>
       </div>
       <Show when={props.p.note}>{(n) => <p class="mb-2 rounded bg-terminal-accent/40 p-2 leading-snug">{n()}</p>}</Show>
       <Show when={error()}>{(e) => <p class="mb-2 text-red-500">{e()}</p>}</Show>

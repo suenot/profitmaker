@@ -185,7 +185,7 @@ export function envFor(
     look: () => DEFAULT_LOOK,
     data,
     // A widget reads the trading rules by itself; a test that needs an answer passes its own query.
-    bus: { query: () => Promise.reject(new Error('this test answers no queries')), conditionals: () => [], registerChart: () => () => undefined, ...opts.bus } as Bus,
+    bus: { query: () => Promise.reject(new Error('this test answers no queries')), accounts: () => [], conditionals: () => [], registerChart: () => () => undefined, ...opts.bus } as Bus,
     prefs,
     setConfig: (patch) => {
       writes.push(patch);
