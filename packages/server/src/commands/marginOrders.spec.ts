@@ -4,10 +4,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { ServerProviderFactory } from '@profitmaker/types';
 
 /**
- * Margin orders through commands (#468, #494):
+ * Margin orders through commands (#468, #494, #496):
  * - Cross margin orders, listings, cancels, own trades and proposals work on
- *   Binance, Bitget and KuCoin, forwarding `margin_mode` and `loan` through
- *   the adapter to ccxt's cross margin endpoints.
+ *   Binance, Bitget, KuCoin, Bybit, OKX and Gate, forwarding `margin_mode` and
+ *   `loan` through the adapter to ccxt's cross margin endpoints.
  * - `market.info` reports `margin_modes` and `margin_loans` per exchange.
  * - Other exchanges, isolated margin, missing `margin_mode`, trigger orders,
  *   attached TP/SL, `reduce_only: true`, and `conditional.create` on margin
@@ -72,14 +72,29 @@ const { ccxtProviderFactory } = await import('../providers/ccxtProvider');
 const asSso = () => new Request('http://x/api/v2/commands/x', { headers: { authorization: 'Bearer sso' } });
 const scopeFor = (exchange: string) => ({ account_id: 'acc-margin', exchange, market: 'margin' as const, symbol: 'BTC/USDT' });
 
-function offlineExchange(id: 'binance' | 'bitget' | 'kucoin' | 'bybit', defaultType = 'margin') {
+function offlineExchange(
+  id: 'binance' | 'bitget' | 'kucoin' | 'bybit' | 'okx' | 'gate' | 'htx',
+  defaultType = 'margin',
+  overrides: {
+    bybit?: { unifiedMarginStatus?: number; marginMode?: string; spotMarginMode?: string };
+    okx?: { acctLv?: string; autoLoan?: boolean; enableSpotBorrow?: boolean; availBal?: string };
+    gate?: { mode?: string };
+  } = {},
+) {
   const ExchangeCtor = (ccxt as unknown as Record<string, new (cfg: Record<string, unknown>) => any>)[id];
   const ex = new ExchangeCtor({
     apiKey: 'test',
     secret: 'dGVzdA==',
     password: 'test',
     enableRateLimit: false,
-    options: { defaultType, uta: false, unifiedAccount: false },
+    options: {
+      defaultType,
+      uta: false,
+      unifiedAccount: false,
+      enableUnifiedMargin: false,
+      enableUnifiedAccount: true,
+      unifiedMarginStatus: 6,
+    },
   });
   ex.setMarkets(structuredClone(MARKETS[id]), structuredClone(CURRENCIES));
   const sent: Sent[] = [];
@@ -155,7 +170,91 @@ function offlineExchange(id: 'binance' | 'bitget' | 'kucoin' | 'bybit', defaultT
     if (id === 'kucoin') {
       return new Response(JSON.stringify({ code: '200000', data: { orderId: '903', items: [] } }), { status: 200 });
     }
-    return new Response(JSON.stringify({ retCode: 0, result: { list: [] } }), { status: 200 });
+    if (id === 'bybit') {
+      if (url.pathname === '/v5/account/info') {
+        return new Response(
+          JSON.stringify({
+            retCode: 0,
+            retMsg: 'OK',
+            result: {
+              unifiedMarginStatus: overrides.bybit?.unifiedMarginStatus ?? 6,
+              marginMode: overrides.bybit?.marginMode ?? 'REGULAR_MARGIN',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.pathname === '/v5/spot-margin-trade/state') {
+        return new Response(
+          JSON.stringify({
+            retCode: 0,
+            retMsg: 'OK',
+            result: { spotMarginMode: overrides.bybit?.spotMarginMode ?? '1' },
+          }),
+          { status: 200 },
+        );
+      }
+      if (init.method === 'POST' && url.pathname === '/v5/order/create') {
+        return new Response(
+          JSON.stringify({ retCode: 0, retMsg: 'OK', result: { orderId: '904' } }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ retCode: 0, result: { list: [] } }), { status: 200 });
+    }
+    if (id === 'okx') {
+      if (url.pathname === '/api/v5/account/config') {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [
+              {
+                acctLv: overrides.okx?.acctLv ?? '3',
+                autoLoan: overrides.okx?.autoLoan ?? true,
+                enableSpotBorrow: overrides.okx?.enableSpotBorrow ?? false,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.pathname === '/api/v5/account/balance') {
+        const bal = overrides.okx?.availBal ?? '5000';
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [{ details: [{ ccy: String(body.ccy ?? 'USDT'), availBal: bal, cashBal: bal, frozenBal: '0' }] }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (init.method === 'POST' && url.pathname === '/api/v5/trade/batch-orders') {
+        return new Response(JSON.stringify({ code: '0', data: [{ ordId: '905', sCode: '0' }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ code: '0', data: [] }), { status: 200 });
+    }
+    if (id === 'gate') {
+      if (url.pathname === '/api/v4/unified/unified_mode') {
+        return new Response(JSON.stringify({ mode: overrides.gate?.mode ?? 'multi_currency' }), { status: 200 });
+      }
+      if (init.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: '906',
+            currency_pair: 'BTC_USDT',
+            side: body.side ?? 'buy',
+            type: body.type ?? 'limit',
+            amount: '0.01',
+            price: '100000',
+            status: 'open',
+            create_time_ms: 1_700_000_000_000,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    return new Response(JSON.stringify({ status: 'ok', data: { orders: [] } }), { status: 200 });
   };
   currentExchange.ex = ex;
   currentExchange.sent = sent;
@@ -231,7 +330,7 @@ describe('cross margin order commands on ccxt (#494)', () => {
   });
 
   it('reports margin_modes and margin_loans in market.info per exchange and market', async () => {
-    for (const id of ['binance', 'bitget', 'kucoin'] as const) {
+    for (const id of ['binance', 'bitget', 'kucoin', 'gate'] as const) {
       offlineExchange(id, 'margin');
       const info = await runCommand('market.info', { exchange: id, market: 'margin', symbol: 'BTC/USDT' }, asSso());
       expect(info.value).toMatchObject({
@@ -242,13 +341,89 @@ describe('cross margin order commands on ccxt (#494)', () => {
       });
     }
 
-    offlineExchange('bybit', 'margin');
-    const bybitMargin = await runCommand('market.info', { exchange: 'bybit', market: 'margin', symbol: 'BTC/USDT' }, asSso());
-    expect(bybitMargin.value).toMatchObject({ margin_modes: [], margin_loans: [] });
+    for (const id of ['bybit', 'okx'] as const) {
+      offlineExchange(id, 'margin');
+      const info = await runCommand('market.info', { exchange: id, market: 'margin', symbol: 'BTC/USDT' }, asSso());
+      expect(info.value).toMatchObject({
+        margin_modes: ['cross'],
+        margin_loans: ['none', 'borrow'],
+        trigger_orders: false,
+        attached_tp_sl: false,
+      });
+    }
+
+    offlineExchange('htx', 'margin');
+    const htxMargin = await runCommand('market.info', { exchange: 'htx', market: 'margin', symbol: 'BTC/USDT' }, asSso());
+    expect(htxMargin.value).toMatchObject({ margin_modes: [], margin_loans: [] });
 
     offlineExchange('binance', 'spot');
     const binanceSpot = await runCommand('market.info', { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' }, asSso());
     expect(binanceSpot.value).toMatchObject({ margin_modes: [], margin_loans: [] });
+  });
+
+  it('places and enforces account checks through commands on Bybit, OKX and Gate (#496)', async () => {
+    const bybitOk = offlineExchange('bybit', 'margin', { bybit: { unifiedMarginStatus: 6, marginMode: 'REGULAR_MARGIN', spotMarginMode: '1' } });
+    const placedBybit = await runCommand(
+      'orders.place',
+      { ...scopeFor('bybit'), margin_mode: 'cross', loan: 'borrow', side: 'buy', type: 'limit', amount: 0.01, price: 100_000 },
+      asSso(),
+    );
+    expect(placedBybit.value).toMatchObject({ id: '904', market: 'margin' });
+    expect(bybitOk.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /v5/account/info',
+      'GET /v5/spot-margin-trade/state',
+      'POST /v5/order/create',
+    ]);
+
+    offlineExchange('bybit', 'margin', { bybit: { unifiedMarginStatus: 6, marginMode: 'ISOLATED_MARGIN', spotMarginMode: '1' } });
+    const bybitRefused = await runCommand(
+      'orders.place',
+      { ...scopeFor('bybit'), margin_mode: 'cross', loan: 'borrow', side: 'buy', type: 'limit', amount: 0.01, price: 100_000 },
+      asSso(),
+    ).then(() => null, (e: unknown) => e);
+    expect(bybitRefused).toMatchObject({
+      body: { code: 'NOT_SUPPORTED', message: expect.stringMatching(/Margin Mode.*was not sent/i) },
+    });
+    expect(bybitRefused).not.toHaveProperty('body.outcome');
+
+    const okxLow = offlineExchange('okx', 'margin', { okx: { acctLv: '3', autoLoan: true, availBal: '500' } });
+    const okxRefused = await runCommand(
+      'orders.place',
+      { ...scopeFor('okx'), margin_mode: 'cross', loan: 'none', side: 'buy', type: 'limit', amount: 0.01, price: 100_000 },
+      asSso(),
+    ).then(() => null, (e: unknown) => e);
+    expect(okxRefused).toMatchObject({
+      body: { code: 'INSUFFICIENT_FUNDS', message: expect.stringMatching(/1000 USDT.*500 USDT.*was not sent/i) },
+    });
+    expect(okxRefused).not.toHaveProperty('body.outcome');
+    expect(okxLow.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/v5/account/config',
+      'GET /api/v5/account/balance',
+    ]);
+
+    const gateOk = offlineExchange('gate', 'margin', { gate: { mode: 'multi_currency' } });
+    const placedGate = await runCommand(
+      'orders.place',
+      { ...scopeFor('gate'), margin_mode: 'cross', loan: 'repay', side: 'sell', type: 'limit', amount: 0.01, price: 100_000 },
+      asSso(),
+    );
+    expect(placedGate.value).toMatchObject({ id: '906', market: 'margin' });
+    expect(gateOk.sent[1]!.body).toMatchObject({ account: 'unified', auto_borrow: false, auto_repay: true });
+
+    // Bybit and OKX refuse loan: repay up front on orders.propose without touching ccxt.
+    getCCXTInstance.mockClear();
+    dispatchUiCommand.mockClear();
+    for (const id of ['bybit', 'okx'] as const) {
+      await expect(
+        runCommand(
+          'orders.propose',
+          { ...scopeFor(id), margin_mode: 'cross', loan: 'repay', side: 'sell', type: 'limit', amount: 0.01, price: 100_000, wait_s: 0 },
+          asSso(),
+        ),
+      ).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') } });
+    }
+    expect(getCCXTInstance).not.toHaveBeenCalled();
+    expect(dispatchUiCommand).not.toHaveBeenCalled();
   });
 });
 
@@ -279,7 +454,7 @@ describe('refused margin order commands on ccxt (#468, #494)', () => {
   });
 
   it('refuses unsupported exchanges with NOT_SUPPORTED before touching ccxt or saving state', async () => {
-    const base = scopeFor('bybit');
+    const base = scopeFor('htx');
     const placeErr = await runCommand(
       'orders.place',
       { ...base, margin_mode: 'cross', side: 'buy', type: 'limit', amount: 0.01, price: 100_000 },
@@ -360,7 +535,7 @@ describe('refused margin order commands on ccxt (#468, #494)', () => {
       });
     }
 
-    for (const id of ['binance', 'bitget', 'kucoin'] as const) {
+    for (const id of ['binance', 'bitget', 'kucoin', 'bybit', 'okx', 'gate'] as const) {
       await expect(
         runCommand(
           'conditional.create',

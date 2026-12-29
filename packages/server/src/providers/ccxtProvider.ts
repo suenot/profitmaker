@@ -15,7 +15,14 @@ import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { cancelOrderMaybeWs, createOrderMaybeWs, warmWsOrders } from './ccxtWsOrders';
 import { readFuturesStats } from './futuresStats';
-import { isMarginMarket, marginOrderParams, prepareMarginList, prepareMarginTrades, type MarginOrderAction } from './marginOrders';
+import {
+  isMarginMarket,
+  marginOrderParams,
+  prepareMarginList,
+  prepareMarginPlace,
+  prepareMarginTrades,
+  type MarginOrderAction,
+} from './marginOrders';
 import { withReferencePrice } from './referencePrice';
 import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -213,7 +220,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async createOrder(symbol, type, side, amount, price, params) {
       resolveMargin('place', params);
       const ex = await instance();
-      const checked = resolveMargin('place', params, ex);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? await prepareMarginPlace(ex, config.exchangeId, { symbol, type, side, amount, price, params })
+        : params;
       const native = await nativeOrderParams(ex, { symbol, type, side, params: checked ?? {} });
       const sent = await withReferencePrice(ex, { symbol, type, price, params: native });
       if (ex.id === 'cex' && !ex.options?.createOrder?.accountId && !sent.params.accountId) {

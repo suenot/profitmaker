@@ -1,10 +1,11 @@
-import type { MarginLoan, MarginMode, Market } from '@profitmaker/types/contract';
-import { ContractError } from '../market/errors';
+import ccxt from 'ccxt';
+import type { ErrorCode, MarginLoan, MarginMode, Market } from '@profitmaker/types/contract';
+import { ContractError, toContractError } from '../market/errors';
 import { canonicalExchangeId } from '../services/exchangeIds';
 import { bitgetUnified, kucoinUnified } from './ccxtTriggers';
 
 /**
- * Margin orders on ccxt (#468, #494).
+ * Margin orders on ccxt (#468, #494, #496).
  *
  * The server hands `market: 'margin'` to ccxt as `options.defaultType = 'margin'`,
  * which ccxt ignores when placing, listing or canceling orders unless
@@ -13,10 +14,13 @@ import { bitgetUnified, kucoinUnified } from './ccxtTriggers';
  *
  * Cross margin orders, order listings, cancels and own trades are allowed only
  * for exchanges listed in `RULES` below, always sending an explicit loan choice
- * (including for `none`). Everything else — other exchanges, `isolated`,
- * missing `marginMode`, trigger orders, attached exits, `reduceOnly`, and
- * server-held conditional orders — is refused with NOT_SUPPORTED before
- * anything leaves the server.
+ * (including for `none`). Exchanges whose account settings govern margin mode
+ * or borrowing (Bybit, OKX, Gate) read those settings before placing an order,
+ * refuse mismatches without mutating any setting, and check free balance on
+ * `loan: "none"` whenever the account would borrow automatically. Everything
+ * else — other exchanges, `isolated`, missing `marginMode`, trigger orders,
+ * attached exits, `reduceOnly`, and server-held conditional orders — is refused
+ * with NOT_SUPPORTED before anything leaves the server.
  */
 
 export type MarginOrderAction = 'place' | 'list' | 'cancel' | 'trades';
@@ -27,44 +31,126 @@ interface MarginExchangeLike {
   options?: { defaultType?: unknown };
 }
 
+export interface MarginPlaceOrder {
+  symbol: string;
+  type: string;
+  side: string;
+  amount: number;
+  price?: number;
+  params?: Record<string, unknown>;
+}
+
 interface MarginRule {
   modes: readonly MarginMode[];
   loans: readonly MarginLoan[];
-  /** Venue-specific loan parameters for placing an order; always explicit, including `none`. */
-  loanParams: (loan: MarginLoan) => Record<string, unknown>;
-  /** Extra ccxt params needed when listing margin orders (e.g. Bitget symbol-less routing). */
-  listParams?: Record<string, unknown>;
+  /** Venue-specific order parameters for placing an order; always explicit, including `none`. */
+  placeParams: (mode: MarginMode, loan: MarginLoan, rest: Record<string, unknown>) => Record<string, unknown>;
+  /** Venue-specific params when listing open margin orders. */
+  openListParams?: (mode: MarginMode, rest: Record<string, unknown>) => Record<string, unknown>;
+  /** Venue-specific params when listing historical margin orders (defaults to openListParams). */
+  historyListParams?: (mode: MarginMode, rest: Record<string, unknown>) => Record<string, unknown>;
+  /** Venue-specific params when canceling a margin order. */
+  cancelParams?: (mode: MarginMode, rest: Record<string, unknown>) => Record<string, unknown>;
+  /** Venue-specific params when reading own margin trades. */
+  tradesParams?: (mode: MarginMode, rest: Record<string, unknown>) => Record<string, unknown>;
 }
 
 const LOANS: readonly MarginLoan[] = ['none', 'borrow', 'repay'];
+const NO_REPAY_LOANS: readonly MarginLoan[] = ['none', 'borrow'];
+
+const omitKey = (obj: Record<string, unknown>, key: string): Record<string, unknown> => {
+  const { [key]: _dropped, ...clean } = obj;
+  return clean;
+};
 
 const RULES: Record<string, MarginRule> = {
   binance: {
     modes: ['cross'],
     loans: LOANS,
-    loanParams: (loan) => ({
+    placeParams: (mode, loan, rest) => ({
+      ...rest,
+      marginMode: mode,
       sideEffectType: loan === 'borrow' ? 'MARGIN_BUY' : loan === 'repay' ? 'AUTO_REPAY' : 'NO_SIDE_EFFECT',
     }),
   },
   bitget: {
     modes: ['cross'],
     loans: LOANS,
-    loanParams: (loan) => ({
+    placeParams: (mode, loan, rest) => ({
+      ...rest,
+      marginMode: mode,
       loanType: loan === 'borrow' ? 'autoLoan' : loan === 'repay' ? 'autoRepay' : 'normal',
     }),
     // Without type: 'spot', ccxt's Bitget fetchOpenOrders / fetchCanceledAndClosedOrders
     // without a symbol falls through into the linear futures branch when defaultType is 'margin'.
-    listParams: { type: 'spot' },
+    openListParams: (mode, rest) => ({ ...rest, type: 'spot', marginMode: mode }),
   },
   kucoin: {
     modes: ['cross'],
     loans: LOANS,
-    loanParams: (loan) => ({
+    placeParams: (mode, loan, rest) => ({
+      ...rest,
+      marginMode: mode,
       autoBorrow: loan === 'borrow',
       autoRepay: loan === 'repay',
     }),
   },
+  bybit: {
+    modes: ['cross'],
+    loans: NO_REPAY_LOANS,
+    // Bybit V5 spot margin uses category: 'spot' + isLeverage (0 or 1); ccxt does not
+    // consume `marginMode` on Bybit and defaults symbol-less margin reads to `linear`.
+    placeParams: (_mode, loan, rest) => ({
+      ...omitKey(rest, 'category'),
+      type: 'spot',
+      isLeverage: loan === 'borrow' ? 1 : 0,
+    }),
+    openListParams: (_mode, rest) => ({ ...omitKey(rest, 'category'), type: 'spot' }),
+    cancelParams: (_mode, rest) => ({ ...omitKey(rest, 'category'), type: 'spot' }),
+    tradesParams: (_mode, rest) => ({ ...omitKey(rest, 'category'), type: 'spot' }),
+  },
+  okx: {
+    modes: ['cross'],
+    loans: NO_REPAY_LOANS,
+    placeParams: (mode, _loan, rest) => ({ ...omitKey(rest, 'tdMode'), marginMode: mode }),
+    // ccxt's OKX fetchOpenOrders does not call handleMarketTypeAndParams and does not
+    // omit marginMode; closed/canceled/fills map type: 'margin' to instType: 'MARGIN'.
+    openListParams: (_mode, rest) => ({ ...omitKey(rest, 'tdMode'), instType: 'MARGIN' }),
+    historyListParams: (_mode, rest) => ({ ...omitKey(rest, 'tdMode'), type: 'margin' }),
+    cancelParams: (_mode, rest) => omitKey(rest, 'tdMode'),
+    tradesParams: (_mode, rest) => ({ ...omitKey(rest, 'tdMode'), type: 'margin' }),
+  },
+  gate: {
+    modes: ['cross'],
+    loans: LOANS,
+    // Gate unified cross margin requires account: 'unified'; ccxt sends 'cross_margin'
+    // for marginMode: 'cross' unless unifiedAccount: true is passed explicitly.
+    placeParams: (mode, loan, rest) => ({
+      ...omitKey(rest, 'account'),
+      marginMode: mode,
+      unifiedAccount: true,
+      auto_borrow: loan === 'borrow',
+      auto_repay: loan === 'repay',
+    }),
+    openListParams: (mode, rest) => ({ ...omitKey(rest, 'account'), marginMode: mode, unifiedAccount: true }),
+    cancelParams: (mode, rest) => ({ ...omitKey(rest, 'account'), marginMode: mode, unifiedAccount: true }),
+    tradesParams: (mode, rest) => ({ ...omitKey(rest, 'account'), marginMode: mode, unifiedAccount: true }),
+  },
 };
+
+const PREFLIGHT_PASSTHROUGH: ReadonlySet<ErrorCode> = new Set([
+  'EXCHANGE_ACCESS_DENIED',
+  'EXCHANGE_IP_NOT_ALLOWED',
+  'RATE_LIMITED',
+  'BAD_SYMBOL',
+]);
+
+const BALANCE_PRICE_PATIENCE_MS = 3_000;
+
+function canonicalOf(ex?: MarginExchangeLike, fallback?: string): string {
+  const id = exchangeIdOf(ex, fallback);
+  return id ? canonicalExchangeId(id.trim().toLowerCase()) : '';
+}
 
 function ruleFor(exchangeId?: string): MarginRule | undefined {
   if (!exchangeId) return undefined;
@@ -128,18 +214,12 @@ export function refuseMarginConditional(venue?: string): never {
   );
 }
 
-/**
- * Validates a ccxt margin operation and builds the ccxt params to send.
- * Throws ContractError('NOT_SUPPORTED') before anything leaves the server for
- * unsupported exchanges, isolated/missing marginMode, triggers, attached exits,
- * reduceOnly, or unsupported loan choices.
- */
-export function marginOrderParams(
+function validateMarginBase(
   action: MarginOrderAction,
   ex: MarginExchangeLike | undefined,
   fallbackExchangeId: string | undefined,
-  params: Record<string, unknown> = {},
-): Record<string, unknown> {
+  params: Record<string, unknown>,
+): { who: string; rule: MarginRule; mode: MarginMode; loan: MarginLoan; rest: Record<string, unknown> } {
   const who = marginVenueName(ex, fallbackExchangeId);
   const rule = ruleFor(exchangeIdOf(ex, fallbackExchangeId));
   if (!rule) refuseMarginOrder(action, who);
@@ -152,11 +232,13 @@ export function marginOrderParams(
     refuseAction(action, `${who} does not support ${mode} margin.`);
   }
 
-  const { marginLoan, reduceOnly, ...rest } = params;
+  const { marginMode: _marginMode, marginLoan, reduceOnly, ...rest } = params;
+  let loan: MarginLoan = 'none';
 
   if (action === 'place') {
     if (reduceOnly) {
-      refuseAction(action, `${who} does not support reduce_only on margin orders; use loan: "repay" instead.`);
+      const hint = rule.loans.includes('repay') ? '; use loan: "repay" instead' : '';
+      refuseAction(action, `${who} does not support reduce_only on margin orders${hint}.`);
     }
     if (
       rest.stopLossPrice !== undefined ||
@@ -178,14 +260,439 @@ export function marginOrderParams(
     if (!rule.loans.includes(rawLoan)) {
       refuseAction(action, `${who} does not support margin loan "${rawLoan}".`);
     }
-    return { ...rest, marginMode: mode, ...rule.loanParams(rawLoan) };
+    loan = rawLoan;
   }
 
+  return { who, rule, mode, loan, rest };
+}
+
+/**
+ * Validates a ccxt margin operation and builds the ccxt params to send.
+ * Throws ContractError('NOT_SUPPORTED') before anything leaves the server for
+ * unsupported exchanges, isolated/missing marginMode, triggers, attached exits,
+ * reduceOnly, or unsupported loan choices.
+ */
+export function marginOrderParams(
+  action: MarginOrderAction,
+  ex: MarginExchangeLike | undefined,
+  fallbackExchangeId: string | undefined,
+  params: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const { rule, mode, loan, rest } = validateMarginBase(action, ex, fallbackExchangeId, params);
+
+  if (action === 'place') {
+    return rule.placeParams(mode, loan, rest);
+  }
   if (action === 'list') {
-    return { ...rest, ...rule.listParams, marginMode: mode };
+    return rule.openListParams ? rule.openListParams(mode, rest) : { ...rest, marginMode: mode };
+  }
+  if (action === 'cancel') {
+    return rule.cancelParams ? rule.cancelParams(mode, rest) : { ...rest, marginMode: mode };
+  }
+  return rule.tradesParams ? rule.tradesParams(mode, rest) : { ...rest, marginMode: mode };
+}
+
+async function readPreflight<T>(run: () => Promise<T>, unavailableMessage: string): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ContractError) throw error;
+    const mapped = toContractError(error);
+    if (PREFLIGHT_PASSTHROUGH.has(mapped.body.code)) {
+      throw ContractError.of(mapped.body.code, `${mapped.body.message.replace(/\.?$/, '.')} The order was not sent.`, {
+        retryable: mapped.body.retryable,
+      });
+    }
+    throw ContractError.of('INVALID_ORDER', `${unavailableMessage} The order was not sent.`, { retryable: true });
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function numberToDecimalString(num: number): string {
+  const str = String(num);
+  if (!/[eE]/.test(str)) return str;
+  const sign = str.startsWith('-') ? '-' : '';
+  const unsigned = sign ? str.slice(1) : str;
+  const [mantissa, expPart] = unsigned.toLowerCase().split('e');
+  const exp = Number(expPart);
+  const dot = mantissa!.indexOf('.');
+  const digits = dot >= 0 ? mantissa!.slice(0, dot) + mantissa!.slice(dot + 1) : mantissa!;
+  const fracLen = dot >= 0 ? mantissa!.length - dot - 1 : 0;
+  const shift = exp - fracLen;
+  if (shift >= 0) return `${sign}${digits}${'0'.repeat(shift)}`;
+  const split = digits.length + shift;
+  if (split > 0) return `${sign}${digits.slice(0, split)}.${digits.slice(split)}`;
+  return `${sign}0.${'0'.repeat(-split)}${digits}`;
+}
+
+function decimalString(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const num = Number(trimmed);
+    if (!Number.isFinite(num)) return undefined;
+    if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return trimmed.replace(/^\+/, '');
+    return numberToDecimalString(num);
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return numberToDecimalString(value);
+  }
+  return undefined;
+}
+
+const preciseMul = (a: string, b: string): string => ccxt.Precise.stringMul(a, b) ?? '0';
+const preciseSub = (a: string, b: string): string => ccxt.Precise.stringSub(a, b) ?? '0';
+const preciseMin = (a: string, b: string): string => ccxt.Precise.stringMin(a, b) ?? '0';
+const preciseMax = (a: string, b: string): string => ccxt.Precise.stringMax(a, b) ?? '0';
+
+function formatDecimal(value: string): string {
+  return value.includes('.') ? value.replace(/\.?0+$/, '') || '0' : value;
+}
+
+async function verifyBybitAccount(ex: Record<string, unknown>, who: string, loan: MarginLoan): Promise<void> {
+  const getAccountInfo = ex.privateGetV5AccountInfo;
+  if (typeof getAccountInfo !== 'function') {
+    throw ContractError.of('INVALID_ORDER', `${who} account settings could not be read before placing the margin order. The order was not sent.`, {
+      retryable: true,
+    });
+  }
+  const info = await readPreflight(
+    () => (getAccountInfo as () => Promise<unknown>).call(ex),
+    `${who} account settings could not be read before placing the margin order.`,
+  );
+  const result = asRecord(asRecord(info)?.result);
+  const rawUnifiedStatus = result?.unifiedMarginStatus;
+  const unifiedStatus =
+    typeof rawUnifiedStatus === 'number'
+      ? rawUnifiedStatus
+      : typeof rawUnifiedStatus === 'string' && rawUnifiedStatus.trim()
+        ? Number(rawUnifiedStatus.trim())
+        : Number.NaN;
+  const marginMode = typeof result?.marginMode === 'string' ? result.marginMode.trim().toUpperCase() : '';
+  if (!Number.isFinite(unifiedStatus) || !marginMode) {
+    throw ContractError.of('INVALID_ORDER', `${who} account settings could not be read before placing the margin order. The order was not sent.`, {
+      retryable: true,
+    });
+  }
+  if (unifiedStatus < 3) {
+    refuseAction(
+      'place',
+      `${who} cross margin orders require a Unified Trading Account (unifiedMarginStatus >= 3). Upgrade your account to Unified Trading Account on Bybit.`,
+    );
+  }
+  if (marginMode !== 'REGULAR_MARGIN' && marginMode !== 'PORTFOLIO_MARGIN') {
+    refuseAction(
+      'place',
+      `${who} account Margin Mode is ${marginMode}, which does not match cross margin. Switch Margin Mode to Cross Margin (REGULAR_MARGIN) on Bybit.`,
+    );
   }
 
-  return { ...rest, marginMode: mode };
+  if (loan === 'borrow') {
+    const getSpotState = ex.privateGetV5SpotMarginTradeState;
+    if (typeof getSpotState !== 'function') {
+      throw ContractError.of('INVALID_ORDER', `${who} Spot Margin Trading status could not be read before placing the margin order. The order was not sent.`, {
+        retryable: true,
+      });
+    }
+    const state = await readPreflight(
+      () => (getSpotState as () => Promise<unknown>).call(ex),
+      `${who} Spot Margin Trading status could not be read before placing the margin order.`,
+    );
+    const stateResult = asRecord(asRecord(state)?.result);
+    const rawSpotMarginMode = stateResult?.spotMarginMode;
+    const spotMarginMode =
+      typeof rawSpotMarginMode === 'string' || typeof rawSpotMarginMode === 'number'
+        ? String(rawSpotMarginMode).trim()
+        : '';
+    if (spotMarginMode === '0') {
+      refuseAction(
+        'place',
+        `${who} Spot Margin Trading (spotMarginMode) is off on this account. Turn on Spot Margin Trading on Bybit to place orders with loan: "borrow".`,
+      );
+    }
+    if (spotMarginMode !== '1') {
+      throw ContractError.of('INVALID_ORDER', `${who} Spot Margin Trading status could not be read before placing the margin order. The order was not sent.`, {
+        retryable: true,
+      });
+    }
+  }
+}
+
+async function readOkxReferencePrice(ex: Record<string, unknown>, symbol: string): Promise<string | undefined> {
+  const fetchTicker = ex.fetchTicker;
+  if (typeof fetchTicker !== 'function') return undefined;
+  let patience: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const ticker = (await Promise.race([
+      (fetchTicker as (sym: string) => Promise<unknown>).call(ex, symbol),
+      new Promise<undefined>((resolve) => (patience = setTimeout(() => resolve(undefined), BALANCE_PRICE_PATIENCE_MS))),
+    ])) as { ask?: unknown; last?: unknown } | undefined;
+    for (const candidate of [ticker?.ask, ticker?.last]) {
+      const dec = decimalString(candidate);
+      if (dec && ccxt.Precise.stringGt(dec, '0')) return dec;
+    }
+    return undefined;
+  } catch (error) {
+    if (error instanceof ccxt.BadSymbol) throw error;
+    return undefined;
+  } finally {
+    clearTimeout(patience);
+  }
+}
+
+async function verifyOkxFreeBalance(
+  ex: Record<string, unknown>,
+  who: string,
+  order: MarginPlaceOrder,
+  borrowReason: string,
+  settingHint: string,
+): Promise<void> {
+  const loadMarkets = ex.loadMarkets;
+  const marketFn = ex.market;
+  const getBalance = ex.privateGetAccountBalance;
+  if (typeof marketFn !== 'function' || typeof getBalance !== 'function') {
+    throw ContractError.of('INVALID_ORDER', `${who} free balance could not be read to verify loan: "none". The order was not sent.`, {
+      retryable: true,
+    });
+  }
+
+  const market = await readPreflight(async () => {
+    if (!ex.markets && typeof loadMarkets === 'function') {
+      await (loadMarkets as () => Promise<unknown>).call(ex);
+    }
+    return asRecord((marketFn as (sym: string) => unknown).call(ex, order.symbol));
+  }, `${who} market metadata could not be read to verify loan: "none".`);
+
+  const side = order.side.trim().toLowerCase();
+  const type = order.type.trim().toLowerCase();
+  if (side !== 'buy' && side !== 'sell') {
+    throw ContractError.of('INVALID_ORDER', `${who} order side "${order.side}" could not be checked against the free balance for loan: "none". The order was not sent.`);
+  }
+  const currency = typeof market?.[side === 'buy' ? 'quote' : 'base'] === 'string'
+    ? (market[side === 'buy' ? 'quote' : 'base'] as string).trim()
+    : '';
+  const amountStr = decimalString(order.amount);
+  if (!currency || !amountStr || !ccxt.Precise.stringGt(amountStr, '0')) {
+    throw ContractError.of('INVALID_ORDER', `${who} order size could not be checked against the free balance for loan: "none". The order was not sent.`);
+  }
+
+  let requiredStr: string;
+  if (side === 'sell') {
+    requiredStr = amountStr;
+  } else {
+    const priceStr = decimalString(order.price);
+    const costStr = decimalString(order.params?.cost);
+    if (priceStr && ccxt.Precise.stringGt(priceStr, '0')) {
+      requiredStr = preciseMul(amountStr, priceStr);
+    } else if (costStr && ccxt.Precise.stringGt(costStr, '0')) {
+      requiredStr = costStr;
+    } else if (type === 'market') {
+      const refPrice = await readPreflight(
+        () => readOkxReferencePrice(ex, order.symbol),
+        `${who} price of ${order.symbol} could not be read to verify the free ${currency} balance for loan: "none".`,
+      );
+      if (!refPrice) {
+        throw ContractError.of(
+          'INVALID_ORDER',
+          `${who} market buy with loan: "none" needs a current price to verify the free ${currency} balance, and the price of ${order.symbol} could not be read. The order was not sent.`,
+          { retryable: true },
+        );
+      }
+      requiredStr = preciseMul(amountStr, refPrice);
+    } else {
+      throw ContractError.of('INVALID_ORDER', `${who} limit buy requires a positive price. The order was not sent.`);
+    }
+  }
+
+  const response = await readPreflight(
+    () => (getBalance as (p: Record<string, unknown>) => Promise<unknown>).call(ex, { ccy: currency }),
+    `${who} free ${currency} balance could not be read to verify loan: "none".`,
+  );
+  const data = asRecord(response)?.data;
+  const first = Array.isArray(data) ? asRecord(data[0]) : undefined;
+  const details = first?.details;
+  if (!Array.isArray(details)) {
+    throw ContractError.of('INVALID_ORDER', `${who} free ${currency} balance could not be read to verify loan: "none". The order was not sent.`, {
+      retryable: true,
+    });
+  }
+
+  const match = details.find((entry) => {
+    const item = asRecord(entry);
+    return typeof item?.ccy === 'string' && item.ccy.trim().toUpperCase() === currency.toUpperCase();
+  });
+
+  let freeStr: string;
+  if (!match) {
+    freeStr = '0';
+  } else {
+    const item = asRecord(match)!;
+    const availBal = decimalString(item.availBal);
+    const cashBal = decimalString(item.cashBal);
+    const frozenBal = preciseMax('0', decimalString(item.frozenBal) ?? '0');
+    const cashFree = cashBal !== undefined ? preciseMax('0', preciseSub(cashBal, frozenBal)) : undefined;
+    if (availBal !== undefined && cashFree !== undefined) {
+      freeStr = preciseMax('0', preciseMin(availBal, cashFree));
+    } else if (availBal !== undefined) {
+      freeStr = preciseMax('0', availBal);
+    } else if (cashFree !== undefined) {
+      freeStr = cashFree;
+    } else {
+      throw ContractError.of('INVALID_ORDER', `${who} free ${currency} balance could not be read to verify loan: "none". The order was not sent.`, {
+        retryable: true,
+      });
+    }
+  }
+
+  if (ccxt.Precise.stringGt(requiredStr, freeStr)) {
+    throw ContractError.of(
+      'INSUFFICIENT_FUNDS',
+      `${who} account would borrow automatically (${borrowReason}), and the order needs ${formatDecimal(requiredStr)} ${currency} while only ${formatDecimal(freeStr)} ${currency} is free. Reduce the order size, pass loan: "borrow", or change ${settingHint} on OKX. The order was not sent.`,
+    );
+  }
+}
+
+async function verifyOkxAccount(
+  ex: Record<string, unknown>,
+  who: string,
+  loan: MarginLoan,
+  order: MarginPlaceOrder,
+): Promise<void> {
+  const getConfig = ex.privateGetAccountConfig;
+  if (typeof getConfig !== 'function') {
+    throw ContractError.of('INVALID_ORDER', `${who} account settings could not be read before placing the margin order. The order was not sent.`, {
+      retryable: true,
+    });
+  }
+  const response = await readPreflight(
+    () => (getConfig as () => Promise<unknown>).call(ex),
+    `${who} account settings could not be read before placing the margin order.`,
+  );
+  const data = asRecord(response)?.data;
+  const cfg = Array.isArray(data) ? asRecord(data[0]) : undefined;
+  const acctLv = typeof cfg?.acctLv === 'string' || typeof cfg?.acctLv === 'number' ? String(cfg.acctLv).trim() : '';
+  if (!cfg || !acctLv) {
+    throw ContractError.of('INVALID_ORDER', `${who} account settings could not be read before placing the margin order. The order was not sent.`, {
+      retryable: true,
+    });
+  }
+
+  if (acctLv === '1') {
+    if (typeof cfg.enableSpotBorrow !== 'boolean') {
+      throw ContractError.of('INVALID_ORDER', `${who} Spot borrowing setting could not be read before placing the margin order. The order was not sent.`, {
+        retryable: true,
+      });
+    }
+    if (!cfg.enableSpotBorrow) {
+      refuseAction(
+        'place',
+        `${who} account is in Spot mode (acctLv 1) with Spot borrowing (enableSpotBorrow) off, which does not support cross margin orders. Turn on Spot borrowing (enableSpotBorrow) or switch Account mode on OKX.`,
+      );
+    }
+    if (loan === 'none') {
+      await verifyOkxFreeBalance(
+        ex,
+        who,
+        order,
+        'Spot borrowing (enableSpotBorrow) is on in Spot mode',
+        'Spot borrowing (enableSpotBorrow)',
+      );
+    }
+    return;
+  }
+
+  if (acctLv === '2') {
+    if (loan === 'none') {
+      await verifyOkxFreeBalance(
+        ex,
+        who,
+        order,
+        'cross margin in Futures mode (acctLv 2) borrows automatically',
+        'Account mode',
+      );
+    }
+    return;
+  }
+
+  if (acctLv === '3' || acctLv === '4') {
+    const modeName = acctLv === '3' ? 'Multi-currency margin' : 'Portfolio margin';
+    if (typeof cfg.autoLoan !== 'boolean') {
+      throw ContractError.of('INVALID_ORDER', `${who} Auto-borrowing setting could not be read before placing the margin order. The order was not sent.`, {
+        retryable: true,
+      });
+    }
+    if (loan === 'borrow' && !cfg.autoLoan) {
+      refuseAction(
+        'place',
+        `${who} Auto-borrowing (autoLoan) is off on this ${modeName} account. Turn on Auto-borrowing (autoLoan) in Account settings on OKX to place orders with loan: "borrow".`,
+      );
+    }
+    if (loan === 'none' && cfg.autoLoan) {
+      await verifyOkxFreeBalance(
+        ex,
+        who,
+        order,
+        `Auto-borrowing (autoLoan) is on in ${modeName} mode`,
+        'Auto-borrowing (autoLoan)',
+      );
+    }
+    return;
+  }
+
+  refuseAction('place', `${who} Account mode (acctLv ${acctLv}) does not support cross margin orders. Switch Account mode on OKX.`);
+}
+
+async function verifyGateAccount(ex: Record<string, unknown>, who: string): Promise<void> {
+  const getUnifiedMode = ex.privateUnifiedGetUnifiedMode;
+  if (typeof getUnifiedMode !== 'function') {
+    throw ContractError.of('INVALID_ORDER', `${who} account mode could not be read before placing the margin order. The order was not sent.`, {
+      retryable: true,
+    });
+  }
+  const response = await readPreflight(
+    () => (getUnifiedMode as () => Promise<unknown>).call(ex),
+    `${who} account mode could not be read before placing the margin order.`,
+  );
+  const mode = typeof asRecord(response)?.mode === 'string' ? (asRecord(response)!.mode as string).trim().toLowerCase() : '';
+  if (!mode) {
+    throw ContractError.of('INVALID_ORDER', `${who} account mode could not be read before placing the margin order. The order was not sent.`, {
+      retryable: true,
+    });
+  }
+  if (mode !== 'multi_currency' && mode !== 'portfolio') {
+    refuseAction(
+      'place',
+      `${who} Account Mode is ${mode}, which does not support unified cross margin orders. Switch Account Mode to Multi-Currency Margin (multi_currency) or Portfolio Margin (portfolio) in Unified Account settings on Gate.`,
+    );
+  }
+}
+
+/**
+ * Validates a margin order against live exchange account settings (and free
+ * balance when `loan: "none"` on an account that would auto-borrow) before
+ * anything is sent, and returns the venue-specific ccxt params. Never changes
+ * any account setting on the exchange.
+ */
+export async function prepareMarginPlace(
+  ex: MarginExchangeLike & Record<string, unknown>,
+  fallbackExchangeId: string | undefined,
+  order: MarginPlaceOrder,
+): Promise<Record<string, unknown>> {
+  const { who, rule, mode, loan, rest } = validateMarginBase('place', ex, fallbackExchangeId, order.params ?? {});
+  const canonical = canonicalOf(ex, fallbackExchangeId);
+
+  if (canonical === 'bybit') {
+    await verifyBybitAccount(ex, who, loan);
+  } else if (canonical === 'okx') {
+    await verifyOkxAccount(ex, who, loan, order);
+  } else if (canonical === 'gate') {
+    await verifyGateAccount(ex, who);
+  }
+
+  return rule.placeParams(mode, loan, rest);
 }
 
 function marketIdOf(ex: Record<string, unknown>, symbol: string | undefined): string | undefined {
@@ -207,6 +714,8 @@ function marketIdOf(ex: Record<string, unknown>, symbol: string | undefined): st
  *   keep `{ type: 'spot', marginMode }` cleanly.
  * - KuCoin UTA requires a `symbol` for margin open orders and history; answer
  *   with a clear `BAD_REQUEST` instead of ccxt's opaque `ArgumentsRequired`.
+ * - OKX open orders require `instType: 'MARGIN'` directly while history calls
+ *   map `type: 'margin'` to `instType: 'MARGIN'`.
  */
 export async function prepareMarginList(
   ex: MarginExchangeLike & Record<string, unknown>,
@@ -215,9 +724,10 @@ export async function prepareMarginList(
   params: Record<string, unknown> = {},
   options: { includeHistory?: boolean } = {},
 ): Promise<{ openParams: Record<string, unknown>; historyParams: Record<string, unknown> }> {
-  const openParams = marginOrderParams('list', ex, fallbackExchangeId, params);
-  const id = exchangeIdOf(ex, fallbackExchangeId);
-  const canonical = id ? canonicalExchangeId(id.trim().toLowerCase()) : '';
+  const { rule, mode, rest } = validateMarginBase('list', ex, fallbackExchangeId, params);
+  const openParams = rule.openListParams ? rule.openListParams(mode, rest) : { ...rest, marginMode: mode };
+  const historyParams = rule.historyListParams ? rule.historyListParams(mode, rest) : openParams;
+  const canonical = canonicalOf(ex, fallbackExchangeId);
 
   if (canonical === 'kucoin' && !symbol && (await kucoinUnified(ex))) {
     throw ContractError.of('BAD_REQUEST', 'KuCoin unified accounts require a symbol to list margin orders.');
@@ -232,7 +742,7 @@ export async function prepareMarginList(
     };
   }
 
-  return { openParams, historyParams: openParams };
+  return { openParams, historyParams };
 }
 
 /**
@@ -250,8 +760,7 @@ export async function prepareMarginTrades(
   params: Record<string, unknown> = {},
 ): Promise<Record<string, unknown>> {
   const checked = marginOrderParams('trades', ex, fallbackExchangeId, params);
-  const id = exchangeIdOf(ex, fallbackExchangeId);
-  const canonical = id ? canonicalExchangeId(id.trim().toLowerCase()) : '';
+  const canonical = canonicalOf(ex, fallbackExchangeId);
 
   if (canonical === 'bitget' && (await bitgetUnified(ex))) {
     const marketId = marketIdOf(ex, symbol);
