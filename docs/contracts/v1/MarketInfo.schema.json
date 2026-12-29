@@ -124,6 +124,20 @@
     "order_leverage": {
       "description": "Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).",
       "type": "boolean"
+    },
+    "margin_modes": {
+      "description": "Margin modes the server takes for margin orders, open orders, cancels and own trades on this exchange: cross, isolated. Empty when margin orders are not supported (1.34.0).",
+      "type": "array",
+      "items": {
+        "$ref": "MarginMode.schema.json"
+      }
+    },
+    "margin_loans": {
+      "description": "Loan choices the server takes on margin orders of this exchange: none, borrow, repay. Empty when margin orders are not supported (1.34.0).",
+      "type": "array",
+      "items": {
+        "$ref": "MarginLoan.schema.json"
+      }
     }
   },
   "required": [

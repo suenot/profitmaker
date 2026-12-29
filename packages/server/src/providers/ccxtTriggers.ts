@@ -232,9 +232,9 @@ function asOpenOrder(order: any): any {
 }
 
 /** Open orders, the trigger orders with them. Fails when one of the lists does: an order nobody sees is worse than an error. */
-export async function readOpenOrders(ex: any, symbol?: string, since?: number, limit?: number): Promise<any[]> {
+export async function readOpenOrders(ex: any, symbol?: string, since?: number, limit?: number, baseParams?: Params): Promise<any[]> {
   const rule = ruleOf(ex, symbol);
-  const scope = symbol ? {} : (rule.everySymbol ?? {});
+  const scope = { ...(symbol ? undefined : rule.everySymbol), ...baseParams };
   // ccxt refuses Binance without a symbol to warn of the weight of the request.
   if (!symbol && ex.options && venueOf(String(ex.id ?? '')) === 'binance') {
     ex.options.fetchOpenOrders = { ...ex.options.fetchOpenOrders, warnWithoutSymbol: false };
@@ -250,17 +250,17 @@ export async function readOpenOrders(ex: any, symbol?: string, since?: number, l
 const isRefusal = (error: unknown) => error instanceof ccxt.ExchangeError && !(error instanceof ccxt.AuthenticationError);
 
 /** Cancels an order by its id, a plain one or a trigger order: exchanges keep them apart, the caller does not know which it is. */
-export async function cancelAnyOrder(ex: any, id: string, symbol?: string): Promise<unknown> {
+export async function cancelAnyOrder(ex: any, id: string, symbol?: string, baseParams?: Params): Promise<unknown> {
   let first: unknown;
   try {
-    return await ex.cancelOrder(id, symbol);
+    return await (baseParams ? ex.cancelOrder(id, symbol, baseParams) : ex.cancelOrder(id, symbol));
   } catch (error) {
     if (!isRefusal(error)) throw error;
     first = error;
   }
   for (const params of ruleOf(ex, symbol).cancels?.(ex) ?? []) {
     try {
-      const order = await ex.cancelOrder(id, symbol, params);
+      const order = await ex.cancelOrder(id, symbol, baseParams ? { ...baseParams, ...params } : params);
       // Bitget answers a success that names no order when it does not know the id.
       if (order?.id) return order;
     } catch (error) {

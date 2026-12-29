@@ -9,6 +9,8 @@ import type {
   LeverageMarkets,
   LeverageResults,
   Leverages,
+  MarginLoan,
+  MarginMode,
   MyTrades,
   TransferBalances,
   TransferResult,
@@ -92,13 +94,17 @@ export interface OrderRequest {
   stop_loss?: { trigger_price: number };
   /** Carried by the order itself, on the exchanges whose orders do (contract 1.29.0). */
   leverage?: number;
+  /** Margin mode, required with market: 'margin' (contract 1.34.0). */
+  margin_mode?: MarginMode;
+  /** Automatic borrowing or repayment on margin orders; defaults to 'none' (contract 1.34.0). */
+  loan?: MarginLoan;
 }
 
 export interface AccountApi {
   balances(req: AccountRequest & { wallet?: string }): Promise<Balances>;
-  orders(req: AccountRequest & { symbol?: string; status: 'open' | 'all'; since_us?: TsUs; limit?: number }): Promise<Orders>;
+  orders(req: AccountRequest & { symbol?: string; status: 'open' | 'all'; margin_mode?: MarginMode; since_us?: TsUs; limit?: number }): Promise<Orders>;
   positions(req: AccountRequest & { symbols?: string[] }): Promise<Positions>;
-  myTrades(req: AccountRequest & { symbol?: string; since_us?: TsUs; limit?: number }): Promise<MyTrades>;
+  myTrades(req: AccountRequest & { symbol?: string; margin_mode?: MarginMode; since_us?: TsUs; limit?: number }): Promise<MyTrades>;
   /** Balance movements; absent for providers that do not read a ledger. */
   ledger?(req: AccountRequest & { wallet?: string; currency?: string; since_us?: TsUs; limit?: number }): Promise<Ledger>;
   /** Leverage bounds of every derivatives pair (contract 1.6.0). */
@@ -120,9 +126,9 @@ export interface AccountApi {
    * those since `since_us`; null when it is not there. NOT_SUPPORTED where the
    * exchange does not keep the id.
    */
-  findOrder?(req: AccountRequest & { symbol: string; client_order_id: string; since_us: TsUs }): Promise<Order | null>;
+  findOrder?(req: AccountRequest & { symbol: string; client_order_id: string; since_us: TsUs; margin_mode?: MarginMode }): Promise<Order | null>;
   /** Cancels an order; the order as the exchange reports it after, or null when it did not say. */
-  cancelOrder?(req: AccountRequest & { symbol: string; order_id: string }): Promise<Order | null>;
+  cancelOrder?(req: AccountRequest & { symbol: string; order_id: string; margin_mode?: MarginMode }): Promise<Order | null>;
 }
 
 export interface MarketProvider {
