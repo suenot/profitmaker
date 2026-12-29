@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.17.4] - 2026-12-29
+
+Server 0.47.0, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Banners on a phone (#522).** The token and connection banners no longer cover the widget header: they stand above the bottom bar.
+
 ## [4.17.3] - 2026-12-29
 
 Server 0.47.0, web client 1.34.3, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.

@@ -13,13 +13,14 @@ import type { Connection } from '../state/connection';
  * every 10 s; once open, a 30 s check shows a banner when the server is gone.
  * A server that refuses this browser's token (and no SSO sign-in) shows a
  * banner with a token form. The banners stand under the top bar: its sign-in
- * button and the tabs stay in reach.
+ * button and the tabs stay in reach. On a phone the widget header is there, so
+ * they stand above the bottom bar.
  */
 
 type GateStatus = 'checking' | 'connected' | 'unreachable';
 const RETRY_MS = 10_000;
 const POLL_MS = 30_000;
-const BANNER = 'fixed inset-x-0 top-12 z-[1000] px-4 py-1.5 text-center text-sm text-white';
+const BANNER = 'fixed inset-x-0 top-12 max-md:top-auto max-md:bottom-12 z-[1000] px-4 py-1.5 text-center text-sm text-white';
 
 export function BackendGate(props: {
   connection: Connection;
