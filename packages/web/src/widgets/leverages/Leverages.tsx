@@ -141,7 +141,7 @@ export default function LeveragesBody(props: WidgetEnv) {
   return (
     <Show when={p.signedIn()} fallback={<EmptyState icon={User} title="Not signed in" text="Sign in to view leverages" />}>
       <Show when={p.accounts().length > 0} fallback={<NoAccounts system={props.system} text="Add an exchange account to inspect leverage settings" />}>
-        <div class="flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-leverages="">
+        <div class="@container flex h-full min-h-0 flex-col gap-2 text-xs text-terminal-text" data-pm-leverages="">
           <div class="flex items-end gap-2">
             <div class="flex-1">
               <AccountSelect accounts={p.accounts()} value={accountId()} onChange={(id) => props.setConfig({ accountId: id })} />
@@ -272,8 +272,8 @@ export default function LeveragesBody(props: WidgetEnv) {
               <div class="sticky top-0 flex items-center border-b border-terminal-border bg-terminal-widget px-2 py-2 font-medium text-terminal-muted">
                 <div class="min-w-0 flex-[1.6]">Pair</div>
                 <div class="min-w-0 flex-1 text-right">Leverage</div>
-                <div class="w-20 text-right">Range</div>
-                <div class="w-20 text-right">Margin</div>
+                <div class="hidden w-20 text-right @md:block">Range</div>
+                <div class="hidden w-20 text-right @md:block">Margin</div>
                 <Show when={writable()}>
                   <div class="w-32 text-right">Set</div>
                 </Show>
@@ -284,10 +284,14 @@ export default function LeveragesBody(props: WidgetEnv) {
                   const text = () => rowValues()[m.symbol] ?? '';
                   return (
                     <div class="flex items-center border-b border-terminal-border/30 px-2 py-1.5 hover:bg-terminal-accent/10" data-pm-leverage-row={m.symbol}>
-                      <div class="min-w-0 flex-[1.6] truncate">{m.symbol}</div>
+                      {/* A narrow widget has no room for two columns: range and margin go under the pair. */}
+                      <div class="min-w-0 flex-[1.6]">
+                        <div class="truncate" title={m.symbol}>{m.symbol}</div>
+                        <div class="truncate text-[10px] tabular-nums text-terminal-muted @md:hidden">{rangeText(m)} {setting()?.margin_mode ?? ''}</div>
+                      </div>
                       <div class="min-w-0 flex-1 text-right tabular-nums">{leverageText(setting()) ?? (asked().has(m.symbol) ? '—' : '…')}</div>
-                      <div class="w-20 text-right tabular-nums text-terminal-muted">{rangeText(m)}</div>
-                      <div class="w-20 text-right text-terminal-muted">{setting()?.margin_mode ?? '—'}</div>
+                      <div class="hidden w-20 text-right tabular-nums text-terminal-muted @md:block">{rangeText(m)}</div>
+                      <div class="hidden w-20 text-right text-terminal-muted @md:block">{setting()?.margin_mode ?? '—'}</div>
                       <Show when={writable()}>
                         <div class="flex w-32 justify-end gap-1">
                           <input
