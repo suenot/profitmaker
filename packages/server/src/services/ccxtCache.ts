@@ -218,6 +218,19 @@ const evictOverflow = async (): Promise<void> => {
   }
 };
 
+export const peekCCXTInstance = (config: CCXTInstanceConfig): any | undefined => {
+  const cacheKey = createCacheKey(config);
+  const cached = instanceCache.get(cacheKey);
+  if (!cached) return undefined;
+  if (cached.leases > 0 || Date.now() - cached.timestamp < cached.ttl) {
+    // LRU touch so actively traded accounts stay ahead of idle ones.
+    instanceCache.delete(cacheKey);
+    instanceCache.set(cacheKey, cached);
+    return cached.instance;
+  }
+  return undefined;
+};
+
 export const getCCXTInstance = async (
   config: CCXTInstanceConfig,
   options: { lease?: boolean } = {},

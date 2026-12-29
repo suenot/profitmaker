@@ -13,6 +13,7 @@ import { ContractError } from '../market/errors';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
+import { cancelOrderMaybeWs, createOrderMaybeWs, warmWsOrders } from './ccxtWsOrders';
 import { readFuturesStats } from './futuresStats';
 import { isMarginMarket, marginVenueName, refuseMarginOrder, type MarginOrderAction } from './marginOrders';
 import { withReferencePrice } from './referencePrice';
@@ -218,13 +219,22 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
           'CEX.IO needs the name of a sub-account to place an order. Set it on the exchange account. The order was not sent.',
         );
       }
-      return ex.createOrder(symbol, type, side, amount, sent.price, sent.params);
+      return createOrderMaybeWs(config, ex, {
+        symbol,
+        type,
+        side,
+        amount,
+        price: sent.price,
+        params: sent.params,
+      });
     },
     async cancelOrder(orderId, symbol) {
       checkMarginOrder('cancel');
       const ex = await instance();
       checkMarginOrder('cancel', ex);
-      return cancelAnyOrder(ex, orderId, symbol);
+      return cancelAnyOrder(ex, orderId, symbol, (id, sym, params) =>
+        cancelOrderMaybeWs(config, ex, id, sym, params),
+      );
     },
     async fetchMyTrades(symbol, since, limit) {
       checkMarginOrder('trades');
@@ -237,6 +247,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       checkMarginOrder('list');
       const ex = await instance();
       checkMarginOrder('list', ex);
+      warmWsOrders(config, ex, symbol);
       if (ex.has?.fetchOrders) return ex.fetchOrders(symbol, since, limit);
       // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
       const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
@@ -252,11 +263,13 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       checkMarginOrder('list');
       const ex = await instance();
       checkMarginOrder('list', ex);
+      warmWsOrders(config, ex, symbol);
       if (!ex.has?.fetchOpenOrders) return [];
       return readOpenOrders(ex, symbol);
     },
     async fetchPositions(symbols) {
       const ex = await instance();
+      warmWsOrders(config, ex, symbols?.[0]);
       if (!ex.has?.fetchPositions) return [];
       return ex.fetchPositions(symbols);
     },

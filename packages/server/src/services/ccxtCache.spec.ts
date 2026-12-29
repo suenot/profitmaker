@@ -4,6 +4,7 @@ import {
   canonicalExchangeId,
   createCacheKey,
   getCCXTInstance,
+  peekCCXTInstance,
   type CCXTInstanceConfig,
 } from './ccxtCache';
 
@@ -202,6 +203,29 @@ describe('getCCXTInstance: what an exchange wants with every order', () => {
       hyperliquid.setMarkets([{ id: '0', baseId: '0', symbol: 'BTC/USDC:USDC', base: 'BTC', quote: 'USDC', settle: 'USDC', type: 'swap', swap: true, spot: false, contract: true, linear: true, precision: { amount: 1e-5, price: 1 }, limits: {}, info: {} }]);
       const request = hyperliquid.createOrdersRequest([{ symbol: 'BTC/USDC:USDC', type: 'limit', side: 'buy', amount: 1, price: 50_000, params: {} }]);
       expect(request.action.builder.f).toBe(0);
+    } finally {
+      markets.mockRestore();
+    }
+  });
+});
+
+describe('peekCCXTInstance', () => {
+  it('returns undefined without creating an instance, and returns the cached pro instance once created', async () => {
+    const proConfig: CCXTInstanceConfig = {
+      exchangeId: 'bitvavo',
+      marketType: 'spot',
+      ccxtType: 'pro',
+      apiKey: 'peek-test-key',
+      secret: 'peek-test-secret',
+    };
+    expect(peekCCXTInstance(proConfig)).toBeUndefined();
+
+    const markets = vi.spyOn(ccxt.pro.bitvavo.prototype, 'loadMarkets').mockResolvedValue({});
+    try {
+      const created = await getCCXTInstance(proConfig);
+      expect(peekCCXTInstance(proConfig)).toBe(created);
+      expect(peekCCXTInstance({ ...proConfig, ccxtType: 'regular' })).toBeUndefined();
+      expect(peekCCXTInstance({ ...proConfig, secret: 'other-secret' })).toBeUndefined();
     } finally {
       markets.mockRestore();
     }
