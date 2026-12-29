@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.17.3] - 2026-12-29
+
+Server 0.47.0, web client 1.34.3, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Balance and Leverages on a phone (#520).** Asset and pair names are no longer cut off: a narrow widget shows fewer columns and puts the rest under the name.
+
 ## [4.17.2] - 2026-12-29
 
 Server 0.47.0, web client 1.34.2, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
