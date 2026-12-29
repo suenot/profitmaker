@@ -13,8 +13,29 @@ import type { Connection } from '../state/connection';
  * every 10 s; once open, a 30 s check shows a banner when the server is gone.
  * A server that refuses this browser's token (and no SSO sign-in) shows a
  * banner with a token form. The banners stand under the top bar: its sign-in
- * button and the tabs stay in reach.
+ * button and the tabs stay in reach. A banner publishes its height as
+ * --pm-banner, and on a phone the widget area starts below it.
  */
+
+function Banner(props: { class: string; testid?: string; children: JSX.Element }) {
+  let el!: HTMLDivElement;
+  onSettled(() => {
+    const root = document.documentElement;
+    const publish = () => root.style.setProperty('--pm-banner', `${el.offsetHeight}px`);
+    publish();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(publish);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--pm-banner');
+    };
+  });
+  return (
+    <div ref={(node) => (el = node)} role="alert" class={[BANNER, props.class]} data-testid={props.testid}>
+      {props.children}
+    </div>
+  );
+}
 
 type GateStatus = 'checking' | 'connected' | 'unreachable';
 const RETRY_MS = 10_000;
@@ -128,18 +149,16 @@ export function BackendGate(props: {
       </Match>
       <Match when={status() === 'connected'}>
         <Show when={down()}>
-          <div role="alert" class={[BANNER, 'bg-red-600/90']}>
-            Backend disconnected — retrying every 30s. Live data may be stale.
-          </div>
+          <Banner class="bg-red-600/90">Backend disconnected — retrying every 30s. Live data may be stale.</Banner>
         </Show>
         <Show when={unauthorized() && !props.hasSso() && !props.signInOver?.() && !down()}>
-          <div role="alert" class={[BANNER, 'bg-amber-600/95']} data-testid="token-banner">
+          <Banner class="bg-amber-600/95" testid="token-banner">
             The server needs an access token.{' '}
             <button type="button" class="font-medium underline" onClick={() => setTokenForm(true)}>
               Enter token
             </button>{' '}
             or {props.emailSignIn?.() ? 'sign in' : 'sign in with MarketMaker'} (top right).
-          </div>
+          </Banner>
         </Show>
         {props.children}
       </Match>
