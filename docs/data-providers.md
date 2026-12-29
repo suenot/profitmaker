@@ -230,8 +230,11 @@ in the background; sending an order never waits for a new connection. Calls stay
   unsupported.
 
 Once a WebSocket order or cancellation is sent, it waits up to the exchange timeout (`ex.timeout`,
-30 s by default) and fails with `RequestTimeout` rather than resending over REST, so order
-placement looks the order up by `client_order_id` instead of sending a duplicate.
+30 s by default) and fails with `RequestTimeout` rather than resending over REST. On exchanges
+that keep `client_order_id` and for non-trigger orders, order placement looks the timed-out order
+up by `client_order_id` instead of sending a duplicate; on exchanges that do not keep
+`client_order_id` (such as Bitvavo and Nado) and for trigger orders, a timed-out order ends with
+an unknown-outcome error with no lookup or resend.
 
 The Rust server reads 24 exchanges by itself and asks ccxt for the others. ccxt runs in
 a Bun process that starts at the first request and stops when nobody needs it, see

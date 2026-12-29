@@ -4,7 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractError } from '../market/errors';
 import { fromServerFactory } from '../market/adapter';
 import { placeOnce } from '../market/placing';
-import { canCancelOrderWs, canCreateOrderWs, createOrderMaybeWs, isOrderSocketOpen } from './ccxtWsOrders';
+import {
+  cancelOrderMaybeWs,
+  canCancelOrderWs,
+  canCreateOrderWs,
+  createOrderMaybeWs,
+  isOrderSocketOpen,
+} from './ccxtWsOrders';
 
 /**
  * WebSocket order routing for the ccxt provider (#444):
@@ -840,7 +846,7 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
     }
   });
 
-  it('fills sparse Kraken acknowledgments with the exchange-normalized amount while preserving explicit ack amounts', async () => {
+  it('fills sparse Kraken acknowledgments with the exchange-normalized amount and price while preserving explicit ack values and market undefined price', async () => {
     const proMap = (ccxt as any).pro as Record<string, any>;
     const kraken = new proMap.kraken({ ...KEYS });
     kraken.setMarkets([
@@ -862,6 +868,7 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
       side: undefined,
       type: undefined,
       amount: undefined,
+      price: undefined,
     }));
     kraken.createOrderWs = sparseAck;
 
@@ -869,42 +876,361 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
     cacheState.cachedPro = kraken;
     const krakenConfig = { exchangeId: 'kraken', marketType: 'spot', apiKey: 'k', secret: 's' };
 
-    // Over-precision request: Kraken rounds order_qty via amountToPrecision before sending.
-    const expectedRounded = Number(kraken.amountToPrecision('BTC/USD', 0.123456789));
-    expect(expectedRounded).not.toBe(0.123456789);
+    // Over-precision request: Kraken rounds order_qty and limit_price before sending.
+    const expectedRoundedAmount = Number(kraken.amountToPrecision('BTC/USD', 0.123456789));
+    const expectedRoundedPrice = Number(kraken.priceToPrecision('BTC/USD', 50_000.123456));
+    expect(expectedRoundedAmount).not.toBe(0.123456789);
+    expect(expectedRoundedPrice).toBe(50_000.1);
     const roundedOrder = (await createOrderMaybeWs(krakenConfig, rest, {
       symbol: 'BTC/USD',
       type: 'limit',
       side: 'buy',
       amount: 0.123456789,
-      price: 50_000,
+      price: 50_000.123456,
       params: {},
     })) as Record<string, unknown>;
-    expect(roundedOrder).toMatchObject({ id: 'O-KRAKEN-1', symbol: 'BTC/USD', amount: expectedRounded });
+    expect(roundedOrder).toMatchObject({
+      id: 'O-KRAKEN-1',
+      symbol: 'BTC/USD',
+      amount: expectedRoundedAmount,
+      price: 50_000.1,
+    });
 
-    // Amount already on the precision grid stays unchanged.
+    // Amount and price already on the precision grid stay unchanged.
     const exactOrder = (await createOrderMaybeWs(krakenConfig, rest, {
       symbol: 'BTC/USD',
       type: 'limit',
       side: 'buy',
       amount: 0.5,
-      price: 50_000,
+      price: 50_000.1,
       params: {},
     })) as Record<string, unknown>;
-    expect(exactOrder).toMatchObject({ id: 'O-KRAKEN-1', symbol: 'BTC/USD', amount: 0.5 });
+    expect(exactOrder).toMatchObject({ id: 'O-KRAKEN-1', symbol: 'BTC/USD', amount: 0.5, price: 50_000.1 });
 
-    // When the exchange acknowledgment already carries an amount, preserve it.
-    sparseAck.mockResolvedValueOnce({ id: 'O-KRAKEN-2', symbol: 'BTC/USD', side: 'buy', type: 'limit', amount: 0.12 });
+    // Market order keeps price undefined on sparse ack.
+    const marketOrder = (await createOrderMaybeWs(krakenConfig, rest, {
+      symbol: 'BTC/USD',
+      type: 'market',
+      side: 'buy',
+      amount: 0.5,
+      price: undefined,
+      params: {},
+    })) as Record<string, unknown>;
+    expect(marketOrder).toMatchObject({ id: 'O-KRAKEN-1', symbol: 'BTC/USD', type: 'market', amount: 0.5 });
+    expect(marketOrder.price).toBeUndefined();
+
+    // When the exchange acknowledgment already carries amount and price, preserve them.
+    sparseAck.mockResolvedValueOnce({
+      id: 'O-KRAKEN-2',
+      symbol: 'BTC/USD',
+      side: 'buy',
+      type: 'limit',
+      amount: 0.12,
+      price: 49_999.5,
+    });
     const explicitOrder = (await createOrderMaybeWs(krakenConfig, rest, {
       symbol: 'BTC/USD',
       type: 'limit',
       side: 'buy',
       amount: 0.123456789,
-      price: 50_000,
+      price: 50_000.123456,
       params: {},
     })) as Record<string, unknown>;
-    expect(explicitOrder).toMatchObject({ id: 'O-KRAKEN-2', amount: 0.12 });
+    expect(explicitOrder).toMatchObject({ id: 'O-KRAKEN-2', amount: 0.12, price: 49_999.5 });
+
+    // Invalid or throwing priceToPrecision falls back to the caller's price.
+    const origPriceToPrecision = kraken.priceToPrecision.bind(kraken);
+    kraken.priceToPrecision = () => '0';
+    const nonPositiveFallback = (await createOrderMaybeWs(krakenConfig, rest, {
+      symbol: 'BTC/USD',
+      type: 'limit',
+      side: 'buy',
+      amount: 0.5,
+      price: 50_000.25,
+      params: {},
+    })) as Record<string, unknown>;
+    expect(nonPositiveFallback.price).toBe(50_000.25);
+
+    kraken.priceToPrecision = () => {
+      throw new Error('precision failure');
+    };
+    const throwingFallback = (await createOrderMaybeWs(krakenConfig, rest, {
+      symbol: 'BTC/USD',
+      type: 'limit',
+      side: 'buy',
+      amount: 0.5,
+      price: 50_000.25,
+      params: {},
+    })) as Record<string, unknown>;
+    expect(throwingFallback.price).toBe(50_000.25);
+    kraken.priceToPrecision = origPriceToPrecision;
+
     expect(rest.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('aborts WS dispatch and falls back to REST without opening a replacement client if Kraken socket closes during loadMarkets/authenticate await, while preserving no-resend after send', async () => {
+    const proMap = (ccxt as any).pro as Record<string, any>;
+    const privateV2 = 'wss://ws-auth.kraken.com/v2';
+    const privateAuth = 'wss://ws-auth.kraken.com';
+    const krakenConfig = { exchangeId: 'kraken', marketType: 'spot', apiKey: 'k', secret: 's' };
+
+    const makeStubbedKraken = () => {
+      const kraken = new proMap.kraken({ ...KEYS, timeout: 1_000 });
+      kraken.setMarkets([
+        {
+          ...makeSyntheticMarket('XBT/USD', 'spot', 'BTC/USD'),
+          precision: { amount: 0.0001, price: 0.1 },
+        },
+      ]);
+      const sentMessages: unknown[] = [];
+      const makeRealishClient = (url: string) => {
+        const c: any = makeFakeClient(url, 1);
+        c.connected = Promise.resolve();
+        c.connect = vi.fn(() => c.connected);
+        c.future = (hash: string) => {
+          if (!c.futures[hash]) {
+            let resolveFn!: (v: unknown) => void;
+            let rejectFn!: (e: unknown) => void;
+            const p: any = new Promise((res, rej) => {
+              resolveFn = res;
+              rejectFn = rej;
+            });
+            p.resolve = resolveFn;
+            p.reject = rejectFn;
+            c.futures[hash] = p;
+          }
+          return c.futures[hash];
+        };
+        c.reusableFuture = c.future;
+        c.resolve = (result: unknown, hash: string) => {
+          const f = c.futures[hash];
+          if (f) {
+            delete c.futures[hash];
+            f.resolve(result);
+          }
+        };
+        c.reject = (err: unknown, hash?: string) => {
+          if (hash !== undefined) {
+            const f = c.futures[hash];
+            if (f) {
+              delete c.futures[hash];
+              f.reject(err);
+            }
+          }
+        };
+        c.send = vi.fn(async (msg: unknown) => {
+          sentMessages.push(msg);
+        });
+        c.onError = vi.fn();
+        return c;
+      };
+      const v2Client = makeRealishClient(privateV2);
+      const authClient = makeRealishClient(privateAuth);
+      // Expired token forces kraken.authenticate() to await privatePostGetWebSocketsToken().
+      authClient.subscriptions.authenticated = { token: 'old-tok', start: 0, expires: 1 };
+      kraken.clients = { [privateV2]: v2Client, [privateAuth]: authClient };
+
+      let replacementClientsCreated = 0;
+      const origClient = kraken.client.bind(kraken);
+      kraken.client = (url: string) => {
+        const existed = url in kraken.clients;
+        const c = origClient(url);
+        if (!existed) {
+          if (url === privateV2) replacementClientsCreated += 1;
+          c.connect = vi.fn(() => new Promise(() => {}));
+        }
+        return c;
+      };
+
+      return { kraken, v2Client, authClient, sentMessages, getReplacements: () => replacementClientsCreated };
+    };
+
+    // Case 1: socket closes during authenticate() token refresh await -> 0 replacement clients, REST fallback.
+    {
+      const { kraken, v2Client, sentMessages, getReplacements } = makeStubbedKraken();
+      kraken.privatePostGetWebSocketsToken = vi.fn(async () => {
+        // Simulate onClose removing the privateV2 client while awaiting token refresh.
+        delete kraken.clients[privateV2];
+        return { error: [], result: { token: 'fresh-tok', expires: 900 } };
+      });
+      const rest = {
+        id: 'kraken',
+        createOrder: vi.fn(async () => ({ id: 'rest-after-close-auth', symbol: 'BTC/USD', status: 'open' })),
+      };
+      cacheState.cachedPro = kraken;
+
+      const placed = await createOrderMaybeWs(krakenConfig, rest, {
+        symbol: 'BTC/USD',
+        type: 'limit',
+        side: 'buy',
+        amount: 0.1,
+        price: 50_000,
+        params: {},
+      });
+
+      expect(placed).toMatchObject({ id: 'rest-after-close-auth' });
+      expect(getReplacements()).toBe(0);
+      expect(kraken.clients[privateV2]).toBeUndefined();
+      expect(v2Client.send).not.toHaveBeenCalled();
+      expect(sentMessages).toHaveLength(0);
+      expect(rest.createOrder).toHaveBeenCalledTimes(1);
+    }
+
+    // Case 2: socket closes during loadMarkets() await while an unrelated background client() call runs concurrently.
+    {
+      const { kraken, v2Client, sentMessages, getReplacements } = makeStubbedKraken();
+      kraken.markets = undefined;
+      const origLoadMarkets = kraken.loadMarkets.bind(kraken);
+      let releaseLoadMarkets!: () => void;
+      const loadMarketsGate = new Promise<void>((resolve) => {
+        releaseLoadMarkets = resolve;
+      });
+      kraken.loadMarkets = vi.fn(async () => {
+        await loadMarketsGate;
+        delete kraken.clients[privateV2];
+        kraken.setMarkets([
+          {
+            ...makeSyntheticMarket('XBT/USD', 'spot', 'BTC/USD'),
+            precision: { amount: 0.0001, price: 0.1 },
+          },
+        ]);
+        return kraken.markets;
+      });
+      kraken.privatePostGetWebSocketsToken = vi.fn(async () => ({
+        error: [],
+        result: { token: 'fresh-tok', expires: 900 },
+      }));
+      const rest = {
+        id: 'kraken',
+        createOrder: vi.fn(async () => ({ id: 'rest-after-close-markets', symbol: 'BTC/USD', status: 'open' })),
+        cancelOrder: vi.fn(async () => ({ id: 'o-1', symbol: 'BTC/USD', status: 'canceled' })),
+      };
+      cacheState.cachedPro = kraken;
+
+      const placing = createOrderMaybeWs(krakenConfig, rest, {
+        symbol: 'BTC/USD',
+        type: 'limit',
+        side: 'buy',
+        amount: 0.1,
+        price: 50_000,
+        params: {},
+      });
+      await flush();
+
+      // Unrelated call outside the order's async context on the same pro instance stays unblocked.
+      const bgClient = kraken.client('wss://ws.kraken.com/v2');
+      expect(bgClient).toBeDefined();
+
+      releaseLoadMarkets();
+      const placed = await placing;
+
+      expect(placed).toMatchObject({ id: 'rest-after-close-markets' });
+      expect(getReplacements()).toBe(0);
+      expect(kraken.clients[privateV2]).toBeUndefined();
+      expect(v2Client.send).not.toHaveBeenCalled();
+      expect(sentMessages).toHaveLength(0);
+      expect(rest.createOrder).toHaveBeenCalledTimes(1);
+      expect(kraken.clients['wss://ws.kraken.com/v2']).toBe(bgClient);
+      kraken.loadMarkets = origLoadMarkets;
+    }
+
+    // Case 3: cancelOrderWs also falls back to REST with 0 replacement clients when socket closes in place (readyState = 3) during authenticate().
+    {
+      const { kraken, v2Client, getReplacements } = makeStubbedKraken();
+      kraken.privatePostGetWebSocketsToken = vi.fn(async () => {
+        v2Client.connection.readyState = 3;
+        return { error: [], result: { token: 'fresh-tok', expires: 900 } };
+      });
+      const rest = {
+        id: 'kraken',
+        cancelOrder: vi.fn(async () => ({ id: 'o-cancel-1', symbol: 'BTC/USD', status: 'canceled' })),
+      };
+      cacheState.cachedPro = kraken;
+
+      const canceled = await cancelOrderMaybeWs(krakenConfig, rest, 'o-cancel-1', 'BTC/USD');
+      expect(canceled).toMatchObject({ id: 'o-cancel-1', status: 'canceled' });
+      expect(getReplacements()).toBe(0);
+      expect(v2Client.send).not.toHaveBeenCalled();
+      expect(rest.cancelOrder).toHaveBeenCalledTimes(1);
+    }
+
+    // Case 4: auth-on-target-url exchange (OKX) closes during loadMarkets() before authenticate() calls client(url).
+    {
+      const okxUrl = 'wss://ws.okx.com:443/ws/v5/private';
+      const okx = new proMap.okx({ ...KEYS, timeout: 1_000 });
+      const okxClient = makeFakeClient(okxUrl, 1);
+      okxClient.subscriptions.authenticated = true;
+      okx.clients = { [okxUrl]: okxClient };
+      okx.markets = undefined;
+      let okxReplacements = 0;
+      const origOkxClient = okx.client.bind(okx);
+      okx.client = (url: string) => {
+        const existed = url in okx.clients;
+        const c = origOkxClient(url);
+        if (!existed) {
+          okxReplacements += 1;
+          c.connect = vi.fn(() => new Promise(() => {}));
+        }
+        return c;
+      };
+      okx.loadMarkets = vi.fn(async () => {
+        delete okx.clients[okxUrl];
+        okx.setMarkets(structuredClone(MARKETS.okx));
+        return okx.markets;
+      });
+      const rest = {
+        id: 'okx',
+        createOrder: vi.fn(async () => ({ id: 'okx-rest-fallback', symbol: 'BTC/USDT:USDT', status: 'open' })),
+      };
+      cacheState.cachedPro = okx;
+
+      const placed = await createOrderMaybeWs(
+        { exchangeId: 'okx', marketType: 'futures', apiKey: 'k', secret: 's' },
+        rest,
+        { symbol: 'BTC/USDT:USDT', type: 'limit', side: 'buy', amount: 1, price: 50_000, params: {} },
+      );
+
+      expect(placed).toMatchObject({ id: 'okx-rest-fallback' });
+      expect(okxReplacements).toBe(0);
+      expect(okx.clients[okxUrl]).toBeUndefined();
+      expect(rest.createOrder).toHaveBeenCalledTimes(1);
+    }
+
+    // Case 5: socket stays open through authenticate(), watch dispatches, then reply times out -> RequestTimeout, NO REST resend.
+    {
+      const { kraken, v2Client, sentMessages, getReplacements } = makeStubbedKraken();
+      kraken.privatePostGetWebSocketsToken = vi.fn(async () => ({
+        error: [],
+        result: { token: 'fresh-tok', expires: 900 },
+      }));
+      const rest = {
+        id: 'kraken',
+        createOrder: vi.fn(async () => ({ id: 'must-not-resend', symbol: 'BTC/USD', status: 'open' })),
+      };
+      cacheState.cachedPro = kraken;
+
+      vi.useFakeTimers();
+      let caught: unknown;
+      const placing = createOrderMaybeWs(krakenConfig, rest, {
+        symbol: 'BTC/USD',
+        type: 'limit',
+        side: 'buy',
+        amount: 0.1,
+        price: 50_000,
+        params: {},
+      }).catch((err) => {
+        caught = err;
+      });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await placing;
+
+      expect(caught).toBeInstanceOf(ccxt.RequestTimeout);
+      expect(getReplacements()).toBe(0);
+      expect(v2Client.send).toHaveBeenCalledTimes(1);
+      expect(sentMessages).toHaveLength(1);
+      expect(rest.createOrder).not.toHaveBeenCalled();
+    }
   });
 });
 

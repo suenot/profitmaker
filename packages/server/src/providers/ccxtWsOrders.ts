@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import ccxt from 'ccxt';
 import type { ProviderRequestConfig } from '@profitmaker/types';
 import { contractKind } from '../market/leverage';
@@ -57,6 +58,10 @@ interface CcxtLike {
   getTypeByMarket?: (market: Record<string, unknown>) => string;
   isGateStock?: (market: Record<string, unknown>) => boolean;
   amountToPrecision?: (symbol: string, amount: number) => string | number;
+  priceToPrecision?: (symbol: string, price: number) => string | number;
+  watch?: (...args: unknown[]) => Promise<unknown>;
+  watchMultiple?: (...args: unknown[]) => Promise<unknown>;
+  sendWsMessage?: (...args: unknown[]) => Promise<unknown>;
   createOrder?: (
     symbol: string,
     type: string,
@@ -166,6 +171,25 @@ const warmingUrls = new WeakMap<object, Map<string, Promise<void>>>();
 /** Next allowed retry timestamp after a failed warm-up, per (pro instance, url). */
 const retryAfter = new WeakMap<object, Map<string, number>>();
 
+class WsSocketClosedBeforeSendError extends Error {
+  constructor() {
+    super('Order WebSocket closed before dispatch');
+    this.name = 'WsSocketClosedBeforeSendError';
+  }
+}
+
+interface WsDispatchGuard {
+  pro: CcxtLike;
+  target: OrderSocketTarget;
+  client: WsClientLike;
+  connection: unknown;
+  sent: boolean;
+}
+
+const WS_CLOSED_BEFORE_SEND = Symbol('wsClosedBeforeSend');
+const wsDispatchGuard = new AsyncLocalStorage<WsDispatchGuard>();
+const guardedProInstances = new WeakSet<object>();
+
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
 
@@ -210,6 +234,22 @@ function transmittedAmount(ex: CcxtLike, symbol: string, amount: number): number
     return Number.isFinite(parsed) && parsed > 0 ? parsed : amount;
   } catch {
     return amount;
+  }
+}
+
+function transmittedPrice(
+  ex: CcxtLike,
+  symbol: string,
+  price: number | undefined,
+): number | undefined {
+  if (price === undefined) return undefined;
+  if (typeof ex.priceToPrecision !== 'function') return price;
+  try {
+    const formatted = ex.priceToPrecision(symbol, price);
+    const parsed = Number(formatted);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : price;
+  } catch {
+    return price;
   }
 }
 
@@ -789,16 +829,123 @@ function peekProInstance(config: ProviderRequestConfig, restEx: CcxtLike): CcxtL
   return asRecord(peek({ ...config, ccxtType: 'pro' })) as CcxtLike | undefined;
 }
 
+function checkDispatchSocket(
+  ex: CcxtLike,
+  guard: WsDispatchGuard,
+  url: unknown,
+  isAuthRefresh = false,
+): void {
+  if (url === guard.target.url) {
+    const current = ex.clients?.[guard.target.url];
+    const socketAlive =
+      Boolean(current) &&
+      current === guard.client &&
+      isClientOpen(current) &&
+      (current!.connection ?? current) === guard.connection;
+    if (!socketAlive || (!isAuthRefresh && guard.target.requiresAuth && !isClientReady(ex, guard.target))) {
+      if (current && !socketAlive) readyConnections.delete(current);
+      throw new WsSocketClosedBeforeSendError();
+    }
+    return;
+  }
+  const otherClient = typeof url === 'string' ? ex.clients?.[url] : undefined;
+  if (!isClientOpen(otherClient)) {
+    throw new WsSocketClosedBeforeSendError();
+  }
+}
+
+function installWsDispatchGuard(pro: CcxtLike): void {
+  if (guardedProInstances.has(pro)) return;
+  guardedProInstances.add(pro);
+
+  if (typeof pro.client === 'function') {
+    const origClient = pro.client;
+    pro.client = function guardedClient(this: CcxtLike, url: string): WsClientLike {
+      const guard = wsDispatchGuard.getStore();
+      if (guard && guard.pro === this && !guard.sent && url === guard.target.url) {
+        checkDispatchSocket(this, guard, url, true);
+      }
+      return origClient.call(this, url);
+    };
+  }
+
+  if (typeof pro.watch === 'function') {
+    const origWatch = pro.watch;
+    pro.watch = function guardedWatch(this: CcxtLike, ...args: unknown[]): Promise<unknown> {
+      const guard = wsDispatchGuard.getStore();
+      if (guard && guard.pro === this && !guard.sent) {
+        const [url, messageHash] = args;
+        const isAuthRefresh = messageHash === 'authenticated';
+        checkDispatchSocket(this, guard, url, isAuthRefresh);
+        if (!isAuthRefresh) guard.sent = true;
+      }
+      return origWatch.apply(this, args);
+    };
+  }
+
+  if (typeof pro.watchMultiple === 'function') {
+    const origWatchMultiple = pro.watchMultiple;
+    pro.watchMultiple = function guardedWatchMultiple(this: CcxtLike, ...args: unknown[]): Promise<unknown> {
+      const guard = wsDispatchGuard.getStore();
+      if (guard && guard.pro === this && !guard.sent) {
+        const [url] = args;
+        checkDispatchSocket(this, guard, url);
+        guard.sent = true;
+      }
+      return origWatchMultiple.apply(this, args);
+    };
+  }
+
+  if (typeof pro.sendWsMessage === 'function') {
+    const origSendWsMessage = pro.sendWsMessage;
+    pro.sendWsMessage = function guardedSendWsMessage(this: CcxtLike, ...args: unknown[]): Promise<unknown> {
+      const guard = wsDispatchGuard.getStore();
+      if (guard && guard.pro === this && !guard.sent) {
+        const [url] = args;
+        checkDispatchSocket(this, guard, url);
+        guard.sent = true;
+      }
+      return origSendWsMessage.apply(this, args);
+    };
+  }
+}
+
+async function runGuardedWsDispatch<T>(
+  pro: CcxtLike,
+  target: OrderSocketTarget,
+  fn: () => Promise<T>,
+): Promise<T | typeof WS_CLOSED_BEFORE_SEND> {
+  const client = pro.clients?.[target.url];
+  if (!client || !isClientReady(pro, target)) return WS_CLOSED_BEFORE_SEND;
+  installWsDispatchGuard(pro);
+  const guard: WsDispatchGuard = {
+    pro,
+    target,
+    client,
+    connection: client.connection ?? client,
+    sent: false,
+  };
+  try {
+    return await wsDispatchGuard.run(guard, fn);
+  } catch (err) {
+    if (err instanceof WsSocketClosedBeforeSendError && !guard.sent) {
+      return WS_CLOSED_BEFORE_SEND;
+    }
+    throw err;
+  }
+}
+
 /**
  * Some ccxt.pro WS order responses (Bybit, OKX, Hyperliquid, Kraken) return a
- * parsed order without `symbol`, `side`, `type`, or `amount`. Fill only what
- * the caller already sent (using the exchange-rounded amount when available),
- * never an `id`.
+ * parsed order without `symbol`, `side`, `type`, `amount`, or `price`. Fill
+ * only what the caller already sent (using the exchange-rounded amount and
+ * price when available), never an `id`.
  */
 function fillCreateOrderDefaults(
   raw: unknown,
   order: WsCreateOrderRequest,
   normalizedAmount: number = order.amount,
+  normalizedPrice: number | undefined = order.price,
 ): unknown {
   const rec = asRecord(raw);
   if (!rec || rec.id === undefined || rec.id === null) return raw;
@@ -813,7 +960,7 @@ function fillCreateOrderDefaults(
     side: rec.side ?? order.side,
     type: rec.type ?? order.type,
     amount: rec.amount ?? normalizedAmount,
-    price: rec.price ?? order.price,
+    price: rec.price ?? normalizedPrice,
     clientOrderId: rec.clientOrderId ?? clientOrderId,
   };
 }
@@ -826,9 +973,9 @@ function fillCancelOrderDefaults(raw: unknown, symbol?: string): unknown {
 
 /**
  * Send one order over an already-open pro WebSocket when supported, otherwise
- * over REST. Never falls back to REST after `createOrderWs` has been invoked:
- * a lost or timed-out answer propagates so `placeOnce` looks the order up by
- * clientOrderId.
+ * over REST. Never falls back to REST after dispatch starts: a lost or
+ * timed-out answer propagates so `placeOnce` looks the order up by
+ * clientOrderId where supported.
  */
 export async function createOrderMaybeWs(
   config: ProviderRequestConfig,
@@ -837,23 +984,33 @@ export async function createOrderMaybeWs(
 ): Promise<unknown> {
   const rest = asRecord(restEx) as CcxtLike;
   const pro = peekProInstance(config, rest);
-  if (pro && isOrderSocketOpen(pro, order.symbol, config.marketType)) {
+  const target = pro ? orderSocketTarget(pro, order.symbol, config.marketType) : null;
+  if (pro && target && isClientReady(pro, target)) {
     const check = canCreateOrderWs(pro, order, config.marketType);
     if (check.ok) {
       const timeoutMs = wsRequestTimeoutMs(pro, rest);
-      const raw = await withDeadline(
-        pro.createOrderWs!(
-          order.symbol,
-          order.type,
-          order.side,
-          order.amount,
-          order.price,
-          check.params,
+      const raw = await runGuardedWsDispatch(pro, target, () =>
+        withDeadline(
+          pro.createOrderWs!(
+            order.symbol,
+            order.type,
+            order.side,
+            order.amount,
+            order.price,
+            check.params,
+          ),
+          timeoutMs,
+          () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} createOrderWs timed out after ${timeoutMs} ms`),
         ),
-        timeoutMs,
-        () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} createOrderWs timed out after ${timeoutMs} ms`),
       );
-      return fillCreateOrderDefaults(raw, order, transmittedAmount(pro, order.symbol, order.amount));
+      if (raw !== WS_CLOSED_BEFORE_SEND) {
+        return fillCreateOrderDefaults(
+          raw,
+          order,
+          transmittedAmount(pro, order.symbol, order.amount),
+          transmittedPrice(pro, order.symbol, order.price),
+        );
+      }
     }
   }
   return rest.createOrder!(order.symbol, order.type, order.side, order.amount, order.price, order.params);
@@ -861,8 +1018,7 @@ export async function createOrderMaybeWs(
 
 /**
  * Cancel one order over an already-open pro WebSocket when supported,
- * otherwise over REST. Never falls back to REST after `cancelOrderWs` has been
- * invoked.
+ * otherwise over REST. Never falls back to REST after dispatch starts.
  */
 export async function cancelOrderMaybeWs(
   config: ProviderRequestConfig,
@@ -873,20 +1029,22 @@ export async function cancelOrderMaybeWs(
 ): Promise<unknown> {
   const rest = asRecord(restEx) as CcxtLike;
   const pro = peekProInstance(config, rest);
-  if (pro && isOrderSocketOpen(pro, symbol, config.marketType)) {
+  const target = pro ? orderSocketTarget(pro, symbol, config.marketType) : null;
+  if (pro && target && isClientReady(pro, target)) {
     const check = canCancelOrderWs(pro, symbol, params ?? {}, config.marketType);
     if (check.ok) {
       const timeoutMs = wsRequestTimeoutMs(pro, rest);
       const hasParams = Object.keys(check.params).length > 0;
-      const call = hasParams
-        ? pro.cancelOrderWs!(id, check.symbol, check.params)
-        : pro.cancelOrderWs!(id, check.symbol);
-      const raw = await withDeadline(
-        call,
-        timeoutMs,
-        () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} cancelOrderWs timed out after ${timeoutMs} ms`),
+      const raw = await runGuardedWsDispatch(pro, target, () =>
+        withDeadline(
+          hasParams ? pro.cancelOrderWs!(id, check.symbol, check.params) : pro.cancelOrderWs!(id, check.symbol),
+          timeoutMs,
+          () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} cancelOrderWs timed out after ${timeoutMs} ms`),
+        ),
       );
-      return fillCancelOrderDefaults(raw, symbol);
+      if (raw !== WS_CLOSED_BEFORE_SEND) {
+        return fillCancelOrderDefaults(raw, symbol);
+      }
     }
   }
   return params ? rest.cancelOrder!(id, symbol, params) : rest.cancelOrder!(id, symbol);
