@@ -211,16 +211,17 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
     expect(sent[9]!.body).not.toHaveProperty('productType');
     expect(sent[10]!.body).toMatchObject({ symbol: 'BTCUSDT', orderId: '123' });
     expect(sent[11]!.body).toMatchObject({ symbol: 'BTCUSDT' });
+    expect(sent[11]!.body).not.toHaveProperty('category');
   });
 
-  it('bitget unified (uta: true): sends category MARGIN for open and history orders with and without symbol', async () => {
+  it('bitget unified (uta: true): sends category MARGIN and symbol on open orders, history orders and fills', async () => {
     const { sent } = exchange('bitget', 'margin', { uta: true });
     const trading = (await providerFor('bitget', 'margin')).trading!;
 
     await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'cross', marginLoan: 'borrow' });
     await trading.fetchOpenOrders(SPOT, { marginMode: 'cross' });
     await trading.fetchOpenOrders(undefined, { marginMode: 'cross' });
-    await trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'cross' });
+    await trading.fetchOrders(SPOT, undefined, 20, { marginMode: 'cross' });
     await trading.fetchOrders(undefined, undefined, undefined, { marginMode: 'cross' });
     await trading.cancelOrder('123', SPOT, { marginMode: 'cross' });
     await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'cross' });
@@ -237,7 +238,7 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
       'GET /api/v3/trade/fills',
     ]);
     expect(sent[0]!.body).toMatchObject({ category: 'MARGIN', symbol: 'BTCUSDT', loanType: 'autoLoan' });
-    for (const r of sent.slice(1, 7)) {
+    for (const r of [...sent.slice(1, 7), sent[8]!]) {
       expect(r.body.category).toBe('MARGIN');
       expect(r.body).not.toHaveProperty('type');
       expect(r.body).not.toHaveProperty('marginMode');
@@ -245,7 +246,66 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
     }
     expect(sent[1]!.body).toMatchObject({ symbol: 'BTCUSDT' });
     expect(sent[2]!.body).not.toHaveProperty('symbol');
+    expect(sent[4]!.body).toEqual({ category: 'MARGIN', symbol: 'BTCUSDT', limit: '20' });
+    expect(sent[6]!.body).toEqual({ category: 'MARGIN' });
     expect(sent[7]!.body).toMatchObject({ symbol: 'BTCUSDT', orderId: '123' });
+    expect(sent[8]!.body).toEqual({ category: 'MARGIN', symbol: 'BTCUSDT' });
+  });
+
+  it('bitget unified fills: scopes /api/v3/trade/fills to category MARGIN on explicit and auto-detected UTA so spot fills never leak', async () => {
+    const mixedFills = [
+      {
+        execId: 'spot-1',
+        orderId: 'o-spot',
+        category: 'SPOT',
+        symbol: 'BTCUSDT',
+        orderType: 'limit',
+        side: 'buy',
+        execPrice: '100000',
+        execQty: '0.01',
+        execValue: '1000',
+        tradeScope: 'taker',
+        feeDetail: [{ feeCoin: 'USDT', fee: '0.1' }],
+        createdTime: '1751020520000',
+      },
+      {
+        execId: 'margin-1',
+        orderId: 'o-margin',
+        category: 'MARGIN',
+        symbol: 'BTCUSDT',
+        orderType: 'limit',
+        side: 'buy',
+        execPrice: '100000',
+        execQty: '0.02',
+        execValue: '2000',
+        tradeScope: 'taker',
+        feeDetail: [{ feeCoin: 'USDT', fee: '0.2' }],
+        createdTime: '1751020521000',
+      },
+    ];
+
+    for (const opts of [{ uta: true }, { uta: undefined }] as const) {
+      const { ex, sent } = exchange('bitget', 'margin', opts, 'uta');
+      const baseFetch = ex.fetchImplementation;
+      ex.fetchImplementation = async (address: string, init: { method: string; body?: string }) => {
+        const url = new URL(address);
+        if (url.pathname === '/api/v3/trade/fills') {
+          sent.push({ method: init.method, path: url.pathname, body: Object.fromEntries(url.searchParams) });
+          const category = url.searchParams.get('category');
+          const symbol = url.searchParams.get('symbol');
+          const list = mixedFills.filter((f) => (!category || f.category === category) && (!symbol || f.symbol === symbol));
+          return new Response(JSON.stringify({ code: '00000', data: { list } }), { status: 200 });
+        }
+        return baseFetch(address, init);
+      };
+
+      const trading = (await providerFor('bitget', 'margin')).trading!;
+      const trades = (await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'cross' })) as Array<{ id?: string }>;
+      expect(trades.map((t) => t.id)).toEqual(['margin-1']);
+      const fillCall = sent.find((r) => r.path === '/api/v3/trade/fills');
+      expect(fillCall?.body).toEqual({ category: 'MARGIN', symbol: 'BTCUSDT' });
+      expect(sent.filter((r) => r.path === '/api/v3/account/settings')).toHaveLength(opts.uta === undefined ? 1 : 0);
+    }
   });
 
   it('bitget auto-detected unified account: probes account settings once and sends category MARGIN without symbol', async () => {
@@ -263,12 +323,15 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
     const classic = exchange('bitget', 'margin', { uta: undefined }, 'classic');
     const classicTrading = (await providerFor('bitget', 'margin')).trading!;
     await classicTrading.fetchOrders(undefined, undefined, undefined, { marginMode: 'cross' });
+    await classicTrading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'cross' });
     expect(classic.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
       'GET /api/v3/account/settings',
       'GET /api/v2/margin/crossed/open-orders',
       'GET /api/v2/margin/crossed/history-orders',
+      'GET /api/v2/margin/crossed/fills',
     ]);
     expect(classic.sent[2]!.body).not.toHaveProperty('productType');
+    expect(classic.sent[3]!.body).not.toHaveProperty('category');
   });
 
   it('kucoin: sends cross margin endpoints and explicit autoBorrow/autoRepay booleans for every loan choice', async () => {

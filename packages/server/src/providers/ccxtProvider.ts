@@ -14,7 +14,7 @@ import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
-import { isMarginMarket, marginOrderParams, prepareMarginList, type MarginOrderAction } from './marginOrders';
+import { isMarginMarket, marginOrderParams, prepareMarginList, prepareMarginTrades, type MarginOrderAction } from './marginOrders';
 import { withReferencePrice } from './referencePrice';
 import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -232,7 +232,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchMyTrades(symbol, since, limit, params) {
       resolveMargin('trades', params);
       const ex = await instance();
-      const checked = resolveMargin('trades', params, ex);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? await prepareMarginTrades(ex, config.exchangeId, symbol, params)
+        : params;
       if (!ex.has?.fetchMyTrades) return [];
       return checked ? ex.fetchMyTrades(symbol, since, limit, checked) : ex.fetchMyTrades(symbol, since, limit);
     },

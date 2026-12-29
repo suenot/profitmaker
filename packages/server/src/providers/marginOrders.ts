@@ -188,14 +188,23 @@ export function marginOrderParams(
   return { ...rest, marginMode: mode };
 }
 
+function marketIdOf(ex: Record<string, unknown>, symbol: string | undefined): string | undefined {
+  if (!symbol) return undefined;
+  const markets = ex.markets as Record<string, { id?: unknown } | undefined> | undefined;
+  const id = markets?.[symbol]?.id;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
 /**
  * Resolves open-order and order-history params for a ccxt margin listing after
  * the exchange instance is available, handling unified (UTA) account quirks:
  * - Bitget UTA `fetchUtaCanceledAndClosedOrders` defaults `category` to
- *   `USDT-FUTURES` when `symbol` is omitted and leaks `type` if passed; passing
- *   `productType: 'SPOT'` (without `type`) lets ccxt consume both `productType`
- *   and `marginMode` and send `category=MARGIN` with no extra query fields,
- *   while classic accounts keep `{ type: 'spot', marginMode }` cleanly.
+ *   `USDT-FUTURES` when `symbol` is omitted, never sets `request.symbol` on
+ *   the wire before `limit`, and leaks `type` if passed; passing
+ *   `productType: 'SPOT'` (without `type`) plus `symbol` when given lets ccxt
+ *   consume both `productType` and `marginMode` and send `category=MARGIN`
+ *   (scoped to the symbol) with no extra query fields, while classic accounts
+ *   keep `{ type: 'spot', marginMode }` cleanly.
  * - KuCoin UTA requires a `symbol` for margin open orders and history; answer
  *   with a clear `BAD_REQUEST` instead of ccxt's opaque `ArgumentsRequired`.
  */
@@ -216,8 +225,38 @@ export async function prepareMarginList(
 
   if (canonical === 'bitget' && options.includeHistory && (await bitgetUnified(ex))) {
     const { type: _type, ...withoutType } = openParams;
-    return { openParams, historyParams: { ...withoutType, productType: 'SPOT' } };
+    const marketId = marketIdOf(ex, symbol);
+    return {
+      openParams,
+      historyParams: { ...withoutType, productType: 'SPOT', ...(marketId ? { symbol: marketId } : {}) },
+    };
   }
 
   return { openParams, historyParams: openParams };
+}
+
+/**
+ * Resolves own-trade params for a ccxt margin fills read after the exchange
+ * instance is available. On Bitget UTA, ccxt's `fetchMyTrades` consumes
+ * `marginMode` and calls `GET /api/v3/trade/fills` without `category` or
+ * `symbol`, which would otherwise expose spot/futures fills as margin trades;
+ * scoping to `category: 'MARGIN'` (and `symbol` when loaded) keeps UTA fills
+ * isolated while leaving classic Bitget untouched.
+ */
+export async function prepareMarginTrades(
+  ex: MarginExchangeLike & Record<string, unknown>,
+  fallbackExchangeId: string | undefined,
+  symbol: string | undefined,
+  params: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  const checked = marginOrderParams('trades', ex, fallbackExchangeId, params);
+  const id = exchangeIdOf(ex, fallbackExchangeId);
+  const canonical = id ? canonicalExchangeId(id.trim().toLowerCase()) : '';
+
+  if (canonical === 'bitget' && (await bitgetUnified(ex))) {
+    const marketId = marketIdOf(ex, symbol);
+    return { ...checked, category: 'MARGIN', ...(marketId ? { symbol: marketId } : {}) };
+  }
+
+  return checked;
 }
