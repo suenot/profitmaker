@@ -85,7 +85,7 @@
     },
     "packages/server": {
       "name": "@profitmaker/server",
-      "version": "0.46.0",
+      "version": "0.47.0",
       "dependencies": {
         "@elysiajs/cors": "^1.3.0",
         "@modelcontextprotocol/server": "^2.6.0",
@@ -110,7 +110,7 @@
     },
     "packages/types": {
       "name": "@profitmaker/types",
-      "version": "0.36.0",
+      "version": "0.37.0",
       "dependencies": {
         "zod": "^4.6.7",
       },
