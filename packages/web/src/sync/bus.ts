@@ -7,6 +7,8 @@ import type {
   ExchangeAccount,
   DashboardWithWidgets,
   Group,
+  MarginLoan,
+  MarginMode,
   StateChangedEvent,
   Widget,
   WidgetPosition,
@@ -867,6 +869,9 @@ export interface ProposalView {
     trigger_when?: 'above' | 'below';
     /** The leverage of the order, where the exchange takes it with each one (1.29.0). */
     leverage?: number;
+    /** Margin mode and loan choice for `market: 'margin'` proposals (contract 1.34.0). */
+    margin_mode?: MarginMode;
+    loan?: MarginLoan;
     take_profit?: { trigger_price: number };
     stop_loss?: { trigger_price: number };
   };

@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Margin mode and loan in Place Order and order proposals (#495).** On `margin` markets, the Place Order widget now shows Cross mode and the loan choices offered by `market.info` (**No loan**, **Borrow what is missing**, **Repay debt**), always starting on **No loan** and resetting after each order or on a change of account, exchange or symbol. With **No loan**, sizes stay capped by the free balance as on spot; with **Borrow what is missing**, the form shows how much each side would borrow above the free balance (noting that market orders are an estimate and that interest runs until repaid). Agent order proposals on `margin` display mode and loan on their own line, and borrowing proposals flag it in both the dialog title and the confirm button.
+
 ## [4.17.5] - 2026-12-29
 
 Server 0.47.1, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
