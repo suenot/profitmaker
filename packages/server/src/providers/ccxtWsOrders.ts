@@ -902,7 +902,8 @@ function queueWrite(ex: CcxtLike, guard: WsDispatchGuard, url: unknown): void {
         checkDispatchSocket(current.pro, current, current.queuedUrl);
       } catch (err) {
         current.refuse(err as WsSocketClosedBeforeSendError);
-        return Promise.reject(err);
+        // Not a failed send: rejecting it would make ccxt drop the socket, which may be healthy.
+        return Promise.resolve(null);
       }
       current.sent = true;
       waiting.delete(current);

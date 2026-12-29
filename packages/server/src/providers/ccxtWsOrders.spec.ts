@@ -1345,6 +1345,34 @@ describe('a socket that closes between the watch call and the write (#512)', () 
     expect(rest.createOrder).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a healthy socket when it refuses one write', async () => {
+    const pro = new (ccxt as any).pro.bitvavo({ ...KEYS, timeout: 1_000 });
+    const url = pro.urls.api.ws;
+    const send = vi.fn((_m: string, _o?: unknown, done?: () => void) => done?.());
+    const client = pro.client(url);
+    client.startedConnecting = true;
+    client.connection = { readyState: 1, send, close: vi.fn() };
+    client.connected.resolve(url);
+    client.subscriptions.authenticated = true;
+    let openQueue!: () => void;
+    const queue = new Promise<void>((resolve) => (openQueue = resolve));
+    client.throttle = vi.fn(() => queue);
+    pro.createOrderWs = vi.fn(async () => pro.watch(url, 'order-1', { id: 'order-1' }, 'order-1'));
+    cacheState.cachedPro = pro;
+    const rest = { id: 'bitvavo', createOrder: vi.fn(async () => ({ id: 'rest-1' })) };
+    const placing = createOrderMaybeWs({ ...config, exchangeId: 'bitvavo' }, rest, order);
+    await vi.waitFor(() => expect(client.throttle).toHaveBeenCalled());
+    let failed: unknown;
+    client.future('other-order').catch((err: unknown) => (failed = err));
+    // The login is being renewed: the socket is open, but not ready for orders.
+    delete client.subscriptions.authenticated;
+    openQueue();
+    expect(await placing).toMatchObject({ id: 'rest-1' });
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(failed).toBeUndefined();
+  });
+
   it('keeps orders on one socket apart', async () => {
     const { pro, rest, client, openQueue, written, close, waitUntilQueued } = makeVenue();
     let openSecond!: () => void;
