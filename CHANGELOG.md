@@ -6,9 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.17.6] - 2026-12-30
+
+Server 0.47.1, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
 ### Fixed
 
-- **Margin rules on the Rust server (#511).** On the Rust server, placing, proposing and canceling orders and reading `account.orders` and `account.myTrades` need `margin_mode` with `market: "margin"`, and refuse `margin_mode` or `loan` with any other market, with the same `BAD_REQUEST` as the Bun server. It used to ignore these fields. `market.info` there now reports empty `margin_modes` and `margin_loans`, since it places no margin orders.
+- **Margin rules on the Rust server (#511).** With `market: "margin"`, placing, proposing and canceling orders and reading `account.orders` and `account.myTrades` need `margin_mode`. With any other market all of them refuse `margin_mode`, and placing and proposing also refuse `loan`, with the same `BAD_REQUEST` as the Bun server. The Rust server used to ignore these fields. `market.info` there now reports empty `margin_modes` and `margin_loans`, since it places no margin orders. Thanks to PatrikPavlin (#525).
 
 ## [4.17.5] - 2026-12-29
 
