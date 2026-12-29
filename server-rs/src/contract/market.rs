@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::{MarginLoan, MarginMode};
 use crate::time::{DAY, HOUR, MINUTE, SECOND};
 
 /// Every time in the contract is integer microseconds since the epoch.
@@ -169,6 +170,11 @@ pub struct MarketInfo {
     pub attached_tp_sl: Option<bool>,
     /// Whether each order of this market carries its own leverage.
     pub order_leverage: bool,
+    /// Always empty, whatever a provider says: this server places no margin orders.
+    #[serde(skip_deserializing)]
+    pub margin_modes: Vec<MarginMode>,
+    #[serde(skip_deserializing)]
+    pub margin_loans: Vec<MarginLoan>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

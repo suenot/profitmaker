@@ -260,8 +260,7 @@ describe('proposals', () => {
   });
 });
 
-// Cross-field Zod refinements on margin_mode / loan are enforced by the Bun server; server-rs validates the JSON Schema only.
-describe.skipIf(!!Bun.env.CONTRACT_SERVER_CMD)('margin orders', () => {
+describe('margin orders', () => {
   const margin = () => ({ ...account, market: 'margin' as const, symbol: 'BTC/USDT' });
 
   it('refuses market: "margin" without margin_mode on every order and account read', async () => {

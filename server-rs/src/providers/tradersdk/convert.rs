@@ -124,6 +124,8 @@ pub fn info(at: &Instrument, from: &sdk::Instrument, rules: &sdk::OrderRules) ->
         trigger_orders: Some(TRIGGERED.into_iter().all(|kind| rules.accepts(kind))),
         attached_tp_sl: Some(rules.attached_exits),
         order_leverage: carries_leverage(&at.exchange, &at.symbol),
+        margin_modes: Vec::new(),
+        margin_loans: Vec::new(),
     }
 }
 
