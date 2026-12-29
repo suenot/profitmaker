@@ -29,6 +29,8 @@ export interface WidgetFrameProps {
   onInstrumentMenu?: (widget: Widget, anchor: DOMRect) => void;
   /** Extra buttons of the widget in the header, left of the settings button. */
   headerActions?: JSX.Element;
+  /** Phone layout: the widget fills the work area. No drag, resize, collapse or maximize; the saved frame is left as it is. */
+  fill?: boolean;
   children?: JSX.Element;
 }
 
@@ -73,7 +75,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
 
   const info = () => widgetInfo(props.widget.type);
   const group = () => props.groups.get(props.widget.group_id);
-  const collapsed = () => props.widget.is_minimized;
+  const collapsed = () => !props.fill && props.widget.is_minimized;
   const showGroupSelector = () => info()?.showGroupSelector ?? props.widget.show_group_selector;
   const hideTitle = () => hasFullInstrument(group());
   const instrumentPair = () => {
@@ -81,7 +83,8 @@ export function WidgetFrame(props: WidgetFrameProps) {
     return g && g.exchange && g.market && g.trading_pair ? g.trading_pair : null;
   };
 
-  const style = createMemo(() => {
+  const style = createMemo((): JSX.CSSProperties => {
+    if (props.fill) return { position: 'absolute', left: '0px', top: '0px', width: '100%', height: '100%', 'z-index': '1' };
     const p = props.widget.position;
     const l = live();
     const rect = l?.kind === 'resize' ? l.rect : { x: p.x, y: p.y, width: p.width, height: p.height };
@@ -110,7 +113,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
   };
 
   const startDrag = (e: PointerEvent) => {
-    if (e.button !== 0 || maximized() || collapsed() || !header) return;
+    if (e.button !== 0 || props.fill || maximized() || collapsed() || !header) return;
     setEntering(false);
     props.bus.widgets.bringToFront(id());
     const p = props.widget.position;
@@ -221,7 +224,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
 
   return (
     <div
-      class={['pm-frame', { 'animate-fade-in': entering(), 'border-0': maximized(), 'overflow-hidden': collapsed(), 'is-moving': live()?.kind === 'drag', 'is-resizing': live()?.kind === 'resize' }]}
+      class={['pm-frame', { 'animate-fade-in': entering(), 'border-0': maximized() || props.fill, 'overflow-hidden': collapsed(), 'is-moving': live()?.kind === 'drag', 'is-resizing': live()?.kind === 'resize' }]}
       data-pm-widget={props.widget.id}
       data-pm-widget-type={props.widget.type}
       data-pm-state={maximized() ? 'maximized' : collapsed() ? 'collapsed' : 'normal'}
@@ -235,7 +238,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
     >
       <div
         ref={(el) => (header = el)}
-        class={['widget-header flex items-center justify-between px-3', { 'is-transparent': isTransparentGroup(group()), 'cursor-move': !maximized() && !collapsed() }]}
+        class={['widget-header flex items-center justify-between px-3', { 'is-transparent': isTransparentGroup(group()), 'cursor-move': !props.fill && !maximized() && !collapsed() }]}
         data-pm-part="header"
         onPointerDown={startDrag}
       >
@@ -324,10 +327,12 @@ export function WidgetFrame(props: WidgetFrameProps) {
               <Icon icon={Settings} size={14} class="widget-icon transition-colors" />
             </button>
           </Show>
-          <button type="button" class={iconButton} data-pm-part="collapse" title={collapsed() ? 'Expand widget' : 'Collapse widget'} onClick={toggleCollapsed}>
-            <Icon icon={Minus} size={14} class="widget-icon transition-colors" />
-          </button>
-          <Show when={!collapsed()}>
+          <Show when={!props.fill}>
+            <button type="button" class={iconButton} data-pm-part="collapse" title={collapsed() ? 'Expand widget' : 'Collapse widget'} onClick={toggleCollapsed}>
+              <Icon icon={Minus} size={14} class="widget-icon transition-colors" />
+            </button>
+          </Show>
+          <Show when={!collapsed() && !props.fill}>
             <button type="button" class={iconButton} data-pm-part="maximize" aria-label={maximized() ? 'Restore widget' : 'Maximize widget'} onClick={toggleMaximize}>
               <Icon icon={maximized() ? Minimize2 : Maximize2} size={14} class="widget-icon transition-colors" />
             </button>
@@ -355,7 +360,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
         </div>
       </Show>
 
-      <Show when={!maximized() && !collapsed()}>
+      <Show when={!props.fill && !maximized() && !collapsed()}>
         <For each={HANDLES}>
           {(h) => <div class={`pm-resize absolute opacity-0 transition-opacity hover:opacity-50 ${h.class}`} data-pm-resize={h.dir} onPointerDown={(e) => startResize(e, h.dir)} />}
         </For>

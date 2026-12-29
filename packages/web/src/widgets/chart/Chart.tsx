@@ -94,7 +94,8 @@ export default function Chart(props: WidgetEnv) {
               </For>
             </select>
           </div>
-          <Show when={mount()} keyed>
+          {/* No engine under the sign-in cover: a visitor does not download it. */}
+          <Show when={cover()?.kind !== 'signIn' && mount()} keyed>
             {(m) => {
               const Engine = ENGINES[m.engine] as (p: ChartEngineProps) => ReturnType<typeof NoInstrument>;
               return (

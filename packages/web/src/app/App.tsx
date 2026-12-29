@@ -230,7 +230,7 @@ export function App(props: AppProps) {
           <CookieNotice prefs={stores.prefs} />
         </Show>
         {/* The bottom-left corner: the balance footer and the version of the client and the server. */}
-        <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2">
+        <div class="fixed bottom-2 left-2 z-[4000] flex items-center gap-2 max-md:hidden">
           <BalanceFooter portfolio={portfolio} />
           <div class="pointer-events-none text-[10px] text-terminal-muted/60" data-testid="app-version" data-pm-volatile="env">
             Profitmaker {APP_VERSION}

@@ -122,6 +122,14 @@ once, when the pointer goes up.
 
 A widget that throws shows its error inside its own window with a retry button. The others keep working.
 
+## On a phone
+
+Below 768px wide the terminal has no windows. One widget of the dashboard
+fills the screen, and the bar at the bottom switches between widgets and adds
+new ones. Dragging, resizing, collapsing and maximizing are off. The saved
+positions are not touched, so the same dashboard looks as before on a wide
+screen. The version is at the bottom of the add sheet.
+
 ## Groups
 
 A group shares an account, an exchange, a market and a pair between widgets. Pick BTC/USDT on Binance in one widget and

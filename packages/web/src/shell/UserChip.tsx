@@ -74,12 +74,13 @@ function SsoChip(props: ChipProps) {
         <button
           type="button"
           data-testid="login-button"
-          class="flex h-8 items-center space-x-1.5 rounded-ui bg-terminal-accent/60 px-3 text-xs text-terminal-text transition-colors hover:bg-terminal-accent"
+          class="flex h-8 items-center space-x-1.5 whitespace-nowrap rounded-ui max-md:h-11 bg-terminal-accent/60 px-3 text-xs text-terminal-text transition-colors hover:bg-terminal-accent"
           title="Sign in with your MarketMaker account"
           onClick={() => props.sso.login()}
         >
           <Icon icon={LogIn} size={14} />
-          <span>Login with MarketMaker</span>
+          <span class="max-md:hidden">Login with MarketMaker</span>
+          <span class="md:hidden">Sign in</span>
         </button>
       }
     >

@@ -77,8 +77,9 @@ export function createSso(sessions: Sessions, opts: { authUrl?: string; fetch?: 
   /** The cookie's session with a fresh token. The answer also moves the cookie's own end further. */
   const ask = async (): Promise<SessionResponse | 'signed-out' | 'failed'> => {
     try {
-      const res = await doFetch(`${authUrl}/api/v1/auth/session`, { method: 'GET', credentials: 'include', signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
-      if (res.status === 401) return 'signed-out';
+      const res = await doFetch(`${authUrl}/api/v1/auth/session?optional=1`, { method: 'GET', credentials: 'include', signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
+      // 204 is the answer to ?optional=1; an older auth service still says 401.
+      if (res.status === 204 || res.status === 401) return 'signed-out';
       const data = res.ok ? ((await res.json()) as SessionResponse) : null;
       return data?.token ? data : 'failed';
     } catch {

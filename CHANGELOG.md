@@ -6,6 +6,19 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.17.0] - 2026-12-29
+
+Server 0.47.0, web client 1.34.0, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Added
+
+- **The terminal works on phones (#515).** Below 768px wide one widget fills the screen and a bottom bar switches between widgets and adds them. The header fits, touch targets are larger, and saved window positions are not changed.
+- **`robots.txt` and `llms.txt` on the hosted terminal (#514).**
+
+### Changed
+
+- **Faster and quieter first load (#514).** A signed-out page no longer loads the chart engine, asks for candle history or gets 401 answers from the session check. The "New dashboard" button is outside the tab list, which fixes an accessibility error, and the active dashboard tab scrolls into view.
+
 ## [4.16.0] - 2026-12-29
 
 Server 0.47.0, web client 1.33.0, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
