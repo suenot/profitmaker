@@ -42,8 +42,11 @@ describe('BackendGate', () => {
     // The top bar is 48 px (h-12) with the sign-in button in it.
     expect(screen.getByTestId('token-banner').className).toContain('top-12');
     expect(screen.getByTestId('token-banner').textContent).toContain('sign in with MarketMaker (top right)');
+    // The phone layout makes room for the banner by its height.
+    expect(document.documentElement.style.getPropertyValue('--pm-banner')).toBe('0px');
     setOver(true);
     flush();
     expect(screen.queryByTestId('token-banner')).toBeNull();
+    expect(document.documentElement.style.getPropertyValue('--pm-banner')).toBe('');
   });
 });

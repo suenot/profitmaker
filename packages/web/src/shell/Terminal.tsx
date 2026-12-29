@@ -157,7 +157,7 @@ export function Terminal(props: {
       }}
     >
       {props.header}
-      <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0 max-md:min-h-0" style={{ height: phone() ? 'auto' : 'calc(100vh - 86px)' }}>
+      <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0 max-md:mt-[var(--pm-banner,0px)] max-md:min-h-0" style={{ height: phone() ? 'auto' : 'calc(100vh - 86px)' }}>
         <For each={shown()}>
           {(w) => {
             // Reactive: a module widget gets its body once its module has loaded.
