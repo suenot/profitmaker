@@ -214,6 +214,25 @@ lists them. An exchange without a stream for a data type is polled.
 Bitvavo wants a number with every order that tells traders and bots of one account
 apart (`operatorId`). Orders of the terminal carry 4001.
 
+Orders and cancellations go over `ccxt.pro`'s WebSocket (`createOrderWs` / `cancelOrderWs`,
+`packages/server/src/providers/ccxtWsOrders.ts`) when the account's order socket is already open
+and authenticated on an audited exchange (Binance, Bybit, OKX, Gate, Kraken, Hyperliquid,
+Bitvavo, Bit2Me, Coinbase International, Crypto.com, HitBTC/Bequant, Lighter, Nado, Pacifica and
+Poloniex, plus their regional and derivatives ids). Reading orders or positions opens that socket
+in the background; sending an order never waits for a new connection. Calls stay on REST when:
+
+- no orders or positions have been read yet, or the socket is closed, reconnecting or still
+  authenticating;
+- the market is `margin` (margin orders stay on REST);
+- the exchange is not in the audited list (including `binanceus` and `cex`);
+- the order or cancellation carries parameters that the exchange's WebSocket method drops or
+  rejects, such as trigger/stop orders, trailing stops, attached exits, or `postOnly` where
+  unsupported.
+
+Once a WebSocket order or cancellation is sent, it waits up to the exchange timeout (`ex.timeout`,
+30 s by default) and fails with `RequestTimeout` rather than resending over REST, so order
+placement looks the order up by `client_order_id` instead of sending a duplicate.
+
 The Rust server reads 24 exchanges by itself and asks ccxt for the others. ccxt runs in
 a Bun process that starts at the first request and stops when nobody needs it, see
 [Exchanges through ccxt](../server-rs/README.md#exchanges-through-ccxt). After an update

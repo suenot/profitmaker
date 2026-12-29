@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- **Orders and cancellations through ccxt use WebSocket where supported (#444).** Reading an account's orders or positions warms its `ccxt.pro` order WebSocket in the background; once open and authenticated, matching orders and cancellations go over that socket instead of REST, with a reply deadline tied to the exchange timeout and no REST resend if an answer is lost. Margin orders, unchecked exchanges, sockets not ready yet, and orders with parameters an exchange's WebSocket method drops or rejects stay on REST.
+
 ## [4.15.0] - 2026-12-29
 
 Server 0.46.0, web client 1.33.0, CLI 2.19.0, contract 1.33.0, listing module 0.4.1.

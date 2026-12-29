@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractError } from '../market/errors';
 import { fromServerFactory } from '../market/adapter';
 import { placeOnce } from '../market/placing';
-import { canCancelOrderWs, canCreateOrderWs, isOrderSocketOpen } from './ccxtWsOrders';
+import { canCancelOrderWs, canCreateOrderWs, createOrderMaybeWs, isOrderSocketOpen } from './ccxtWsOrders';
 
 /**
  * WebSocket order routing for the ccxt provider (#444):
@@ -88,12 +88,16 @@ function makeFakeVenue(opts: {
   requireAuth?: boolean;
   failConnect?: boolean;
   defaultType?: string;
+  timeout?: number;
+  restTimeout?: number;
+  amountToPrecision?: (symbol: string, amount: number) => string;
+  onAuthenticate?: () => Promise<any>;
   onCreateWs?: (...args: any[]) => Promise<any>;
   onCancelWs?: (...args: any[]) => Promise<any>;
   onCancelRest?: (...args: any[]) => Promise<any>;
   openOrders?: any[];
 } = {}) {
-  const id = opts.id ?? 'madeup';
+  const id = opts.id ?? (opts.requireAuth ? 'bit2me' : 'pacifica');
   const hasWs = opts.hasWs ?? true;
   const openOrders = opts.openOrders ?? [];
   const restOrders: any[] = [];
@@ -120,9 +124,10 @@ function makeFakeVenue(opts: {
     timestamp: Date.now(),
   });
 
-  const regular = {
+  const regular: any = {
     id,
-    name: 'MadeUp',
+    name: id,
+    ...(opts.restTimeout !== undefined ? { timeout: opts.restTimeout } : {}),
     has: {
       fetchOrders: true,
       fetchOpenOrders: true,
@@ -152,14 +157,17 @@ function makeFakeVenue(opts: {
   };
 
   const proClients: Record<string, FakeClient> = {};
+  const proUrls = id === 'pacifica' ? { api: { ws: { public: WS_URL } } } : { api: { ws: WS_URL } };
   const pro: any = {
     id,
-    name: 'MadeUp',
+    name: id,
+    ...(opts.timeout !== undefined ? { timeout: opts.timeout } : {}),
+    ...(opts.amountToPrecision ? { amountToPrecision: opts.amountToPrecision } : {}),
     has: {
       createOrderWs: hasWs,
       cancelOrderWs: hasWs,
     },
-    urls: { api: { ws: WS_URL } },
+    urls: proUrls,
     options: { defaultType: opts.defaultType ?? 'spot' },
     clients: proClients,
     client: vi.fn((url: string) => {
@@ -195,6 +203,7 @@ function makeFakeVenue(opts: {
 
   if (opts.requireAuth) {
     pro.authenticate = vi.fn(async () => {
+      if (opts.onAuthenticate) return opts.onAuthenticate();
       const c = pro.client(WS_URL);
       await c.connect();
       c.subscriptions.authenticated = true;
@@ -259,7 +268,8 @@ function makeSyntheticMarket(id: string, kind: 'spot' | 'linear' | 'inverse', sy
   };
 }
 
-const config = { exchangeId: 'madeup', marketType: 'spot', apiKey: 'k', secret: 's' };
+const config = { exchangeId: 'pacifica', marketType: 'spot', apiKey: 'k', secret: 's' };
+const authConfig = { exchangeId: 'bit2me', marketType: 'spot', apiKey: 'k', secret: 's' };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -345,7 +355,7 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
 
   it('falls back to REST when the socket is closed, connecting, or still authenticating, and uses WS again after re-warming', async () => {
     const { regular, pro } = makeFakeVenue({ requireAuth: true });
-    const trading = (await ccxtProviderFactory.create(config)).trading!;
+    const trading = (await ccxtProviderFactory.create(authConfig)).trading!;
 
     await trading.fetchOrders('BTC/USDT');
     await flush();
@@ -398,7 +408,7 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
 
   it('falls back to REST when an authenticated client silently replaces its underlying connection until re-warmed', async () => {
     const { regular, pro } = makeFakeVenue({ requireAuth: true });
-    const trading = (await ccxtProviderFactory.create(config)).trading!;
+    const trading = (await ccxtProviderFactory.create(authConfig)).trading!;
 
     await trading.fetchOrders('BTC/USDT');
     await flush();
@@ -468,8 +478,8 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
       },
     });
 
-    const provider = fromServerFactory(ccxtProviderFactory, { kind: 'builtin', allExchanges: () => ['madeup'] });
-    const req = { exchange: 'madeup', accountId: 'acc-1', market: 'spot' as const, config };
+    const provider = fromServerFactory(ccxtProviderFactory, { kind: 'builtin', allExchanges: () => ['pacifica'] });
+    const req = { exchange: 'pacifica', accountId: 'acc-1', market: 'spot' as const, config };
 
     // Warm the WS socket by reading orders first.
     await provider.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'open' });
@@ -503,8 +513,8 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
       },
     });
 
-    const provider = fromServerFactory(ccxtProviderFactory, { kind: 'builtin', allExchanges: () => ['madeup'] });
-    const req = { exchange: 'madeup', accountId: 'acc-1', market: 'spot' as const, config };
+    const provider = fromServerFactory(ccxtProviderFactory, { kind: 'builtin', allExchanges: () => ['pacifica'] });
+    const req = { exchange: 'pacifica', accountId: 'acc-1', market: 'spot' as const, config };
 
     await provider.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'open' });
     await flush();
@@ -541,8 +551,8 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
       onCreateWs: async () => ({ id: 'sparse-1', symbol: undefined, side: undefined, type: undefined, amount: undefined }),
       onCancelWs: async (id) => ({ id, symbol: undefined, status: 'canceled' }),
     });
-    const provider = fromServerFactory(ccxtProviderFactory, { kind: 'builtin', allExchanges: () => ['madeup'] });
-    const req = { exchange: 'madeup', accountId: 'acc-1', market: 'spot' as const, config };
+    const provider = fromServerFactory(ccxtProviderFactory, { kind: 'builtin', allExchanges: () => ['pacifica'] });
+    const req = { exchange: 'pacifica', accountId: 'acc-1', market: 'spot' as const, config };
 
     await provider.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'open' });
     await flush();
@@ -624,6 +634,277 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
     await expect(trading.cancelOrder('o-1', 'BTC/USDT')).rejects.toBeInstanceOf(ccxt.NetworkError);
     expect(pro.cancelOrderWs).toHaveBeenCalledTimes(1);
     expect(regular.cancelOrder).not.toHaveBeenCalled();
+  });
+
+  it('times out a hanging createOrderWs with RequestTimeout, never resends over REST, and lets placeOnce find it', async () => {
+    const openOrders: any[] = [];
+    const { regular, pro } = makeFakeVenue({
+      timeout: 2_000,
+      openOrders,
+      onCreateWs: (symbol, type, side, amount, price, params) => {
+        // Order lands on the exchange book, then the WS reply never arrives.
+        openOrders.push({
+          id: 'exchange-hung-1',
+          clientOrderId: params?.clientOrderId,
+          symbol,
+          type,
+          side,
+          amount,
+          price,
+          status: 'open',
+          timestamp: Date.now(),
+        });
+        return new Promise(() => {});
+      },
+    });
+
+    const provider = fromServerFactory(ccxtProviderFactory, { kind: 'builtin', allExchanges: () => ['pacifica'] });
+    const req = { exchange: 'pacifica', accountId: 'acc-1', market: 'spot' as const, config };
+
+    await provider.account!.orders({ ...req, symbol: 'BTC/USDT', status: 'open' });
+    await flush();
+
+    vi.useFakeTimers();
+    const placing = placeOnce(provider, req, {
+      symbol: 'BTC/USDT',
+      side: 'buy',
+      type: 'limit',
+      amount: 0.25,
+      price: 50_000,
+      client_order_id: 'cid-hung-1',
+    });
+
+    await vi.advanceTimersByTimeAsync(2_500);
+    const found = await placing;
+
+    expect(found).toMatchObject({ id: 'exchange-hung-1', client_order_id: 'cid-hung-1', symbol: 'BTC/USDT' });
+    expect(pro.createOrderWs).toHaveBeenCalledTimes(1);
+    expect(regular.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the 30 s default deadline when ex.timeout is unset or non-positive on createOrderWs', async () => {
+    const { regular, pro } = makeFakeVenue({
+      timeout: 0,
+      onCreateWs: () => new Promise(() => {}),
+    });
+    const trading = (await ccxtProviderFactory.create(config)).trading!;
+    await trading.fetchOpenOrders('BTC/USDT');
+    await flush();
+
+    vi.useFakeTimers();
+    let caught: unknown;
+    const placed = trading
+      .createOrder('BTC/USDT', 'limit', 'buy', 0.1, 50_000, { clientOrderId: 'cid-default-deadline' })
+      .catch((err) => {
+        caught = err;
+      });
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(caught).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await placed;
+
+    expect(caught).toBeInstanceOf(ccxt.RequestTimeout);
+    expect(pro.createOrderWs).toHaveBeenCalledTimes(1);
+    expect(regular.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('times out a hanging cancelOrderWs with RequestTimeout and never falls back to REST', async () => {
+    const { regular, pro } = makeFakeVenue({
+      timeout: 2_000,
+      onCancelWs: () => new Promise(() => {}),
+    });
+    const trading = (await ccxtProviderFactory.create(config)).trading!;
+    await trading.fetchOpenOrders('BTC/USDT');
+    await flush();
+
+    vi.useFakeTimers();
+    let caught: unknown;
+    const canceling = trading.cancelOrder('o-hung-1', 'BTC/USDT').catch((err) => {
+      caught = err;
+    });
+
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(caught).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await canceling;
+
+    expect(caught).toBeInstanceOf(ccxt.RequestTimeout);
+    expect(pro.cancelOrderWs).toHaveBeenCalledTimes(1);
+    expect(regular.cancelOrder).not.toHaveBeenCalled();
+  });
+
+  it('bounds a hanging WS warm-up login so cooldown runs and a later poll can reconnect', async () => {
+    let hang = true;
+    const { regular, pro } = makeFakeVenue({
+      requireAuth: true,
+      onAuthenticate: () => {
+        if (hang) return new Promise(() => {});
+        const c = pro.client(WS_URL);
+        return c.connect().then(() => {
+          c.subscriptions.authenticated = true;
+          return true;
+        });
+      },
+    });
+    const trading = (await ccxtProviderFactory.create(authConfig)).trading!;
+
+    vi.useFakeTimers();
+    await trading.fetchOpenOrders('BTC/USDT');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pro.authenticate).toHaveBeenCalledTimes(1);
+
+    // While login is hung within the 15 s deadline, duplicate polls do not start another login.
+    await vi.advanceTimersByTimeAsync(5_000);
+    await trading.fetchOpenOrders('BTC/USDT');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pro.authenticate).toHaveBeenCalledTimes(1);
+
+    // Passing the 15 s warm-up deadline triggers cooldown and clears pending.
+    await vi.advanceTimersByTimeAsync(10_000);
+    hang = false;
+
+    // Immediately after timeout, the 30 s cooldown prevents hammering authenticate().
+    await trading.fetchOpenOrders('BTC/USDT');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pro.authenticate).toHaveBeenCalledTimes(1);
+
+    // Orders still succeed over REST while the socket is not ready.
+    const restOrder = await trading.createOrder('BTC/USDT', 'limit', 'buy', 0.1, 50_000);
+    expect(restOrder).toMatchObject({ id: 'rest-1' });
+    expect(regular.createOrder).toHaveBeenCalledTimes(1);
+
+    // After the 30 s cooldown elapses, the next poll retries authenticate and restores WS orders.
+    await vi.advanceTimersByTimeAsync(30_000);
+    await trading.fetchOpenOrders('BTC/USDT');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pro.authenticate).toHaveBeenCalledTimes(2);
+
+    const wsOrder = await trading.createOrder('BTC/USDT', 'limit', 'buy', 0.1, 50_000);
+    expect(wsOrder).toMatchObject({ id: 'ws-2' });
+    expect(pro.createOrderWs).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps unknown/unchecked exchanges on REST by default for warm-up, createOrder, and cancelOrder', async () => {
+    const unknownConfig = { exchangeId: 'futurex', marketType: 'spot', apiKey: 'k', secret: 's' };
+    const { regular, pro } = makeFakeVenue({ id: 'futurex' });
+
+    expect(
+      canCreateOrderWs(pro, { symbol: 'BTC/USDT', type: 'limit', side: 'buy', price: 50_000, params: {} }, 'spot').ok,
+    ).toBe(false);
+    expect(canCancelOrderWs(pro, 'BTC/USDT', {}, 'spot').ok).toBe(false);
+
+    // Even if a pro socket is somehow already open on the cache, unknown exchanges stay on REST.
+    pro.clients[WS_URL] = makeFakeClient(WS_URL, 1);
+    expect(isOrderSocketOpen(pro, 'BTC/USDT', 'spot')).toBe(false);
+
+    const trading = (await ccxtProviderFactory.create(unknownConfig)).trading!;
+    await trading.fetchOpenOrders('BTC/USDT');
+    await flush();
+    expect(pro.client).not.toHaveBeenCalled();
+
+    cacheState.cachedPro = pro;
+    const placed = await trading.createOrder('BTC/USDT', 'limit', 'buy', 0.1, 50_000);
+    expect(placed).toMatchObject({ id: 'rest-1' });
+    expect(regular.createOrder).toHaveBeenCalledTimes(1);
+    expect(pro.createOrderWs).not.toHaveBeenCalled();
+
+    const canceled = await trading.cancelOrder('rest-1', 'BTC/USDT');
+    expect(canceled).toMatchObject({ info: { via: 'rest' } });
+    expect(regular.cancelOrder).toHaveBeenCalledTimes(1);
+    expect(pro.cancelOrderWs).not.toHaveBeenCalled();
+  });
+
+  it('keeps margin orders strictly off WebSocket even on audited exchanges', () => {
+    const proMap = (ccxt as any).pro as Record<string, any>;
+    for (const id of ['binance', 'bybit', 'okx', 'kraken'] as const) {
+      const ex = new proMap[id]({ ...KEYS });
+      expect(
+        canCreateOrderWs(ex, { symbol: 'BTC/USDT', type: 'limit', side: 'buy', price: 50_000, params: {} }, 'margin').ok,
+        `${id} margin market createOrder should stay on REST`,
+      ).toBe(false);
+      expect(
+        canCreateOrderWs(ex, { symbol: 'BTC/USDT', type: 'limit', side: 'buy', price: 50_000, params: { marginMode: 'cross' } }, 'spot').ok,
+        `${id} marginMode param createOrder should stay on REST`,
+      ).toBe(false);
+      expect(
+        canCancelOrderWs(ex, 'BTC/USDT', {}, 'margin').ok,
+        `${id} margin market cancelOrder should stay on REST`,
+      ).toBe(false);
+      expect(
+        canCancelOrderWs(ex, 'BTC/USDT', { marginMode: 'cross' }, 'spot').ok,
+        `${id} marginMode param cancelOrder should stay on REST`,
+      ).toBe(false);
+    }
+  });
+
+  it('fills sparse Kraken acknowledgments with the exchange-normalized amount while preserving explicit ack amounts', async () => {
+    const proMap = (ccxt as any).pro as Record<string, any>;
+    const kraken = new proMap.kraken({ ...KEYS });
+    kraken.setMarkets([
+      {
+        ...makeSyntheticMarket('XBT/USD', 'spot', 'BTC/USD'),
+        precision: { amount: 0.0001, price: 0.1 },
+      },
+    ]);
+    const privateV2 = 'wss://ws-auth.kraken.com/v2';
+    const privateAuth = 'wss://ws-auth.kraken.com';
+    const v2Client = makeFakeClient(privateV2, 1);
+    const authClient = makeFakeClient(privateAuth, 1);
+    authClient.subscriptions.authenticated = true;
+    kraken.clients = { [privateV2]: v2Client, [privateAuth]: authClient };
+
+    const sparseAck = vi.fn<() => Promise<Record<string, unknown>>>(async () => ({
+      id: 'O-KRAKEN-1',
+      symbol: undefined,
+      side: undefined,
+      type: undefined,
+      amount: undefined,
+    }));
+    kraken.createOrderWs = sparseAck;
+
+    const rest = { id: 'kraken', createOrder: vi.fn() };
+    cacheState.cachedPro = kraken;
+    const krakenConfig = { exchangeId: 'kraken', marketType: 'spot', apiKey: 'k', secret: 's' };
+
+    // Over-precision request: Kraken rounds order_qty via amountToPrecision before sending.
+    const expectedRounded = Number(kraken.amountToPrecision('BTC/USD', 0.123456789));
+    expect(expectedRounded).not.toBe(0.123456789);
+    const roundedOrder = (await createOrderMaybeWs(krakenConfig, rest, {
+      symbol: 'BTC/USD',
+      type: 'limit',
+      side: 'buy',
+      amount: 0.123456789,
+      price: 50_000,
+      params: {},
+    })) as Record<string, unknown>;
+    expect(roundedOrder).toMatchObject({ id: 'O-KRAKEN-1', symbol: 'BTC/USD', amount: expectedRounded });
+
+    // Amount already on the precision grid stays unchanged.
+    const exactOrder = (await createOrderMaybeWs(krakenConfig, rest, {
+      symbol: 'BTC/USD',
+      type: 'limit',
+      side: 'buy',
+      amount: 0.5,
+      price: 50_000,
+      params: {},
+    })) as Record<string, unknown>;
+    expect(exactOrder).toMatchObject({ id: 'O-KRAKEN-1', symbol: 'BTC/USD', amount: 0.5 });
+
+    // When the exchange acknowledgment already carries an amount, preserve it.
+    sparseAck.mockResolvedValueOnce({ id: 'O-KRAKEN-2', symbol: 'BTC/USD', side: 'buy', type: 'limit', amount: 0.12 });
+    const explicitOrder = (await createOrderMaybeWs(krakenConfig, rest, {
+      symbol: 'BTC/USD',
+      type: 'limit',
+      side: 'buy',
+      amount: 0.123456789,
+      price: 50_000,
+      params: {},
+    })) as Record<string, unknown>;
+    expect(explicitOrder).toMatchObject({ id: 'O-KRAKEN-2', amount: 0.12 });
+    expect(rest.createOrder).not.toHaveBeenCalled();
   });
 });
 

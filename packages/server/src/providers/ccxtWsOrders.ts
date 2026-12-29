@@ -41,6 +41,7 @@ interface WsClientLike {
 
 interface CcxtLike {
   id?: unknown;
+  timeout?: unknown;
   has?: Record<string, unknown>;
   urls?: Record<string, unknown>;
   options?: Record<string, unknown>;
@@ -55,6 +56,7 @@ interface CcxtLike {
   getUrlByMarket?: (market: Record<string, unknown>) => string;
   getTypeByMarket?: (market: Record<string, unknown>) => string;
   isGateStock?: (market: Record<string, unknown>) => boolean;
+  amountToPrecision?: (symbol: string, amount: number) => string | number;
   createOrder?: (
     symbol: string,
     type: string,
@@ -100,6 +102,25 @@ const WS_FAMILY: Record<string, string> = {
   bequant: 'hitbtc',
 };
 
+/** Exchange families whose ccxt.pro WS order methods, parameter support, and socket URLs are audited. */
+const SUPPORTED_WS_FAMILIES: ReadonlySet<string> = new Set([
+  'binance',
+  'bybit',
+  'okx',
+  'gate',
+  'bitvavo',
+  'bit2me',
+  'coinbaseinternational',
+  'cryptocom',
+  'hitbtc',
+  'hyperliquid',
+  'kraken',
+  'lighter',
+  'nado',
+  'pacifica',
+  'poloniex',
+]);
+
 const TRIGGER_KEYS = [
   'triggerPrice',
   'stopPrice',
@@ -131,6 +152,10 @@ const CANCEL_TRIGGER_KEYS = ['trigger', 'stop', 'conditional', 'is_stop_order', 
 const BINANCE_EXTRA_CCXT_KEYS = ['cost', 'hedged', 'icebergAmount', 'quoteOrderQty'] as const;
 const OKX_ALGO_TYPES: ReadonlySet<string> = new Set(['trigger', 'conditional', 'oco', 'move_order_stop', 'iceberg', 'twap']);
 
+/** Default reply deadline for WS order/cancel calls when `ex.timeout` is unset or non-positive. */
+const DEFAULT_WS_REQUEST_TIMEOUT_MS = 30_000;
+/** Deadline for opening and authenticating an order WebSocket during background warm-up. */
+const WARM_CONNECT_TIMEOUT_MS = 15_000;
 /** Cooldown after a failed WS warm-up so periodic order polls do not hammer an unreachable socket. */
 const WARM_FAILURE_COOLDOWN_MS = 30_000;
 
@@ -157,6 +182,36 @@ const familyOf = (ex: CcxtLike): string => {
   const id = exchangeIdOf(ex);
   return WS_FAMILY[id] ?? id;
 };
+
+const positiveTimeoutMs = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+
+const wsRequestTimeoutMs = (pro: CcxtLike, rest: CcxtLike): number =>
+  positiveTimeoutMs(pro.timeout) ?? positiveTimeoutMs(rest.timeout) ?? DEFAULT_WS_REQUEST_TIMEOUT_MS;
+
+function withDeadline<T>(work: Promise<T>, ms: number, makeError: () => Error): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(makeError()), ms);
+    if (typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+  });
+  return Promise.race([work, deadline]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
+function transmittedAmount(ex: CcxtLike, symbol: string, amount: number): number {
+  if (typeof ex.amountToPrecision !== 'function') return amount;
+  try {
+    const formatted = ex.amountToPrecision(symbol, amount);
+    const parsed = Number(formatted);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : amount;
+  } catch {
+    return amount;
+  }
+}
 
 type CcxtCtor = (new (...args: unknown[]) => unknown) & { prototype?: Record<string, unknown> };
 
@@ -221,24 +276,13 @@ function isSpotOnlyMarket(ex: CcxtLike, symbol?: string, marketType?: string): b
   return resolveMarketKind(ex, symbol, marketType) === 'spot';
 }
 
-function genericWsUrl(ex: CcxtLike): string | undefined {
-  const ws = asRecord(ex.urls?.api)?.ws;
-  if (typeof ws === 'string' && ws.length > 0) return ws;
-  const wsObj = asRecord(ws);
-  if (!wsObj) return undefined;
-  return (
-    asString(wsObj.trade) ??
-    asString(wsObj.private) ??
-    asString(wsObj.gateway) ??
-    asString(wsObj.public)
-  );
-}
-
 /** Resolve the exact WebSocket URL and connection/auth procedure that createOrderWs/cancelOrderWs use. */
 function orderSocketTarget(ex: CcxtLike, symbol?: string, marketType?: string): OrderSocketTarget | null {
+  if (isMarginMarket(marketType, ex as { options?: { defaultType?: unknown } })) return null;
   const id = exchangeIdOf(ex);
   if (EXCLUDED_EXCHANGES.has(id)) return null;
   const family = familyOf(ex);
+  if (!SUPPORTED_WS_FAMILIES.has(family)) return null;
   const api = asRecord(ex.urls?.api);
   const ws = asRecord(api?.ws);
 
@@ -367,22 +411,8 @@ function orderSocketTarget(ex: CcxtLike, symbol?: string, marketType?: string): 
       const bucket = ex.isSandboxModeEnabled ? asRecord(ex.urls?.test) : api;
       return connectOnly(asString(asRecord(bucket?.ws)?.public));
     }
-    default: {
-      const url = genericWsUrl(ex);
-      if (!url) return null;
-      const hasAuth = typeof ex.authenticate === 'function';
-      return {
-        url,
-        requiresAuth: hasAuth,
-        connect: async () => {
-          if (hasAuth) await ex.authenticate!();
-          const current = ex.clients?.[url];
-          if (!isClientOpen(current) && typeof ex.client === 'function') {
-            await ex.client(url).connect?.();
-          }
-        },
-      };
-    }
+    default:
+      return null;
   }
 }
 
@@ -446,6 +476,12 @@ export function canCreateOrderWs(
   }
   const id = exchangeIdOf(pro);
   if (EXCLUDED_EXCHANGES.has(id)) return { ok: false };
+  if (
+    isMarginMarket(marketType, pro as { options?: { defaultType?: unknown } }) ||
+    order.params.marginMode !== undefined
+  ) {
+    return { ok: false };
+  }
 
   const params = { ...order.params };
   const family = familyOf(pro);
@@ -585,7 +621,7 @@ export function canCreateOrderWs(
       return { ok: true, params };
     }
     default:
-      return { ok: true, params };
+      return { ok: false };
   }
 }
 
@@ -605,6 +641,12 @@ export function canCancelOrderWs(
   }
   const id = exchangeIdOf(pro);
   if (EXCLUDED_EXCHANGES.has(id)) return { ok: false };
+  if (
+    isMarginMarket(marketType, pro as { options?: { defaultType?: unknown } }) ||
+    params.marginMode !== undefined
+  ) {
+    return { ok: false };
+  }
 
   const cloned = { ...params };
   const family = familyOf(pro);
@@ -661,7 +703,7 @@ export function canCancelOrderWs(
         ? { ok: true, symbol, params: cloned }
         : { ok: false };
     default:
-      return { ok: true, symbol, params: cloned };
+      return { ok: false };
   }
 }
 
@@ -676,15 +718,14 @@ function readPeekFn(): ((config: CCXTInstanceConfig) => unknown) | undefined {
 
 function shouldAttemptWarm(config: ProviderRequestConfig, ex: CcxtLike): boolean {
   if (isMarginMarket(config.marketType, ex as { options?: { defaultType?: unknown } })) return false;
-  if (ex.has?.createOrderWs === true || ex.has?.cancelOrderWs === true) {
-    return !EXCLUDED_EXCHANGES.has(exchangeIdOf(ex));
-  }
-  const exchangeId = asString(config.exchangeId);
-  if (!exchangeId) return false;
-  const canonical = canonicalExchangeId(exchangeId.trim().toLowerCase());
-  if (knownExchanges.has(canonical)) return proClassHasOrderWs(canonical);
-  // Unknown/made-up exchange: warm only when the cache supports peeking back the pro instance.
-  return readPeekFn() !== undefined;
+  const rawId = exchangeIdOf(ex) || asString(config.exchangeId)?.trim().toLowerCase() || '';
+  if (!rawId) return false;
+  const canonical = canonicalExchangeId(rawId);
+  if (EXCLUDED_EXCHANGES.has(canonical)) return false;
+  const family = WS_FAMILY[canonical] ?? canonical;
+  if (!SUPPORTED_WS_FAMILIES.has(family)) return false;
+  if (ex.has?.createOrderWs === true || ex.has?.cancelOrderWs === true) return true;
+  return knownExchanges.has(canonical) ? proClassHasOrderWs(canonical) : false;
 }
 
 /**
@@ -716,8 +757,7 @@ export function warmWsOrders(config: ProviderRequestConfig, ex: unknown, symbol?
     }
     if (pending.has(target.url)) return;
 
-    const task = target
-      .connect()
+    const task = withDeadline(target.connect(), WARM_CONNECT_TIMEOUT_MS, () => new Error('WS warm-up timed out'))
       .then(() => {
         const client = pro.clients?.[target.url];
         if (client && isClientOpen(client)) {
@@ -752,9 +792,14 @@ function peekProInstance(config: ProviderRequestConfig, restEx: CcxtLike): CcxtL
 /**
  * Some ccxt.pro WS order responses (Bybit, OKX, Hyperliquid, Kraken) return a
  * parsed order without `symbol`, `side`, `type`, or `amount`. Fill only what
- * the caller already sent, never an `id`.
+ * the caller already sent (using the exchange-rounded amount when available),
+ * never an `id`.
  */
-function fillCreateOrderDefaults(raw: unknown, order: WsCreateOrderRequest): unknown {
+function fillCreateOrderDefaults(
+  raw: unknown,
+  order: WsCreateOrderRequest,
+  normalizedAmount: number = order.amount,
+): unknown {
   const rec = asRecord(raw);
   if (!rec || rec.id === undefined || rec.id === null) return raw;
   const clientOrderId =
@@ -767,7 +812,7 @@ function fillCreateOrderDefaults(raw: unknown, order: WsCreateOrderRequest): unk
     symbol: rec.symbol ?? order.symbol,
     side: rec.side ?? order.side,
     type: rec.type ?? order.type,
-    amount: rec.amount ?? order.amount,
+    amount: rec.amount ?? normalizedAmount,
     price: rec.price ?? order.price,
     clientOrderId: rec.clientOrderId ?? clientOrderId,
   };
@@ -782,7 +827,8 @@ function fillCancelOrderDefaults(raw: unknown, symbol?: string): unknown {
 /**
  * Send one order over an already-open pro WebSocket when supported, otherwise
  * over REST. Never falls back to REST after `createOrderWs` has been invoked:
- * a lost answer propagates so `placeOnce` looks the order up by clientOrderId.
+ * a lost or timed-out answer propagates so `placeOnce` looks the order up by
+ * clientOrderId.
  */
 export async function createOrderMaybeWs(
   config: ProviderRequestConfig,
@@ -794,15 +840,20 @@ export async function createOrderMaybeWs(
   if (pro && isOrderSocketOpen(pro, order.symbol, config.marketType)) {
     const check = canCreateOrderWs(pro, order, config.marketType);
     if (check.ok) {
-      const raw = await pro.createOrderWs!(
-        order.symbol,
-        order.type,
-        order.side,
-        order.amount,
-        order.price,
-        check.params,
+      const timeoutMs = wsRequestTimeoutMs(pro, rest);
+      const raw = await withDeadline(
+        pro.createOrderWs!(
+          order.symbol,
+          order.type,
+          order.side,
+          order.amount,
+          order.price,
+          check.params,
+        ),
+        timeoutMs,
+        () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} createOrderWs timed out after ${timeoutMs} ms`),
       );
-      return fillCreateOrderDefaults(raw, order);
+      return fillCreateOrderDefaults(raw, order, transmittedAmount(pro, order.symbol, order.amount));
     }
   }
   return rest.createOrder!(order.symbol, order.type, order.side, order.amount, order.price, order.params);
@@ -810,7 +861,8 @@ export async function createOrderMaybeWs(
 
 /**
  * Cancel one order over an already-open pro WebSocket when supported,
- * otherwise over REST.
+ * otherwise over REST. Never falls back to REST after `cancelOrderWs` has been
+ * invoked.
  */
 export async function cancelOrderMaybeWs(
   config: ProviderRequestConfig,
@@ -824,10 +876,16 @@ export async function cancelOrderMaybeWs(
   if (pro && isOrderSocketOpen(pro, symbol, config.marketType)) {
     const check = canCancelOrderWs(pro, symbol, params ?? {}, config.marketType);
     if (check.ok) {
+      const timeoutMs = wsRequestTimeoutMs(pro, rest);
       const hasParams = Object.keys(check.params).length > 0;
-      const raw = hasParams
-        ? await pro.cancelOrderWs!(id, check.symbol, check.params)
-        : await pro.cancelOrderWs!(id, check.symbol);
+      const call = hasParams
+        ? pro.cancelOrderWs!(id, check.symbol, check.params)
+        : pro.cancelOrderWs!(id, check.symbol);
+      const raw = await withDeadline(
+        call,
+        timeoutMs,
+        () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} cancelOrderWs timed out after ${timeoutMs} ms`),
+      );
       return fillCancelOrderDefaults(raw, symbol);
     }
   }
