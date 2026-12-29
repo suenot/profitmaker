@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.17.1] - 2026-12-29
+
+Server 0.47.0, web client 1.34.1, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Changed
+
+- **The first screen appears sooner (#517).** The scripts it needs come in one file instead of about 65, the stylesheet is in the HTML, and the hosted terminal connects to its API and sign-in service before the scripts run.
+
 ## [4.17.0] - 2026-12-29
 
 Server 0.47.0, web client 1.34.0, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
