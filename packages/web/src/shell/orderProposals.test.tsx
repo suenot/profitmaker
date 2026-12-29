@@ -15,14 +15,14 @@ const P: ProposalView = {
   order: { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.01, price: 88000, time_in_force: 'GTC' },
 };
 
-function fakeBus(query: (name: string, input: unknown) => Promise<unknown>) {
+function fakeBus(query: (name: string, input: unknown) => Promise<unknown>, sandbox = false) {
   const [list, setList] = createSignal<readonly ProposalView[]>([P]);
   return {
     bus: {
       proposals: list,
       dismissProposal: (id: string) => setList((l) => l.filter((x) => x.proposal_id !== id)),
       holdProposal: () => undefined,
-      accounts: () => [{ id: 'a1', label: 'Paper Binance' }],
+      accounts: () => [{ id: 'a1', label: 'Paper Binance', ...(sandbox ? { sandbox: true } : {}) }],
       query,
     } as never,
     list,
@@ -129,5 +129,16 @@ describe('order proposals', () => {
       flush();
       expect(list()).toEqual([]);
     });
+  });
+
+  it('shows a Sandbox mark on proposals for sandbox accounts only (#505)', () => {
+    const live = fakeBus(vi.fn());
+    render(() => <OrderProposals bus={live.bus} />);
+    expect(document.querySelector('[data-pm-sandbox]')).toBeNull();
+    cleanup();
+
+    const sandbox = fakeBus(vi.fn(), true);
+    render(() => <OrderProposals bus={sandbox.bus} />);
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
 });

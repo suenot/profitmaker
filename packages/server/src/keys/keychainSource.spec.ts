@@ -136,6 +136,35 @@ describe('keychain key source', () => {
     expect((await source.list(owner))[0]!.has_sub_account).toBe(true);
   });
 
+  it('reports sandbox: true only for mk_live_ keys without storing key material in the index (#505)', async () => {
+    const { source, store } = make();
+    const sandboxKey = 'mk_live_keychain_secret_0001';
+    const live = await source.create!(owner, { exchange: 'binance', label: 'Live', apiKey: KEY, secret: SECRET, readOnly: false });
+    expect(live.sandbox).toBeUndefined();
+    const sandbox = await source.create!(owner, { exchange: 'binance', label: 'Virtual', apiKey: ` ${sandboxKey} `, secret: sandboxKey, readOnly: false });
+    expect(sandbox.sandbox).toBe(true);
+    expect((await source.list(owner)).map((a) => [a.id, a.sandbox])).toEqual([
+      [live.id, undefined],
+      [sandbox.id, true],
+    ]);
+    expect(JSON.stringify([sandbox, await source.list(owner)])).not.toContain(sandboxKey);
+    expect(store.items.get('accounts:u1')).not.toContain(sandboxKey);
+
+    // Label edit preserves sandbox; replacing keys updates it immediately.
+    expect((await source.update!(owner, 'id2', { label: 'Desk' })).sandbox).toBe(true);
+    expect((await source.update!(owner, 'id2', { keys: { apiKey: KEY, secret: SECRET } })).sandbox).toBeUndefined();
+    expect((await source.list(owner)).find((a) => a.id === 'keychain:id2')?.sandbox).toBeUndefined();
+    expect((await source.update!(owner, 'id2', { keys: { apiKey: sandboxKey, secret: sandboxKey } })).sandbox).toBe(true);
+    expect((await source.list(owner)).find((a) => a.id === 'keychain:id2')?.sandbox).toBe(true);
+
+    // An older index entry without sandbox is repaired when its keys are opened.
+    const entries = JSON.parse(store.items.get('accounts:u1')!) as Record<string, unknown>[];
+    delete entries[1]!.sandbox;
+    store.items.set('accounts:u1', JSON.stringify(entries));
+    expect((await source.update!(owner, 'id2', { password: 'p' })).sandbox).toBe(true);
+    expect((await source.list(owner)).find((a) => a.id === 'keychain:id2')?.sandbox).toBe(true);
+  });
+
   it('an edit that fails half way leaves the old keys, and a read that began before it caches nothing', async () => {
     const store = fakeStore();
     const { source } = make(store);

@@ -4,6 +4,7 @@ import type { IconNode } from 'lucide';
 import type { CommandOutput, ExchangeAccount } from '@profitmaker/types/contract';
 import type { Bus } from '../sync/bus';
 import { Icon } from '../ui/Icon';
+import { SandboxMark } from '../ui/SandboxMark';
 import { Sheet } from '../ui/Sheet';
 import { AddAccount, EditAccount } from './accounts/AccountForms';
 import { ShareAccount } from './accounts/ShareAccount';
@@ -313,7 +314,12 @@ function AccountRow(props: {
       <div class="flex items-center gap-2">
         <img src={logo(props.account.exchange)} alt="" class="h-5 w-5 rounded-full" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
         <div class="min-w-0 flex-1">
-          <div class="truncate text-terminal-text">{name()}</div>
+          <div class="flex items-center gap-1.5">
+            <span class="truncate text-terminal-text">{name()}</span>
+            <Show when={props.account.sandbox}>
+              <SandboxMark />
+            </Show>
+          </div>
           <div class="truncate text-xs text-terminal-muted">{marks()}</div>
         </div>
         <Show when={props.source}>

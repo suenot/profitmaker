@@ -4,6 +4,7 @@ import {
   candlesSchema,
   clientMessageSchema,
   errorBody,
+  exchangeAccountSchema,
   HTTP_STATUS_BY_ERROR,
   ERROR_CODES,
   FOOTPRINT_TIMEFRAMES,
@@ -200,6 +201,13 @@ describe('errors, providers, runtime', () => {
         features: { agent_dock: false, local_files: false, keychain: false, sso: true, stream_v2: true },
       }).success,
     ).toBe(true);
+  });
+
+  test('exchange account reports optional sandbox flag without leaking keys (#505)', () => {
+    const base = { id: 'db:1', exchange: 'binance', label: 'Sandbox', read_only: false, access_level: null, shared: false };
+    expect(exchangeAccountSchema.parse({ ...base, sandbox: true })).toMatchObject({ id: 'db:1', sandbox: true });
+    expect(exchangeAccountSchema.parse(base)).not.toHaveProperty('sandbox');
+    expect(exchangeAccountSchema.safeParse({ ...base, sandbox: 'yes' }).success).toBe(false);
   });
 });
 

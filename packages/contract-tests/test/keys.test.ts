@@ -152,4 +152,63 @@ describe.skipIf(!STARTS_SERVER)('exchange accounts', () => {
 
     await run('alice', 'accounts.remove', { account_id: made.id }, { on });
   });
+
+  // sandbox reporting is implemented in the Bun server (#505); server-rs tracks key sources separately (#380).
+  it.skipIf(!!Bun.env.CONTRACT_SERVER_CMD).each(['auth', 'db'])(
+    'report sandbox: true only for mk_live_ keys in %s without echoing the key (#505)',
+    async (source) => {
+      const sandboxKey = 'mk_live_contract_0001';
+      const liveRes = await sendCommand('alice', 'accounts.create', { source, exchange: 'binance', label: 'Live', ...KEYS }, { on });
+      const liveRaw = await liveRes.text();
+      expect(liveRes.status, liveRaw).toBe(200);
+      const live = COMMANDS['accounts.create'].output.parse(JSON.parse(liveRaw));
+      expect(live.sandbox).toBeUndefined();
+
+      const madeRes = await sendCommand(
+        'alice',
+        'accounts.create',
+        { source, exchange: 'binance', label: 'Sandbox', api_key: sandboxKey, secret: sandboxKey },
+        { on },
+      );
+      const madeRaw = await madeRes.text();
+      expect(madeRes.status, madeRaw).toBe(200);
+      expect(madeRaw).not.toContain(sandboxKey);
+      const made = COMMANDS['accounts.create'].output.parse(JSON.parse(madeRaw));
+      expect(made).toMatchObject({ exchange: 'binance', label: 'Sandbox', sandbox: true });
+
+      const listRes = await sendCommand('alice', 'accounts.list', {}, { on });
+      const listRaw = await listRes.text();
+      expect(listRes.status, listRaw).toBe(200);
+      expect(listRaw).not.toContain(sandboxKey);
+      const list = COMMANDS['accounts.list'].output.parse(JSON.parse(listRaw)).accounts;
+      expect(list.find((a) => a.id === live.id)?.sandbox).toBeUndefined();
+      expect(list.find((a) => a.id === made.id)?.sandbox).toBe(true);
+
+      const switchedToLiveRes = await sendCommand(
+        'alice',
+        'accounts.update',
+        { account_id: made.id, ...KEYS },
+        { on },
+      );
+      const switchedToLiveRaw = await switchedToLiveRes.text();
+      expect(switchedToLiveRes.status, switchedToLiveRaw).toBe(200);
+      expect(COMMANDS['accounts.update'].output.parse(JSON.parse(switchedToLiveRaw)).sandbox).toBeUndefined();
+      expect((await listed(made.id))?.sandbox).toBeUndefined();
+
+      const switchedToSandboxRes = await sendCommand(
+        'alice',
+        'accounts.update',
+        { account_id: made.id, api_key: sandboxKey, secret: sandboxKey },
+        { on },
+      );
+      const switchedToSandboxRaw = await switchedToSandboxRes.text();
+      expect(switchedToSandboxRes.status, switchedToSandboxRaw).toBe(200);
+      expect(switchedToSandboxRaw).not.toContain(sandboxKey);
+      expect(COMMANDS['accounts.update'].output.parse(JSON.parse(switchedToSandboxRaw)).sandbox).toBe(true);
+      expect((await listed(made.id))?.sandbox).toBe(true);
+
+      await run('alice', 'accounts.remove', { account_id: live.id }, { on });
+      await run('alice', 'accounts.remove', { account_id: made.id }, { on });
+    },
+  );
 });

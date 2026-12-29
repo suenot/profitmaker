@@ -6,6 +6,7 @@ import { ASSUMED_TAKER_FEE, clientOrderId, decimalPlaces, formatDecimal, isDecim
 import { outcomeUnknown } from '../../server/unknownOutcome';
 import { placeOrder, tradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
+import { SandboxMark } from '../../ui/SandboxMark';
 import { Segmented, Switch } from '../../ui/controls';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
@@ -160,6 +161,7 @@ export default function OrderForm(props: WidgetEnv) {
   const keepOn = (): Keeper => cfg().keepOn;
   const exchangeCan = () => (type() === 'stop' ? !!rules()?.nativeTrigger : !!rules()?.nativeAttached && !(slOn() && slMode() === 'trailing') && !timed());
   const attended = () => isAttended(props.bus.accounts(), target()?.account_id);
+  const sandbox = () => props.bus.accounts().some((a) => a.id === target()?.account_id && a.sandbox === true);
   const onExchange = () => exchangeCan() && (attended() || keepOn() === 'exchange');
   /** Why nobody can keep the stop or protection in the form, or null. Said in the form, and checked before anything goes out. */
   const nobodyKeeps = () => {
@@ -575,7 +577,12 @@ export default function OrderForm(props: WidgetEnv) {
           <div class="-mx-1 min-h-0 flex-1 space-y-3 overflow-y-auto px-1" data-pm-order-fields="">
           <div class="flex items-center justify-between gap-3 rounded-md bg-terminal-accent/30 px-3 py-2">
             <div class="min-w-0">
-              <div class="truncate font-medium text-terminal-text">{i().symbol}</div>
+              <div class="flex items-center gap-1.5">
+                <span class="truncate font-medium text-terminal-text">{i().symbol}</span>
+                <Show when={sandbox()}>
+                  <SandboxMark />
+                </Show>
+              </div>
               <div class="truncate text-xs text-terminal-muted">
                 {i().exchange} · {i().market}
               </div>

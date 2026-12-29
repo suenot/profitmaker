@@ -120,6 +120,32 @@ describe('accounts in the database of the server', () => {
     expect((await source.update!(me, id, { subAccount: '' })).has_sub_account).toBe(false);
   });
 
+  it('report sandbox: true only for mk_live_ keys without leaking key material (#505)', async () => {
+    const { source, set } = make();
+    const sandboxKey = 'mk_live_db_secret_0001';
+    const live = await source.create!(me, NEW_ACCOUNT);
+    expect(live.sandbox).toBeUndefined();
+    const sandbox = await source.create!(me, { ...NEW_ACCOUNT, label: 'Virtual', apiKey: ` ${sandboxKey} `, secret: sandboxKey });
+    expect(sandbox.sandbox).toBe(true);
+    const listed = await source.list(me);
+    expect(listed.map((a) => [a.id, a.sandbox])).toEqual([
+      [live.id, undefined],
+      [sandbox.id, true],
+    ]);
+    expect(JSON.stringify([sandbox, listed])).not.toContain(sandboxKey);
+
+    const id = local(sandbox.id);
+    expect((await source.update!(me, id, { label: 'Renamed' })).sandbox).toBe(true);
+    expect((await source.update!(me, id, { keys: { apiKey: KEY, secret: SECRET } })).sandbox).toBeUndefined();
+    expect((await source.list(me)).find((a) => a.id === sandbox.id)?.sandbox).toBeUndefined();
+    expect((await source.update!(me, id, { keys: { apiKey: sandboxKey, secret: sandboxKey } })).sandbox).toBe(true);
+    expect((await source.list(me)).find((a) => a.id === sandbox.id)?.sandbox).toBe(true);
+
+    // A row whose master key changed still lists without throwing and does not claim sandbox.
+    set({ KEYS_MASTER_KEY: NEW });
+    expect((await source.list(me)).find((a) => a.id === sandbox.id)?.sandbox).toBeUndefined();
+  });
+
   it('say so when an edit lost to another one', async () => {
     const { source, store } = make();
     const id = local((await source.create!(me, NEW_ACCOUNT)).id);

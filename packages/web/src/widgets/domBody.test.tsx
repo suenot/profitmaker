@@ -21,7 +21,7 @@ const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
   oco_group: null, status: 'active', order_id: null, message: null, created_ts_us: 0, updated_ts_us: 0, fired_ts_us: null, ...o,
 });
 
-function setup(opts: { account?: string | null; orders?: Order[]; conditionals?: ConditionalOrder[] } = {}) {
+function setup(opts: { account?: string | null; orders?: Order[]; conditionals?: ConditionalOrder[]; sandbox?: boolean } = {}) {
   const f = fakeData();
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
     if (name === 'orders.place') return { id: 'n1', status: 'open', ...input };
@@ -30,7 +30,10 @@ function setup(opts: { account?: string | null; orders?: Order[]; conditionals?:
     if (name === 'conditional.cancel') return { id: input.id, status: 'canceled' };
     throw new Error(name);
   });
-  const { env, writes, notices } = envFor('dom', {}, f.data, { bus: { query, conditionals: () => opts.conditionals ?? [] } as never, group: { account: opts.account === undefined ? 'a1' : opts.account } });
+  const { env, writes, notices } = envFor('dom', {}, f.data, {
+    bus: { query, conditionals: () => opts.conditionals ?? [], accounts: () => [{ id: 'a1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, ...(opts.sandbox ? { sandbox: true } : {}) }] } as never,
+    group: { account: opts.account === undefined ? 'a1' : opts.account },
+  });
   render(() => <DomLadder {...env} />);
   if (opts.orders) f.setOrders(opts.orders);
   f.setBook(book);
@@ -195,6 +198,17 @@ describe('DOM Ladder body', () => {
     flush();
     await tick();
     expect(row(98).lastElementChild!.textContent).toBe('0.25');
+  });
+
+  it('shows a Sandbox mark only for sandbox accounts (#505)', async () => {
+    setup();
+    await tick();
+    expect(document.querySelector('[data-pm-sandbox]')).toBeNull();
+    cleanup();
+
+    setup({ sandbox: true });
+    await tick();
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
 });
 

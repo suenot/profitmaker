@@ -35,6 +35,7 @@ export const E2E_ACCOUNTS = [
     read_only: false,
     has_ro_keys: false,
     has_sub_account: false,
+    sandbox: false,
     owner_user_id: E2E_USER.id,
     access_level: 'trade',
     shared: false,
@@ -53,6 +54,7 @@ interface StubAccount {
   read_only: boolean;
   has_ro_keys: boolean;
   has_sub_account: boolean;
+  sandbox: boolean;
   owner_user_id: string;
   created_at: string;
   api_key_suffix: string;
@@ -171,7 +173,8 @@ export async function startAuthStub(opts: {
       if (!exchange || !str(body.api_key) || !str(body.api_secret)) return [400, { error: 'exchange, api_key and api_secret are required' }];
       if (taken(exchange, label)) return [409, { error: 'an account with this exchange and label already exists' }];
       const account: StubAccount = {
-        id: crypto.randomUUID(), exchange, label, read_only: body.read_only === true, has_ro_keys: false, has_sub_account: str(body.sub_account) !== '', owner_user_id: userId,
+        id: crypto.randomUUID(), exchange, label, read_only: body.read_only === true, has_ro_keys: false, has_sub_account: str(body.sub_account) !== '',
+        sandbox: str(body.api_key).startsWith('mk_live_'), owner_user_id: userId,
         created_at: new Date().toISOString(), api_key_suffix: str(body.api_key).slice(-4), grants: [],
       };
       own.push(account);
@@ -190,7 +193,10 @@ export async function startAuthStub(opts: {
       if (typeof body.read_only === 'boolean') account.read_only = body.read_only;
       if (typeof body.api_key_ro === 'string') account.has_ro_keys = str(body.api_key_ro) !== '';
       if (typeof body.sub_account === 'string') account.has_sub_account = str(body.sub_account) !== '';
-      if (str(body.api_key)) account.api_key_suffix = str(body.api_key).slice(-4);
+      if (str(body.api_key)) {
+        account.api_key_suffix = str(body.api_key).slice(-4);
+        account.sandbox = str(body.api_key).startsWith('mk_live_');
+      }
       return [200, {
         id, exchange: account.exchange, label: account.label, read_only: account.read_only, has_ro_keys: account.has_ro_keys,
         api_key_suffix: str(body.api_key) ? account.api_key_suffix : null,

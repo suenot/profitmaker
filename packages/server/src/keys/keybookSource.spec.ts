@@ -60,6 +60,18 @@ describe('accounts in KeyBook', () => {
     expect(asked).toEqual([]);
   });
 
+  it('report sandbox: true only for mk_live_ entries without asking for secrets (#505)', async () => {
+    const sandboxKey = 'mk_live_keybook_secret_0001';
+    entries = [entry({ id: 'e1', username: 'paper-key' }), entry({ id: 'e2', name: 'Virtual', username: ` ${sandboxKey} ` })];
+    const list = await source().list(me);
+    expect(list.map((a) => [a.id, a.sandbox])).toEqual([
+      ['keybook:e1', undefined],
+      ['keybook:e2', true],
+    ]);
+    expect(JSON.stringify(list)).not.toContain(sandboxKey);
+    expect(asked).toEqual([]);
+  });
+
   it('belong to the owner of the install only', async () => {
     const s = source();
     for (const other of [{ kind: 'local', userId: 'u2' }, { kind: 'sso', ssoUserId: 'u1' }] as KeyOwner[]) {

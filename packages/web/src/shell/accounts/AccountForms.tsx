@@ -192,7 +192,9 @@ export function EditAccount(props: {
       inputs.clear();
       setSubAccount('');
       // The answer leaves out what the edit did not touch (the date, the key's last characters).
-      saved({ ...account, ...answer }, keys !== null);
+      // Replacing the keys decides afresh whether the account trades on the sandbox.
+      const { sandbox: _prevSandbox, ...withoutSandbox } = account;
+      saved({ ...(keys !== null ? withoutSandbox : account), ...answer }, keys !== null);
     });
   };
 

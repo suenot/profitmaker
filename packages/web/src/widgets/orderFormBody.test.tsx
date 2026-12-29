@@ -19,7 +19,7 @@ const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', 
 
 const DAY_US = 86_400_000_000;
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; accounts?: 'loading'; byTime?: boolean } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; sandbox?: boolean; accounts?: 'loading'; byTime?: boolean } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -39,7 +39,7 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
     throw new Error(name);
   });
   const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
-  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => (opts.accounts ? [] : [{ id: 'a1', source: opts.source, attended: opts.attended }]), accountsUnavailable: () => (opts.accounts ? null : []) } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
+  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => (opts.accounts ? [] : [{ id: 'a1', source: opts.source, attended: opts.attended, ...(opts.sandbox ? { sandbox: true } : {}) }]), accountsUnavailable: () => (opts.accounts ? null : []) } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
   if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true }, ...(opts.longestDays === undefined ? {} : { limits: { conditional_without_sign_in_us: opts.longestDays * DAY_US } }) }) as never };
   if (opts.byTime) env.system = { ...env.system, runtime: () => ({ features: { conditional_steps: true } }) as never };
   render(() => <OrderForm {...env} />);
@@ -744,5 +744,17 @@ describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
     flush();
     expect(document.querySelector('[data-pm-order-keeper]')).toBeNull();
     expect(document.querySelector('[data-pm-order-stop-note]')!.textContent).toContain('The server keeps a stop');
+  });
+
+  it('shows a Sandbox mark only when the selected account trades on the sandbox (#505)', async () => {
+    setup();
+    await ready();
+    expect(document.querySelector('[data-pm-sandbox]')).toBeNull();
+    expect(document.body.textContent).not.toContain('Sandbox');
+    cleanup();
+
+    setup({ sandbox: true });
+    await ready();
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
 });

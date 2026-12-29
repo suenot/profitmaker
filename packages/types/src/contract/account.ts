@@ -18,6 +18,7 @@ export const exchangeAccountSchema = z
     has_sub_account: z.boolean().optional().describe('The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, for accounts in the settings of the server, which are not edited here, and for accounts another user shared (1.32.0).'),
     created_ts_us: tsUsSchema.optional().describe('When the account was added (1.12.0).'),
     attended: z.boolean().optional().describe('A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).'),
+    sandbox: z.boolean().optional().describe('The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).'),
   })
   .meta({ id: 'ExchangeAccount', description: 'An exchange account the caller can use: metadata only, never key material.' });
 export type ExchangeAccount = z.infer<typeof exchangeAccountSchema>;
