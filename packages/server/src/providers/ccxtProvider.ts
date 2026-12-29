@@ -13,6 +13,7 @@ import { ContractError } from '../market/errors';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
+import { cancelOrderMaybeWs, createOrderMaybeWs, warmWsOrders } from './ccxtWsOrders';
 import { readFuturesStats } from './futuresStats';
 import { isMarginMarket, marginOrderParams, prepareMarginList, prepareMarginTrades, type MarginOrderAction } from './marginOrders';
 import { withReferencePrice } from './referencePrice';
@@ -221,13 +222,22 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
           'CEX.IO needs the name of a sub-account to place an order. Set it on the exchange account. The order was not sent.',
         );
       }
-      return ex.createOrder(symbol, type, side, amount, sent.price, sent.params);
+      return createOrderMaybeWs(config, ex, {
+        symbol,
+        type,
+        side,
+        amount,
+        price: sent.price,
+        params: sent.params,
+      });
     },
     async cancelOrder(orderId, symbol, params) {
       resolveMargin('cancel', params);
       const ex = await instance();
       const checked = resolveMargin('cancel', params, ex);
-      return cancelAnyOrder(ex, orderId, symbol, checked);
+      return cancelAnyOrder(ex, orderId, symbol, checked, (id, sym, extra) =>
+        cancelOrderMaybeWs(config, ex, id, sym, extra),
+      );
     },
     async fetchMyTrades(symbol, since, limit, params) {
       resolveMargin('trades', params);
@@ -241,6 +251,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchOrders(symbol, since, limit, params) {
       resolveMargin('list', params);
       const ex = await instance();
+      warmWsOrders(config, ex, symbol);
       let openParams = params;
       let historyParams = params;
       if (isMarginMarket(config.marketType, ex)) {
@@ -262,6 +273,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchOpenOrders(symbol, params) {
       resolveMargin('list', params);
       const ex = await instance();
+      warmWsOrders(config, ex, symbol);
       const checked = isMarginMarket(config.marketType, ex)
         ? (await prepareMarginList(ex, config.exchangeId, symbol, params)).openParams
         : params;
@@ -270,6 +282,7 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
     async fetchPositions(symbols) {
       const ex = await instance();
+      warmWsOrders(config, ex, symbols?.[0]);
       if (!ex.has?.fetchPositions) return [];
       return ex.fetchPositions(symbols);
     },

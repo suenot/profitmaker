@@ -255,17 +255,24 @@ export async function readOpenOrders(ex: any, symbol?: string, since?: number, l
 const isRefusal = (error: unknown) => error instanceof ccxt.ExchangeError && !(error instanceof ccxt.AuthenticationError);
 
 /** Cancels an order by its id, a plain one or a trigger order: exchanges keep them apart, the caller does not know which it is. */
-export async function cancelAnyOrder(ex: any, id: string, symbol?: string, baseParams?: Params): Promise<unknown> {
+export async function cancelAnyOrder(
+  ex: any,
+  id: string,
+  symbol?: string,
+  baseParams?: Params,
+  cancel: (id: string, symbol?: string, params?: Params) => Promise<unknown> = (orderId, sym, params) =>
+    params ? ex.cancelOrder(orderId, sym, params) : ex.cancelOrder(orderId, sym),
+): Promise<unknown> {
   let first: unknown;
   try {
-    return await (baseParams ? ex.cancelOrder(id, symbol, baseParams) : ex.cancelOrder(id, symbol));
+    return await cancel(id, symbol, baseParams);
   } catch (error) {
     if (!isRefusal(error)) throw error;
     first = error;
   }
   for (const params of ruleOf(ex, symbol).cancels?.(ex) ?? []) {
     try {
-      const order = await ex.cancelOrder(id, symbol, baseParams ? { ...baseParams, ...params } : params);
+      const order: any = await cancel(id, symbol, baseParams ? { ...baseParams, ...params } : params);
       // Bitget answers a success that names no order when it does not know the id.
       if (order?.id) return order;
     } catch (error) {
