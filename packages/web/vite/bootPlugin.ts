@@ -1,4 +1,4 @@
-import { loadEnv, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
 
 /**
  * Makes the first paint wait for less: the entry stylesheet goes into the HTML
@@ -7,13 +7,14 @@ import { loadEnv, type Plugin } from 'vite';
  * without VITE_SERVER_URL (a local install) gets no preconnect: it must not
  * reach out to another host on its own.
  */
-export function bootPlugin(envDir: string): Plugin {
+export function bootPlugin(): Plugin {
   let env: Record<string, string> = {};
   return {
     name: 'pm-boot',
     apply: 'build',
+    // The env the app itself is built with: Vite resolves it from the configured envDir.
     configResolved: (config) => {
-      env = loadEnv(config.mode, envDir, 'VITE_');
+      env = config.env;
     },
     transformIndexHtml: {
       order: 'post',
@@ -32,7 +33,10 @@ export function bootPlugin(envDir: string): Plugin {
           // The session check sends the cookie, the API calls do not: two kinds of connection.
           { href: env.VITE_AUTH_URL || 'https://auth.marketmaker.cc', crossorigin: 'use-credentials' },
           { href: server, crossorigin: 'anonymous' },
-        ].map((t) => ({ tag: 'link', attrs: { rel: 'preconnect', href: new URL(t.href).origin, crossorigin: t.crossorigin }, injectTo: 'head-prepend' as const }));
+        ]
+          // A relative address is this same origin, whose connection is already open.
+          .filter((t) => /^https?:\/\//i.test(t.href))
+          .map((t) => ({ tag: 'link', attrs: { rel: 'preconnect', href: new URL(t.href).origin, crossorigin: t.crossorigin }, injectTo: 'head-prepend' as const }));
         return { html: inlined, tags };
       },
     },

@@ -9,7 +9,7 @@ import { themesCatalog } from './vite/themesPlugin.ts';
 import rootPackage from '../../package.json' with { type: 'json' };
 
 export default defineConfig({
-  plugins: [solid(), tailwindcss(), themesCatalog({ root: new URL('.', import.meta.url).pathname }), bootPlugin(new URL('.', import.meta.url).pathname)],
+  plugins: [solid(), tailwindcss(), themesCatalog({ root: new URL('.', import.meta.url).pathname }), bootPlugin()],
   build: {
     rolldownOptions: {
       output: {
