@@ -52,15 +52,17 @@ interface Sent {
 
 const EMPTY: Record<string, unknown> = {
   okx: { code: '0', data: [] },
-  bitget: { code: '00000', data: { entrustedList: [], orderList: [], fills: [], orderId: '1' } },
+  bitget: { code: '00000', data: { entrustedList: [], orderList: [], list: [], fills: [], orderId: '1' } },
   kucoin: { code: '200000', data: { items: [], orderId: '1' } },
   htx: { status: 'ok', data: { orders: [] }, ts: 1 },
   bybit: { retCode: 0, result: { list: [] } },
 };
 
-function exchange(id: string, defaultType: string) {
+function exchange(id: string, defaultType: string, optionOverrides: Record<string, unknown> = {}, accountMode?: 'uta' | 'classic') {
   const ExchangeCtor = (ccxt as unknown as Record<string, new (cfg: Record<string, unknown>) => any>)[id];
-  const ex = new ExchangeCtor({ ...KEYS, enableRateLimit: false, options: { ...CLASSIC, defaultType } });
+  const options: Record<string, unknown> = { ...CLASSIC, defaultType, ...optionOverrides };
+  if ('uta' in optionOverrides && optionOverrides.uta === undefined) delete options.uta;
+  const ex = new ExchangeCtor({ ...KEYS, enableRateLimit: false, options });
   ex.setMarkets(structuredClone(MARKETS[id]), structuredClone(CURRENCIES));
   const sent: Sent[] = [];
   ex.AbortError ??= class extends Error {};
@@ -75,6 +77,16 @@ function exchange(id: string, defaultType: string) {
       Object.assign(body, Object.fromEntries(new URLSearchParams(init.body)));
     }
     sent.push({ method: init.method, path: url.pathname, body });
+    if (url.pathname === '/api/v3/account/settings') {
+      if (accountMode === 'uta') return new Response(JSON.stringify({ code: '00000', data: {} }), { status: 200 });
+      return new Response(JSON.stringify({ code: '40000', msg: 'not uta' }), { status: 400 });
+    }
+    if (url.pathname === '/api/ua/v2/account/mode') {
+      return new Response(
+        JSON.stringify({ code: '200000', data: { selfAccountMode: accountMode === 'uta' ? 'UNIFIED' : 'CLASSIC' } }),
+        { status: 200 },
+      );
+    }
     if (url.pathname === '/v1/account/accounts') {
       return new Response(
         JSON.stringify({
@@ -195,8 +207,68 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
     expect(sent[3]!.body).toMatchObject({ side: 'sell', orderType: 'market', loanType: 'autoRepay' });
     expect(sent[4]!.body).toMatchObject({ symbol: 'BTCUSDT' });
     expect(sent[5]!.body).not.toHaveProperty('symbol');
+    expect(sent[7]!.body).not.toHaveProperty('productType');
+    expect(sent[9]!.body).not.toHaveProperty('productType');
     expect(sent[10]!.body).toMatchObject({ symbol: 'BTCUSDT', orderId: '123' });
     expect(sent[11]!.body).toMatchObject({ symbol: 'BTCUSDT' });
+  });
+
+  it('bitget unified (uta: true): sends category MARGIN for open and history orders with and without symbol', async () => {
+    const { sent } = exchange('bitget', 'margin', { uta: true });
+    const trading = (await providerFor('bitget', 'margin')).trading!;
+
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'cross', marginLoan: 'borrow' });
+    await trading.fetchOpenOrders(SPOT, { marginMode: 'cross' });
+    await trading.fetchOpenOrders(undefined, { marginMode: 'cross' });
+    await trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'cross' });
+    await trading.fetchOrders(undefined, undefined, undefined, { marginMode: 'cross' });
+    await trading.cancelOrder('123', SPOT, { marginMode: 'cross' });
+    await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'cross' });
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /api/v3/trade/place-order',
+      'GET /api/v3/trade/unfilled-orders',
+      'GET /api/v3/trade/unfilled-orders',
+      'GET /api/v3/trade/unfilled-orders',
+      'GET /api/v3/trade/history-orders',
+      'GET /api/v3/trade/unfilled-orders',
+      'GET /api/v3/trade/history-orders',
+      'POST /api/v3/trade/cancel-order',
+      'GET /api/v3/trade/fills',
+    ]);
+    expect(sent[0]!.body).toMatchObject({ category: 'MARGIN', symbol: 'BTCUSDT', loanType: 'autoLoan' });
+    for (const r of sent.slice(1, 7)) {
+      expect(r.body.category).toBe('MARGIN');
+      expect(r.body).not.toHaveProperty('type');
+      expect(r.body).not.toHaveProperty('marginMode');
+      expect(r.body).not.toHaveProperty('productType');
+    }
+    expect(sent[1]!.body).toMatchObject({ symbol: 'BTCUSDT' });
+    expect(sent[2]!.body).not.toHaveProperty('symbol');
+    expect(sent[7]!.body).toMatchObject({ symbol: 'BTCUSDT', orderId: '123' });
+  });
+
+  it('bitget auto-detected unified account: probes account settings once and sends category MARGIN without symbol', async () => {
+    const uta = exchange('bitget', 'margin', { uta: undefined }, 'uta');
+    const utaTrading = (await providerFor('bitget', 'margin')).trading!;
+    await utaTrading.fetchOrders(undefined, undefined, undefined, { marginMode: 'cross' });
+    expect(uta.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/v3/account/settings',
+      'GET /api/v3/trade/unfilled-orders',
+      'GET /api/v3/trade/history-orders',
+    ]);
+    expect(uta.sent[1]!.body).toEqual({ category: 'MARGIN' });
+    expect(uta.sent[2]!.body).toEqual({ category: 'MARGIN' });
+
+    const classic = exchange('bitget', 'margin', { uta: undefined }, 'classic');
+    const classicTrading = (await providerFor('bitget', 'margin')).trading!;
+    await classicTrading.fetchOrders(undefined, undefined, undefined, { marginMode: 'cross' });
+    expect(classic.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/v3/account/settings',
+      'GET /api/v2/margin/crossed/open-orders',
+      'GET /api/v2/margin/crossed/history-orders',
+    ]);
+    expect(classic.sent[2]!.body).not.toHaveProperty('productType');
   });
 
   it('kucoin: sends cross margin endpoints and explicit autoBorrow/autoRepay booleans for every loan choice', async () => {
@@ -242,6 +314,46 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
     expect(sent[7]!.body).toMatchObject({ symbol: 'BTC-USDT', tradeType: 'MARGIN_TRADE' });
     expect(sent[10]!.body).toMatchObject({ symbol: 'BTC-USDT' });
     expect(sent[11]!.body).toMatchObject({ symbol: 'BTC-USDT', tradeType: 'MARGIN_TRADE' });
+  });
+
+  it('kucoin unified (uta: true): trades with a symbol and returns a clear BAD_REQUEST when listing without a symbol', async () => {
+    const { sent } = exchange('kucoin', 'margin', { uta: true });
+    const trading = (await providerFor('kucoin', 'margin')).trading!;
+
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'cross', marginLoan: 'borrow' });
+    await trading.fetchOpenOrders(SPOT, { marginMode: 'cross' });
+    await trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'cross' });
+    await trading.cancelOrder('123', SPOT, { marginMode: 'cross' });
+    await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'cross' });
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /api/ua/v1/unified/order/place',
+      'GET /api/ua/v1/unified/order/open-list',
+      'GET /api/ua/v1/unified/order/open-list',
+      'GET /api/ua/v1/unified/order/history',
+      'POST /api/ua/v1/unified/order/cancel',
+      'GET /api/ua/v1/unified/order/execution',
+    ]);
+    expect(sent[0]!.body).toMatchObject({ symbol: 'BTC-USDT', tradeType: 'MARGIN', autoBorrow: true, autoRepay: false });
+
+    const before = sent.length;
+    await expect(trading.fetchOpenOrders(undefined, { marginMode: 'cross' })).rejects.toMatchObject({
+      body: { code: 'BAD_REQUEST', message: expect.stringContaining('KuCoin unified accounts require a symbol') },
+    });
+    await expect(trading.fetchOrders(undefined, undefined, undefined, { marginMode: 'cross' })).rejects.toMatchObject({
+      body: { code: 'BAD_REQUEST', message: expect.stringContaining('KuCoin unified accounts require a symbol') },
+    });
+    expect(sent).toHaveLength(before);
+  });
+
+  it('kucoin auto-detected unified account: returns a clear BAD_REQUEST when listing without a symbol', async () => {
+    const { sent } = exchange('kucoin', 'margin', { uta: undefined }, 'uta');
+    const trading = (await providerFor('kucoin', 'margin')).trading!;
+
+    await expect(trading.fetchOpenOrders(undefined, { marginMode: 'cross' })).rejects.toMatchObject({
+      body: { code: 'BAD_REQUEST', message: expect.stringContaining('KuCoin unified accounts require a symbol') },
+    });
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/ua/v2/account/mode']);
   });
 
   it('applies cross margin rules when only the ccxt instance defaultType is margin', async () => {

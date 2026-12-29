@@ -1,6 +1,7 @@
 import type { MarginLoan, MarginMode, Market } from '@profitmaker/types/contract';
 import { ContractError } from '../market/errors';
 import { canonicalExchangeId } from '../services/exchangeIds';
+import { bitgetUnified, kucoinUnified } from './ccxtTriggers';
 
 /**
  * Margin orders on ccxt (#468, #494).
@@ -185,4 +186,38 @@ export function marginOrderParams(
   }
 
   return { ...rest, marginMode: mode };
+}
+
+/**
+ * Resolves open-order and order-history params for a ccxt margin listing after
+ * the exchange instance is available, handling unified (UTA) account quirks:
+ * - Bitget UTA `fetchUtaCanceledAndClosedOrders` defaults `category` to
+ *   `USDT-FUTURES` when `symbol` is omitted and leaks `type` if passed; passing
+ *   `productType: 'SPOT'` (without `type`) lets ccxt consume both `productType`
+ *   and `marginMode` and send `category=MARGIN` with no extra query fields,
+ *   while classic accounts keep `{ type: 'spot', marginMode }` cleanly.
+ * - KuCoin UTA requires a `symbol` for margin open orders and history; answer
+ *   with a clear `BAD_REQUEST` instead of ccxt's opaque `ArgumentsRequired`.
+ */
+export async function prepareMarginList(
+  ex: MarginExchangeLike & Record<string, unknown>,
+  fallbackExchangeId: string | undefined,
+  symbol: string | undefined,
+  params: Record<string, unknown> = {},
+  options: { includeHistory?: boolean } = {},
+): Promise<{ openParams: Record<string, unknown>; historyParams: Record<string, unknown> }> {
+  const openParams = marginOrderParams('list', ex, fallbackExchangeId, params);
+  const id = exchangeIdOf(ex, fallbackExchangeId);
+  const canonical = id ? canonicalExchangeId(id.trim().toLowerCase()) : '';
+
+  if (canonical === 'kucoin' && !symbol && (await kucoinUnified(ex))) {
+    throw ContractError.of('BAD_REQUEST', 'KuCoin unified accounts require a symbol to list margin orders.');
+  }
+
+  if (canonical === 'bitget' && options.includeHistory && (await bitgetUnified(ex))) {
+    const { type: _type, ...withoutType } = openParams;
+    return { openParams, historyParams: { ...withoutType, productType: 'SPOT' } };
+  }
+
+  return { openParams, historyParams: openParams };
 }

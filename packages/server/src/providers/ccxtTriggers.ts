@@ -61,8 +61,10 @@ const exitsWith =
   };
 
 /** Reads the mode of the account once. ccxt itself takes a lost connection for a classic account and remembers it. */
-async function bitgetUnified(ex: any): Promise<boolean> {
-  if (typeof ex.options.uta !== 'boolean') {
+export async function bitgetUnified(ex: any): Promise<boolean> {
+  if (typeof ex.options?.uta !== 'boolean') {
+    if (typeof ex.privateUtaGetV3AccountSettings !== 'function') return false;
+    ex.options ??= {};
     ex.options.uta = await ex.privateUtaGetV3AccountSettings().then(
       () => true,
       (error: unknown) => {
@@ -73,7 +75,10 @@ async function bitgetUnified(ex: any): Promise<boolean> {
   }
   return ex.options.uta;
 }
-const kucoinUnified = async (ex: any): Promise<boolean> => (ex.isUTAEnabled ? ex.isUTAEnabled() : false);
+export const kucoinUnified = async (ex: any): Promise<boolean> => {
+  if (typeof ex.options?.uta === 'boolean') return ex.options.uta;
+  return typeof ex.isUTAEnabled === 'function' ? Boolean(await ex.isUTAEnabled()) : false;
+};
 
 /** OKX has a field of its own for the client id of a trigger order. */
 const okxId = (params: Params): Params => (params.clientOrderId === undefined ? {} : { algoClOrdId: params.clientOrderId });

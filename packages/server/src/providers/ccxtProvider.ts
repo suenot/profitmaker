@@ -14,7 +14,7 @@ import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { readFuturesStats } from './futuresStats';
-import { isMarginMarket, marginOrderParams, type MarginOrderAction } from './marginOrders';
+import { isMarginMarket, marginOrderParams, prepareMarginList, type MarginOrderAction } from './marginOrders';
 import { withReferencePrice } from './referencePrice';
 import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -239,15 +239,19 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchOrders(symbol, since, limit, params) {
       resolveMargin('list', params);
       const ex = await instance();
-      const checked = resolveMargin('list', params, ex);
-      if (ex.has?.fetchOrders) return checked ? ex.fetchOrders(symbol, since, limit, checked) : ex.fetchOrders(symbol, since, limit);
+      let openParams = params;
+      let historyParams = params;
+      if (isMarginMarket(config.marketType, ex)) {
+        ({ openParams, historyParams } = await prepareMarginList(ex, config.exchangeId, symbol, params, { includeHistory: true }));
+      }
+      if (ex.has?.fetchOrders) return openParams ? ex.fetchOrders(symbol, since, limit, openParams) : ex.fetchOrders(symbol, since, limit);
       // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
       const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
       const lists = await Promise.all([
-        ex.has?.fetchOpenOrders ? readOpenOrders(ex, symbol, since, limit, checked) : [],
+        ex.has?.fetchOpenOrders ? readOpenOrders(ex, symbol, since, limit, openParams) : [],
         ...past
           .filter((method) => ex.has?.[method])
-          .map((method) => (checked ? ex[method](symbol, since, limit, checked) : ex[method](symbol, since, limit))),
+          .map((method) => (historyParams ? ex[method](symbol, since, limit, historyParams) : ex[method](symbol, since, limit))),
       ]);
       const byId = new Map(lists.flat().map((order: any) => [order.id, order]));
       const orders = [...byId.values()].sort((a: any, b: any) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
@@ -256,7 +260,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async fetchOpenOrders(symbol, params) {
       resolveMargin('list', params);
       const ex = await instance();
-      const checked = resolveMargin('list', params, ex);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? (await prepareMarginList(ex, config.exchangeId, symbol, params)).openParams
+        : params;
       if (!ex.has?.fetchOpenOrders) return [];
       return readOpenOrders(ex, symbol, undefined, undefined, checked);
     },
