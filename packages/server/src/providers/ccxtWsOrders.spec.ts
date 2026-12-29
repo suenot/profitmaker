@@ -1199,6 +1199,7 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
     // Case 5: socket stays open through authenticate(), watch dispatches, then reply times out -> RequestTimeout, NO REST resend.
     {
       const { kraken, v2Client, sentMessages, getReplacements } = makeStubbedKraken();
+      const { send } = v2Client; // the server wraps it
       kraken.privatePostGetWebSocketsToken = vi.fn(async () => ({
         error: [],
         result: { token: 'fresh-tok', expires: 900 },
@@ -1227,10 +1228,203 @@ describe('ccxt WebSocket orders on a made-up exchange (#444)', () => {
 
       expect(caught).toBeInstanceOf(ccxt.RequestTimeout);
       expect(getReplacements()).toBe(0);
-      expect(v2Client.send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(1);
       expect(sentMessages).toHaveLength(1);
       expect(rest.createOrder).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('a socket that closes between the watch call and the write (#512)', () => {
+  const URL = 'wss://ws.pacifica.fi/ws';
+  const config = { exchangeId: 'pacifica', marketType: 'spot', apiKey: 'k', secret: 's' };
+  const order = { symbol: 'BTC/USD', type: 'limit', side: 'buy', amount: 0.1, price: 50_000, params: {} };
+
+  /** A real ccxt exchange with a real ccxt client. Only the network socket is made up. */
+  const makeVenue = (opts: { auth?: boolean } = {}) => {
+    const pro = new (ccxt as any).pro.pacifica({ ...KEYS, timeout: 1_000 });
+    pro.urls.api.ws.public = URL;
+    const send = vi.fn((_message: string, _options?: unknown, done?: () => void) => done?.());
+    const socket = { readyState: 1, send, close: vi.fn() };
+    const client = pro.client(URL);
+    client.startedConnecting = true;
+    client.connection = socket;
+    client.connected.resolve(URL);
+    // The queue in front of the write opens when the test says so.
+    let openQueue!: () => void;
+    const queue = new Promise<void>((resolve) => {
+      openQueue = resolve;
+    });
+    client.throttle = vi.fn(() => queue);
+    const placeWs = (id: string) => pro.watch(URL, id, { id }, id);
+    pro.createOrderWs = vi.fn(async () => {
+      if (opts.auth) void pro.watch(URL, 'authenticated', { id: 'login' }, 'authenticated');
+      return placeWs('order-1');
+    });
+    pro.cancelOrderWs = vi.fn(async () => placeWs('cancel-1'));
+    const rest = {
+      id: 'pacifica',
+      createOrder: vi.fn(async () => ({ id: 'rest-1', symbol: 'BTC/USD', status: 'open' })),
+      cancelOrder: vi.fn(async () => ({ id: 'o-1', symbol: 'BTC/USD', status: 'canceled' })),
+    };
+    cacheState.cachedPro = pro;
+    const written = () => socket.send.mock.calls.map(([message]) => JSON.parse(message).id);
+    const close = () => {
+      socket.readyState = 3;
+      client.onClose({ code: 1006 });
+    };
+    const waitUntilQueued = (calls = 1) => vi.waitFor(() => expect(client.throttle).toHaveBeenCalledTimes(calls));
+    return { pro, client, socket, rest, openQueue, written, close, waitUntilQueued };
+  };
+
+  it('places the order over REST once when the close event comes before the write', async () => {
+    const { rest, openQueue, written, close, waitUntilQueued } = makeVenue();
+    const placing = createOrderMaybeWs(config, rest, order);
+    await waitUntilQueued();
+    close();
+    expect(await placing).toMatchObject({ id: 'rest-1' });
+
+    // ccxt still gets to the write afterwards.
+    openQueue();
+    await flush();
+    expect(written()).toEqual([]);
+    expect(rest.createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('places the order over REST once when only the write notices the closed socket', async () => {
+    const { rest, socket, openQueue, written, waitUntilQueued } = makeVenue();
+    const placing = createOrderMaybeWs(config, rest, order);
+    await waitUntilQueued();
+    socket.readyState = 2;
+    openQueue();
+    expect(await placing).toMatchObject({ id: 'rest-1' });
+    expect(written()).toEqual([]);
+    expect(rest.createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels over REST once in the same situation', async () => {
+    const { rest, openQueue, written, close, waitUntilQueued } = makeVenue();
+    const canceling = cancelOrderMaybeWs(config, rest, 'o-1', 'BTC/USD');
+    await waitUntilQueued();
+    close();
+    expect(await canceling).toMatchObject({ id: 'o-1', status: 'canceled' });
+    openQueue();
+    await flush();
+    expect(written()).toEqual([]);
+    expect(rest.cancelOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('never places the order over REST once it is written', async () => {
+    const { rest, openQueue, written, close } = makeVenue();
+    const placing = createOrderMaybeWs(config, rest, order);
+    openQueue();
+    await vi.waitFor(() => expect(written()).toEqual(['order-1']));
+    close();
+    await expect(placing).rejects.toBeInstanceOf(ccxt.NetworkError);
+    expect(rest.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('does not take a login message for the order', async () => {
+    const { rest, client, openQueue, written, close, waitUntilQueued } = makeVenue({ auth: true });
+    let openOrderQueue!: () => void;
+    const orderQueue = new Promise<void>((resolve) => {
+      openOrderQueue = resolve;
+    });
+    const loginQueue = client.throttle;
+    client.throttle = vi.fn(() => (client.throttle.mock.calls.length === 1 ? loginQueue() : orderQueue));
+    const placing = createOrderMaybeWs(config, rest, order);
+    await waitUntilQueued(2);
+    client.futures.authenticated.catch(() => undefined);
+    openQueue();
+    await vi.waitFor(() => expect(written()).toEqual(['login']));
+    close();
+    expect(await placing).toMatchObject({ id: 'rest-1' });
+    openOrderQueue();
+    await flush();
+    expect(written()).toEqual(['login']);
+    expect(rest.createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a healthy socket when it refuses one write', async () => {
+    const pro = new (ccxt as any).pro.bitvavo({ ...KEYS, timeout: 1_000 });
+    const url = pro.urls.api.ws;
+    const send = vi.fn((_m: string, _o?: unknown, done?: () => void) => done?.());
+    const client = pro.client(url);
+    client.startedConnecting = true;
+    client.connection = { readyState: 1, send, close: vi.fn() };
+    client.connected.resolve(url);
+    client.subscriptions.authenticated = true;
+    let openQueue!: () => void;
+    const queue = new Promise<void>((resolve) => (openQueue = resolve));
+    client.throttle = vi.fn(() => queue);
+    pro.createOrderWs = vi.fn(async () => pro.watch(url, 'order-1', { id: 'order-1' }, 'order-1'));
+    cacheState.cachedPro = pro;
+    const rest = { id: 'bitvavo', createOrder: vi.fn(async () => ({ id: 'rest-1' })) };
+    const placing = createOrderMaybeWs({ ...config, exchangeId: 'bitvavo' }, rest, order);
+    await vi.waitFor(() => expect(client.throttle).toHaveBeenCalled());
+    let failed: unknown;
+    client.future('other-order').catch((err: unknown) => (failed = err));
+    // The login is being renewed: the socket is open, but not ready for orders.
+    delete client.subscriptions.authenticated;
+    openQueue();
+    expect(await placing).toMatchObject({ id: 'rest-1' });
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(failed).toBeUndefined();
+  });
+
+  it('keeps orders on one socket apart', async () => {
+    const { pro, rest, client, openQueue, written, close, waitUntilQueued } = makeVenue();
+    let openSecond!: () => void;
+    const secondQueue = new Promise<void>((resolve) => {
+      openSecond = resolve;
+    });
+    const firstQueue = client.throttle;
+    client.throttle = vi.fn(() => (client.throttle.mock.calls.length === 1 ? firstQueue() : secondQueue));
+    let seq = 0;
+    pro.createOrderWs = vi.fn(async () => {
+      const id = `order-${++seq}`;
+      return pro.watch(URL, id, { id }, id);
+    });
+    const first = createOrderMaybeWs(config, rest, order).catch((err) => err);
+    const second = createOrderMaybeWs(config, rest, order);
+    await waitUntilQueued(2);
+    openQueue();
+    await vi.waitFor(() => expect(written()).toEqual(['order-1']));
+    close();
+    expect(await first).toBeInstanceOf(ccxt.NetworkError);
+    expect(await second).toMatchObject({ id: 'rest-1' });
+    openSecond();
+    await flush();
+    expect(written()).toEqual(['order-1']);
+    expect(rest.createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not write a queued order after the call has timed out', async () => {
+    const { pro, rest, client, openQueue, written, waitUntilQueued } = makeVenue();
+    pro.timeout = 20;
+    const placing = createOrderMaybeWs(config, rest, order).catch((err) => err);
+    await waitUntilQueued();
+    expect(await placing).toBeInstanceOf(ccxt.RequestTimeout);
+    openQueue();
+    await flush();
+    expect(written()).toEqual([]);
+    expect(rest.createOrder).not.toHaveBeenCalled();
+
+    // Other messages still go out on this socket.
+    await client.send({ id: 'ping' });
+    expect(written()).toEqual(['ping']);
+  });
+
+  it('treats a write it cannot assign to an order as sent', async () => {
+    const { rest, client, written, close, waitUntilQueued } = makeVenue();
+    const placing = createOrderMaybeWs(config, rest, order);
+    await waitUntilQueued();
+    await client.send({ id: 'unknown' });
+    expect(written()).toEqual(['unknown']);
+    close();
+    await expect(placing).rejects.toBeInstanceOf(ccxt.NetworkError);
+    expect(rest.createOrder).not.toHaveBeenCalled();
   });
 });
 

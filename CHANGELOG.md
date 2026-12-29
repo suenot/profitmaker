@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.17.5] - 2026-12-29
+
+Server 0.47.1, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Orders over WebSocket (#512).** An order or cancellation goes over REST when its socket closes before the message is written. It used to fail with an error although nothing had been sent. Thanks to PatrikPavlin (#524).
+
 ## [4.17.4] - 2026-12-29
 
 Server 0.47.0, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.

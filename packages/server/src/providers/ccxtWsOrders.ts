@@ -38,6 +38,7 @@ interface WsClientLike {
   error?: unknown;
   isOpen?: () => boolean;
   connect?: () => Promise<unknown>;
+  send?: (message: unknown) => Promise<unknown>;
 }
 
 interface CcxtLike {
@@ -183,12 +184,23 @@ interface WsDispatchGuard {
   target: OrderSocketTarget;
   client: WsClientLike;
   connection: unknown;
+  /** The message was written to the socket, or this can't be ruled out: never resend it over REST. */
   sent: boolean;
+  /** The call has ended without a write, so a message still waiting in ccxt's queue must not go out. */
+  abandoned: boolean;
+  /** Socket that ccxt has queued the message for. */
+  queuedUrl?: string;
+  /** Ends the call when the write is refused. */
+  refuse: (error: WsSocketClosedBeforeSendError) => void;
 }
 
 const WS_CLOSED_BEFORE_SEND = Symbol('wsClosedBeforeSend');
 const wsDispatchGuard = new AsyncLocalStorage<WsDispatchGuard>();
+/** Set while ccxt sends a login message, which is not the order itself. */
+const wsAuthRefresh = new AsyncLocalStorage<true>();
 const guardedProInstances = new WeakSet<object>();
+/** Calls waiting for their write, per client whose `send` is wrapped. */
+const waitingWrites = new WeakMap<object, Set<WsDispatchGuard>>();
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
@@ -829,6 +841,13 @@ function peekProInstance(config: ProviderRequestConfig, restEx: CcxtLike): CcxtL
   return asRecord(peek({ ...config, ccxtType: 'pro' })) as CcxtLike | undefined;
 }
 
+function isDispatchSocketAlive(ex: CcxtLike, guard: WsDispatchGuard, url: string): boolean {
+  const current = ex.clients?.[url];
+  if (!current || !isClientOpen(current)) return false;
+  if (url !== guard.target.url) return true;
+  return current === guard.client && (current.connection ?? current) === guard.connection;
+}
+
 function checkDispatchSocket(
   ex: CcxtLike,
   guard: WsDispatchGuard,
@@ -837,11 +856,7 @@ function checkDispatchSocket(
 ): void {
   if (url === guard.target.url) {
     const current = ex.clients?.[guard.target.url];
-    const socketAlive =
-      Boolean(current) &&
-      current === guard.client &&
-      isClientOpen(current) &&
-      (current!.connection ?? current) === guard.connection;
+    const socketAlive = isDispatchSocketAlive(ex, guard, guard.target.url);
     if (!socketAlive || (!isAuthRefresh && guard.target.requiresAuth && !isClientReady(ex, guard.target))) {
       if (current && !socketAlive) readyConnections.delete(current);
       throw new WsSocketClosedBeforeSendError();
@@ -852,6 +867,49 @@ function checkDispatchSocket(
   if (!isClientOpen(otherClient)) {
     throw new WsSocketClosedBeforeSendError();
   }
+}
+
+/**
+ * ccxt connects, throttles and writes only after `watch` has returned, so the
+ * socket can still close in between. Wrap the client's `send` to check the
+ * socket right before the write, and to mark the order as sent only then.
+ */
+function queueWrite(ex: CcxtLike, guard: WsDispatchGuard, url: unknown): void {
+  const client = typeof url === 'string' ? ex.clients?.[url] : undefined;
+  if (!client || typeof client.send !== 'function') {
+    guard.sent = true;
+    return;
+  }
+  guard.queuedUrl = url as string;
+
+  const known = waitingWrites.get(client);
+  if (known) {
+    known.add(guard);
+    return;
+  }
+  const waiting = new Set([guard]);
+  waitingWrites.set(client, waiting);
+  const origSend = client.send;
+  client.send = function guardedSend(this: WsClientLike, message: unknown): Promise<unknown> {
+    const current = wsDispatchGuard.getStore();
+    if (!current) {
+      // Not known whose message this is: it may be any of the waiting ones.
+      for (const other of waiting) other.sent = true;
+      waiting.clear();
+    } else if (waiting.has(current) && !wsAuthRefresh.getStore()) {
+      if (current.abandoned) return Promise.resolve(null);
+      try {
+        checkDispatchSocket(current.pro, current, current.queuedUrl);
+      } catch (err) {
+        current.refuse(err as WsSocketClosedBeforeSendError);
+        // Not a failed send: rejecting it would make ccxt drop the socket, which may be healthy.
+        return Promise.resolve(null);
+      }
+      current.sent = true;
+      waiting.delete(current);
+    }
+    return origSend.call(this, message);
+  };
 }
 
 function installWsDispatchGuard(pro: CcxtLike): void {
@@ -877,7 +935,8 @@ function installWsDispatchGuard(pro: CcxtLike): void {
         const [url, messageHash] = args;
         const isAuthRefresh = messageHash === 'authenticated';
         checkDispatchSocket(this, guard, url, isAuthRefresh);
-        if (!isAuthRefresh) guard.sent = true;
+        if (isAuthRefresh) return wsAuthRefresh.run(true, () => origWatch.apply(this, args));
+        queueWrite(this, guard, url);
       }
       return origWatch.apply(this, args);
     };
@@ -890,7 +949,7 @@ function installWsDispatchGuard(pro: CcxtLike): void {
       if (guard && guard.pro === this && !guard.sent) {
         const [url] = args;
         checkDispatchSocket(this, guard, url);
-        guard.sent = true;
+        queueWrite(this, guard, url);
       }
       return origWatchMultiple.apply(this, args);
     };
@@ -903,7 +962,7 @@ function installWsDispatchGuard(pro: CcxtLike): void {
       if (guard && guard.pro === this && !guard.sent) {
         const [url] = args;
         checkDispatchSocket(this, guard, url);
-        guard.sent = true;
+        queueWrite(this, guard, url);
       }
       return origSendWsMessage.apply(this, args);
     };
@@ -914,24 +973,41 @@ async function runGuardedWsDispatch<T>(
   pro: CcxtLike,
   target: OrderSocketTarget,
   fn: () => Promise<T>,
+  timeoutMs: number,
+  makeTimeoutError: () => Error,
 ): Promise<T | typeof WS_CLOSED_BEFORE_SEND> {
   const client = pro.clients?.[target.url];
   if (!client || !isClientReady(pro, target)) return WS_CLOSED_BEFORE_SEND;
   installWsDispatchGuard(pro);
+  let refuse!: WsDispatchGuard['refuse'];
+  const refused = new Promise<never>((_, reject) => {
+    refuse = reject;
+  });
   const guard: WsDispatchGuard = {
     pro,
     target,
     client,
     connection: client.connection ?? client,
     sent: false,
+    abandoned: false,
+    refuse,
   };
+  let timedOut = false;
   try {
-    return await wsDispatchGuard.run(guard, fn);
+    return await withDeadline(Promise.race([wsDispatchGuard.run(guard, fn), refused]), timeoutMs, () => {
+      timedOut = true;
+      return makeTimeoutError();
+    });
   } catch (err) {
-    if (err instanceof WsSocketClosedBeforeSendError && !guard.sent) {
+    if (guard.sent || timedOut) throw err;
+    if (err instanceof WsSocketClosedBeforeSendError) return WS_CLOSED_BEFORE_SEND;
+    // ccxt fails the call as soon as the socket closes, before it gets to the write.
+    if (guard.queuedUrl !== undefined && !isDispatchSocketAlive(pro, guard, guard.queuedUrl)) {
       return WS_CLOSED_BEFORE_SEND;
     }
     throw err;
+  } finally {
+    if (!guard.sent) guard.abandoned = true;
   }
 }
 
@@ -989,8 +1065,10 @@ export async function createOrderMaybeWs(
     const check = canCreateOrderWs(pro, order, config.marketType);
     if (check.ok) {
       const timeoutMs = wsRequestTimeoutMs(pro, rest);
-      const raw = await runGuardedWsDispatch(pro, target, () =>
-        withDeadline(
+      const raw = await runGuardedWsDispatch(
+        pro,
+        target,
+        () =>
           pro.createOrderWs!(
             order.symbol,
             order.type,
@@ -999,9 +1077,8 @@ export async function createOrderMaybeWs(
             order.price,
             check.params,
           ),
-          timeoutMs,
-          () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} createOrderWs timed out after ${timeoutMs} ms`),
-        ),
+        timeoutMs,
+        () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} createOrderWs timed out after ${timeoutMs} ms`),
       );
       if (raw !== WS_CLOSED_BEFORE_SEND) {
         return fillCreateOrderDefaults(
@@ -1035,12 +1112,13 @@ export async function cancelOrderMaybeWs(
     if (check.ok) {
       const timeoutMs = wsRequestTimeoutMs(pro, rest);
       const hasParams = Object.keys(check.params).length > 0;
-      const raw = await runGuardedWsDispatch(pro, target, () =>
-        withDeadline(
+      const raw = await runGuardedWsDispatch(
+        pro,
+        target,
+        () =>
           hasParams ? pro.cancelOrderWs!(id, check.symbol, check.params) : pro.cancelOrderWs!(id, check.symbol),
-          timeoutMs,
-          () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} cancelOrderWs timed out after ${timeoutMs} ms`),
-        ),
+        timeoutMs,
+        () => new ccxt.RequestTimeout(`${exchangeIdOf(pro) || 'ccxt'} cancelOrderWs timed out after ${timeoutMs} ms`),
       );
       if (raw !== WS_CLOSED_BEFORE_SEND) {
         return fillCancelOrderDefaults(raw, symbol);

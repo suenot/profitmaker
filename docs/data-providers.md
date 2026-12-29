@@ -222,7 +222,7 @@ Poloniex, plus their regional and derivatives ids). Reading orders or positions 
 in the background; sending an order never waits for a new connection. Calls stay on REST when:
 
 - no orders or positions have been read yet, or the socket is closed, reconnecting or still
-  authenticating;
+  authenticating, including a socket that closes before the order is written to it;
 - the market is `margin` (margin orders stay on REST);
 - the exchange is not in the audited list (including `binanceus` and `cex`);
 - the order or cancellation carries parameters that the exchange's WebSocket method drops or
