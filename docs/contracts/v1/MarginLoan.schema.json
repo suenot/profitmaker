@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MarginLoan.schema.json",
+  "type": "string",
+  "enum": [
+    "none",
+    "borrow",
+    "repay"
+  ],
+  "description": "Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0)."
+}

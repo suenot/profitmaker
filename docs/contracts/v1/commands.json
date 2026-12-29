@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.33.0",
+  "contract_version": "1.34.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3153,6 +3153,20 @@
               "order_leverage": {
                 "description": "Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).",
                 "type": "boolean"
+              },
+              "margin_modes": {
+                "description": "Margin modes the server takes for margin orders, open orders, cancels and own trades on this exchange: cross, isolated. Empty when margin orders are not supported (1.34.0).",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MarginMode"
+                }
+              },
+              "margin_loans": {
+                "description": "Loan choices the server takes on margin orders of this exchange: none, borrow, repay. Empty when margin orders are not supported (1.34.0).",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MarginLoan"
+                }
               }
             },
             "required": [
@@ -3183,6 +3197,23 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
+          },
+          "MarginLoan": {
+            "type": "string",
+            "enum": [
+              "none",
+              "borrow",
+              "repay"
+            ],
+            "description": "Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0)."
           }
         }
       }
@@ -6206,7 +6237,7 @@
     {
       "name": "account.orders",
       "title": "Orders",
-      "description": "Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token.",
+      "description": "Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6248,6 +6279,10 @@
               "all"
             ]
           },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
           "since_us": {
             "description": "Start time, µs since the epoch.",
             "type": "integer",
@@ -6273,6 +6308,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -6766,7 +6809,7 @@
     {
       "name": "account.myTrades",
       "title": "Own trades",
-      "description": "Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token.",
+      "description": "Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6800,6 +6843,10 @@
             "maxLength": 128,
             "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
           },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
           "since_us": {
             "description": "Start time, µs since the epoch.",
             "type": "integer",
@@ -6825,6 +6872,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -7750,7 +7805,7 @@
     {
       "name": "orders.place",
       "title": "Place an order",
-      "description": "Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.",
+      "description": "Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can. Since 1.34.0 a margin order names margin_mode and optionally loan (none by default), where market.info offers them.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -7871,6 +7926,14 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1000
+          },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
+          "loan": {
+            "description": "Whether the exchange borrows or repays for this margin order: none (default, spends only free funds), borrow (lends what is missing), repay (what the order brings pays back debt). Only with market: \"margin\". Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginLoan"
           }
         },
         "required": [
@@ -7897,6 +7960,23 @@
               "buy",
               "sell"
             ]
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
+          },
+          "MarginLoan": {
+            "type": "string",
+            "enum": [
+              "none",
+              "borrow",
+              "repay"
+            ],
+            "description": "Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0)."
           }
         }
       },
@@ -8135,7 +8215,7 @@
     {
       "name": "orders.cancel",
       "title": "Cancel an order",
-      "description": "Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access.",
+      "description": "Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "trade",
       "target": "server",
       "destructive": false,
@@ -8173,6 +8253,10 @@
             "type": "string",
             "minLength": 1,
             "description": "Order id"
+          },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
           }
         },
         "required": [
@@ -8190,6 +8274,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -8456,7 +8548,7 @@
     {
       "name": "orders.cancelAll",
       "title": "Cancel all orders of a symbol",
-      "description": "Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access.",
+      "description": "Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -8489,6 +8581,10 @@
             "minLength": 1,
             "maxLength": 128,
             "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
           }
         },
         "required": [
@@ -8505,6 +8601,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -8559,7 +8663,7 @@
     {
       "name": "orders.propose",
       "title": "Propose an order",
-      "description": "Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page.",
+      "description": "Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page. Since 1.34.0 a margin order names margin_mode and optionally loan (none by default).",
       "access": "write",
       "target": "server",
       "destructive": false,
@@ -8681,6 +8785,14 @@
             "minimum": 1,
             "maximum": 1000
           },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
+          "loan": {
+            "description": "Whether the exchange borrows or repays for this margin order: none (default, spends only free funds), borrow (lends what is missing), repay (what the order brings pays back debt). Only with market: \"margin\". Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginLoan"
+          },
           "note": {
             "description": "Why this order: shown to the owner with it.",
             "type": "string",
@@ -8718,6 +8830,23 @@
               "buy",
               "sell"
             ]
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
+          },
+          "MarginLoan": {
+            "type": "string",
+            "enum": [
+              "none",
+              "borrow",
+              "repay"
+            ],
+            "description": "Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0)."
           }
         }
       },
