@@ -1,9 +1,29 @@
-import type { Balances, MarketInfo, Ticker } from '@profitmaker/types/contract';
+import type { Balances, MarginLoan, MarginMode, MarketInfo, Ticker } from '@profitmaker/types/contract';
 import { ASSUMED_TAKER_FEE, formatDecimal, isStep, maxBuyAmount, product, roundToStep, withFee } from '../../trading/orderMath';
 import { leverageTerms } from '../../trading/leverage';
 import type { OrderType } from './config';
 
 export type Side = 'buy' | 'sell';
+
+/** Display labels for margin modes (contract 1.34.0). */
+export const MARGIN_MODE_LABELS: Readonly<Record<MarginMode, string>> = {
+  cross: 'Cross',
+  isolated: 'Isolated',
+};
+
+/** Loan choices for margin orders, in display order (contract 1.34.0). */
+export const MARGIN_LOAN_OPTIONS: readonly { id: MarginLoan; label: string }[] = [
+  { id: 'none', label: 'No loan' },
+  { id: 'borrow', label: 'Borrow what is missing' },
+  { id: 'repay', label: 'Repay debt' },
+];
+
+/** Display labels for margin loan choices (contract 1.34.0). */
+export const MARGIN_LOAN_LABELS: Readonly<Record<MarginLoan, string>> = {
+  none: 'No loan',
+  borrow: 'Borrow what is missing',
+  repay: 'Repay debt',
+};
 
 /** The trading rules of the instrument (`market.info`), with unusable values as null. */
 export interface Rules {
@@ -30,6 +50,10 @@ export interface Rules {
   nativeAttached: boolean;
   /** The kind of contract where each order names its leverage (market.info order_leverage), or null. */
   orderLeverage: 'swap' | 'future' | null;
+  /** Margin modes the exchange accepts on margin orders (market.info margin_modes, contract 1.34.0). */
+  marginModes: readonly MarginMode[];
+  /** Loan choices the exchange accepts on margin orders (market.info margin_loans, contract 1.34.0). */
+  marginLoans: readonly MarginLoan[];
 }
 
 const positive = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
@@ -53,6 +77,8 @@ export function rulesOf(i: MarketInfo): Rules {
     nativeTrigger: i.trigger_orders === true,
     nativeAttached: i.attached_tp_sl === true,
     orderLeverage: leverageTerms(i),
+    marginModes: i.margin_modes ?? [],
+    marginLoans: i.margin_loans ?? [],
   };
 }
 
@@ -189,8 +215,16 @@ export interface SideIssue {
  * it covers the order but not the fee at the assumed rate, which the venue's
  * real rate (or a fee taken in another currency) may still cover.
  */
-export function fundsCheck(side: Side, order: { amount: number; price?: number }, r: Rules, live: number | null, funds: Funds, feeRate = ASSUMED_TAKER_FEE): SideIssue | null {
-  if (r.contract) return null;
+export function fundsCheck(
+  side: Side,
+  order: { amount: number; price?: number },
+  r: Rules,
+  live: number | null,
+  funds: Funds,
+  feeRate = ASSUMED_TAKER_FEE,
+  loan?: MarginLoan,
+): SideIssue | null {
+  if (r.contract || loan === 'borrow') return null;
   const amount = order.amount;
   const price = order.price ?? live;
   if (side === 'sell') {
@@ -269,8 +303,66 @@ export function prepare(side: Side, d: OrderDraft, r: Rules, live: number | null
 }
 
 /** Whether one side can go out as the form stands: the order as it will be sent, then the funds for it. */
-export function sideCheck(side: Side, d: OrderDraft, r: Rules, live: number | null, funds: Funds, feeRate = ASSUMED_TAKER_FEE): SideIssue | null {
+export function sideCheck(
+  side: Side,
+  d: OrderDraft,
+  r: Rules,
+  live: number | null,
+  funds: Funds,
+  feeRate = ASSUMED_TAKER_FEE,
+  loan?: MarginLoan,
+): SideIssue | null {
   const p = prepare(side, d, r, live);
   if ('error' in p) return { level: 'block', message: p.error };
-  return fundsCheck(side, p, r, live, funds, feeRate);
+  return fundsCheck(side, p, r, live, funds, feeRate, loan);
+}
+
+/** Borrowed amount above free balance per side for a `loan: "borrow"` margin order. */
+export interface BorrowEstimate {
+  /** Additional quote currency a buy would borrow (cost minus free quote), or null when covered / unknown. */
+  buy: { amount: number; currency: string } | null;
+  /** Additional base currency a sell would borrow (amount minus free base), or null when covered / unknown. */
+  sell: { amount: number; currency: string } | null;
+  /** True for market orders, where the execution price and borrowed amount are estimates. */
+  estimated: boolean;
+}
+
+/**
+ * How much a `loan: "borrow"` margin order would borrow above the free
+ * balance, per side. A buy borrows cost minus free quote (at the rounded limit
+ * price, or the live price for a market order); a sell borrows amount minus
+ * free base.
+ */
+export function borrowEstimate(d: OrderDraft, r: Rules, live: number | null, funds: Funds): BorrowEstimate {
+  const estimated = d.type === 'market';
+  let amount: number | null = null;
+  try {
+    amount = d.amount !== undefined && d.amount > 0 ? sentAmount(d.amount, r) : null;
+  } catch {
+    amount = null;
+  }
+  if (!amount) return { buy: null, sell: null, estimated };
+
+  let buy: { amount: number; currency: string } | null = null;
+  let buyPrice = priceOf(d, live);
+  if (buyPrice !== null && d.type === 'limit') {
+    try {
+      buyPrice = sentPrice(buyPrice, 'buy', r);
+    } catch {
+      // Keep the typed price when rounding fails.
+    }
+  }
+  if (buyPrice !== null && buyPrice > 0 && funds.quote !== null) {
+    const cost = product(amount, buyPrice);
+    const missing = Number((cost - funds.quote).toFixed(8));
+    if (missing > 0) buy = { amount: missing, currency: r.quote };
+  }
+
+  let sell: { amount: number; currency: string } | null = null;
+  if (funds.base !== null) {
+    const missing = Number((amount - funds.base).toFixed(8));
+    if (missing > 0) sell = { amount: missing, currency: r.base };
+  }
+
+  return { buy, sell, estimated };
 }

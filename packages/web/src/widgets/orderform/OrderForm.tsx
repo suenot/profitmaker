@@ -1,20 +1,20 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { CircleAlert, CircleCheck, Clock, Minus, Plus, RotateCw, TriangleAlert, X } from 'lucide';
-import { MAX_DISTANCE_STEPS, type CommandInput, type DistanceStep, type Market, type OrderStatus } from '@profitmaker/types/contract';
+import { MAX_DISTANCE_STEPS, type CommandInput, type DistanceStep, type MarginLoan, type MarginMode, type Market, type OrderStatus } from '@profitmaker/types/contract';
 import { ASSUMED_TAKER_FEE, clientOrderId, decimalPlaces, formatDecimal, isDecimalDraft, isStep, parseDecimalDraft, roundToStep } from '../../trading/orderMath';
 import { outcomeUnknown } from '../../server/unknownOutcome';
 import { placeOrder, tradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
 import { SandboxMark } from '../../ui/SandboxMark';
-import { Segmented, Switch } from '../../ui/controls';
+import { Segmented, Switch, onRadioKeys } from '../../ui/controls';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped } from '../format';
 import { createOrderLeverage } from '../leverage';
 import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
-import { amountUnit, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
+import { MARGIN_LOAN_LABELS, MARGIN_LOAN_OPTIONS, MARGIN_MODE_LABELS, amountUnit, borrowEstimate, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
 import { KIND_LABEL, SIGN_IN_NOTE, allowedDays, cancelConditionals, conditionalLabel, conditionalsOf, daysWithoutSignIn, firesUntil, isAttended, needsOwnerSignIn, withoutSignIn, withoutSignInNote } from '../../trading/conditionals';
 import { readSteps, stepDrafts, stepsText, withStep, type StepDraft } from '../../trading/steps';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
@@ -126,6 +126,35 @@ export default function OrderForm(props: WidgetEnv) {
   };
   const [amountText, setAmountText] = createSignal('');
   const [priceText, setPriceText] = createSignal('');
+  // Margin mode and loan choice (contract 1.34.0, #495): only on `margin`, never saved in widget config.
+  const isMargin = createMemo(() => inst()?.market === 'margin');
+  // Isolated is not offered until the server takes it; only modes reported by market.info are shown.
+  const availableMarginModes = createMemo((): readonly MarginMode[] => {
+    if (!isMargin()) return [];
+    return rules()?.marginModes.includes('cross') ? (['cross'] as const) : [];
+  });
+  const marginMode = createMemo((): MarginMode | null => availableMarginModes()[0] ?? null);
+  const availableLoanOptions = createMemo(() => {
+    if (!isMargin() || !marginMode()) return [];
+    const offered = rules()?.marginLoans ?? [];
+    return MARGIN_LOAN_OPTIONS.filter((o) => offered.includes(o.id));
+  });
+  const [loan, setLoan] = createSignal<MarginLoan>('none');
+  // Tracks user loan choices and target resets so a late order reply cannot overwrite a newer selection.
+  let loanRevision = 0;
+  const chooseLoan = (next: MarginLoan) => {
+    loanRevision += 1;
+    setLoan(next);
+  };
+  const activeLoan = createMemo((): MarginLoan | null => {
+    const opts = availableLoanOptions();
+    const current = loan();
+    return opts.some((o) => o.id === current) ? current : null;
+  });
+  const marginEntry = createMemo(() => isMargin() && type() !== 'stop');
+  const marginUnsupported = createMemo(
+    () => isMargin() && !!rules() && (!marginMode() || availableLoanOptions().length === 0),
+  );
   // Where each order names its leverage. An order that only reduces a position has none to name.
   const leverage = createOrderLeverage({ env: props, target, terms: () => (rules() ? rules()!.orderLeverage : undefined) });
   const levered = () => !!rules()?.orderLeverage && !reduceOnly();
@@ -165,7 +194,12 @@ export default function OrderForm(props: WidgetEnv) {
   const onExchange = () => exchangeCan() && (attended() || keepOn() === 'exchange');
   /** Why nobody can keep the stop or protection in the form, or null. Said in the form, and checked before anything goes out. */
   const nobodyKeeps = () => {
-    if (!rules() || !attended() || exchangeCan()) return null;
+    if (!rules()) return null;
+    if (isMargin() && !onExchange()) {
+      if (type() === 'stop') return MARGIN_UNKEPT_NOTE.stop;
+      if (protecting()) return MARGIN_UNKEPT_NOTE.protection;
+    }
+    if (!attended() || exchangeCan()) return null;
     if (type() === 'stop') return ATTENDED_NOTE.stop;
     if (!protecting()) return null;
     if (!rules()!.nativeAttached) return ATTENDED_NOTE.protection;
@@ -222,13 +256,20 @@ export default function OrderForm(props: WidgetEnv) {
   const check = (side: Side) => {
     const r = rules();
     const f = funds();
-    return r && f && errors().length === 0 ? sideCheck(side, modelDraft(), r, live(), f) : null;
+    return r && f && errors().length === 0
+      ? sideCheck(side, modelDraft(), r, live(), f, undefined, marginEntry() ? (activeLoan() ?? 'none') : undefined)
+      : null;
   };
   const showChecks = () => touched().all || touched().amount;
   const est = createMemo(() => {
     const r = rules();
     const f = funds();
     return r && f ? estimate(modelDraft(), r, live(), f) : null;
+  });
+  const borrow = createMemo(() => {
+    const r = rules();
+    const f = funds();
+    return marginEntry() && marginMode() && activeLoan() === 'borrow' && r && f ? borrowEstimate(modelDraft(), r, live(), f) : null;
   });
 
   const [notice, setNotice] = createSignal<string | null>(null);
@@ -264,8 +305,17 @@ export default function OrderForm(props: WidgetEnv) {
     const t = target();
     return t ? JSON.stringify([t.account_id, t.exchange, t.market, t.symbol]) : '';
   });
+  // Loan choice is never remembered across account, exchange, market or symbol changes.
+  let shownTargetKey = '';
+  createEffect(targetKey, (k) => {
+    const before = shownTargetKey;
+    shownTargetKey = k;
+    if (!before || before === k) return;
+    loanRevision += 1;
+    setLoan('none');
+  });
   createEffect(
-    () => [draft(), postOnly(), reduceOnly(), tif(), targetKey(), protection(), sentLeverage()] as const,
+    () => [draft(), postOnly(), reduceOnly(), tif(), targetKey(), protection(), sentLeverage(), marginMode(), activeLoan()] as const,
     () => {
       setPending(null);
     },
@@ -341,7 +391,7 @@ export default function OrderForm(props: WidgetEnv) {
   function attempt(side: Side) {
     const t = target();
     const r = rules();
-    if (!t || !r || lock) return;
+    if (!t || !r || lock || marginUnsupported()) return;
     setTouched({ amount: true, price: true, leverage: true, all: true });
     const d = draft();
     const lev = sentLeverage();
@@ -403,6 +453,11 @@ export default function OrderForm(props: WidgetEnv) {
         attached = { ...(tp !== undefined ? { take_profit: { trigger_price: tp } } : {}), ...(sl !== undefined ? { stop_loss: { trigger_price: sl } } : {}) };
       }
     }
+    const mMode = marginMode();
+    const mLoan = activeLoan();
+    if (isMargin() && mMode && !mLoan) {
+      return setOutcome({ ok: false, title: 'Not sent', detail: 'Choose a loan option before placing a margin order.' });
+    }
     const input: CommandInput<'orders.place'> = {
       ...t,
       side,
@@ -413,11 +468,13 @@ export default function OrderForm(props: WidgetEnv) {
       ...(d.type === 'limit' && sentTif() !== 'GTC' ? { time_in_force: sentTif() } : {}),
       ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
       ...(lev === undefined ? {} : { leverage: lev }),
+      ...(isMargin() && mMode && mLoan ? { margin_mode: mMode, loan: mLoan } : {}),
       ...attached,
       client_order_id: clientOrderId(),
     };
     const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
-    const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${withLev}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
+    const withMargin = isMargin() && mMode && mLoan ? `, ${MARGIN_MODE_LABELS[mMode].toLowerCase()} margin, ${MARGIN_LOAN_LABELS[mLoan].toLowerCase()}` : '';
+    const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${withLev}${withMargin}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
     const native = input.take_profit !== undefined || input.stop_loss !== undefined;
     const guard: Guard | null = protecting() && !native ? { ...protection(), signInDays: signInDays() } : null;
     const fullSummary = native
@@ -495,6 +552,7 @@ export default function OrderForm(props: WidgetEnv) {
     const entryLive = live();
     // The entry this order was made from; a newer one typed while it is in flight stays.
     const entry = [amountText(), priceText()].join('|');
+    const sentLoanRevision = loanRevision;
     const clearOwnEntry = () => {
       if ([amountText(), priceText()].join('|') === entry) clearEntry();
     };
@@ -503,6 +561,7 @@ export default function OrderForm(props: WidgetEnv) {
     setOutcome(null);
     try {
       const o = await placeOrder(trader, input);
+      if (input.market === 'margin' && loanRevision === sentLoanRevision) setLoan('none');
       // A filled entry gets its take profit and stop loss for what actually filled.
       const guarded = async (base: Outcome): Promise<Outcome> => {
         if (!guard || !(o.filled > 0)) return base;
@@ -630,6 +689,120 @@ export default function OrderForm(props: WidgetEnv) {
           </Show>
 
           <Segmented label="Order type" value={type()} options={ORDER_TYPES} onChange={setType} />
+
+          <Show when={isMargin() && rules()}>
+            <Show
+              when={!marginUnsupported() ? marginMode() : null}
+              fallback={
+                <div class="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400" role="status" data-pm-order-margin-unsupported="">
+                  <Icon icon={TriangleAlert} size={14} class="mt-0.5 shrink-0" />
+                  <span>{i().exchange} does not support margin orders.</span>
+                </div>
+              }
+            >
+              {(mode) => (
+                <div class="space-y-2 rounded-md border border-terminal-border bg-terminal-accent/15 p-2.5 text-xs" data-pm-order-margin="">
+                  <div class="flex items-center justify-between gap-2" data-pm-order-margin-mode={mode()}>
+                    <span class="text-terminal-muted">Margin mode</span>
+                    <span class="rounded border border-terminal-border bg-terminal-widget px-2 py-0.5 font-medium text-terminal-text">
+                      {MARGIN_MODE_LABELS[mode()]}
+                    </span>
+                  </div>
+                  <Show when={marginEntry() && availableLoanOptions().length > 0}>
+                    <div class="space-y-1">
+                      <div class="text-terminal-muted">Loan</div>
+                      <div
+                        role="radiogroup"
+                        aria-label="Loan"
+                        class="flex flex-col gap-1"
+                        data-pm-order-loan={activeLoan() ?? ''}
+                        onKeyDown={onRadioKeys}
+                      >
+                        <For each={availableLoanOptions()}>
+                          {(opt) => {
+                            const selected = () => opt.id === activeLoan();
+                            const focusable = () => selected() || (activeLoan() === null && opt.id === availableLoanOptions()[0]?.id);
+                            return (
+                              <button
+                                type="button"
+                                role="radio"
+                                aria-checked={selected() ? 'true' : 'false'}
+                                tabindex={focusable() ? 0 : -1}
+                                class={[
+                                  'flex items-center gap-2 rounded-ui border px-2.5 py-1.5 text-left text-xs transition-colors',
+                                  selected()
+                                    ? opt.id === 'borrow'
+                                      ? 'border-amber-500/60 bg-amber-500/15 font-medium text-amber-700 dark:text-amber-400'
+                                      : 'border-terminal-border bg-terminal-accent font-medium text-terminal-text shadow-sm'
+                                    : 'border-transparent bg-terminal-bg/60 text-terminal-muted hover:border-terminal-border hover:text-terminal-text',
+                                ]}
+                                onClick={() => chooseLoan(opt.id)}
+                              >
+                                <span
+                                  class={[
+                                    'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+                                    selected()
+                                      ? opt.id === 'borrow'
+                                        ? 'border-amber-600 dark:border-amber-400'
+                                        : 'border-brand'
+                                      : 'border-terminal-muted/60',
+                                  ]}
+                                >
+                                  <Show when={selected()}>
+                                    <span class={['h-1.5 w-1.5 rounded-full', opt.id === 'borrow' ? 'bg-amber-600 dark:bg-amber-400' : 'bg-brand']} />
+                                  </Show>
+                                </span>
+                                <span>{opt.label}</span>
+                              </button>
+                            );
+                          }}
+                        </For>
+                      </div>
+                      <Show when={activeLoan() === null}>
+                        <p class="text-amber-700 dark:text-amber-400" data-pm-order-loan-required="">
+                          No loan is not offered on this market; choose a loan option before placing an order.
+                        </p>
+                      </Show>
+                    </div>
+                  </Show>
+                  <Show when={borrow()}>
+                    {(b) => (
+                      <div class="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400" data-pm-order-borrow="">
+                        <Show when={b().buy}>
+                          {(need) => (
+                            <div class="flex items-center gap-1.5 font-medium">
+                              <Icon icon={TriangleAlert} size={13} class="shrink-0" />
+                              <span>
+                                Buy would borrow {b().estimated ? '~' : ''}
+                                <span class="font-mono tabular-nums">{showMoney(need().amount)}</span> {need().currency}
+                              </span>
+                            </div>
+                          )}
+                        </Show>
+                        <Show when={b().sell}>
+                          {(need) => (
+                            <div class="flex items-center gap-1.5 font-medium">
+                              <Icon icon={TriangleAlert} size={13} class="shrink-0" />
+                              <span>
+                                Sell would borrow <span class="font-mono tabular-nums">{showAmount(need().amount)}</span> {need().currency}
+                              </span>
+                            </div>
+                          )}
+                        </Show>
+                        <Show when={!b().buy && !b().sell && est()?.value != null && funds()?.quote !== null && funds()?.base !== null}>
+                          <div class="text-terminal-muted">Free balance covers this order; nothing would be borrowed.</div>
+                        </Show>
+                        <Show when={b().estimated}>
+                          <div>For a market order, the borrowed amount is an estimate.</div>
+                        </Show>
+                        <div>Interest runs until the loan is repaid.</div>
+                      </div>
+                    )}
+                  </Show>
+                </div>
+              )}
+            </Show>
+          </Show>
 
           <Show
             when={type() !== 'market'}
@@ -870,7 +1043,7 @@ export default function OrderForm(props: WidgetEnv) {
                             'w-full rounded-md py-2.5 font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50',
                             side === 'buy' ? 'bg-terminal-positive' : 'bg-terminal-negative',
                           ]}
-                          disabled={!rules() || busy() !== null}
+                          disabled={!rules() || busy() !== null || marginUnsupported()}
                           data-pm-order-side={side}
                           onClick={() => attempt(side)}
                         >
@@ -1167,6 +1340,10 @@ function byTime(rows: readonly StepDraft[] | undefined): string {
 }
 
 /** Said for an account whose keys its owner confirms, where the exchange cannot keep the order either. */
+const MARGIN_UNKEPT_NOTE = {
+  stop: 'Server-held stops are not supported on margin. Use a market or limit order instead.',
+  protection: 'Server-held take profit and stop loss are not supported on margin. Turn them off to place a plain margin order.',
+};
 const ATTENDED_NOTE = {
   stop: "This account's keys need your confirmation, so the server cannot place a stop while you are away, and this exchange does not keep one here. Use another account for the stop.",
   protection:
