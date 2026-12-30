@@ -1052,4 +1052,96 @@ describe('margin mode and loan in Place Order (#495)', () => {
     expect(placed(query)).toHaveLength(1);
     expect(placed(query)[0]).toMatchObject({ market: 'margin', margin_mode: 'cross', loan: 'none', amount: 0.1 });
   });
+
+  it('preserves a newer loan choice made after switching target or radio while a margin order is pending, and resets on uninterrupted completion', async () => {
+    const f = fakeData();
+    const pendingPlaces: Array<(v: unknown) => void> = [];
+    const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+      if (name === 'market.info') {
+        return { ...MARGIN, exchange: String(input.exchange), symbol: String(input.symbol), base: String(input.symbol).split('/')[0] };
+      }
+      if (name === 'orders.place') {
+        return new Promise((resolve) => pendingPlaces.push(resolve));
+      }
+      throw new Error(name);
+    });
+    const { env } = envFor('orderForm', { defaultType: 'limit' }, f.data, {
+      bus: { query, conditionals: () => [], accounts: () => [], accountsUnavailable: () => [] } as never,
+      group: { account: 'a1', exchange: 'binance', market: 'margin', trading_pair: 'BTC/USDT' },
+    });
+    const [account, setAccount] = createSignal('a1');
+    const [pair, setPair] = createSignal('BTC/USDT');
+    render(() => {
+      const instrument = createMemo(() => ({ exchange: 'binance', market: 'margin' as never, symbol: pair() }));
+      return (
+        <OrderForm
+          {...env}
+          group={() => ({ ...env.group()!, account: account(), exchange: 'binance', market: 'margin', trading_pair: pair() })}
+          instrument={instrument}
+        />
+      );
+    });
+    f.setTicker({ last: 100 });
+    f.setBalances([
+      { currency: 'USDT', free: 1000 },
+      { currency: 'BTC', free: 0.5 },
+      { currency: 'ETH', free: 1 },
+    ]);
+    await ready();
+
+    // Start a margin order for target A (a1, BTC/USDT) with Borrow.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    type('100', 'price');
+    type('15');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(pendingPlaces).toHaveLength(1);
+    expect(placed(query)[0]).toMatchObject({ account_id: 'a1', symbol: 'BTC/USDT', market: 'margin', loan: 'borrow' });
+
+    // Switch to target B (a2, ETH/USDT) and choose Repay while target A's request is still in flight.
+    setAccount('a2');
+    setPair('ETH/USDT');
+    await ready();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(loanRadio('Repay debt'));
+    flush();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+
+    // Resolving target A must not reset target B's newer Repay selection.
+    pendingPlaces[0]!({ id: 'n1', status: 'closed', filled: 15, amount: 15 });
+    await ready();
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')).toBeTruthy();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('false');
+
+    // A normal uninterrupted margin order on target B still resets back to No loan.
+    type('100', 'price');
+    type('0.2');
+    fireEvent.click(side('sell'));
+    await ready();
+    expect(pendingPlaces).toHaveLength(2);
+    expect(placed(query)[1]).toMatchObject({ account_id: 'a2', symbol: 'ETH/USDT', market: 'margin', loan: 'repay' });
+    pendingPlaces[1]!({ id: 'n2', status: 'closed', filled: 0.2, amount: 0.2 });
+    await ready();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+
+    // Selecting a different loan via keyboard navigation while in flight also prevents reset.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    type('100', 'price');
+    type('1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(pendingPlaces).toHaveLength(3);
+    const borrowRadio = loanRadio('Borrow what is missing');
+    borrowRadio.focus();
+    fireEvent.keyDown(screen.getByRole('radiogroup', { name: 'Loan' }), { key: 'ArrowDown' });
+    flush();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+    pendingPlaces[2]!({ id: 'n3', status: 'closed', filled: 1, amount: 1 });
+    await ready();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('false');
+  });
 });

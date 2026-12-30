@@ -140,6 +140,12 @@ export default function OrderForm(props: WidgetEnv) {
     return MARGIN_LOAN_OPTIONS.filter((o) => offered.includes(o.id));
   });
   const [loan, setLoan] = createSignal<MarginLoan>('none');
+  // Tracks user loan choices and target resets so a late order reply cannot overwrite a newer selection.
+  let loanRevision = 0;
+  const chooseLoan = (next: MarginLoan) => {
+    loanRevision += 1;
+    setLoan(next);
+  };
   const activeLoan = createMemo((): MarginLoan | null => {
     const opts = availableLoanOptions();
     const current = loan();
@@ -305,6 +311,7 @@ export default function OrderForm(props: WidgetEnv) {
     const before = shownTargetKey;
     shownTargetKey = k;
     if (!before || before === k) return;
+    loanRevision += 1;
     setLoan('none');
   });
   createEffect(
@@ -545,6 +552,7 @@ export default function OrderForm(props: WidgetEnv) {
     const entryLive = live();
     // The entry this order was made from; a newer one typed while it is in flight stays.
     const entry = [amountText(), priceText()].join('|');
+    const sentLoanRevision = loanRevision;
     const clearOwnEntry = () => {
       if ([amountText(), priceText()].join('|') === entry) clearEntry();
     };
@@ -553,7 +561,7 @@ export default function OrderForm(props: WidgetEnv) {
     setOutcome(null);
     try {
       const o = await placeOrder(trader, input);
-      if (input.market === 'margin') setLoan('none');
+      if (input.market === 'margin' && loanRevision === sentLoanRevision) setLoan('none');
       // A filled entry gets its take profit and stop loss for what actually filled.
       const guarded = async (base: Outcome): Promise<Outcome> => {
         if (!guard || !(o.filled > 0)) return base;
@@ -728,7 +736,7 @@ export default function OrderForm(props: WidgetEnv) {
                                       : 'border-terminal-border bg-terminal-accent font-medium text-terminal-text shadow-sm'
                                     : 'border-transparent bg-terminal-bg/60 text-terminal-muted hover:border-terminal-border hover:text-terminal-text',
                                 ]}
-                                onClick={() => setLoan(opt.id)}
+                                onClick={() => chooseLoan(opt.id)}
                               >
                                 <span
                                   class={[
