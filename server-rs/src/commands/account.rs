@@ -101,6 +101,22 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
     if let "account.orders" | "account.myTrades" = name {
         MarginMode::check(query.margin_mode, query.market)?;
     }
+    let has_symbol = query.symbol.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let isolated_wallet = query.wallet.as_deref() == Some("isolated");
+    if name == "account.balances" && has_symbol && !isolated_wallet {
+        return Err(ApiError::with(
+            ErrorCode::BadRequest,
+            "symbol: symbol is only allowed with wallet: \"isolated\"",
+        ));
+    }
+    if name == "account.transferBalances" && has_symbol != isolated_wallet {
+        let problem = if isolated_wallet {
+            "symbol is required with wallet: \"isolated\""
+        } else {
+            "symbol is only allowed with wallet: \"isolated\""
+        };
+        return Err(ApiError::with(ErrorCode::BadRequest, format!("symbol: {problem}")));
+    }
     let account = &open(app, caller, &query.account_id, &query.exchange).await?;
     let provider = query.provider.as_deref();
     let on = |usual| Reading { app, account, market: query.market.unwrap_or(usual), provider };

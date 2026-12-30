@@ -154,6 +154,7 @@ struct TransferInput {
     amount: f64,
     from: String,
     to: String,
+    symbol: Option<String>,
 }
 
 /// An account that is open for trading, and who is asked to act on it.
@@ -279,12 +280,18 @@ async fn set_leverage(app: &App, owner: &Owner, input: LeverageInput) -> Result<
 }
 
 async fn transfer(app: &App, owner: &Owner, input: TransferInput) -> Result<Answered, ApiError> {
-    let TransferInput { target, currency, amount, from, to } = input;
+    let TransferInput { target, currency, amount, from, to, symbol } = input;
+    let has_symbol = symbol.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let isolated = from == "isolated" || to == "isolated";
     let asked = &TransferRequest { currency: currency.trim().to_uppercase(), amount, from, to };
     let problem = if asked.currency.is_empty() {
         "a transfer needs a currency"
     } else if asked.from == asked.to {
         "a transfer needs two different wallets"
+    } else if isolated && !has_symbol {
+        "symbol: symbol is required when from or to is \"isolated\""
+    } else if !isolated && has_symbol {
+        "symbol: symbol is only allowed when from or to is \"isolated\""
     } else {
         ""
     };
