@@ -63,7 +63,7 @@ const EMPTY: Record<string, unknown> = {
   bybit: { retCode: 0, result: { list: [] } },
 };
 
-function exchange(id: string, defaultType: string, optionOverrides: Record<string, unknown> = {}, accountMode?: 'uta' | 'classic') {
+function exchange(id: string, defaultType: string, optionOverrides: Record<string, unknown> = {}, accountMode?: 'uta' | 'classic' | 'down') {
   const ExchangeCtor = (ccxt as unknown as Record<string, new (cfg: Record<string, unknown>) => any>)[id];
   const options: Record<string, unknown> = { ...CLASSIC, defaultType, ...optionOverrides };
   if ('uta' in optionOverrides && optionOverrides.uta === undefined) delete options.uta;
@@ -87,6 +87,7 @@ function exchange(id: string, defaultType: string, optionOverrides: Record<strin
       return new Response(JSON.stringify({ code: '40000', msg: 'not uta' }), { status: 400 });
     }
     if (url.pathname === '/api/ua/v2/account/mode') {
+      if (accountMode === 'down') throw new ccxt.RequestTimeout('account mode timed out');
       return new Response(
         JSON.stringify({ code: '200000', data: { selfAccountMode: accountMode === 'uta' ? 'UNIFIED' : 'CLASSIC' } }),
         { status: 200 },
@@ -614,6 +615,21 @@ describe('isolated margin orders on Binance, Bitget and KuCoin (#497)', () => {
       await expect(trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
       expect(sent.filter((r) => r.path !== '/api/ua/v2/account/mode')).toEqual([]);
     }
+  });
+});
+
+describe('KuCoin account mode probe before an isolated order (#497)', () => {
+  it('a timeout on the probe says that the order was not sent', async () => {
+    const { sent } = exchange('kucoin', 'margin', { uta: undefined }, 'down');
+    const trading = (await providerFor('kucoin', 'margin')).trading!;
+
+    const err = await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(sentOnceError(err, 'orders.place').body).toMatchObject({ retryable: true, message: expect.stringContaining('was not sent') });
+    expect(sentOnceError(err, 'orders.place').body.outcome).toBeUndefined();
+    expect(sent.filter((r) => r.path !== '/api/ua/v2/account/mode')).toEqual([]);
   });
 });
 

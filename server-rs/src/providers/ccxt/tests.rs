@@ -355,9 +355,11 @@ async fn isolated_margin_symbol_and_wallet_metadata_cross_the_ccxt_bridge() {
     assert_eq!(path, "/exchanges/balances");
     assert_eq!((&body["wallet"], &body["symbol"]), (&json!("isolated"), &json!("BTC/USDT")));
 
-    let transfer_balances = json!({ "account_id": "server:1", "wallet": "isolated", "balances": [] });
+    let transfer_balances =
+        json!({ "account_id": "server:1", "wallet": "isolated", "symbol": "BTC/USDT", "balances": [] });
     let ccxt = Ccxt::answering(move |_| Json(transfer_balances.clone()).into_response()).await;
-    ccxt.provider.calls.transfer_balances(&account, "isolated", Some("BTC/USDT")).await.unwrap();
+    let held = ccxt.provider.calls.transfer_balances(&account, "isolated", Some("BTC/USDT")).await.unwrap();
+    assert_eq!(held.symbol.as_deref(), Some("BTC/USDT"));
     let (path, body) = ccxt.asked();
     assert_eq!(path, "/exchanges/transferBalances");
     assert_eq!((&body["wallet"], &body["symbol"]), (&json!("isolated"), &json!("BTC/USDT")));

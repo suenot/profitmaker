@@ -254,7 +254,7 @@ impl AccountReader for DemoAccounts {
             return Err(ApiError::with(ErrorCode::BadRequest, format!("Unknown account: {wallet}")));
         };
         let balances = self.on(account, move |at| Ok(at.paper.transferable(at.floor, held, at.t_us))).await?;
-        Ok(TransferBalances { account_id: account.id.clone(), wallet: wallet.to_owned(), balances })
+        Ok(TransferBalances { account_id: account.id.clone(), wallet: wallet.to_owned(), symbol: None, balances })
     }
 }
 

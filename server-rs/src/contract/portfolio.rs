@@ -261,6 +261,9 @@ pub struct FreeBalance {
 pub struct TransferBalances {
     pub account_id: String,
     pub wallet: String,
+    /// The pair of an isolated margin wallet (#497).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
     pub balances: Vec<FreeBalance>,
 }
 
