@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import ccxt from 'ccxt';
 import type { ProviderRequestConfig } from '@profitmaker/types';
 import type { ErrorCode, MarginLoan, MarginMode, Market } from '@profitmaker/types/contract';
-import { ContractError, toContractError } from '../market/errors';
+import { ContractError, sentOnceError, toContractError } from '../market/errors';
 import { canonicalExchangeId } from '../services/exchangeIds';
 import { bitgetUnified, kucoinUnified } from './ccxtTriggers';
 import { centralAccountOf } from './centralAccount';
@@ -155,6 +155,8 @@ const PREFLIGHT_PASSTHROUGH: ReadonlySet<ErrorCode> = new Set([
 ]);
 
 const placementLocks = new Map<string, Promise<void>>();
+const UNCERTAIN_ORDER_HOLD_MS = 30_000;
+const uncertainOkxNoLoan = new Map<string, { clOrdId?: string; symbol: string; expiresAt: number }>();
 const exchangeObjectIds = new WeakMap<object, number>();
 let nextExchangeObjectId = 1;
 
@@ -370,6 +372,35 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+function isDerivativeMarket(market: Record<string, unknown> | undefined): boolean {
+  if (!market) return false;
+  if (
+    market.contract === true ||
+    market.swap === true ||
+    market.future === true ||
+    market.option === true
+  ) {
+    return true;
+  }
+  return typeof market.type === 'string' && market.type !== 'spot' && market.type !== 'margin';
+}
+
+function assertSpotMarginSymbol(
+  ex: MarginExchangeLike & Record<string, unknown>,
+  who: string,
+  symbol: string,
+  loadedMarket?: Record<string, unknown>,
+): void {
+  const markets = asRecord(ex.markets);
+  const market = loadedMarket ?? asRecord(markets?.[symbol]);
+  if (symbol.includes(':') || isDerivativeMarket(market)) {
+    throw ContractError.of(
+      'BAD_SYMBOL',
+      `${who} margin orders require a spot margin pair, not a derivative contract ("${symbol}"). The order was not sent.`,
+    );
+  }
+}
+
 function numberToDecimalString(num: number): string {
   const str = String(num);
   if (!/[eE]/.test(str)) return str;
@@ -502,6 +533,7 @@ async function resolveOkxSpendCurrency(
     }
     return asRecord((marketFn as (sym: string) => unknown).call(ex, order.symbol));
   }, `${who} market metadata could not be read before placing the margin order.`);
+  assertSpotMarginSymbol(ex, who, order.symbol, market);
   const field = side === 'buy' ? 'quote' : 'base';
   const currency = typeof market?.[field] === 'string' ? (market[field] as string).trim() : '';
   if (!currency) {
@@ -648,14 +680,113 @@ async function verifyOkxFreeBalance(
   };
 }
 
+function isOkxOrderNotFound(error: unknown): boolean {
+  if (error instanceof ContractError) return error.body.code === 'NOT_FOUND';
+  if (toContractError(error).body.code === 'NOT_FOUND') return true;
+  if (error instanceof Error) {
+    if (error.name === 'OrderNotFound') return true;
+    if (/\b51603\b/.test(error.message)) return true;
+  }
+  return false;
+}
+
+async function reconcileOkxUncertainOrder(
+  ex: Record<string, unknown>,
+  entry: { clOrdId?: string; symbol: string; expiresAt: number },
+): Promise<boolean> {
+  if (!entry.clOrdId) return false;
+  const getTradeOrder = ex.privateGetTradeOrder;
+  const fetchOrder = ex.fetchOrder;
+
+  if (typeof getTradeOrder === 'function') {
+    let rawInstId: unknown = marketIdOf(ex, entry.symbol);
+    if (rawInstId === undefined && typeof ex.marketId === 'function') {
+      try {
+        rawInstId = (ex.marketId as (sym: string) => unknown).call(ex, entry.symbol);
+      } catch {
+        rawInstId = undefined;
+      }
+    }
+    if (typeof rawInstId === 'string' && rawInstId) {
+      try {
+        const res = asRecord(
+          await (getTradeOrder as (p: Record<string, unknown>) => Promise<unknown>).call(ex, {
+            instId: rawInstId,
+            clOrdId: entry.clOrdId,
+          }),
+        );
+        const code = typeof res?.code === 'string' || typeof res?.code === 'number' ? String(res.code).trim() : '';
+        const first = Array.isArray(res?.data) ? asRecord(res.data[0]) : undefined;
+        const sCode =
+          typeof first?.sCode === 'string' || typeof first?.sCode === 'number' ? String(first.sCode).trim() : '';
+        if (code === '51603' || sCode === '51603') return true;
+        return code === '0' && typeof first?.state === 'string' && first.state.trim().length > 0;
+      } catch (error) {
+        return isOkxOrderNotFound(error);
+      }
+    }
+  }
+
+  if (typeof fetchOrder === 'function') {
+    try {
+      const found = asRecord(
+        await (fetchOrder as (id: string, sym: string, params: Record<string, unknown>) => Promise<unknown>).call(
+          ex,
+          '',
+          entry.symbol,
+          { clOrdId: entry.clOrdId },
+        ),
+      );
+      if (!found) return false;
+      const info = asRecord(found.info);
+      return (
+        (typeof found.status === 'string' && found.status.trim().length > 0) ||
+        (typeof info?.state === 'string' && info.state.trim().length > 0) ||
+        (typeof found.id === 'string' && found.id.trim().length > 0)
+      );
+    } catch (error) {
+      return isOkxOrderNotFound(error);
+    }
+  }
+
+  return false;
+}
+
+async function assertNoUncertainOkxOrder(
+  ex: Record<string, unknown>,
+  who: string,
+  currency: string,
+  lockKey: string,
+): Promise<void> {
+  const entry = uncertainOkxNoLoan.get(lockKey);
+  if (!entry) return;
+  if (Date.now() >= entry.expiresAt) {
+    uncertainOkxNoLoan.delete(lockKey);
+    return;
+  }
+  if (await reconcileOkxUncertainOrder(ex, entry)) {
+    uncertainOkxNoLoan.delete(lockKey);
+    return;
+  }
+  throw ContractError.of(
+    'INVALID_ORDER',
+    `${who} cannot verify free ${currency} balance for loan: "none" while a previous order's outcome is unconfirmed. Check open orders and retry shortly. The order was not sent.`,
+    { retryable: true },
+  );
+}
+
 async function verifyOkxAccount(
   ex: Record<string, unknown>,
   who: string,
   loan: MarginLoan,
   order: MarginPlaceOrder,
   currency: string,
-): Promise<{ amount: number; price?: number }> {
-  const unchanged = { amount: order.amount, ...(order.price !== undefined ? { price: order.price } : {}) };
+): Promise<{ amount: number; price?: number; checkedFreeBalance: boolean }> {
+  const unchanged = {
+    amount: order.amount,
+    ...(order.price !== undefined ? { price: order.price } : {}),
+    checkedFreeBalance: false,
+  };
   const getConfig = ex.privateGetAccountConfig;
   if (typeof getConfig !== 'function') {
     throw ContractError.of('INVALID_ORDER', `${who} account settings could not be read before placing the margin order. The order was not sent.`, {
@@ -688,28 +819,34 @@ async function verifyOkxAccount(
       );
     }
     if (loan === 'none') {
-      return verifyOkxFreeBalance(
-        ex,
-        who,
-        order,
-        currency,
-        'Spot borrowing (enableSpotBorrow) is on in Spot mode',
-        'Spot borrowing (enableSpotBorrow)',
-      );
+      return {
+        ...(await verifyOkxFreeBalance(
+          ex,
+          who,
+          order,
+          currency,
+          'Spot borrowing (enableSpotBorrow) is on in Spot mode',
+          'Spot borrowing (enableSpotBorrow)',
+        )),
+        checkedFreeBalance: true,
+      };
     }
     return unchanged;
   }
 
   if (acctLv === '2') {
     if (loan === 'none') {
-      return verifyOkxFreeBalance(
-        ex,
-        who,
-        order,
-        currency,
-        'cross margin in Futures mode (acctLv 2) borrows automatically',
-        'Account mode',
-      );
+      return {
+        ...(await verifyOkxFreeBalance(
+          ex,
+          who,
+          order,
+          currency,
+          'cross margin in Futures mode (acctLv 2) borrows automatically',
+          'Account mode',
+        )),
+        checkedFreeBalance: true,
+      };
     }
     return unchanged;
   }
@@ -728,14 +865,17 @@ async function verifyOkxAccount(
       );
     }
     if (loan === 'none' && cfg.autoLoan) {
-      return verifyOkxFreeBalance(
-        ex,
-        who,
-        order,
-        currency,
-        `Auto-borrowing (autoLoan) is on in ${modeName} mode`,
-        'Auto-borrowing (autoLoan)',
-      );
+      return {
+        ...(await verifyOkxFreeBalance(
+          ex,
+          who,
+          order,
+          currency,
+          `Auto-borrowing (autoLoan) is on in ${modeName} mode`,
+          'Auto-borrowing (autoLoan)',
+        )),
+        checkedFreeBalance: true,
+      };
     }
     return unchanged;
   }
@@ -781,6 +921,7 @@ export async function runMarginPlace<T>(
   dispatch: (prepared: PreparedMarginOrder) => Promise<T>,
 ): Promise<T> {
   const { who, rule, mode, loan, rest } = validateMarginBase('place', ex, config.exchangeId, order.params ?? {});
+  assertSpotMarginSymbol(ex, who, order.symbol);
   const canonical = canonicalOf(ex, config.exchangeId);
   const placeParams = rule.placeParams(mode, loan, rest);
 
@@ -788,14 +929,46 @@ export async function runMarginPlace<T>(
     const currency = await resolveOkxSpendCurrency(ex, who, order);
     const lockKey = `${accountLockKey(ex, canonical, config)}:${currency.toUpperCase()}`;
     return withPlacementLock(lockKey, async () => {
+      if (loan === 'none') {
+        await assertNoUncertainOkxOrder(ex, who, currency, lockKey);
+      }
       const normalized = await verifyOkxAccount(ex, who, loan, order, currency);
-      return dispatch({ ...normalized, params: placeParams });
+      const { checkedFreeBalance, ...preparedOrder } = normalized;
+      try {
+        return await dispatch({ ...preparedOrder, params: placeParams });
+      } catch (error) {
+        if (checkedFreeBalance && sentOnceError(error, 'orders.place').body.outcome === 'unknown') {
+          const clOrdId =
+            typeof placeParams.clOrdId === 'string' && placeParams.clOrdId.trim()
+              ? placeParams.clOrdId.trim()
+              : typeof placeParams.clientOrderId === 'string' && placeParams.clientOrderId.trim()
+                ? placeParams.clientOrderId.trim()
+                : undefined;
+          uncertainOkxNoLoan.set(lockKey, {
+            ...(clOrdId ? { clOrdId } : {}),
+            symbol: order.symbol,
+            expiresAt: Date.now() + UNCERTAIN_ORDER_HOLD_MS,
+          });
+        }
+        throw error;
+      }
     });
   }
 
   if (canonical === 'bybit') {
     await verifyBybitAccount(ex, who, loan);
   } else if (canonical === 'gate') {
+    if (
+      order.side.trim().toLowerCase() === 'buy' &&
+      order.type.trim().toLowerCase() === 'market' &&
+      order.price === undefined &&
+      rest.cost === undefined
+    ) {
+      refuseAction(
+        'place',
+        `${who} margin market buy orders require quote-currency sizing on ${who}; use a limit order instead.`,
+      );
+    }
     await verifyGateAccount(ex, who);
   }
 
