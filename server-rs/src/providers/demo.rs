@@ -222,6 +222,8 @@ impl MarketProvider for DemoProvider {
             trigger_orders: Some(true),
             attached_tp_sl: Some(true),
             order_leverage: carries_leverage(&at.exchange, &at.symbol),
+            margin_modes: Vec::new(),
+            margin_loans: Vec::new(),
             base: market.base,
             quote: market.quote,
         }))

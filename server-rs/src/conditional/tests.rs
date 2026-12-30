@@ -211,7 +211,9 @@ async fn a_margin_order_that_can_never_be_placed_is_not_taken() {
     };
     let mut stop = with("kind", "stop_loss");
     (stop["trigger_price"], stop["when"]) = (90.into(), "below".into());
-    for (command, input) in [("conditional.create", stop), ("orders.propose", with("type", "market"))] {
+    let mut proposed = with("type", "market");
+    proposed["margin_mode"] = "cross".into();
+    for (command, input) in [("conditional.create", stop), ("orders.propose", proposed)] {
         let error = commands::run(&app, &caller, Page::default(), command, input).await.err().expect(command);
         assert_eq!(error.code, ErrorCode::NotSupported, "{command}: {}", error.message);
         assert!(error.message.starts_with("binance does not support margin orders yet"), "{}", error.message);

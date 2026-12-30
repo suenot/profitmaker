@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Order, TsUs};
+use super::{ApiError, ErrorCode, MarginMode, Market, Order, TsUs};
 
 /// Which way the price has to go to fire a trigger order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -33,6 +33,27 @@ impl TimeInForce {
             Self::Fok => "FOK",
         }
     }
+}
+
+impl MarginMode {
+    /// The JSON Schema of a command cannot say that `margin_mode` goes with `market: "margin"`, and only with it.
+    pub fn check(mode: Option<Self>, market: Option<Market>) -> Result<(), ApiError> {
+        let problem = match (market == Some(Market::Margin), mode) {
+            (true, None) => "margin_mode is required with market: \"margin\"",
+            (false, Some(_)) => "margin_mode is only allowed with market: \"margin\"",
+            _ => return Ok(()),
+        };
+        Err(ApiError::with(ErrorCode::BadRequest, format!("margin_mode: {problem}")))
+    }
+}
+
+/// Whether a margin order borrows what is missing or pays back debt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarginLoan {
+    None,
+    Borrow,
+    Repay,
 }
 
 #[derive(Clone, Debug, Serialize)]
