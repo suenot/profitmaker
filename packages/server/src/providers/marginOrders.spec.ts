@@ -403,12 +403,12 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
     await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'cross' });
 
     expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([
-      'POST /api/ua/v1/unified/order/place',
-      'GET /api/ua/v1/unified/order/open-list',
-      'GET /api/ua/v1/unified/order/open-list',
-      'GET /api/ua/v1/unified/order/history',
-      'POST /api/ua/v1/unified/order/cancel',
-      'GET /api/ua/v1/unified/order/execution',
+      'POST /api/ua/v2/unified/order/place',
+      'GET /api/ua/v2/unified/order/open-list',
+      'GET /api/ua/v2/unified/order/open-list',
+      'GET /api/ua/v2/unified/order/history',
+      'POST /api/ua/v2/unified/order/cancel',
+      'GET /api/ua/v2/unified/order/execution',
     ]);
     expect(sent[0]!.body).toMatchObject({ symbol: 'BTC-USDT', tradeType: 'MARGIN', autoBorrow: true, autoRepay: false });
 

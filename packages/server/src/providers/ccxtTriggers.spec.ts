@@ -262,7 +262,7 @@ describe('a unified account', () => {
 
   it('kucoin futures: names the direction by the kind of the trigger', async () => {
     const at = async (when: When, side: Side) => (await place({ id: 'kucoin', symbol: LINEAR, side, when, options: { uta: true } })).last;
-    expect(await at('above', 'buy')).toMatchObject({ path: '/api/ua/v1/unified/order/place', body: { triggerDirection: 'UP' } });
+    expect(await at('above', 'buy')).toMatchObject({ path: '/api/ua/v2/unified/order/place', body: { triggerDirection: 'UP' } });
     expect(await at('below', 'buy')).toMatchObject({ body: { triggerDirection: 'DOWN' } });
     expect((await at('below', 'sell')).body).not.toHaveProperty('reduceOnly');
   });
