@@ -101,7 +101,7 @@ export interface OrderRequest {
 }
 
 export interface AccountApi {
-  balances(req: AccountRequest & { wallet?: string }): Promise<Balances>;
+  balances(req: AccountRequest & { wallet?: string; symbol?: string }): Promise<Balances>;
   orders(req: AccountRequest & { symbol?: string; status: 'open' | 'all'; margin_mode?: MarginMode; since_us?: TsUs; limit?: number }): Promise<Orders>;
   positions(req: AccountRequest & { symbols?: string[] }): Promise<Positions>;
   myTrades(req: AccountRequest & { symbol?: string; margin_mode?: MarginMode; since_us?: TsUs; limit?: number }): Promise<MyTrades>;
@@ -116,9 +116,9 @@ export interface AccountApi {
   /** Wallets funds can move between. */
   transferWallets?(req: AccountRequest): Promise<TransferWallets>;
   /** Free amounts of one transfer wallet. */
-  transferBalances?(req: AccountRequest & { wallet: string }): Promise<TransferBalances>;
+  transferBalances?(req: AccountRequest & { wallet: string; symbol?: string }): Promise<TransferBalances>;
   /** Moves funds between two wallets of the account. */
-  transfer?(req: AccountRequest & { currency: string; amount: number; from: string; to: string }): Promise<TransferResult>;
+  transfer?(req: AccountRequest & { currency: string; amount: number; from: string; to: string; symbol?: string }): Promise<TransferResult>;
   /** Places an order; absent for providers that only read accounts. */
   placeOrder?(req: AccountRequest & { order: OrderRequest }): Promise<Order>;
   /**

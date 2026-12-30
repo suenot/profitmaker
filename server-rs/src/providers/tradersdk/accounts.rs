@@ -267,7 +267,13 @@ impl TradersdkProvider {
 
 #[async_trait]
 impl AccountReader for TradersdkProvider {
-    async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances> {
+    async fn balances(
+        &self,
+        account: &OpenAccount,
+        market: Market,
+        wallet: Option<&str>,
+        _symbol: Option<&str>,
+    ) -> Answer<Balances> {
         let market = market_of(market, wallet)?;
         refuse_margin(account, market, "reading margin balances yet.")?;
         let exchange = self.signed(account, market)?;

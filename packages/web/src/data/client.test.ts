@@ -1023,6 +1023,20 @@ describe('data client', () => {
     a.release();
   });
 
+  it('polls isolated margin balances with wallet and symbol separately from cross margin (#497)', async () => {
+    const calls = restStub();
+    const { data } = setup();
+    const iso = data.account({ account_id: 'a1', exchange: 'binance', market: 'margin', type: 'balances', wallet: 'isolated', symbol: 'BTC/USDT' });
+    const cross = data.account({ account_id: 'a1', exchange: 'binance', market: 'margin', type: 'balances', wallet: 'cross', symbol: 'BTC/USDT' });
+    await tick(10);
+    flush();
+    expect(iso.key).not.toBe(cross.key);
+    expect(calls).toContain('/api/v2/account/balances?account_id=a1&exchange=binance&market=margin&wallet=isolated&symbol=BTC%2FUSDT');
+    expect(calls).toContain('/api/v2/account/balances?account_id=a1&exchange=binance&market=margin&wallet=cross');
+    iso.release();
+    cross.release();
+  });
+
   it('stops the poll of a released account entry that a new one replaced', async () => {
     vi.useFakeTimers();
     try {

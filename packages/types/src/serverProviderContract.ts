@@ -52,6 +52,28 @@ export interface ProviderRequestConfig {
 /** Streaming data types a server provider can watch. */
 export type ServerWatchDataType = 'ticker' | 'trades' | 'orderbook' | 'ohlcv' | 'balance';
 
+/** One currency inside a single isolated margin pair wallet. */
+export interface IsolatedMarginBalanceEntry {
+  currency: string;
+  free: number | null;
+  used: number | null;
+  total: number | null;
+  borrowed: number | null;
+  interest: number | null;
+}
+
+/** Isolated margin balances for one trading pair. */
+export interface IsolatedMarginPairBalances {
+  symbol: string;
+  balances: IsolatedMarginBalanceEntry[];
+}
+
+/** Result of reading isolated margin balances per pair. */
+export interface IsolatedBalancesResult {
+  timestamp?: number;
+  pairs: IsolatedMarginPairBalances[];
+}
+
 /** A live provider for one ProviderRequestConfig. */
 export interface ServerProviderInstance {
   fetchTicker(symbol: string): Promise<unknown>;
@@ -60,6 +82,8 @@ export interface ServerProviderInstance {
   fetchOHLCV(symbol: string, timeframe: string, since?: number, limit?: number): Promise<unknown[]>;
   /** Balances of the instance's wallet, or of `params.type` (spot, funding, future, swap...) when given. */
   fetchBalance(params?: Record<string, unknown>): Promise<unknown>;
+  /** Per-pair isolated margin balances (`free`, `used`, `total`, `borrowed`, `interest`). Optional. */
+  fetchIsolatedBalances?(symbol?: string): Promise<IsolatedBalancesResult>;
   /** Capabilities (`has`/symbols/markets/timeframes/fees) for discovery. */
   getCapabilities(): Promise<ExchangeCapabilities>;
   /** Full market metadata for one symbol (limits/precision), or null. */
@@ -154,8 +178,8 @@ export interface ServerProviderTrading {
   /** Set leverage for one pair. */
   setLeverage(leverage: number, symbol: string, params?: Record<string, unknown>): Promise<SetLeverageResult>;
 
-  /** Free balances of one wallet (a TransferAccount id). Optional. */
-  fetchTransferBalances?(account: string): Promise<TransferBalances>;
+  /** Free balances of one wallet (a TransferAccount id); `symbol` names the pair for isolated margin. Optional. */
+  fetchTransferBalances?(account: string, symbol?: string): Promise<TransferBalances>;
   /** Move funds between two wallets of the same exchange. Optional. */
   transfer?(request: TransferRequest): Promise<TransferResult>;
   /**

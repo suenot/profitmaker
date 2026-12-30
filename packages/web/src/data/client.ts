@@ -129,7 +129,9 @@ export interface AccountKey {
   exchange: string;
   market?: Market;
   type: 'balances' | 'orders' | 'positions' | 'myTrades';
-  /** Orders, positions and fills of one symbol only. */
+  /** Wallet to read (`balances` only, e.g. 'cross', 'isolated'). */
+  wallet?: string;
+  /** Orders, positions, fills, or isolated margin balances of one symbol only. */
   symbol?: string;
   /** Fills from this time on (µs); `myTrades` only. */
   since_us?: number;
@@ -782,7 +784,16 @@ export function createDataClient(opts: DataClientOptions) {
       a.poll = null;
       const t = ++a.ticket;
       const c = a.channel;
-      const symbol = c.symbol ? (c.type === 'positions' ? { symbols: c.symbol } : c.type === 'balances' ? {} : { symbol: c.symbol }) : {};
+      const symbol = c.symbol
+        ? c.type === 'positions'
+          ? { symbols: c.symbol }
+          : c.type === 'balances'
+            ? c.wallet === 'isolated'
+              ? { symbol: c.symbol }
+              : {}
+            : { symbol: c.symbol }
+        : {};
+      const wallet = c.type === 'balances' && c.wallet ? { wallet: c.wallet } : {};
       // Fills are read on from the newest one already held (the same time
       // again, as another fill can share it), so a poll reads only what is
       // new and a day of more fills than one page still comes in whole.
@@ -793,7 +804,7 @@ export function createDataClient(opts: DataClientOptions) {
       const sent = Date.now() * 1000;
       try {
         const out = await request<Balances | Orders | Positions | MyTrades>(target, 'GET', ACCOUNT_PATHS[c.type], undefined, {
-          query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...symbol, ...fills },
+          query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...wallet, ...symbol, ...fills },
         });
         if (t !== a.ticket) return;
         if (c.type === 'balances') a.balances = out as Balances;
@@ -1085,7 +1096,7 @@ export function createDataClient(opts: DataClientOptions) {
   }
 
   function account(k: AccountKey): AccountHandle {
-    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? '', k.since_us ?? ''].join(':');
+    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.wallet ?? '', k.symbol ?? '', k.since_us ?? ''].join(':');
     let a = accounts.get(key);
     if (!a) {
       const [version, setVersion] = createSignal(0);

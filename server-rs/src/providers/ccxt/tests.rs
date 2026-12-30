@@ -220,7 +220,8 @@ async fn nobody_knows_what_became_of_an_order_without_an_answer() {
     assert!(error.message.contains("The order may still have been placed"), "{}", error.message);
     ccxt.asked();
 
-    let transfer = TransferRequest { currency: "EUR".into(), amount: 1.0, from: "a".into(), to: "b".into() };
+    let transfer =
+        TransferRequest { currency: "EUR".into(), amount: 1.0, from: "a".into(), to: "b".into(), symbol: None };
     let error = ccxt.provider.calls.transfer(&account(), &transfer).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert!(error.message.contains("The funds may still have moved"), "{}", error.message);
@@ -298,11 +299,12 @@ async fn what_ccxt_cannot_do_is_known_without_starting_it() {
     let provider = provider("exit 1").account_data();
     let wallets = provider.transfer_wallets(&account_on("kraken")).await.unwrap();
     assert_eq!((wallets.supported, wallets.exchange.as_str()), (false, "kraken"));
-    let transfer = TransferRequest { currency: "USDT".into(), amount: 1.0, from: "a".into(), to: "b".into() };
+    let transfer =
+        TransferRequest { currency: "USDT".into(), amount: 1.0, from: "a".into(), to: "b".into(), symbol: None };
     let refused = [
         provider.ledger(&account_on("bitflyer"), &of(Market::Spot), None, None).await.unwrap_err(),
         provider.leverages(&account_on("upbit"), None, false).await.unwrap_err(),
-        provider.transfer_balances(&account_on("kraken"), "spot").await.unwrap_err(),
+        provider.transfer_balances(&account_on("kraken"), "spot", None).await.unwrap_err(),
         provider.transfer(&account_on("kraken"), &transfer).await.unwrap_err(),
     ];
     for error in refused {
@@ -316,7 +318,8 @@ async fn what_ccxt_cannot_do_is_known_without_starting_it() {
 #[tokio::test]
 async fn a_transfer_is_sent_once_on_an_exchange_of_the_library_too() {
     let ccxt = Ccxt::answering(|_| panic!("the process ends")).await;
-    let transfer = TransferRequest { currency: "USDT".into(), amount: 1.0, from: "spot".into(), to: "swap".into() };
+    let transfer =
+        TransferRequest { currency: "USDT".into(), amount: 1.0, from: "spot".into(), to: "swap".into(), symbol: None };
     let error = ccxt.provider.account_data().transfer(&account_on("okx"), &transfer).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert_eq!(ccxt.asked().0, "/exchanges/transfer");
@@ -332,4 +335,74 @@ async fn the_name_of_a_sub_account_goes_along() {
         "exchangeId": "cex", "marketType": "spot", "apiKey": "key", "secret": "secret", "subAccount": "desk",
     });
     assert_eq!(without_nulls(ccxt.asked().1)["config"], config);
+}
+
+#[tokio::test]
+async fn isolated_margin_symbol_and_wallet_metadata_cross_the_ccxt_bridge() {
+    let account = account_on("binance");
+
+    let balances = json!({
+        "account_id": "server:1",
+        "exchange": "binance",
+        "wallet": "isolated",
+        "ts_us": 5,
+        "ts_precision": "ms",
+        "balances": [],
+    });
+    let ccxt = Ccxt::answering(move |_| Json(balances.clone()).into_response()).await;
+    ccxt.provider.calls.balances(&account, Market::Margin, Some("isolated"), Some("BTC/USDT")).await.unwrap();
+    let (path, body) = ccxt.asked();
+    assert_eq!(path, "/exchanges/balances");
+    assert_eq!((&body["wallet"], &body["symbol"]), (&json!("isolated"), &json!("BTC/USDT")));
+
+    let transfer_balances =
+        json!({ "account_id": "server:1", "wallet": "isolated", "symbol": "BTC/USDT", "balances": [] });
+    let ccxt = Ccxt::answering(move |_| Json(transfer_balances.clone()).into_response()).await;
+    let held = ccxt.provider.calls.transfer_balances(&account, "isolated", Some("BTC/USDT")).await.unwrap();
+    assert_eq!(held.symbol.as_deref(), Some("BTC/USDT"));
+    let (path, body) = ccxt.asked();
+    assert_eq!(path, "/exchanges/transferBalances");
+    assert_eq!((&body["wallet"], &body["symbol"]), (&json!("isolated"), &json!("BTC/USDT")));
+
+    let transfer_result = json!({
+        "account_id": "server:1",
+        "transfer": {
+            "id": "t1",
+            "status": "ok",
+            "currency": "USDT",
+            "amount": 25.0,
+            "from": "spot",
+            "to": "isolated",
+            "symbol": "BTC/USDT",
+            "ts_us": 5,
+        },
+    });
+    let ccxt = Ccxt::answering(move |_| Json(transfer_result.clone()).into_response()).await;
+    let request = TransferRequest {
+        currency: "USDT".into(),
+        amount: 25.0,
+        from: "spot".into(),
+        to: "isolated".into(),
+        symbol: Some("BTC/USDT".into()),
+    };
+    let moved = ccxt.provider.calls.transfer(&account, &request).await.unwrap();
+    assert_eq!(moved.symbol.as_deref(), Some("BTC/USDT"));
+    let (path, body) = ccxt.asked();
+    assert_eq!(path, "/exchanges/transfer");
+    assert_eq!(body["symbol"], json!("BTC/USDT"));
+
+    let wallets = json!({
+        "account_id": "server:1",
+        "exchange": "binance",
+        "supported": true,
+        "wallets": [
+            { "id": "spot", "label": "Spot" },
+            { "id": "isolated", "label": "Isolated margin", "needs_symbol": true },
+        ],
+    });
+    let ccxt = Ccxt::answering(move |_| Json(wallets.clone()).into_response()).await;
+    let listed = ccxt.provider.calls.transfer_wallets(&account).await.unwrap();
+    assert_eq!(listed.wallets[0].needs_symbol, None);
+    assert_eq!(listed.wallets[1].needs_symbol, Some(true));
+    assert_eq!(ccxt.asked().0, "/exchanges/transferWallets");
 }

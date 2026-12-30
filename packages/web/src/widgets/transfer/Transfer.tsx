@@ -27,6 +27,7 @@ export default function TransferBody(props: WidgetEnv) {
   const [wallets, setWallets] = createSignal<TransferWallets | null>(null);
   const [walletsError, setWalletsError] = createSignal<string | null>(null);
   const [pair, setPair] = createSignal({ from: '', to: '' });
+  const [symbolText, setSymbolText] = createSignal('');
   const [balances, setBalances] = createSignal<{ from: TransferBalances | null; to: TransferBalances | null }>({ from: null, to: null });
   const [balancesError, setBalancesError] = createSignal<string | null>(null);
   const [loadingBalances, setLoadingBalances] = createSignal(false);
@@ -64,17 +65,32 @@ export default function TransferBody(props: WidgetEnv) {
       };
     },
   );
+  const isPerPairWallet = (id: string) =>
+    id === 'isolated' || wallets()?.wallets.some((w) => w.id === id && w.needs_symbol === true) === true;
+  const needsSymbol = createMemo(() => isPerPairWallet(pair().from) || isPerPairWallet(pair().to));
+  const normalizedSymbol = createMemo(() => {
+    const s = symbolText().trim().toUpperCase();
+    return /^[A-Z0-9._-]+\/[A-Z0-9._-]+$/.test(s) ? s : '';
+  });
+
   // The free amounts of both wallets; again after a transfer.
   createEffect(
-    () => [account(), pair().from, pair().to, reload()] as const,
-    ([a, from, to]) => {
+    () => [account(), pair().from, pair().to, isPerPairWallet(pair().from), isPerPairWallet(pair().to), normalizedSymbol(), reload()] as const,
+    ([a, from, to, fromIso, toIso, sym]) => {
       setBalances({ from: null, to: null });
       setBalancesError(null);
       if (!a || !from || !to) return;
+      if ((fromIso || toIso) && !sym) return;
       let live = true;
       setLoadingBalances(true);
-      const read = (wallet: string) => props.bus.query('account.transferBalances', { account_id: a.id, exchange: a.exchange, wallet });
-      void Promise.all([read(from), read(to)])
+      const read = (wallet: string, iso: boolean) =>
+        props.bus.query('account.transferBalances', {
+          account_id: a.id,
+          exchange: a.exchange,
+          wallet,
+          ...(iso && sym ? { symbol: sym } : {}),
+        });
+      void Promise.all([read(from, fromIso), read(to, toIso)])
         .then(
           ([f, t]) => live && setBalances({ from: f, to: t }),
           (err: unknown) => live && setBalancesError(message(err)),
@@ -95,15 +111,25 @@ export default function TransferBody(props: WidgetEnv) {
   );
   const available = () => assets().find((a) => a.currency === currency())?.free ?? 0;
   const amount = () => parseAmount(amountText());
-  const problem = () => (currency() ? amountProblem(amount(), available()) : 'No asset to move');
+  const problem = () =>
+    needsSymbol() && !normalizedSymbol()
+      ? 'Enter a trading pair (e.g. BTC/USDT)'
+      : currency()
+        ? amountProblem(amount(), available())
+        : 'No asset to move';
   const labelOf = (id: string) => wallets()?.wallets.find((w) => w.id === id)?.label ?? id;
+  const walletText = (id: string, sym?: string) => {
+    const base = labelOf(id);
+    const s = sym ?? normalizedSymbol();
+    return isPerPairWallet(id) && s ? `${base} (${s})` : base;
+  };
   const holding = (side: 'from' | 'to') => balances()[side]?.balances.find((b) => b.currency === currency())?.free ?? 0;
   const writable = () => !!account() && canTrade(account()!);
   /** The transfer can go as the form stands: checked again on Confirm, the form may have changed. */
   const ready = () => writable() && problem() === null && !!pair().from && !!pair().to && pair().from !== pair().to;
   // A changed form withdraws the confirmation.
   createEffect(
-    () => [amountText(), currency(), pair().from, pair().to, accountId()] as const,
+    () => [amountText(), currency(), pair().from, pair().to, symbolText(), accountId()] as const,
     () => {
       setConfirming(false);
     },
@@ -114,7 +140,8 @@ export default function TransferBody(props: WidgetEnv) {
     const n = amount();
     if (!a || n === null || sending() || !ready()) return;
     const mine = gen;
-    const req = { currency: currency(), amount: n, from: pair().from, to: pair().to };
+    const sym = needsSymbol() ? normalizedSymbol() : '';
+    const req = { currency: currency(), amount: n, from: pair().from, to: pair().to, ...(sym ? { symbol: sym } : {}) };
     setSending(true);
     setError(null);
     try {
@@ -168,6 +195,18 @@ export default function TransferBody(props: WidgetEnv) {
                   </button>
                   <WalletSelect label="To" wallets={w().wallets} value={pair().to} onChange={(id) => setPair((c) => pickWallet('to', id, c))} />
                 </div>
+                <Show when={needsSymbol()}>
+                  <label class="flex flex-col gap-1 text-xs" data-pm-transfer-symbol="">
+                    <span class="text-terminal-muted">Pair</span>
+                    <input
+                      aria-label="Pair"
+                      class="h-9 rounded-md border border-terminal-border bg-terminal-widget px-2 text-sm uppercase"
+                      value={symbolText()}
+                      onInput={(e) => setSymbolText(e.currentTarget.value)}
+                      placeholder="BTC/USDT"
+                    />
+                  </label>
+                </Show>
                 <Show when={!balancesError()} fallback={<p class="text-xs text-red-500">{balancesError()}</p>}>
                   <div class="flex gap-2">
                     <label class="flex flex-1 flex-col gap-1 text-xs">
@@ -206,7 +245,7 @@ export default function TransferBody(props: WidgetEnv) {
                     </Show>
                   </div>
                   <p class="text-xs text-terminal-muted">
-                    {labelOf(pair().from)}: {fmtQty(holding('from'))} {currency()} → {labelOf(pair().to)}: {fmtQty(holding('to'))} {currency()}
+                    {walletText(pair().from)}: {fmtQty(holding('from'))} {currency()} → {walletText(pair().to)}: {fmtQty(holding('to'))} {currency()}
                   </p>
                 </Show>
                 <Show when={writable()}>
@@ -232,7 +271,7 @@ export default function TransferBody(props: WidgetEnv) {
                   <div class="rounded-md border border-terminal-border bg-terminal-accent/20 p-3 text-xs" data-pm-transfer-confirm="">
                     <p class="mb-2 font-medium">Confirm transfer</p>
                     <p class="mb-3">
-                      Move {plainDecimal(amount() ?? 0)} {currency()} from {labelOf(pair().from)} to {labelOf(pair().to)} of {account()?.label || account()?.exchange}?
+                      Move {plainDecimal(amount() ?? 0)} {currency()} from {walletText(pair().from)} to {walletText(pair().to)} of {account()?.label || account()?.exchange}?
                     </p>
                     <div class="flex justify-end gap-2">
                       <button type="button" class="rounded px-3 py-1 hover:bg-terminal-accent/40" onClick={() => setConfirming(false)}>
@@ -255,7 +294,7 @@ export default function TransferBody(props: WidgetEnv) {
                     const done = () => !st() || st() === 'ok';
                     return (
                       <p class={['text-xs', done() ? 'text-terminal-positive' : st() === 'pending' ? 'text-amber-500' : 'text-red-500']} data-pm-transfer-result="">
-                        {done() ? 'Moved' : st() === 'pending' ? 'Transfer pending:' : `Transfer ${st()}:`} {plainDecimal(r().amount)} {r().currency} from {labelOf(r().from)} to {labelOf(r().to)}
+                        {done() ? 'Moved' : st() === 'pending' ? 'Transfer pending:' : `Transfer ${st()}:`} {plainDecimal(r().amount)} {r().currency} from {walletText(r().from, r().symbol)} to {walletText(r().to, r().symbol)}
                         {r().id ? `. Transfer ${r().id}.` : '.'}
                       </p>
                     );

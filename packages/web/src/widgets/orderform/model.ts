@@ -98,23 +98,47 @@ export function livePrice(t: Ticker | null): number | null {
 
 /** Free money for the instrument. Null: unknown (not read yet, or the exchange did not say). */
 export interface Funds {
-  /** Quote currency on spot (a buy spends it), the margin currency on derivatives. */
+  /** Quote currency on spot/margin (a buy spends it), the margin currency on derivatives. */
   quote: number | null;
-  /** Base currency on spot (a sell spends it); null on derivatives. */
+  /** Base currency on spot/margin (a sell spends it); null on derivatives. */
   base: number | null;
   /** The currency `quote` is in. */
   quoteCurrency: string;
+  /** Borrowed principal of the quote currency on a margin wallet, when reported. */
+  quoteBorrowed?: number | null;
+  /** Unpaid interest on borrowed quote currency on a margin wallet, when reported. */
+  quoteInterest?: number | null;
+  /** Borrowed principal of the base currency on a margin wallet, when reported. */
+  baseBorrowed?: number | null;
+  /** Unpaid interest on borrowed base currency on a margin wallet, when reported. */
+  baseInterest?: number | null;
 }
 
 export function fundsOf(b: Balances | null, r: Rules): Funds {
   const quoteCurrency = r.contract ? (r.settle ?? r.quote) : r.quote;
   if (!b) return { quote: null, base: null, quoteCurrency };
+  const rowOf = (c: string) => b.balances.find((x) => x.currency === c);
   // The answer lists non-zero balances only: a currency it leaves out is zero.
   const free = (c: string) => {
-    const row = b.balances.find((x) => x.currency === c);
+    const row = rowOf(c);
     return row ? row.free : 0;
   };
-  return { quote: free(quoteCurrency), base: r.contract ? null : free(r.base), quoteCurrency };
+  const out: Funds = { quote: free(quoteCurrency), base: r.contract ? null : free(r.base), quoteCurrency };
+  const hasMarginFields = b.wallet === 'isolated' || b.balances.some((x) => x.borrowed !== undefined || x.interest !== undefined);
+  if (hasMarginFields && !r.contract) {
+    const qRow = rowOf(quoteCurrency);
+    const bRow = rowOf(r.base);
+    // Keep explicit null when the exchange did not report the value; omitted rows are zero.
+    const marginDebt = (row: Balances['balances'][number] | undefined, key: 'borrowed' | 'interest'): number | null => {
+      if (!row) return 0;
+      return row[key] === undefined ? 0 : row[key];
+    };
+    out.quoteBorrowed = marginDebt(qRow, 'borrowed');
+    out.quoteInterest = marginDebt(qRow, 'interest');
+    out.baseBorrowed = marginDebt(bRow, 'borrowed');
+    out.baseInterest = marginDebt(bRow, 'interest');
+  }
+  return out;
 }
 
 /** What the form holds; numbers are undefined while nothing parseable is typed. */

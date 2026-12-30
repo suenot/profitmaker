@@ -59,7 +59,13 @@ pub(super) fn has_none<T>(what: &str) -> Answer<T> {
 #[async_trait]
 pub trait AccountReader: Send + Sync {
     /// `wallet` is a name the exchange uses; without it the wallet of the market is read.
-    async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances>;
+    async fn balances(
+        &self,
+        account: &OpenAccount,
+        market: Market,
+        wallet: Option<&str>,
+        symbol: Option<&str>,
+    ) -> Answer<Balances>;
     async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders>;
 
     /// `NOT_SUPPORTED`: only a request for the list tells what happened to the orders.
@@ -104,7 +110,12 @@ pub trait AccountReader: Send + Sync {
         has_none("transfers")
     }
 
-    async fn transfer_balances(&self, _account: &OpenAccount, _wallet: &str) -> Answer<TransferBalances> {
+    async fn transfer_balances(
+        &self,
+        _account: &OpenAccount,
+        _wallet: &str,
+        _symbol: Option<&str>,
+    ) -> Answer<TransferBalances> {
         has_none("transfers")
     }
 }

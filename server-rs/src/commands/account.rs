@@ -101,6 +101,20 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
     if let "account.orders" | "account.myTrades" = name {
         MarginMode::check(query.margin_mode, query.market)?;
     }
+    let symbol = query.symbol.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let has_symbol = symbol.is_some();
+    let isolated_wallet = query.wallet.as_deref() == Some("isolated");
+    if name == "account.balances" && has_symbol && !isolated_wallet {
+        return Err(ApiError::with(ErrorCode::BadRequest, "symbol: symbol is only allowed with wallet: \"isolated\""));
+    }
+    if name == "account.transferBalances" && has_symbol != isolated_wallet {
+        let problem = if isolated_wallet {
+            "symbol is required with wallet: \"isolated\""
+        } else {
+            "symbol is only allowed with wallet: \"isolated\""
+        };
+        return Err(ApiError::with(ErrorCode::BadRequest, format!("symbol: {problem}")));
+    }
     let account = &open(app, caller, &query.account_id, &query.exchange).await?;
     let provider = query.provider.as_deref();
     let on = |usual| Reading { app, account, market: query.market.unwrap_or(usual), provider };
@@ -118,7 +132,7 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
     match name {
         "account.balances" => {
             let on = on(Market::Spot);
-            on.ask(DataType::Balances, |reader| reader.balances(account, on.market, wallet)).await
+            on.ask(DataType::Balances, |reader| reader.balances(account, on.market, wallet, symbol)).await
         }
         "account.orders" => {
             let on = on(Market::Spot);
@@ -152,7 +166,7 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
         }
         "account.transferBalances" => {
             let wallet = wallet.unwrap_or_default();
-            on(Market::Spot).ask(DataType::Transfers, |reader| reader.transfer_balances(account, wallet)).await
+            on(Market::Spot).ask(DataType::Transfers, |reader| reader.transfer_balances(account, wallet, symbol)).await
         }
         _ => Err(not_served(name)),
     }

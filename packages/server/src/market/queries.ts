@@ -231,9 +231,11 @@ export const accountQueries = {
     }
   },
 
-  async balances(request: Request, q: AccountScope & { wallet?: string }) {
+  async balances(request: Request, q: AccountScope & { wallet?: string; symbol?: string }) {
     const req = await accountRequest(request, q);
-    return readAccount(req, scope(q, 'balances', 'spot'), (p) => p.account!.balances({ ...req, ...(q.wallet ? { wallet: q.wallet } : {}) }));
+    return readAccount(req, scope(q, 'balances', 'spot'), (p) =>
+      p.account!.balances({ ...req, ...(q.wallet ? { wallet: q.wallet } : {}), ...(q.symbol ? { symbol: q.symbol } : {}) }),
+    );
   },
 
   async orders(request: Request, q: AccountScope & { symbol?: string; status: 'open' | 'all'; margin_mode?: MarginMode; since_us?: number; limit?: number }) {
@@ -290,9 +292,11 @@ export const accountQueries = {
     return readAccount(req, scope(q, 'transfers', 'spot'), (p) => need(p, 'transferWallets').transferWallets!(req));
   },
 
-  async transferBalances(request: Request, q: AccountScope & { wallet: string }) {
+  async transferBalances(request: Request, q: AccountScope & { wallet: string; symbol?: string }) {
     const req = await accountRequest(request, q);
-    return readAccount(req, scope(q, 'transfers', 'spot'), (p) => need(p, 'transferBalances').transferBalances!({ ...req, wallet: q.wallet }));
+    return readAccount(req, scope(q, 'transfers', 'spot'), (p) =>
+      need(p, 'transferBalances').transferBalances!({ ...req, wallet: q.wallet, ...(q.symbol ? { symbol: q.symbol } : {}) }),
+    );
   },
 
   async myTrades(request: Request, q: AccountScope & { symbol?: string; margin_mode?: MarginMode; since_us?: number; limit?: number }) {
@@ -404,10 +408,10 @@ export const tradeQueries = {
   },
 
   /** A move between two wallets; keys with trade access, one provider only (never repeated elsewhere). */
-  async transfer(request: Request, q: AccountScope & { currency: string; amount: number; from: string; to: string }) {
+  async transfer(request: Request, q: AccountScope & { currency: string; amount: number; from: string; to: string; symbol?: string }) {
     const req = await accountRequest(request, q, 'trade');
     return sendOnce('account.transfer', req, scope(q, 'transfers', 'spot'), (p) =>
-      need(p, 'transfer').transfer!({ ...req, currency: q.currency, amount: q.amount, from: q.from, to: q.to }),
+      need(p, 'transfer').transfer!({ ...req, currency: q.currency, amount: q.amount, from: q.from, to: q.to, ...(q.symbol ? { symbol: q.symbol } : {}) }),
     );
   },
 };

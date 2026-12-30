@@ -137,6 +137,80 @@ describe('Transfer body', () => {
     expect(parseAmount('1,5')).toBe(1.5);
     expect(parseAmount('1e3')).toBeNull();
   });
+
+  it('asks for a trading pair and passes symbol when transferring into or out of isolated margin (#497)', async () => {
+    let spot = 200;
+    let iso = 50;
+    const query = vi.fn(async (name: string, i: Record<string, unknown>) => {
+      if (name === 'account.transferWallets') {
+        return {
+          account_id: i.account_id,
+          exchange: 'binance',
+          supported: true,
+          wallets: [
+            { id: 'spot', label: 'Spot' },
+            { id: 'isolated', label: 'Isolated margin', needs_symbol: true },
+          ],
+        };
+      }
+      if (name === 'account.transferBalances') {
+        const free = i.wallet === 'spot' ? spot : i.wallet === 'isolated' && i.symbol === 'BTC/USDT' ? iso : 0;
+        return {
+          account_id: i.account_id,
+          wallet: i.wallet,
+          ...(i.symbol ? { symbol: i.symbol } : {}),
+          balances: free ? [{ currency: 'USDT', free }] : [],
+        };
+      }
+      if (name === 'account.transfer') {
+        spot -= i.amount as number;
+        iso += i.amount as number;
+        return {
+          account_id: i.account_id,
+          transfer: { id: 't-iso', status: 'ok', currency: i.currency, amount: i.amount, from: i.from, to: i.to, symbol: i.symbol, ts_us: 1 },
+        };
+      }
+      throw new Error(name);
+    });
+    mount(TransferBody, 'transfer', query);
+    await settle();
+
+    // Before a pair is entered, no isolated balance read goes out and Transfer stays disabled.
+    expect(screen.getByLabelText('Pair')).toBeTruthy();
+    expect(query.mock.calls.filter(([n]) => n === 'account.transferBalances')).toEqual([]);
+    expect((screen.getByText('Transfer') as HTMLButtonElement).closest('button')!.disabled).toBe(true);
+
+    // Entering a valid pair reads spot (without symbol) and isolated (with symbol).
+    fireEvent.input(screen.getByLabelText('Pair'), { target: { value: 'btc/usdt' } });
+    await settle();
+    const balCalls = query.mock.calls.filter(([n]) => n === 'account.transferBalances').map(([, i]) => i);
+    expect(balCalls).toEqual([
+      { account_id: 'acc-1', exchange: 'binance', wallet: 'spot' },
+      { account_id: 'acc-1', exchange: 'binance', wallet: 'isolated', symbol: 'BTC/USDT' },
+    ]);
+
+    fireEvent.input(screen.getByLabelText('Amount'), { target: { value: '40' } });
+    flush();
+    fireEvent.click(screen.getByText('Transfer'));
+    flush();
+    expect(document.querySelector('[data-pm-transfer-confirm]')!.textContent).toContain(
+      'Move 40 USDT from Spot to Isolated margin (BTC/USDT) of Paper Binance?',
+    );
+    fireEvent.click(document.querySelector('[data-pm-transfer-confirm] button:last-child')!);
+    await settle();
+    expect(query.mock.calls.find(([n]) => n === 'account.transfer')![1]).toEqual({
+      account_id: 'acc-1',
+      exchange: 'binance',
+      currency: 'USDT',
+      amount: 40,
+      from: 'spot',
+      to: 'isolated',
+      symbol: 'BTC/USDT',
+    });
+    expect(document.querySelector('[data-pm-transfer-result]')!.textContent).toContain(
+      'Moved 40 USDT from Spot to Isolated margin (BTC/USDT). Transfer t-iso.',
+    );
+  });
 });
 
 describe('Leverages body', () => {

@@ -112,6 +112,23 @@ function offlineExchange(
     sent.push({ method: init.method, path: url.pathname, body });
 
     if (id === 'binance') {
+      if (url.pathname === '/sapi/v1/margin/isolated/account') {
+        return new Response(
+          JSON.stringify({
+            assets: [
+              {
+                symbol: 'BTCUSDT',
+                baseAsset: { asset: 'BTC', free: '0.25', locked: '0.05', totalAsset: '0.3', borrowed: '0.1', interest: '0.001' },
+                quoteAsset: { asset: 'USDT', free: '500', locked: '100', totalAsset: '600', borrowed: '0', interest: '0' },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.pathname === '/sapi/v1/asset/transfer') {
+        return new Response(JSON.stringify({ tranId: 777 }), { status: 200 });
+      }
       if (init.method === 'POST') {
         return new Response(
           JSON.stringify({
@@ -330,16 +347,25 @@ describe('cross margin order commands on ccxt (#494)', () => {
   });
 
   it('reports margin_modes and margin_loans in market.info per exchange and market', async () => {
-    for (const id of ['binance', 'bitget', 'kucoin', 'gate'] as const) {
+    for (const id of ['binance', 'bitget', 'kucoin'] as const) {
       offlineExchange(id, 'margin');
       const info = await runCommand('market.info', { exchange: id, market: 'margin', symbol: 'BTC/USDT' }, asSso());
       expect(info.value).toMatchObject({
-        margin_modes: ['cross'],
+        margin_modes: ['cross', 'isolated'],
         margin_loans: ['none', 'borrow', 'repay'],
         trigger_orders: false,
         attached_tp_sl: false,
       });
     }
+
+    offlineExchange('gate', 'margin');
+    const gateInfo = await runCommand('market.info', { exchange: 'gate', market: 'margin', symbol: 'BTC/USDT' }, asSso());
+    expect(gateInfo.value).toMatchObject({
+      margin_modes: ['cross'],
+      margin_loans: ['none', 'borrow', 'repay'],
+      trigger_orders: false,
+      attached_tp_sl: false,
+    });
 
     for (const id of ['bybit', 'okx'] as const) {
       offlineExchange(id, 'margin');
@@ -351,6 +377,12 @@ describe('cross margin order commands on ccxt (#494)', () => {
         attached_tp_sl: false,
       });
     }
+
+    // Pairs that disable isolated margin omit 'isolated' from margin_modes.
+    const { ex: binanceEx } = offlineExchange('binance', 'margin');
+    (binanceEx.markets['BTC/USDT'] as Record<string, unknown>).isolated = false;
+    const noIso = await runCommand('market.info', { exchange: 'binance', market: 'margin', symbol: 'BTC/USDT' }, asSso());
+    expect(noIso.value).toMatchObject({ margin_modes: ['cross'], margin_loans: ['none', 'borrow', 'repay'] });
 
     offlineExchange('htx', 'margin');
     const htxMargin = await runCommand('market.info', { exchange: 'htx', market: 'margin', symbol: 'BTC/USDT' }, asSso());
@@ -425,6 +457,86 @@ describe('cross margin order commands on ccxt (#494)', () => {
     expect(getCCXTInstance).not.toHaveBeenCalled();
     expect(dispatchUiCommand).not.toHaveBeenCalled();
   });
+
+  it('reads isolated margin balances per pair, transfers into and out of one pair, and runs isolated orders on Binance (#497)', async () => {
+    const { sent } = offlineExchange('binance', 'margin');
+    const base = scopeFor('binance');
+
+    const isoAll = await runCommand('account.balances', { account_id: 'acc-margin', exchange: 'binance', market: 'margin', wallet: 'isolated' }, asSso());
+    expect(isoAll.value).toMatchObject({
+      wallet: 'isolated',
+      balances: [],
+      pairs: [
+        {
+          symbol: 'BTC/USDT',
+          balances: [
+            { currency: 'BTC', free: 0.25, used: 0.05, total: 0.3, borrowed: 0.1, interest: 0.001 },
+            { currency: 'USDT', free: 500, used: 100, total: 600, borrowed: 0, interest: 0 },
+          ],
+        },
+      ],
+    });
+
+    const isoOne = await runCommand(
+      'account.balances',
+      { account_id: 'acc-margin', exchange: 'binance', market: 'margin', wallet: 'isolated', symbol: 'BTC/USDT' },
+      asSso(),
+    );
+    expect(isoOne.value).toMatchObject({
+      wallet: 'isolated',
+      symbol: 'BTC/USDT',
+      balances: [
+        { currency: 'BTC', free: 0.25, used: 0.05, total: 0.3, borrowed: 0.1, interest: 0.001 },
+        { currency: 'USDT', free: 500, used: 100, total: 600, borrowed: 0, interest: 0 },
+      ],
+    });
+
+    const wallets = await runCommand('account.transferWallets', { account_id: 'acc-margin', exchange: 'binance' }, asSso());
+    expect((wallets.value as { wallets: Array<{ id: string; needs_symbol?: boolean }> }).wallets).toContainEqual({
+      id: 'isolated',
+      label: 'Isolated margin',
+      needs_symbol: true,
+    });
+
+    const tfBal = await runCommand(
+      'account.transferBalances',
+      { account_id: 'acc-margin', exchange: 'binance', wallet: 'isolated', symbol: 'BTC/USDT' },
+      asSso(),
+    );
+    expect(tfBal.value).toMatchObject({
+      wallet: 'isolated',
+      symbol: 'BTC/USDT',
+      balances: [
+        { currency: 'BTC', free: 0.25 },
+        { currency: 'USDT', free: 500 },
+      ],
+    });
+
+    const tf = await runCommand(
+      'account.transfer',
+      { account_id: 'acc-margin', exchange: 'binance', currency: 'USDT', amount: 100, from: 'spot', to: 'isolated', symbol: 'BTC/USDT' },
+      asSso(),
+    );
+    expect(tf.value).toMatchObject({
+      transfer: { id: '777', currency: 'USDT', amount: 100, from: 'spot', to: 'isolated', symbol: 'BTC/USDT' },
+    });
+
+    const placed = await runCommand(
+      'orders.place',
+      { ...base, margin_mode: 'isolated', loan: 'borrow', side: 'buy', type: 'limit', amount: 0.01, price: 100_000 },
+      asSso(),
+    );
+    expect(placed.value).toMatchObject({ id: '901', market: 'margin', status: 'open' });
+    await runCommand('account.orders', { ...base, margin_mode: 'isolated', status: 'open' }, asSso());
+    await runCommand('account.orders', { ...base, margin_mode: 'isolated', status: 'all' }, asSso());
+    await runCommand('account.myTrades', { ...base, margin_mode: 'isolated' }, asSso());
+    await runCommand('orders.cancel', { ...base, margin_mode: 'isolated', order_id: '901' }, asSso());
+    await runCommand('orders.cancelAll', { ...base, margin_mode: 'isolated' }, asSso());
+
+    const orderCalls = sent.filter((r) => r.path.startsWith('/sapi/v1/margin/') && !r.path.includes('isolated/account'));
+    expect(orderCalls.length).toBeGreaterThanOrEqual(6);
+    for (const r of orderCalls) expect(r.body.isIsolated).toBe('true');
+  });
 });
 
 describe('refused margin order commands on ccxt (#468, #494)', () => {
@@ -498,34 +610,18 @@ describe('refused margin order commands on ccxt (#468, #494)', () => {
     expect(dispatchUiCommand).not.toHaveBeenCalled();
   });
 
-  it('refuses isolated margin, reduce_only, trigger orders, attached TP/SL and conditional.create on Binance', async () => {
+  it('refuses reduce_only, trigger orders, attached TP/SL and conditional.create on Binance cross and isolated margin', async () => {
     const base = scopeFor('binance');
 
-    await expect(
-      runCommand('orders.place', { ...base, margin_mode: 'isolated', side: 'buy', type: 'limit', amount: 0.01, price: 100_000 }, asSso()),
-    ).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') } });
-    await expect(
-      runCommand('account.orders', { ...base, margin_mode: 'isolated', status: 'open' }, asSso()),
-    ).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
-    await expect(
-      runCommand('account.myTrades', { ...base, margin_mode: 'isolated' }, asSso()),
-    ).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
-    await expect(
-      runCommand('orders.cancel', { ...base, margin_mode: 'isolated', order_id: '123' }, asSso()),
-    ).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') } });
-    await expect(
-      runCommand('orders.cancelAll', { ...base, margin_mode: 'isolated' }, asSso()),
-    ).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
-    await expect(
-      runCommand('orders.propose', { ...base, margin_mode: 'isolated', side: 'buy', type: 'limit', amount: 0.01, price: 100_000, wait_s: 0 }, asSso()),
-    ).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') } });
-
-    const forbiddenOrders = [
-      { ...base, margin_mode: 'cross' as const, side: 'sell' as const, type: 'limit' as const, amount: 0.01, price: 100_000, reduce_only: true },
-      { ...base, margin_mode: 'cross' as const, side: 'sell' as const, type: 'limit' as const, amount: 0.01, price: 100_000, trigger_price: 95_000, trigger_when: 'below' as const },
-      { ...base, margin_mode: 'cross' as const, side: 'buy' as const, type: 'limit' as const, amount: 0.01, price: 100_000, take_profit: { trigger_price: 110_000 } },
-      { ...base, margin_mode: 'cross' as const, side: 'buy' as const, type: 'limit' as const, amount: 0.01, price: 100_000, stop_loss: { trigger_price: 90_000 } },
-    ];
+    const forbiddenOrders = [];
+    for (const margin_mode of ['cross', 'isolated'] as const) {
+      forbiddenOrders.push(
+        { ...base, margin_mode, side: 'sell' as const, type: 'limit' as const, amount: 0.01, price: 100_000, reduce_only: true },
+        { ...base, margin_mode, side: 'sell' as const, type: 'limit' as const, amount: 0.01, price: 100_000, trigger_price: 95_000, trigger_when: 'below' as const },
+        { ...base, margin_mode, side: 'buy' as const, type: 'limit' as const, amount: 0.01, price: 100_000, take_profit: { trigger_price: 110_000 } },
+        { ...base, margin_mode, side: 'buy' as const, type: 'limit' as const, amount: 0.01, price: 100_000, stop_loss: { trigger_price: 90_000 } },
+      );
+    }
     for (const order of forbiddenOrders) {
       await expect(runCommand('orders.place', order, asSso())).rejects.toMatchObject({
         body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },

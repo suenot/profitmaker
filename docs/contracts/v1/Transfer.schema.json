@@ -32,6 +32,12 @@
       "type": "string",
       "minLength": 1
     },
+    "symbol": {
+      "description": "Trading pair when moving into or out of isolated margin (1.35.0).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
     "ts_us": {
       "anyOf": [
         {

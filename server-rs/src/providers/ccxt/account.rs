@@ -73,8 +73,18 @@ fn order_of(order: &OrderRequest) -> Value {
 
 #[async_trait]
 impl AccountReader for Calls {
-    async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances> {
-        self.ask("balances", &signed(account, market, json!({ "wallet": wallet }))).await
+    async fn balances(
+        &self,
+        account: &OpenAccount,
+        market: Market,
+        wallet: Option<&str>,
+        symbol: Option<&str>,
+    ) -> Answer<Balances> {
+        let mut rest = json!({ "wallet": wallet });
+        if let Some(symbol) = symbol {
+            rest["symbol"] = json!(symbol);
+        }
+        self.ask("balances", &signed(account, market, rest)).await
     }
 
     async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders> {
@@ -127,8 +137,17 @@ impl AccountReader for Calls {
         self.ask("transferWallets", &signed(account, Market::Spot, json!({}))).await
     }
 
-    async fn transfer_balances(&self, account: &OpenAccount, wallet: &str) -> Answer<TransferBalances> {
-        self.ask("transferBalances", &signed(account, Market::Spot, json!({ "wallet": wallet }))).await
+    async fn transfer_balances(
+        &self,
+        account: &OpenAccount,
+        wallet: &str,
+        symbol: Option<&str>,
+    ) -> Answer<TransferBalances> {
+        let mut rest = json!({ "wallet": wallet });
+        if let Some(symbol) = symbol {
+            rest["symbol"] = json!(symbol);
+        }
+        self.ask("transferBalances", &signed(account, Market::Spot, rest)).await
     }
 }
 
@@ -164,8 +183,11 @@ impl Trader for Calls {
     }
 
     async fn transfer(&self, account: &OpenAccount, asked: &TransferRequest) -> Answer<Transfer> {
-        let TransferRequest { currency, amount, from, to } = asked;
-        let rest = json!({ "currency": currency, "amount": amount, "from": from, "to": to });
+        let TransferRequest { currency, amount, from, to, symbol } = asked;
+        let mut rest = json!({ "currency": currency, "amount": amount, "from": from, "to": to });
+        if let Some(symbol) = symbol {
+            rest["symbol"] = json!(symbol);
+        }
         let request = signed(account, Market::Spot, rest);
         let sent: Result<TransferResult, _> = self.send("transfer", &request).await;
         sent.map(|sent| sent.transfer).map_err(|failure| match failure {

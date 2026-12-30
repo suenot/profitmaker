@@ -33,6 +33,7 @@ pub struct TransferRequest {
     pub amount: f64,
     pub from: String,
     pub to: String,
+    pub symbol: Option<String>,
 }
 
 /// Neither the library nor ccxt is told which margin mode to use, so a margin order would go to the spot account.

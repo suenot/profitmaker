@@ -754,10 +754,16 @@ export const COMMANDS = {
   'account.balances': spec({
     name: 'account.balances',
     title: 'Balances',
-    description: 'Get the balances of an exchange account. Needs your own sign-in, not an access token.',
-    input: account.extend({
-      wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future, swap...); by default the wallet of the market.'),
-    }),
+    description: 'Get the balances of an exchange account. Pass wallet: "isolated" (and optionally symbol) to read isolated margin balances per pair, including borrowed and interest (1.35.0). Needs your own sign-in, not an access token.',
+    input: account
+      .extend({
+        wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future, swap, isolated...); by default the wallet of the market.'),
+        symbol: symbolSchema.optional().describe('Trading pair (e.g. BTC/USDT) when wallet is "isolated"; refused for other wallets (1.35.0).'),
+      })
+      .refine((o) => o.symbol === undefined || o.wallet === 'isolated', {
+        message: 'symbol is only allowed with wallet: "isolated"',
+        path: ['symbol'],
+      }),
     output: balancesSchema,
     access: 'read',
     target: 'server',
@@ -864,8 +870,20 @@ export const COMMANDS = {
   'account.transferBalances': spec({
     name: 'account.transferBalances',
     title: 'Transfer balances',
-    description: 'Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. Needs your own sign-in, not an access token.',
-    input: account.extend({ wallet: z.string().min(1).max(32) }),
+    description: 'Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. With wallet: "isolated", symbol is required (1.35.0). Needs your own sign-in, not an access token.',
+    input: account
+      .extend({
+        wallet: z.string().min(1).max(32),
+        symbol: symbolSchema.optional().describe('Trading pair (e.g. BTC/USDT) when wallet is "isolated"; required with isolated, refused otherwise (1.35.0).'),
+      })
+      .refine((o) => o.wallet !== 'isolated' || o.symbol !== undefined, {
+        message: 'symbol is required with wallet: "isolated"',
+        path: ['symbol'],
+      })
+      .refine((o) => o.wallet === 'isolated' || o.symbol === undefined, {
+        message: 'symbol is only allowed with wallet: "isolated"',
+        path: ['symbol'],
+      }),
     output: transferBalancesSchema,
     access: 'read',
     target: 'server',
@@ -1051,13 +1069,23 @@ export const COMMANDS = {
     name: 'account.transfer',
     title: 'Transfer',
     description:
-      'Move funds between two wallets of an exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs your own sign-in in the terminal.',
-    input: account.extend({
-      currency: z.string().min(1).max(32),
-      amount: z.number().positive(),
-      from: z.string().min(1).max(32),
-      to: z.string().min(1).max(32),
-    }),
+      'Move funds between two wallets of an exchange account that has trade access (spot to futures, or into/out of an isolated margin pair), by the wallet ids of account.transferWallets. Pass symbol when from or to is "isolated" (1.35.0). Needs your own sign-in in the terminal.',
+    input: account
+      .extend({
+        currency: z.string().min(1).max(32),
+        amount: z.number().positive(),
+        from: z.string().min(1).max(32),
+        to: z.string().min(1).max(32),
+        symbol: symbolSchema.optional().describe('Trading pair (e.g. BTC/USDT) when from or to is "isolated"; required with isolated, refused otherwise (1.35.0).'),
+      })
+      .refine((o) => (o.from !== 'isolated' && o.to !== 'isolated') || o.symbol !== undefined, {
+        message: 'symbol is required when from or to is "isolated"',
+        path: ['symbol'],
+      })
+      .refine((o) => o.from === 'isolated' || o.to === 'isolated' || o.symbol === undefined, {
+        message: 'symbol is only allowed when from or to is "isolated"',
+        path: ['symbol'],
+      }),
     output: transferResultSchema,
     access: 'trade',
     target: 'server',

@@ -103,6 +103,8 @@ pub struct Transfer {
     pub amount: f64,
     pub from: String,
     pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
     pub ts_us: Option<TsUs>,
 }
 

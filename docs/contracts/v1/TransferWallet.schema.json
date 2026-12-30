@@ -6,10 +6,14 @@
     "id": {
       "type": "string",
       "minLength": 1,
-      "description": "The wallet as the exchange names it for a transfer (spot, funding, linear...)."
+      "description": "The wallet as the exchange names it for a transfer (spot, funding, linear, isolated...)."
     },
     "label": {
       "type": "string"
+    },
+    "needs_symbol": {
+      "description": "True when this wallet is per-pair (isolated margin) and needs a trading pair symbol (1.35.0).",
+      "type": "boolean"
     }
   },
   "required": [

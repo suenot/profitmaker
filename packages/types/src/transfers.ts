@@ -10,6 +10,8 @@ export interface TransferAccount {
   id: string;
   /** Name shown to people, e.g. 'USDT-margined futures'. */
   label: string;
+  /** True for per-pair wallets (isolated margin) that require a trading pair symbol. */
+  needsSymbol?: boolean;
 }
 
 export interface TransferAccounts {
@@ -27,6 +29,8 @@ export interface TransferRequest {
   fromAccount: string;
   /** TransferAccount.id of the target wallet. */
   toAccount: string;
+  /** Trading pair (e.g. 'BTC/USDT') when moving into or out of isolated margin. */
+  symbol?: string;
 }
 
 export interface TransferResult {
@@ -38,6 +42,8 @@ export interface TransferResult {
   amount: number;
   fromAccount: string;
   toAccount: string;
+  /** Trading pair when moving into or out of isolated margin. */
+  symbol?: string;
   /** When the exchange recorded it, integer microseconds; absent when not reported. */
   timestampUs?: number;
 }
