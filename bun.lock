@@ -95,7 +95,7 @@
         "@profitmaker/mcp": "workspace:*",
         "@profitmaker/module-sdk": "workspace:*",
         "@profitmaker/types": "workspace:*",
-        "ccxt": "^4.5.99",
+        "ccxt": "^4.6.0",
         "drizzle-orm": "^0.45.4",
         "elysia": "^1.4.32",
         "jose": "^6.2.3",
@@ -586,7 +586,7 @@
 
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 
-    "ccxt": ["ccxt@4.5.99", "", { "dependencies": { "@noble/curves": "2.5.1", "@noble/hashes": "2.5.1", "@scure/base": "2.5.1", "@scure/starknet": "2.5.0", "undici": "7.30.2", "ws": "8.21.0" }, "optionalDependencies": { "bufferutil": "4.1.0", "fflate": "0.8.3" }, "hasInstallScript": true }, "sha512-YLHEfQeEyFu2m68XY/yBJqTw02zQozGP3EPCg2VEbwjXxUdkyv1jRyRxsavWnf+/7DZ1Pcao7fPyjlrMeBUSPQ=="],
+    "ccxt": ["ccxt@4.6.0", "", { "dependencies": { "@noble/curves": "2.5.1", "@noble/hashes": "2.5.1", "@scure/base": "2.5.1", "@scure/starknet": "2.5.0", "undici": "7.30.2", "ws": "8.21.0" }, "optionalDependencies": { "bufferutil": "4.1.0", "fflate": "0.8.3" }, "hasInstallScript": true }, "sha512-0eBGoU4nTcYCEmUyx2he4WOdsAevSS9HIJ4aHhZUVDXzG9xBS8Yb9wvcQCe8hIkg/vHlKdMM4q1ZXVU14F59Qg=="],
 
     "chai": ["chai@6.3.0", "", {}, "sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg=="],
 
