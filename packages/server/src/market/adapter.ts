@@ -345,8 +345,18 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
         toAccount: req.to,
         ...(req.symbol ? { symbol: req.symbol } : {}),
       };
-      const problem = validateTransfer(request, await inst.transferAccounts());
-      if (problem) throw ContractError.of('BAD_REQUEST', problem);
+      const accounts = await inst.transferAccounts();
+      const problem = validateTransfer(request, accounts);
+      if (problem) {
+        if (
+          problem === 'Unknown account: isolated' &&
+          accounts.supported &&
+          canonicalExchangeId(req.exchange.trim().toLowerCase()) === 'bitget'
+        ) {
+          throw ContractError.of('NOT_SUPPORTED', 'Bitget unified accounts do not support isolated margin.');
+        }
+        throw ContractError.of('BAD_REQUEST', problem);
+      }
       const r = await trading.transfer(request);
       return {
         account_id: req.accountId,

@@ -183,8 +183,8 @@ function parseKucoin(ex: IsolatedBalanceExchange, info: unknown, symbol?: string
           num(side.available),
           num(side.hold),
           num(side.total),
-          num(side.liability),
-          num(side.interest),
+          num(side.liabilityPrincipal),
+          num(side.liabilityInterest),
         );
         if (entry) balances.push(entry);
       }

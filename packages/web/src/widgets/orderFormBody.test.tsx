@@ -872,6 +872,36 @@ describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
       expect(document.querySelector('[data-pm-order-loan]')!.getAttribute('data-pm-order-loan')).toBe('none');
     });
 
+    it('shows unknown borrowed and interest as em dashes when the exchange reports null', async () => {
+      const { f } = mountMargin();
+      f.setBalancesByKey((k) => {
+        if (k.wallet === 'isolated' && k.symbol === 'BTC/USDT') {
+          return {
+            account_id: 'a1',
+            exchange: 'binance',
+            wallet: 'isolated',
+            symbol: 'BTC/USDT',
+            ts_us: 1 as never,
+            ts_precision: 'ms',
+            balances: [
+              { currency: 'USDT', free: 50, used: 0, total: 50, borrowed: null, interest: null },
+              { currency: 'BTC', free: 0.2, used: 0, total: 0.2, borrowed: null, interest: null },
+            ],
+          };
+        }
+        return null;
+      });
+      await ready();
+      fireEvent.click(screen.getByRole('radio', { name: 'Isolated' }));
+      flush();
+      const rows = Array.from(document.querySelectorAll('[data-pm-order-estimate] dt')).map((dt) => [
+        dt.textContent,
+        dt.nextElementSibling?.textContent,
+      ]);
+      expect(rows).toContainEqual(['Borrowed', '—']);
+      expect(rows).toContainEqual(['Interest', '—']);
+    });
+
     it('refuses unsupported margin pairs and never subscribes to cross balances', async () => {
       const { f, query } = mountMargin({ ...MARGIN_INFO, margin_modes: [], margin_loans: [] });
       await ready();

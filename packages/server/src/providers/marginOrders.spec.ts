@@ -538,6 +538,32 @@ describe('isolated margin orders on Binance, Bitget and KuCoin (#497)', () => {
     }
   });
 
+  it('bitget isolated placement: turns account-mode probe network errors into retryable pre-dispatch errors', async () => {
+    const { ex, sent } = exchange('bitget', 'margin', { uta: undefined });
+    ex.fetchImplementation = async (address: string, init: { method: string; body?: string }) => {
+      const url = new URL(address);
+      sent.push({ method: init.method, path: url.pathname, body: {} });
+      if (url.pathname === '/api/v3/account/settings') {
+        throw new ccxt.NetworkError('connection reset');
+      }
+      return new Response(JSON.stringify({ code: '00000', data: {} }), { status: 200 });
+    };
+    const trading = (await providerFor('bitget', 'margin')).trading!;
+    const caught = await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(sent.filter((r) => r.path !== '/api/v3/account/settings')).toEqual([]);
+    expect(ex.options.uta).toBeUndefined();
+    const mapped = sentOnceError(caught, 'orders.place');
+    expect(mapped.body).toMatchObject({
+      code: 'INVALID_ORDER',
+      retryable: true,
+      message: expect.stringContaining('The order was not sent.'),
+    });
+    expect(mapped.body.outcome).toBeUndefined();
+  });
+
   it('kucoin classic: sends isIsolated: true and MARGIN_ISOLATED_TRADE for isolated orders, lists, cancels and fills', async () => {
     const { sent } = exchange('kucoin', 'margin');
     const trading = (await providerFor('kucoin', 'margin')).trading!;

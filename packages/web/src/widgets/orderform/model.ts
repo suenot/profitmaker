@@ -128,10 +128,15 @@ export function fundsOf(b: Balances | null, r: Rules): Funds {
   if (hasMarginFields && !r.contract) {
     const qRow = rowOf(quoteCurrency);
     const bRow = rowOf(r.base);
-    out.quoteBorrowed = qRow ? (qRow.borrowed ?? 0) : 0;
-    out.quoteInterest = qRow ? (qRow.interest ?? 0) : 0;
-    out.baseBorrowed = bRow ? (bRow.borrowed ?? 0) : 0;
-    out.baseInterest = bRow ? (bRow.interest ?? 0) : 0;
+    // Keep explicit null when the exchange did not report the value; omitted rows are zero.
+    const marginDebt = (row: Balances['balances'][number] | undefined, key: 'borrowed' | 'interest'): number | null => {
+      if (!row) return 0;
+      return row[key] === undefined ? 0 : row[key];
+    };
+    out.quoteBorrowed = marginDebt(qRow, 'borrowed');
+    out.quoteInterest = marginDebt(qRow, 'interest');
+    out.baseBorrowed = marginDebt(bRow, 'borrowed');
+    out.baseInterest = marginDebt(bRow, 'interest');
   }
   return out;
 }

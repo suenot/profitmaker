@@ -997,8 +997,16 @@ async function refuseIsolatedUta(
   canonical: string,
   ex: MarginExchangeLike & Record<string, unknown>,
 ): Promise<void> {
-  if (canonical === 'bitget' && (await bitgetUnified(ex))) {
-    refuseAction(action, 'Bitget unified accounts do not support isolated margin.');
+  if (canonical === 'bitget') {
+    const who = marginVenueName(ex, canonical);
+    const unified =
+      action === 'place'
+        ? await readPreflight(
+            () => bitgetUnified(ex),
+            `${who} account mode could not be read before placing the margin order.`,
+          )
+        : await bitgetUnified(ex);
+    if (unified) refuseAction(action, 'Bitget unified accounts do not support isolated margin.');
   }
   if (canonical === 'kucoin' && (await kucoinUnified(ex))) {
     refuseAction(action, 'KuCoin unified accounts do not support isolated margin orders.');

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import ccxt from 'ccxt';
+import type { ServerProviderFactory } from '@profitmaker/types';
+import { fromServerFactory } from '../market/adapter';
+import { sentOnceError } from '../market/errors';
 import {
   balanceParamsFor,
   labelOf,
@@ -248,5 +251,89 @@ describe('runTransfer', () => {
     const res = await runTransfer({ transfer }, ok);
     expect(transfer).toHaveBeenCalledWith('USDT', 10, 'spot', 'linear');
     expect(res).toMatchObject({ id: 'T1', status: 'ok', code: 'USDT', amount: 10 });
+  });
+
+  it('returns NOT_SUPPORTED through the adapter when Bitget unified omits isolated', async () => {
+    const ex = new (ccxt as any).bitget({ options: { uta: true } });
+    expect(listTransferAccounts(ex).accounts.some((a) => a.id === 'isolated')).toBe(false);
+    const transfer = vi.fn(async () => ({ id: 'never' }));
+    const factory: ServerProviderFactory = {
+      id: 'stub-bitget',
+      displayName: 'Stub Bitget',
+      supportedExchanges: ['bitget'],
+      priority: 1,
+      capabilities: { markets: ['spot', 'margin'], trading: true },
+      create: () => ({
+        fetchTicker: async () => ({}),
+        fetchOrderBook: async () => ({}),
+        fetchTrades: async () => [],
+        fetchOHLCV: async () => [],
+        fetchBalance: async () => ({}),
+        getCapabilities: async () => ({ has: {}, symbols: [], markets: [], timeframes: [] }),
+        getMarket: async () => null,
+        watch: async () => {
+          throw new Error('not used');
+        },
+        supportsWatch: () => false,
+        transferAccounts: async () => listTransferAccounts(ex),
+        trading: {
+          createOrder: async () => ({}),
+          cancelOrder: async () => ({}),
+          fetchOpenOrders: async () => [],
+          fetchOrders: async () => [],
+          fetchPositions: async () => [],
+          fetchMyTrades: async () => [],
+          fetchLedger: async () => [],
+          leverageMarkets: async () => [],
+          fetchLeverages: async () => [],
+          setLeverage: async () => ({ success: false, message: '', symbol: '', leverage: 0 }),
+          transfer: (req) => runTransfer({ ...ex, transfer }, req),
+        },
+      }),
+    };
+    const provider = fromServerFactory(factory, { kind: 'builtin', allExchanges: () => ['bitget'] });
+    const req = {
+      exchange: 'bitget',
+      market: 'spot' as const,
+      accountId: 'a1',
+      config: { exchangeId: 'bitget' },
+      currency: 'USDT',
+      amount: 10,
+      from: 'spot',
+      to: 'isolated',
+      symbol: 'BTC/USDT',
+    };
+    await expect(provider.account!.transfer!(req)).rejects.toMatchObject({
+      body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('Bitget unified') },
+    });
+    expect(transfer).not.toHaveBeenCalled();
+  });
+
+  it('keeps Bitget account-mode probe failures retryable and not sent before transfer dispatch', async () => {
+    const ex = {
+      id: 'bitget',
+      name: 'Bitget',
+      options: {} as Record<string, unknown>,
+      privateUtaGetV3AccountSettings: vi.fn(async () => {
+        throw new ccxt.NetworkError('connection reset');
+      }),
+    };
+    const transfer = vi.fn(async () => ({ id: 'never' }));
+    const caught = await runTransfer(
+      { ...ex, transfer },
+      { code: 'USDT', amount: 10, fromAccount: 'spot', toAccount: 'isolated', symbol: 'BTC/USDT' },
+    ).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(transfer).not.toHaveBeenCalled();
+    expect(ex.options.uta).toBeUndefined();
+    const mapped = sentOnceError(caught, 'account.transfer');
+    expect(mapped.body).toMatchObject({
+      code: 'CONFLICT',
+      retryable: true,
+      message: expect.stringContaining('The transfer was not sent.'),
+    });
+    expect(mapped.body.outcome).toBeUndefined();
   });
 });

@@ -70,6 +70,21 @@ describe('rules', () => {
       message: 'Not enough USDT: the buy needs 100, 50 available',
     });
     expect(sideCheck('buy', d({ amount: 1 }), margin, 100, fundsOf(iso, margin), undefined, 'borrow')).toBeNull();
+
+    const unknownDebt = {
+      wallet: 'isolated',
+      symbol: 'BTC/USDT',
+      balances: [{ currency: 'BTC', free: 0.2, used: 0, total: 0.2, borrowed: null, interest: null }],
+    } as unknown as Balances;
+    expect(fundsOf(unknownDebt, margin)).toEqual({
+      quote: 0,
+      base: 0.2,
+      quoteCurrency: 'USDT',
+      quoteBorrowed: 0,
+      quoteInterest: 0,
+      baseBorrowed: null,
+      baseInterest: null,
+    });
   });
 });
 

@@ -1029,26 +1029,50 @@ export default function OrderForm(props: WidgetEnv) {
                   <Row label="Holdings" value={funds()?.base != null ? `${showAmount(funds()!.base!)} ${r().base}` : '—'} pick={est()?.maxSell ? () => fillAmount(est()!.maxSell!) : undefined} />
                   <Row label="Max buy" value={est()?.maxBuy != null ? `${showAmount(est()!.maxBuy!)} ${r().base}` : '—'} pick={est()?.maxBuy ? () => fillAmount(est()!.maxBuy!) : undefined} />
                 </Show>
-                <Show when={(funds()?.quoteBorrowed ?? 0) > 0 || (funds()?.baseBorrowed ?? 0) > 0}>
+                <Show when={funds()?.baseBorrowed === null || funds()?.quoteBorrowed === null || (funds()?.quoteBorrowed ?? 0) > 0 || (funds()?.baseBorrowed ?? 0) > 0}>
                   <Row
                     label="Borrowed"
-                    value={[
-                      (funds()?.baseBorrowed ?? 0) > 0 ? `${showAmount(funds()!.baseBorrowed!)} ${r().base}` : '',
-                      (funds()?.quoteBorrowed ?? 0) > 0 ? `${showMoney(funds()!.quoteBorrowed!)} ${funds()!.quoteCurrency}` : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    value={
+                      funds()?.baseBorrowed === null && funds()?.quoteBorrowed === null
+                        ? '—'
+                        : [
+                            funds()?.baseBorrowed === null
+                              ? `— ${r().base}`
+                              : typeof funds()?.baseBorrowed === 'number' && funds()!.baseBorrowed! > 0
+                                ? `${showAmount(funds()!.baseBorrowed!)} ${r().base}`
+                                : '',
+                            funds()?.quoteBorrowed === null
+                              ? `— ${funds()!.quoteCurrency}`
+                              : typeof funds()?.quoteBorrowed === 'number' && funds()!.quoteBorrowed! > 0
+                                ? `${showMoney(funds()!.quoteBorrowed!)} ${funds()!.quoteCurrency}`
+                                : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                    }
                   />
                 </Show>
-                <Show when={(funds()?.quoteInterest ?? 0) > 0 || (funds()?.baseInterest ?? 0) > 0}>
+                <Show when={funds()?.baseInterest === null || funds()?.quoteInterest === null || (funds()?.quoteInterest ?? 0) > 0 || (funds()?.baseInterest ?? 0) > 0}>
                   <Row
                     label="Interest"
-                    value={[
-                      (funds()?.baseInterest ?? 0) > 0 ? `${showAmount(funds()!.baseInterest!)} ${r().base}` : '',
-                      (funds()?.quoteInterest ?? 0) > 0 ? `${showMoney(funds()!.quoteInterest!)} ${funds()!.quoteCurrency}` : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    value={
+                      funds()?.baseInterest === null && funds()?.quoteInterest === null
+                        ? '—'
+                        : [
+                            funds()?.baseInterest === null
+                              ? `— ${r().base}`
+                              : typeof funds()?.baseInterest === 'number' && funds()!.baseInterest! > 0
+                                ? `${showAmount(funds()!.baseInterest!)} ${r().base}`
+                                : '',
+                            funds()?.quoteInterest === null
+                              ? `— ${funds()!.quoteCurrency}`
+                              : typeof funds()?.quoteInterest === 'number' && funds()!.quoteInterest! > 0
+                                ? `${showMoney(funds()!.quoteInterest!)} ${funds()!.quoteCurrency}`
+                                : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                    }
                   />
                 </Show>
               </dl>

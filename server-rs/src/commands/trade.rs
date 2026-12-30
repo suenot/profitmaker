@@ -281,9 +281,10 @@ async fn set_leverage(app: &App, owner: &Owner, input: LeverageInput) -> Result<
 
 async fn transfer(app: &App, owner: &Owner, input: TransferInput) -> Result<Answered, ApiError> {
     let TransferInput { target, currency, amount, from, to, symbol } = input;
-    let has_symbol = symbol.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let symbol = symbol.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    let has_symbol = symbol.is_some();
     let isolated = from == "isolated" || to == "isolated";
-    let asked = &TransferRequest { currency: currency.trim().to_uppercase(), amount, from, to };
+    let asked = &TransferRequest { currency: currency.trim().to_uppercase(), amount, from, to, symbol };
     let problem = if asked.currency.is_empty() {
         "a transfer needs a currency"
     } else if asked.from == asked.to {

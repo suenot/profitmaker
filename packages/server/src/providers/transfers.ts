@@ -1,5 +1,6 @@
 import type { TransferAccount, TransferAccounts, TransferBalances, TransferRequest, TransferResult } from '@profitmaker/types';
-import { ContractError } from '../market/errors';
+import type { ErrorCode } from '@profitmaker/types/contract';
+import { ContractError, toContractError } from '../market/errors';
 import { canonicalExchangeId } from '../services/exchangeIds';
 import { bitgetUnified } from './ccxtTriggers';
 import { readIsolatedBalances } from './isolatedMargin';
@@ -265,6 +266,31 @@ export function toTransferResult(raw: unknown, request: TransferRequest): Transf
   };
 }
 
+const PROBE_PASSTHROUGH: ReadonlySet<ErrorCode> = new Set([
+  'EXCHANGE_ACCESS_DENIED',
+  'EXCHANGE_IP_NOT_ALLOWED',
+  'RATE_LIMITED',
+  'BAD_SYMBOL',
+]);
+
+async function checkBitgetUnifiedForTransfer(ex: TransferCapable): Promise<boolean> {
+  try {
+    return await bitgetUnified(ex);
+  } catch (error) {
+    if (error instanceof ContractError) throw error;
+    const mapped = toContractError(error);
+    if (PROBE_PASSTHROUGH.has(mapped.body.code)) {
+      throw ContractError.of(mapped.body.code, `${mapped.body.message.replace(/\.?$/, '.')} The transfer was not sent.`, {
+        retryable: mapped.body.retryable,
+      });
+    }
+    const who = ex.name ?? 'Bitget';
+    throw ContractError.of('CONFLICT', `${who} account mode could not be read before sending the transfer. The transfer was not sent.`, {
+      retryable: true,
+    });
+  }
+}
+
 export async function runTransfer(
   ex: TransferCapable & { transfer(code: string, amount: number, from: string, to: string, params?: Record<string, unknown>): Promise<unknown> },
   request: TransferRequest,
@@ -276,7 +302,7 @@ export async function runTransfer(
     const symbol = request.symbol?.trim();
     if (!symbol) throw ContractError.of('BAD_REQUEST', 'Trading pair symbol is required for isolated margin transfers.');
     const canonical = ex.id ? canonicalExchangeId(ex.id.trim().toLowerCase()) : '';
-    if (canonical === 'bitget' && (await bitgetUnified(ex))) {
+    if (canonical === 'bitget' && (await checkBitgetUnifiedForTransfer(ex))) {
       throw ContractError.of('NOT_SUPPORTED', 'Bitget unified accounts do not support isolated margin.');
     }
     if (canonical === 'kucoin') {

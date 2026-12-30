@@ -237,6 +237,8 @@ pub struct Leverages {
 pub struct WalletInfo {
     pub id: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_symbol: Option<bool>,
 }
 
 /// The wallets funds can move between.
