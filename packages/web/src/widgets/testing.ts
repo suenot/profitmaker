@@ -38,6 +38,7 @@ export function fakeData() {
   let myTrades: MyTrade[] | null = null;
   let ticker: Ticker | null = null;
   let balances: Balances | null = null;
+  let balancesFor: ((k: AccountKey) => Balances | null) | null = null;
   // Positions read now, fills read after them: a coherent pair unless a test says otherwise.
   const now = Date.now() * 1000;
   let spans: Partial<Record<AccountKey['type'], { sent: number; read: number }>> = { positions: { sent: now, read: now + 1000 }, myTrades: { sent: now + 10_000_000, read: now + 10_001_000 } };
@@ -76,13 +77,13 @@ export function fakeData() {
     },
     account(k: AccountKey): AccountHandle {
       accountKeys.push(k);
-      const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? ''].join(':');
+      const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.wallet ?? '', k.symbol ?? ''].join(':');
       return {
         key,
         version,
         status: () => 'polling',
         error: () => null,
-        balances: () => (version(), balances),
+        balances: () => (version(), balancesFor ? balancesFor(k) : balances),
         orders: () => (version(), { account_id: k.account_id, orders }),
         positions: () => (version(), positions && { account_id: k.account_id, positions }),
         myTrades: () => (version(), myTrades && { account_id: k.account_id, trades: myTrades }),
@@ -119,8 +120,13 @@ export function fakeData() {
       ticker = t ? ({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', ts_us: now, ts_precision: 'ms', bid: null, ask: null, last: null, ...t } as Ticker) : null;
       setVersion((v) => v + 1);
     },
-    setBalances(list: { currency: string; free: number | null }[] | null) {
+    setBalances(list: { currency: string; free: number | null; borrowed?: number | null; interest?: number | null }[] | null) {
+      balancesFor = null;
       balances = list ? ({ account_id: 'a1', exchange: 'binance', wallet: null, ts_us: now, ts_precision: 'ms', balances: list.map((b) => ({ ...b, used: 0, total: b.free })) } as Balances) : null;
+      setVersion((v) => v + 1);
+    },
+    setBalancesByKey(resolver: ((k: AccountKey) => Balances | null) | null) {
+      balancesFor = resolver;
       setVersion((v) => v + 1);
     },
     setBook(b: { bids: BookLevel[]; asks: BookLevel[] }) {

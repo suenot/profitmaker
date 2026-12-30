@@ -43,6 +43,34 @@ describe('rules', () => {
     expect(fundsOf(b, swap)).toEqual({ quote: 250, base: null, quoteCurrency: 'USDT' });
     expect(fundsOf(null, spot)).toEqual({ quote: null, base: null, quoteCurrency: 'USDT' });
   });
+
+  it('reads margin modes, loans, borrowed and interest for isolated margin (#497)', () => {
+    const margin = rulesOf({ ...SPOT, market: 'margin', margin_modes: ['cross', 'isolated'], margin_loans: ['none', 'borrow', 'repay'] });
+    expect(margin.marginModes).toEqual(['cross', 'isolated']);
+    expect(margin.marginLoans).toEqual(['none', 'borrow', 'repay']);
+    const iso = {
+      wallet: 'isolated',
+      symbol: 'BTC/USDT',
+      balances: [
+        { currency: 'BTC', free: 0.2, used: 0.05, total: 0.25, borrowed: 0.1, interest: 0.002 },
+        { currency: 'USDT', free: 50, used: 0, total: 50, borrowed: 0, interest: 0 },
+      ],
+    } as unknown as Balances;
+    expect(fundsOf(iso, margin)).toEqual({
+      quote: 50,
+      base: 0.2,
+      quoteCurrency: 'USDT',
+      quoteBorrowed: 0,
+      quoteInterest: 0,
+      baseBorrowed: 0.1,
+      baseInterest: 0.002,
+    });
+    expect(sideCheck('buy', d({ amount: 1 }), margin, 100, fundsOf(iso, margin))).toEqual({
+      level: 'block',
+      message: 'Not enough USDT: the buy needs 100, 50 available',
+    });
+    expect(sideCheck('buy', d({ amount: 1 }), margin, 100, fundsOf(iso, margin), undefined, 'borrow')).toBeNull();
+  });
 });
 
 describe('validate', () => {

@@ -1,6 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
-import { COMMAND_NAMES, COMMANDS, describeCommands, isCommandName, isToolCommand, marketInfoSchema, toolNameOf, type CommandOutput, type CommandSpec } from '../src/contract';
+import {
+  balancesSchema,
+  COMMAND_NAMES,
+  COMMANDS,
+  describeCommands,
+  isCommandName,
+  isToolCommand,
+  marketInfoSchema,
+  toolNameOf,
+  transferBalancesSchema,
+  transferSchema,
+  transferWalletsSchema,
+  type CommandOutput,
+  type CommandSpec,
+} from '../src/contract';
 
 describe('command catalog', () => {
   test('every key is the name of its command, unique as an MCP tool name too', () => {
@@ -171,11 +185,80 @@ describe('margin order contract fields (#494)', () => {
       amount_step: 0.0001,
       order_leverage: false,
     };
-    expect(marketInfoSchema.parse({ ...base, margin_modes: ['cross'], margin_loans: ['none', 'borrow', 'repay'] })).toMatchObject({
-      margin_modes: ['cross'],
+    expect(marketInfoSchema.parse({ ...base, margin_modes: ['cross', 'isolated'], margin_loans: ['none', 'borrow', 'repay'] })).toMatchObject({
+      margin_modes: ['cross', 'isolated'],
       margin_loans: ['none', 'borrow', 'repay'],
     });
     expect(marketInfoSchema.safeParse({ ...base, margin_modes: ['spot'] }).success).toBe(false);
     expect(marketInfoSchema.safeParse({ ...base, margin_loans: ['auto'] }).success).toBe(false);
+  });
+});
+
+describe('isolated margin balances and transfers contract fields (#497)', () => {
+  const acct = { account_id: 'a1', exchange: 'binance' };
+
+  test('account.balances allows symbol only with wallet: "isolated"', () => {
+    const schema = COMMANDS['account.balances'].input;
+    expect(schema.safeParse({ ...acct, wallet: 'isolated' }).success).toBe(true);
+    expect(schema.safeParse({ ...acct, wallet: 'isolated', symbol: 'BTC/USDT' }).success).toBe(true);
+    expect(schema.safeParse({ ...acct, symbol: 'BTC/USDT' }).success).toBe(false);
+    expect(schema.safeParse({ ...acct, wallet: 'spot', symbol: 'BTC/USDT' }).success).toBe(false);
+    expect(schema.safeParse({ ...acct, wallet: 'cross', symbol: 'BTC/USDT' }).success).toBe(false);
+  });
+
+  test('account.transferBalances requires symbol iff wallet is "isolated"', () => {
+    const schema = COMMANDS['account.transferBalances'].input;
+    expect(schema.safeParse({ ...acct, wallet: 'isolated', symbol: 'BTC/USDT' }).success).toBe(true);
+    expect(schema.safeParse({ ...acct, wallet: 'isolated' }).success).toBe(false);
+    expect(schema.safeParse({ ...acct, wallet: 'spot' }).success).toBe(true);
+    expect(schema.safeParse({ ...acct, wallet: 'spot', symbol: 'BTC/USDT' }).success).toBe(false);
+  });
+
+  test('account.transfer requires symbol iff from or to is "isolated"', () => {
+    const schema = COMMANDS['account.transfer'].input;
+    const base = { ...acct, currency: 'USDT', amount: 10 };
+    expect(schema.safeParse({ ...base, from: 'spot', to: 'isolated', symbol: 'BTC/USDT' }).success).toBe(true);
+    expect(schema.safeParse({ ...base, from: 'isolated', to: 'spot', symbol: 'BTC/USDT' }).success).toBe(true);
+    expect(schema.safeParse({ ...base, from: 'spot', to: 'isolated' }).success).toBe(false);
+    expect(schema.safeParse({ ...base, from: 'isolated', to: 'spot' }).success).toBe(false);
+    expect(schema.safeParse({ ...base, from: 'spot', to: 'funding' }).success).toBe(true);
+    expect(schema.safeParse({ ...base, from: 'spot', to: 'funding', symbol: 'BTC/USDT' }).success).toBe(false);
+  });
+
+  test('output schemas carry isolated pairs, borrowed/interest, needs_symbol and symbol', () => {
+    expect(
+      balancesSchema.parse({
+        account_id: 'a1',
+        exchange: 'binance',
+        wallet: 'isolated',
+        symbol: 'BTC/USDT',
+        ts_us: 1_700_000_000_000_000,
+        ts_precision: 'ms',
+        balances: [{ currency: 'BTC', free: 0.5, used: 0.1, total: 0.6, borrowed: 0.2, interest: 0.001 }],
+        pairs: [
+          {
+            symbol: 'BTC/USDT',
+            balances: [{ currency: 'BTC', free: 0.5, used: 0.1, total: 0.6, borrowed: 0.2, interest: 0.001 }],
+          },
+        ],
+      }),
+    ).toMatchObject({ wallet: 'isolated', symbol: 'BTC/USDT' });
+    expect(
+      transferWalletsSchema.parse({
+        account_id: 'a1',
+        exchange: 'binance',
+        supported: true,
+        wallets: [
+          { id: 'spot', label: 'Spot' },
+          { id: 'isolated', label: 'Isolated margin', needs_symbol: true },
+        ],
+      }).wallets[1],
+    ).toEqual({ id: 'isolated', label: 'Isolated margin', needs_symbol: true });
+    expect(
+      transferBalancesSchema.parse({ account_id: 'a1', wallet: 'isolated', symbol: 'BTC/USDT', balances: [{ currency: 'USDT', free: 50 }] }),
+    ).toMatchObject({ symbol: 'BTC/USDT' });
+    expect(
+      transferSchema.parse({ id: 't1', status: 'ok', currency: 'USDT', amount: 50, from: 'spot', to: 'isolated', symbol: 'BTC/USDT', ts_us: null }),
+    ).toMatchObject({ symbol: 'BTC/USDT' });
   });
 });

@@ -59,10 +59,6 @@ export default function OrderForm(props: WidgetEnv) {
 
   const tickerH = useMarketHandle(props.data, inst, 'ticker');
   const live = createMemo(() => livePrice(tickerH()?.ticker() ?? null));
-  const balancesH = useAccountHandle(props.data, () => {
-    const t = target();
-    return t ? { account_id: t.account_id, exchange: t.exchange, market: t.market, type: 'balances' as const } : null;
-  });
 
   // ---- trading rules ---------------------------------------------------------
 
@@ -91,6 +87,34 @@ export default function OrderForm(props: WidgetEnv) {
     const l = loaded();
     return l && l.key === instKey() ? l.error : null;
   };
+
+  // Margin mode and loan choice (contracts 1.34.0, 1.35.0, #495, #497): only on `margin`, never saved in widget config.
+  const isMargin = createMemo(() => inst()?.market === 'margin');
+  const [pickedMarginMode, setPickedMarginMode] = createSignal<MarginMode>('cross');
+  const availableMarginModes = createMemo((): readonly MarginMode[] => {
+    if (!isMargin()) return [];
+    const offered = rules()?.marginModes ?? [];
+    return (['cross', 'isolated'] as const).filter((m) => offered.includes(m));
+  });
+  const marginMode = createMemo((): MarginMode | null => {
+    const modes = availableMarginModes();
+    if (modes.length === 0) return null;
+    return modes.includes(pickedMarginMode()) ? pickedMarginMode() : modes[0]!;
+  });
+
+  // On isolated margin, always read the chosen pair's own isolated wallet — never the cross margin wallet (#497).
+  const balancesH = useAccountHandle(props.data, () => {
+    const t = target();
+    if (!t) return null;
+    if (t.market === 'margin') {
+      const mode = marginMode();
+      if (!mode) return null;
+      return mode === 'isolated'
+        ? { account_id: t.account_id, exchange: t.exchange, market: t.market, type: 'balances' as const, wallet: 'isolated', symbol: t.symbol }
+        : { account_id: t.account_id, exchange: t.exchange, market: t.market, type: 'balances' as const, wallet: 'cross' };
+    }
+    return { account_id: t.account_id, exchange: t.exchange, market: t.market, type: 'balances' as const };
+  });
   const funds = createMemo(() => {
     const r = rules();
     return r ? fundsOf(balancesH()?.balances() ?? null, r) : null;
@@ -126,21 +150,13 @@ export default function OrderForm(props: WidgetEnv) {
   };
   const [amountText, setAmountText] = createSignal('');
   const [priceText, setPriceText] = createSignal('');
-  // Margin mode and loan choice (contract 1.34.0, #495): only on `margin`, never saved in widget config.
-  const isMargin = createMemo(() => inst()?.market === 'margin');
-  // Isolated is not offered until the server takes it; only modes reported by market.info are shown.
-  const availableMarginModes = createMemo((): readonly MarginMode[] => {
-    if (!isMargin()) return [];
-    return rules()?.marginModes.includes('cross') ? (['cross'] as const) : [];
-  });
-  const marginMode = createMemo((): MarginMode | null => availableMarginModes()[0] ?? null);
   const availableLoanOptions = createMemo(() => {
     if (!isMargin() || !marginMode()) return [];
     const offered = rules()?.marginLoans ?? [];
     return MARGIN_LOAN_OPTIONS.filter((o) => offered.includes(o.id));
   });
   const [loan, setLoan] = createSignal<MarginLoan>('none');
-  // Tracks user loan choices and target resets so a late order reply cannot overwrite a newer selection.
+  // Tracks user loan choices, target resets and mode switches so a late order reply cannot overwrite a newer selection.
   let loanRevision = 0;
   const chooseLoan = (next: MarginLoan) => {
     loanRevision += 1;
@@ -311,6 +327,16 @@ export default function OrderForm(props: WidgetEnv) {
     const before = shownTargetKey;
     shownTargetKey = k;
     if (!before || before === k) return;
+    loanRevision += 1;
+    setLoan('none');
+    setPickedMarginMode('cross');
+  });
+  // Switching margin mode also resets loan back to 'none' so borrowing never carries over silently.
+  let shownMarginMode: MarginMode | null = null;
+  createEffect(marginMode, (m) => {
+    const before = shownMarginMode;
+    shownMarginMode = m;
+    if (!before || !m || before === m) return;
     loanRevision += 1;
     setLoan('none');
   });
@@ -690,6 +716,14 @@ export default function OrderForm(props: WidgetEnv) {
 
           <Segmented label="Order type" value={type()} options={ORDER_TYPES} onChange={setType} />
 
+          <Show when={isMargin() && balancesH()?.error()}>
+            {(err) => (
+              <div class="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-400" role="alert" data-pm-order-balance-error="">
+                {err().message}
+              </div>
+            )}
+          </Show>
+
           <Show when={isMargin() && rules()}>
             <Show
               when={!marginUnsupported() ? marginMode() : null}
@@ -704,9 +738,21 @@ export default function OrderForm(props: WidgetEnv) {
                 <div class="space-y-2 rounded-md border border-terminal-border bg-terminal-accent/15 p-2.5 text-xs" data-pm-order-margin="">
                   <div class="flex items-center justify-between gap-2" data-pm-order-margin-mode={mode()}>
                     <span class="text-terminal-muted">Margin mode</span>
-                    <span class="rounded border border-terminal-border bg-terminal-widget px-2 py-0.5 font-medium text-terminal-text">
-                      {MARGIN_MODE_LABELS[mode()]}
-                    </span>
+                    <Show
+                      when={availableMarginModes().length > 1}
+                      fallback={
+                        <span class="rounded border border-terminal-border bg-terminal-widget px-2 py-0.5 font-medium text-terminal-text">
+                          {MARGIN_MODE_LABELS[mode()]}
+                        </span>
+                      }
+                    >
+                      <Segmented
+                        label="Margin mode"
+                        value={mode()}
+                        options={availableMarginModes().map((m) => ({ id: m, label: MARGIN_MODE_LABELS[m] }))}
+                        onChange={setPickedMarginMode}
+                      />
+                    </Show>
                   </div>
                   <Show when={marginEntry() && availableLoanOptions().length > 0}>
                     <div class="space-y-1">
@@ -982,6 +1028,28 @@ export default function OrderForm(props: WidgetEnv) {
                 <Show when={!r().contract}>
                   <Row label="Holdings" value={funds()?.base != null ? `${showAmount(funds()!.base!)} ${r().base}` : '—'} pick={est()?.maxSell ? () => fillAmount(est()!.maxSell!) : undefined} />
                   <Row label="Max buy" value={est()?.maxBuy != null ? `${showAmount(est()!.maxBuy!)} ${r().base}` : '—'} pick={est()?.maxBuy ? () => fillAmount(est()!.maxBuy!) : undefined} />
+                </Show>
+                <Show when={(funds()?.quoteBorrowed ?? 0) > 0 || (funds()?.baseBorrowed ?? 0) > 0}>
+                  <Row
+                    label="Borrowed"
+                    value={[
+                      (funds()?.baseBorrowed ?? 0) > 0 ? `${showAmount(funds()!.baseBorrowed!)} ${r().base}` : '',
+                      (funds()?.quoteBorrowed ?? 0) > 0 ? `${showMoney(funds()!.quoteBorrowed!)} ${funds()!.quoteCurrency}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  />
+                </Show>
+                <Show when={(funds()?.quoteInterest ?? 0) > 0 || (funds()?.baseInterest ?? 0) > 0}>
+                  <Row
+                    label="Interest"
+                    value={[
+                      (funds()?.baseInterest ?? 0) > 0 ? `${showAmount(funds()!.baseInterest!)} ${r().base}` : '',
+                      (funds()?.quoteInterest ?? 0) > 0 ? `${showMoney(funds()!.quoteInterest!)} ${funds()!.quoteCurrency}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  />
                 </Show>
               </dl>
             )}

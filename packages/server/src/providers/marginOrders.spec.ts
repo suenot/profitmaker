@@ -117,9 +117,17 @@ beforeEach(() => {
   getCCXTInstance.mockClear();
 });
 
-describe('cross margin capabilities (#494, #496)', () => {
-  it('reports cross mode and supported loan choices per exchange on margin only', () => {
-    for (const id of [...SUPPORTED_ALL_LOANS, 'gateio']) {
+describe('margin order capabilities (#494, #496, #497)', () => {
+  it('reports cross and isolated modes and supported loan choices per exchange on margin only', () => {
+    for (const id of ['binance', 'bitget', 'kucoin'] as const) {
+      expect(marginOrderCapabilities(id, 'margin')).toEqual({
+        margin_modes: ['cross', 'isolated'],
+        margin_loans: ['none', 'borrow', 'repay'],
+      });
+      expect(marginOrderCapabilities(id, 'spot')).toEqual({ margin_modes: [], margin_loans: [] });
+      expect(marginOrderCapabilities(id, 'futures')).toEqual({ margin_modes: [], margin_loans: [] });
+    }
+    for (const id of ['gate', 'gateio'] as const) {
       expect(marginOrderCapabilities(id, 'margin')).toEqual({
         margin_modes: ['cross'],
         margin_loans: ['none', 'borrow', 'repay'],
@@ -442,6 +450,147 @@ describe('cross margin orders on Binance, Bitget and KuCoin (#494)', () => {
   });
 });
 
+describe('isolated margin orders on Binance, Bitget and KuCoin (#497)', () => {
+  it('binance: sends isIsolated: true and explicit sideEffectType, and refuses symbol-less isolated reads', async () => {
+    const { sent } = exchange('binance', 'margin');
+    const trading = (await providerFor('binance', 'margin')).trading!;
+
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' });
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated', marginLoan: 'borrow' });
+    await trading.createOrder(SPOT, 'market', 'sell', 0.01, undefined, { marginMode: 'isolated', marginLoan: 'repay' });
+    await trading.fetchOpenOrders(SPOT, { marginMode: 'isolated' });
+    await trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'isolated' });
+    await trading.cancelOrder('123', SPOT, { marginMode: 'isolated' });
+    await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'isolated' });
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /sapi/v1/margin/order',
+      'POST /sapi/v1/margin/order',
+      'POST /sapi/v1/margin/order',
+      'GET /sapi/v1/margin/openOrders',
+      'GET /sapi/v1/margin/allOrders',
+      'DELETE /sapi/v1/margin/order',
+      'GET /sapi/v1/margin/myTrades',
+    ]);
+    for (const r of sent) expect(r.body.isIsolated).toBe('true');
+    expect(sent[0]!.body).toMatchObject({ symbol: 'BTCUSDT', sideEffectType: 'NO_SIDE_EFFECT' });
+    expect(sent[1]!.body).toMatchObject({ symbol: 'BTCUSDT', sideEffectType: 'MARGIN_BUY' });
+    expect(sent[2]!.body).toMatchObject({ symbol: 'BTCUSDT', side: 'SELL', type: 'MARKET', sideEffectType: 'AUTO_REPAY' });
+    expect(sent[5]!.body).toMatchObject({ symbol: 'BTCUSDT', orderId: '123' });
+
+    const before = sent.length;
+    await expect(trading.fetchOpenOrders(undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(trading.fetchOrders(undefined, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    await expect(trading.fetchMyTrades(undefined, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    expect(sent).toHaveLength(before);
+  });
+
+  it('bitget classic: sends isolated margin endpoints and explicit loanType, and refuses symbol-less isolated fills', async () => {
+    const { sent } = exchange('bitget', 'margin');
+    const trading = (await providerFor('bitget', 'margin')).trading!;
+
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' });
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated', marginLoan: 'borrow' });
+    await trading.createOrder(SPOT, 'market', 'sell', 0.01, undefined, { marginMode: 'isolated', marginLoan: 'repay' });
+    await trading.fetchOpenOrders(SPOT, { marginMode: 'isolated' });
+    await trading.fetchOpenOrders(undefined, { marginMode: 'isolated' });
+    await trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'isolated' });
+    await trading.cancelOrder('123', SPOT, { marginMode: 'isolated' });
+    await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'isolated' });
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /api/v2/margin/isolated/place-order',
+      'POST /api/v2/margin/isolated/place-order',
+      'POST /api/v2/margin/isolated/place-order',
+      'GET /api/v2/margin/isolated/open-orders',
+      'GET /api/v2/margin/isolated/open-orders',
+      'GET /api/v2/margin/isolated/open-orders',
+      'GET /api/v2/margin/isolated/history-orders',
+      'POST /api/v2/margin/isolated/cancel-order',
+      'GET /api/v2/margin/isolated/fills',
+    ]);
+    expect(sent[0]!.body).toMatchObject({ symbol: 'BTCUSDT', loanType: 'normal' });
+    expect(sent[1]!.body).toMatchObject({ symbol: 'BTCUSDT', loanType: 'autoLoan' });
+    expect(sent[2]!.body).toMatchObject({ symbol: 'BTCUSDT', side: 'sell', orderType: 'market', loanType: 'autoRepay' });
+    expect(sent[7]!.body).toMatchObject({ symbol: 'BTCUSDT', orderId: '123' });
+    expect(sent[8]!.body).toMatchObject({ symbol: 'BTCUSDT' });
+
+    const before = sent.length;
+    await expect(trading.fetchMyTrades(undefined, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    expect(sent).toHaveLength(before);
+  });
+
+  it('bitget unified (explicit and auto-detected): refuses isolated orders, lists, cancels and trades with NOT_SUPPORTED', async () => {
+    for (const opts of [{ uta: true }, { uta: undefined }] as const) {
+      const { sent } = exchange('bitget', 'margin', opts, 'uta');
+      const trading = (await providerFor('bitget', 'margin')).trading!;
+
+      await expect(trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' })).rejects.toMatchObject({
+        body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
+      });
+      await expect(trading.fetchOpenOrders(SPOT, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+      await expect(trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+      await expect(trading.cancelOrder('123', SPOT, { marginMode: 'isolated' })).rejects.toMatchObject({
+        body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
+      });
+      await expect(trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+      expect(sent.filter((r) => r.path !== '/api/v3/account/settings')).toEqual([]);
+    }
+  });
+
+  it('kucoin classic: sends isIsolated: true and MARGIN_ISOLATED_TRADE for isolated orders, lists, cancels and fills', async () => {
+    const { sent } = exchange('kucoin', 'margin');
+    const trading = (await providerFor('kucoin', 'margin')).trading!;
+
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' });
+    await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated', marginLoan: 'borrow' });
+    await trading.createOrder(SPOT, 'market', 'sell', 0.01, undefined, { marginMode: 'isolated', marginLoan: 'repay' });
+    await trading.fetchOpenOrders(SPOT, { marginMode: 'isolated' });
+    await trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'isolated' });
+    await trading.cancelOrder('123', SPOT, { marginMode: 'isolated' });
+    await trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'isolated' });
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /api/v3/hf/margin/order',
+      'POST /api/v3/hf/margin/order',
+      'POST /api/v3/hf/margin/order',
+      'GET /api/v3/hf/margin/orders/active',
+      'GET /api/v3/hf/margin/orders/active',
+      'GET /api/v3/hf/margin/orders/done',
+      'DELETE /api/v3/hf/margin/orders/123',
+      'GET /api/v3/hf/margin/fills',
+    ]);
+    expect(sent[0]!.body).toMatchObject({ symbol: 'BTC-USDT', isIsolated: true, autoBorrow: false, autoRepay: false });
+    expect(sent[1]!.body).toMatchObject({ symbol: 'BTC-USDT', isIsolated: true, autoBorrow: true, autoRepay: false });
+    expect(sent[2]!.body).toMatchObject({ symbol: 'BTC-USDT', isIsolated: true, autoBorrow: false, autoRepay: true });
+    expect(sent[3]!.body).toMatchObject({ symbol: 'BTC-USDT', tradeType: 'MARGIN_ISOLATED_TRADE' });
+    expect(sent[5]!.body).toMatchObject({ symbol: 'BTC-USDT', tradeType: 'MARGIN_ISOLATED_TRADE' });
+    expect(sent[7]!.body).toMatchObject({ symbol: 'BTC-USDT', tradeType: 'MARGIN_ISOLATED_TRADE' });
+
+    const before = sent.length;
+    await expect(trading.fetchMyTrades(undefined, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'BAD_REQUEST' } });
+    expect(sent).toHaveLength(before);
+  });
+
+  it('kucoin unified (explicit and auto-detected): refuses isolated orders, lists, cancels and trades with NOT_SUPPORTED', async () => {
+    for (const opts of [{ uta: true }, { uta: undefined }] as const) {
+      const { sent } = exchange('kucoin', 'margin', opts, 'uta');
+      const trading = (await providerFor('kucoin', 'margin')).trading!;
+
+      await expect(trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' })).rejects.toMatchObject({
+        body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
+      });
+      await expect(trading.fetchOpenOrders(SPOT, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+      await expect(trading.fetchOrders(SPOT, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+      await expect(trading.cancelOrder('123', SPOT, { marginMode: 'isolated' })).rejects.toMatchObject({
+        body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
+      });
+      await expect(trading.fetchMyTrades(SPOT, undefined, undefined, { marginMode: 'isolated' })).rejects.toMatchObject({ body: { code: 'NOT_SUPPORTED' } });
+      expect(sent.filter((r) => r.path !== '/api/ua/v2/account/mode')).toEqual([]);
+    }
+  });
+});
+
 describe('refused margin order operations send nothing (#468, #494)', () => {
   it.each(UNSUPPORTED)('%s: refuses placing, listing, canceling and own trades even with marginMode cross', async (id) => {
     const { sent } = exchange(id, 'margin');
@@ -495,12 +644,12 @@ describe('refused margin order operations send nothing (#468, #494)', () => {
     },
   );
 
-  it.each(SUPPORTED)('%s: refuses isolated margin and missing marginMode before creating a ccxt instance', async (id) => {
+  it.each(SUPPORTED)('%s: refuses missing or invalid marginMode before creating a ccxt instance', async (id) => {
     const { sent } = exchange(id, 'margin');
     const inst = await providerFor(id, 'margin');
     const trading = inst.trading!;
 
-    for (const badParams of [undefined, {}, { marginMode: 'isolated' }]) {
+    for (const badParams of [undefined, {}, { marginMode: 'spot' }]) {
       await expect(trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, badParams)).rejects.toMatchObject({
         body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
       });
@@ -517,20 +666,23 @@ describe('refused margin order operations send nothing (#468, #494)', () => {
     expect(sent).toEqual([]);
   });
 
-  it.each(SUPPORTED)('%s: refuses trigger orders, attached TP/SL, reduceOnly and unknown loan on cross margin before anything is sent', async (id) => {
+  it.each(SUPPORTED)('%s: refuses trigger orders, attached TP/SL, reduceOnly and unknown loan on cross and isolated margin before anything is sent', async (id) => {
     const { sent } = exchange(id, 'margin');
     const trading = (await providerFor(id, 'margin')).trading!;
 
-    const forbidden: Record<string, unknown>[] = [
-      { marginMode: 'cross', reduceOnly: true },
-      { marginMode: 'cross', stopLossPrice: 95_000 },
-      { marginMode: 'cross', takeProfitPrice: 110_000 },
-      { marginMode: 'cross', triggerPrice: 95_000 },
-      { marginMode: 'cross', stopPrice: 95_000 },
-      { marginMode: 'cross', takeProfit: { triggerPrice: 110_000 } },
-      { marginMode: 'cross', stopLoss: { triggerPrice: 95_000 } },
-      { marginMode: 'cross', marginLoan: 'autoLoanAndRepay' },
-    ];
+    const forbidden: Record<string, unknown>[] = [];
+    for (const marginMode of ['cross', 'isolated'] as const) {
+      forbidden.push(
+        { marginMode, reduceOnly: true },
+        { marginMode, stopLossPrice: 95_000 },
+        { marginMode, takeProfitPrice: 110_000 },
+        { marginMode, triggerPrice: 95_000 },
+        { marginMode, stopPrice: 95_000 },
+        { marginMode, takeProfit: { triggerPrice: 110_000 } },
+        { marginMode, stopLoss: { triggerPrice: 95_000 } },
+        { marginMode, marginLoan: 'autoLoanAndRepay' },
+      );
+    }
     for (const params of forbidden) {
       const err = await trading.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, params).then(
         () => null,
@@ -550,7 +702,7 @@ describe('refused margin order operations send nothing (#468, #494)', () => {
 
   it.each(['margin', 'MARGIN', ' margin '])('recognizes config marketType %j before creating a ccxt instance', async (marketType) => {
     const inst = await providerFor('binance', marketType);
-    await expect(inst.trading!.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'isolated' })).rejects.toMatchObject({
+    await expect(inst.trading!.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, {})).rejects.toMatchObject({
       body: { code: 'NOT_SUPPORTED', message: expect.stringContaining('was not sent') },
     });
     expect(await inst.nativeOrders!(SPOT)).toEqual({ trigger_orders: false, attached_tp_sl: false });

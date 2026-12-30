@@ -765,6 +765,123 @@ describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
     await ready();
     expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
+
+  describe('isolated margin orders (#497)', () => {
+    const MARGIN_INFO: MarketInfo = {
+      ...SPOT,
+      market: 'margin',
+      margin_modes: ['cross', 'isolated'],
+      margin_loans: ['none', 'borrow', 'repay'],
+      trigger_orders: false,
+      attached_tp_sl: false,
+    };
+
+    function mountMargin(info: MarketInfo = MARGIN_INFO, config: Record<string, unknown> = {}) {
+      const f = fakeData();
+      const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+        if (name === 'market.info') return info;
+        if (name === 'orders.place') return { id: 'm1', status: 'closed', filled: input.amount, average: 100, ...input };
+        throw new Error(name);
+      });
+      const { env } = envFor('orderForm', config, f.data, {
+        bus: { query, conditionals: () => [], accounts: () => [{ id: 'a1' }], accountsUnavailable: () => [] } as never,
+        group: { id: 'g-m', color: '#ef4444', account: 'a1', exchange: 'binance', market: 'margin', trading_pair: 'BTC/USDT' },
+      });
+      f.setTicker({ last: 100 });
+      f.setBalancesByKey((k) => {
+        if (k.wallet === 'cross') {
+          return {
+            account_id: 'a1',
+            exchange: 'binance',
+            wallet: 'cross',
+            ts_us: 1 as never,
+            ts_precision: 'ms',
+            balances: [
+              { currency: 'USDT', free: 100_000, used: 0, total: 100_000 },
+              { currency: 'BTC', free: 10, used: 0, total: 10 },
+            ],
+          };
+        }
+        if (k.wallet === 'isolated' && k.symbol === 'BTC/USDT') {
+          return {
+            account_id: 'a1',
+            exchange: 'binance',
+            wallet: 'isolated',
+            symbol: 'BTC/USDT',
+            ts_us: 1 as never,
+            ts_precision: 'ms',
+            balances: [
+              { currency: 'USDT', free: 50, used: 0, total: 50, borrowed: 0, interest: 0 },
+              { currency: 'BTC', free: 0.2, used: 0.05, total: 0.25, borrowed: 0.1, interest: 0.002 },
+            ],
+          };
+        }
+        return null;
+      });
+      render(() => <OrderForm {...env} />);
+      return { f, query };
+    }
+
+    it('uses the chosen isolated pair balance instead of cross margin, blocks overspending without borrow, and resets loan to none after placing', async () => {
+      const { f, query } = mountMargin();
+      await ready();
+
+      // Switch to Isolated margin mode.
+      fireEvent.click(screen.getByRole('radio', { name: 'Isolated' }));
+      flush();
+
+      // Must subscribe to the isolated pair wallet, never using cross balance for isolated sizing.
+      expect(f.accountKeys.at(-1)).toMatchObject({
+        account_id: 'a1',
+        exchange: 'binance',
+        market: 'margin',
+        type: 'balances',
+        wallet: 'isolated',
+        symbol: 'BTC/USDT',
+      });
+      const estimateText = document.querySelector('[data-pm-order-estimate]')!.textContent!;
+      expect(estimateText).toContain('50.00 USDT');
+      expect(estimateText).not.toContain('100,000');
+      expect(estimateText).toContain('0.2 BTC');
+      expect(estimateText).toContain('Borrowed');
+      expect(estimateText).toContain('0.1 BTC');
+      expect(estimateText).toContain('Interest');
+      expect(estimateText).toContain('0.002 BTC');
+
+      // Buying 1 BTC (100 USDT) with No loan is blocked by the pair's 50 USDT balance despite 100,000 USDT in cross!
+      type('1');
+      fireEvent.click(side('buy'));
+      await ready();
+      expect(screen.getByText('Not enough USDT: the buy needs 100, 50 available')).toBeTruthy();
+      expect(placed(query)).toEqual([]);
+
+      // Switching to Borrow what is missing allows the order and sends margin_mode: 'isolated' and loan: 'borrow'.
+      fireEvent.click(screen.getByRole('radio', { name: 'Borrow what is missing' }));
+      flush();
+      fireEvent.click(side('buy'));
+      await ready();
+      expect(placed(query)[0]).toMatchObject({
+        market: 'margin',
+        symbol: 'BTC/USDT',
+        side: 'buy',
+        amount: 1,
+        margin_mode: 'isolated',
+        loan: 'borrow',
+      });
+      // Loan resets to none after placing so the next order never borrows by accident.
+      expect(document.querySelector('[data-pm-order-loan]')!.getAttribute('data-pm-order-loan')).toBe('none');
+    });
+
+    it('refuses unsupported margin pairs and never subscribes to cross balances', async () => {
+      const { f, query } = mountMargin({ ...MARGIN_INFO, margin_modes: [], margin_loans: [] });
+      await ready();
+      expect(document.querySelector('[data-pm-order-margin-unsupported]')!.textContent).toMatch(/does not support margin orders/i);
+      expect(side('buy').disabled).toBe(true);
+      expect(side('sell').disabled).toBe(true);
+      expect(f.accountKeys).toEqual([]);
+      expect(placed(query)).toEqual([]);
+    });
+  });
 });
 
 describe('margin mode and loan in Place Order (#495)', () => {
@@ -808,11 +925,20 @@ describe('margin mode and loan in Place Order (#495)', () => {
     expect(placed(futRun.query)[0]).not.toHaveProperty('loan');
   });
 
-  it('shows Cross mode (never Isolated) and starts on No loan without saving the loan choice', async () => {
-    const { writes } = setup({ margin: true, info: { ...MARGIN, margin_modes: ['cross', 'isolated'] } });
+  it('shows only margin modes reported by market.info and starts on Cross and No loan without saving config', async () => {
+    const crossOnly = setup({ margin: true, info: { ...MARGIN, margin_modes: ['cross'] } });
     await ready();
     expect(document.querySelector('[data-pm-order-margin-mode="cross"]')?.textContent).toContain('Cross');
     expect(document.body.textContent).not.toContain('Isolated');
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+    expect(crossOnly.writes).toEqual([]);
+    cleanup();
+
+    const { writes } = setup({ margin: true, info: { ...MARGIN, margin_modes: ['cross', 'isolated'] } });
+    await ready();
+    expect(document.querySelector('[data-pm-order-margin-mode="cross"]')?.textContent).toContain('Cross');
+    expect(screen.getByRole('radio', { name: 'Cross' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Isolated' }).getAttribute('aria-checked')).toBe('false');
     expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
     expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('false');
     expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('false');
@@ -820,6 +946,11 @@ describe('margin mode and loan in Place Order (#495)', () => {
     fireEvent.click(loanRadio('Borrow what is missing'));
     flush();
     expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('true');
+
+    // Switching margin mode resets loan back to No loan without saving widget config.
+    fireEvent.click(screen.getByRole('radio', { name: 'Isolated' }));
+    flush();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
     expect(writes).toEqual([]);
   });
 

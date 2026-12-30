@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.34.0",
+  "contract_version": "1.35.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -6079,7 +6079,7 @@
     {
       "name": "account.balances",
       "title": "Balances",
-      "description": "Get the balances of an exchange account. Needs your own sign-in, not an access token.",
+      "description": "Get the balances of an exchange account. Pass wallet: \"isolated\" (and optionally symbol) to read isolated margin balances per pair, including borrowed and interest (1.35.0). Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6108,10 +6108,16 @@
             "minLength": 1
           },
           "wallet": {
-            "description": "Wallet to read as the exchange names it (spot, funding, future, swap...); by default the wallet of the market.",
+            "description": "Wallet to read as the exchange names it (spot, funding, future, swap, isolated...); by default the wallet of the market.",
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "symbol": {
+            "description": "Trading pair (e.g. BTC/USDT) when wallet is \"isolated\"; refused for other wallets (1.35.0).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -6149,10 +6155,24 @@
                 "description": "Exchange id as ccxt names it, e.g. binance, bybit."
               },
               "wallet": {
-                "description": "Wallet the balances belong to (spot, funding, futures...), null for the default.",
+                "description": "Wallet the balances belong to (spot, funding, futures, isolated...), null for the default.",
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "symbol": {
+                "description": "Trading pair when reading one isolated margin wallet; absent otherwise (1.35.0).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "ts_us": {
@@ -6166,7 +6186,14 @@
                 "items": {
                   "$ref": "#/$defs/Balance"
                 },
-                "description": "Non-zero balances, sorted by currency."
+                "description": "Non-zero balances, sorted by currency. For wallet: \"isolated\" with a symbol, the balances of that pair."
+              },
+              "pairs": {
+                "description": "Per-pair balances when reading wallet: \"isolated\" (1.35.0).",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/IsolatedMarginPair"
+                }
               }
             },
             "required": [
@@ -6220,6 +6247,20 @@
                   "number",
                   "null"
                 ]
+              },
+              "borrowed": {
+                "description": "Borrowed principal on a margin wallet; absent outside margin (1.35.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "interest": {
+                "description": "Unpaid borrow interest on a margin wallet; absent outside margin (1.35.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -6230,6 +6271,30 @@
             ],
             "additionalProperties": false,
             "description": "Balance of one currency. null: the exchange did not report the value."
+          },
+          "IsolatedMarginPair": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "balances": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Balance"
+                },
+                "description": "Base and quote balances of this isolated pair, including free, used, borrowed and interest."
+              }
+            },
+            "required": [
+              "symbol",
+              "balances"
+            ],
+            "additionalProperties": false,
+            "description": "Balances of one isolated margin trading pair (1.35.0)."
           }
         }
       }
@@ -7684,10 +7749,14 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The wallet as the exchange names it for a transfer (spot, funding, linear...)."
+                "description": "The wallet as the exchange names it for a transfer (spot, funding, linear, isolated...)."
               },
               "label": {
                 "type": "string"
+              },
+              "needs_symbol": {
+                "description": "True when this wallet is per-pair (isolated margin) and needs a trading pair symbol (1.35.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -7702,7 +7771,7 @@
     {
       "name": "account.transferBalances",
       "title": "Transfer balances",
-      "description": "Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. Needs your own sign-in, not an access token.",
+      "description": "Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. With wallet: \"isolated\", symbol is required (1.35.0). Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -7734,6 +7803,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "symbol": {
+            "description": "Trading pair (e.g. BTC/USDT) when wallet is \"isolated\"; required with isolated, refused otherwise (1.35.0).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -7768,6 +7843,12 @@
               "wallet": {
                 "type": "string",
                 "minLength": 1
+              },
+              "symbol": {
+                "description": "Trading pair when wallet is \"isolated\" (1.35.0).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
               },
               "balances": {
                 "type": "array",
@@ -11067,7 +11148,7 @@
     {
       "name": "account.transfer",
       "title": "Transfer",
-      "description": "Move funds between two wallets of an exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs your own sign-in in the terminal.",
+      "description": "Move funds between two wallets of an exchange account that has trade access (spot to futures, or into/out of an isolated margin pair), by the wallet ids of account.transferWallets. Pass symbol when from or to is \"isolated\" (1.35.0). Needs your own sign-in in the terminal.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -11113,6 +11194,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "symbol": {
+            "description": "Trading pair (e.g. BTC/USDT) when from or to is \"isolated\"; required with isolated, refused otherwise (1.35.0).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -11188,6 +11275,12 @@
               "to": {
                 "type": "string",
                 "minLength": 1
+              },
+              "symbol": {
+                "description": "Trading pair when moving into or out of isolated margin (1.35.0).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
               },
               "ts_us": {
                 "anyOf": [

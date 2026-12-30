@@ -26,6 +26,20 @@
         "number",
         "null"
       ]
+    },
+    "borrowed": {
+      "description": "Borrowed principal on a margin wallet; absent outside margin (1.35.0).",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "interest": {
+      "description": "Unpaid borrow interest on a margin wallet; absent outside margin (1.35.0).",
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "required": [

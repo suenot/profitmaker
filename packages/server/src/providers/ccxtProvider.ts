@@ -15,16 +15,18 @@ import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { cancelOrderMaybeWs, createOrderMaybeWs, warmWsOrders } from './ccxtWsOrders';
 import { readFuturesStats } from './futuresStats';
+import { isIsolatedMarginExchange, readIsolatedBalances } from './isolatedMargin';
 import {
   isMarginMarket,
   marginOrderParams,
+  prepareMarginCancel,
   prepareMarginList,
   prepareMarginTrades,
   runMarginPlace,
   type MarginOrderAction,
 } from './marginOrders';
 import { withReferencePrice } from './referencePrice';
-import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
+import { listTransferAccounts, readTransferBalances, resolveBalanceParams, runTransfer } from './transfers';
 
 /**
  * Highest leverage a market allows, read from the metadata ccxt already loaded.
@@ -248,7 +250,9 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async cancelOrder(orderId, symbol, params) {
       resolveMargin('cancel', params);
       const ex = await instance();
-      const checked = resolveMargin('cancel', params, ex);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? await prepareMarginCancel(ex, config.exchangeId, params)
+        : params;
       return cancelAnyOrder(ex, orderId, symbol, checked, (id, sym, extra) =>
         cancelOrderMaybeWs(config, ex, id, sym, extra),
       );
@@ -430,8 +434,11 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
         return { symbol, leverage, success: false, message: message.slice(0, 160) };
       }
     },
-    async fetchTransferBalances(account) {
-      return readTransferBalances(await instance(), account);
+    async fetchTransferBalances(account, symbol) {
+      if (account === 'isolated' && !isIsolatedMarginExchange(config.exchangeId)) {
+        throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} does not support isolated margin balances.`);
+      }
+      return readTransferBalances(await instance(), account, symbol);
     },
     async transfer(request) {
       return runTransfer(await instance(), request);
@@ -454,7 +461,13 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
     async fetchBalance(params) {
       const ex = await instance();
-      return ex.fetchBalance(cexBalanceParams(ex, params?.type) ?? params ?? {});
+      return ex.fetchBalance(await resolveBalanceParams(ex, params));
+    },
+    async fetchIsolatedBalances(symbol) {
+      if (!isIsolatedMarginExchange(config.exchangeId)) {
+        throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} does not support isolated margin balances.`);
+      }
+      return readIsolatedBalances(await instance(), config.exchangeId, symbol);
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
       const ex = await instance();

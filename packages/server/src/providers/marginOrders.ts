@@ -8,20 +8,22 @@ import { bitgetUnified, kucoinUnified } from './ccxtTriggers';
 import { centralAccountOf } from './centralAccount';
 
 /**
- * Margin orders on ccxt (#468, #494, #496).
+ * Margin orders on ccxt (#468, #494, #496, #497).
  *
  * The server hands `market: 'margin'` to ccxt as `options.defaultType = 'margin'`,
  * which ccxt ignores when placing, listing or canceling orders unless
  * `marginMode` (`cross` or `isolated`) and venue-specific borrowing parameters
  * are given.
  *
- * Cross margin orders, order listings, cancels and own trades are allowed only
- * for exchanges listed in `RULES` below, always sending an explicit loan choice
- * (including for `none`). Exchanges whose account settings govern margin mode
- * or borrowing (Bybit, OKX, Gate) read those settings before placing an order,
- * refuse mismatches without mutating any setting, and check free balance on
- * `loan: "none"` whenever the account would borrow automatically. Everything
- * else — other exchanges, `isolated`, missing `marginMode`, trigger orders,
+ * Cross margin orders, order listings, cancels and own trades are allowed for
+ * exchanges listed in `RULES` below, and isolated margin operations are allowed
+ * on Binance, Bitget (classic) and KuCoin (classic), always sending an explicit
+ * loan choice (including for `none`). Exchanges whose account settings govern
+ * margin mode or borrowing (Bybit, OKX, Gate) read those settings before placing
+ * an order, refuse mismatches without mutating any setting, and check free
+ * balance on `loan: "none"` whenever the account would borrow automatically.
+ * Everything else — other exchanges, `isolated` on Bybit/OKX/Gate or unified
+ * accounts without isolated spot margin, missing `marginMode`, trigger orders,
  * attached exits, `reduceOnly`, and server-held conditional orders — is refused
  * with NOT_SUPPORTED before anything leaves the server.
  */
@@ -64,6 +66,7 @@ interface MarginRule {
   tradesParams?: (mode: MarginMode, rest: Record<string, unknown>) => Record<string, unknown>;
 }
 
+const MODES: readonly MarginMode[] = ['cross', 'isolated'];
 const LOANS: readonly MarginLoan[] = ['none', 'borrow', 'repay'];
 const NO_REPAY_LOANS: readonly MarginLoan[] = ['none', 'borrow'];
 
@@ -74,7 +77,7 @@ const omitKey = (obj: Record<string, unknown>, key: string): Record<string, unkn
 
 const RULES: Record<string, MarginRule> = {
   binance: {
-    modes: ['cross'],
+    modes: MODES,
     loans: LOANS,
     placeParams: (mode, loan, rest) => ({
       ...rest,
@@ -83,7 +86,7 @@ const RULES: Record<string, MarginRule> = {
     }),
   },
   bitget: {
-    modes: ['cross'],
+    modes: MODES,
     loans: LOANS,
     placeParams: (mode, loan, rest) => ({
       ...rest,
@@ -95,7 +98,7 @@ const RULES: Record<string, MarginRule> = {
     openListParams: (mode, rest) => ({ ...rest, type: 'spot', marginMode: mode }),
   },
   kucoin: {
-    modes: ['cross'],
+    modes: MODES,
     loans: LOANS,
     placeParams: (mode, loan, rest) => ({
       ...rest,
@@ -923,6 +926,9 @@ export async function runMarginPlace<T>(
   const { who, rule, mode, loan, rest } = validateMarginBase('place', ex, config.exchangeId, order.params ?? {});
   assertSpotMarginSymbol(ex, who, order.symbol);
   const canonical = canonicalOf(ex, config.exchangeId);
+  if (mode === 'isolated') {
+    await refuseIsolatedUta('place', canonical, ex);
+  }
   const placeParams = rule.placeParams(mode, loan, rest);
 
   if (canonical === 'okx') {
@@ -986,18 +992,48 @@ function marketIdOf(ex: Record<string, unknown>, symbol: string | undefined): st
   return typeof id === 'string' && id ? id : undefined;
 }
 
+async function refuseIsolatedUta(
+  action: MarginOrderAction,
+  canonical: string,
+  ex: MarginExchangeLike & Record<string, unknown>,
+): Promise<void> {
+  if (canonical === 'bitget' && (await bitgetUnified(ex))) {
+    refuseAction(action, 'Bitget unified accounts do not support isolated margin.');
+  }
+  if (canonical === 'kucoin' && (await kucoinUnified(ex))) {
+    refuseAction(action, 'KuCoin unified accounts do not support isolated margin orders.');
+  }
+}
+
+/** Resolves cancel-order params for a ccxt margin cancel, refusing isolated margin on Bitget UTA and KuCoin UTA. */
+export async function prepareMarginCancel(
+  ex: MarginExchangeLike & Record<string, unknown>,
+  fallbackExchangeId: string | undefined,
+  params: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  const checked = marginOrderParams('cancel', ex, fallbackExchangeId, params);
+  if (checked.marginMode === 'isolated') {
+    await refuseIsolatedUta('cancel', canonicalOf(ex, fallbackExchangeId), ex);
+  }
+  return checked;
+}
+
 /**
  * Resolves open-order and order-history params for a ccxt margin listing after
- * the exchange instance is available, handling unified (UTA) account quirks:
- * - Bitget UTA `fetchUtaCanceledAndClosedOrders` defaults `category` to
+ * the exchange instance is available, handling unified (UTA) and isolated
+ * margin account quirks:
+ * - Bitget UTA and KuCoin UTA do not support isolated margin orders and are
+ *   refused with NOT_SUPPORTED before sending anything.
+ * - Binance isolated margin requires a symbol; answer with a clear BAD_REQUEST.
+ * - Bitget UTA cross `fetchUtaCanceledAndClosedOrders` defaults `category` to
  *   `USDT-FUTURES` when `symbol` is omitted, never sets `request.symbol` on
  *   the wire before `limit`, and leaks `type` if passed; passing
  *   `productType: 'SPOT'` (without `type`) plus `symbol` when given lets ccxt
  *   consume both `productType` and `marginMode` and send `category=MARGIN`
  *   (scoped to the symbol) with no extra query fields, while classic accounts
  *   keep `{ type: 'spot', marginMode }` cleanly.
- * - KuCoin UTA requires a `symbol` for margin open orders and history; answer
- *   with a clear `BAD_REQUEST` instead of ccxt's opaque `ArgumentsRequired`.
+ * - KuCoin UTA cross requires a `symbol` for margin open orders and history;
+ *   answer with a clear `BAD_REQUEST` instead of ccxt's opaque `ArgumentsRequired`.
  * - OKX open orders require `instType: 'MARGIN'` directly while history calls
  *   map `type: 'margin'` to `instType: 'MARGIN'`.
  */
@@ -1012,6 +1048,14 @@ export async function prepareMarginList(
   const openParams = rule.openListParams ? rule.openListParams(mode, rest) : { ...rest, marginMode: mode };
   const historyParams = rule.historyListParams ? rule.historyListParams(mode, rest) : openParams;
   const canonical = canonicalOf(ex, fallbackExchangeId);
+
+  if (mode === 'isolated') {
+    await refuseIsolatedUta('list', canonical, ex);
+    if (canonical === 'binance' && !symbol) {
+      throw ContractError.of('BAD_REQUEST', 'Binance isolated margin requires a symbol to list orders.');
+    }
+    return { openParams, historyParams };
+  }
 
   if (canonical === 'kucoin' && !symbol && (await kucoinUnified(ex))) {
     throw ContractError.of('BAD_REQUEST', 'KuCoin unified accounts require a symbol to list margin orders.');
@@ -1031,11 +1075,10 @@ export async function prepareMarginList(
 
 /**
  * Resolves own-trade params for a ccxt margin fills read after the exchange
- * instance is available. On Bitget UTA, ccxt's `fetchMyTrades` consumes
- * `marginMode` and calls `GET /api/v3/trade/fills` without `category` or
- * `symbol`, which would otherwise expose spot/futures fills as margin trades;
- * scoping to `category: 'MARGIN'` (and `symbol` when loaded) keeps UTA fills
- * isolated while leaving classic Bitget untouched.
+ * instance is available. Refuses isolated margin on Bitget UTA and KuCoin UTA,
+ * requires a symbol for isolated margin fills, and on Bitget UTA cross scopes
+ * `GET /api/v3/trade/fills` to `category: 'MARGIN'` (and `symbol` when loaded)
+ * so spot/futures fills never leak as margin trades.
  */
 export async function prepareMarginTrades(
   ex: MarginExchangeLike & Record<string, unknown>,
@@ -1045,6 +1088,14 @@ export async function prepareMarginTrades(
 ): Promise<Record<string, unknown>> {
   const checked = marginOrderParams('trades', ex, fallbackExchangeId, params);
   const canonical = canonicalOf(ex, fallbackExchangeId);
+
+  if (checked.marginMode === 'isolated') {
+    await refuseIsolatedUta('trades', canonical, ex);
+    if (!symbol) {
+      throw ContractError.of('BAD_REQUEST', `${marginVenueName(ex, fallbackExchangeId)} isolated margin requires a symbol to read trades.`);
+    }
+    return checked;
+  }
 
   if (canonical === 'bitget' && (await bitgetUnified(ex))) {
     const marketId = marketIdOf(ex, symbol);

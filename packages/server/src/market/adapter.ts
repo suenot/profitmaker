@@ -2,6 +2,7 @@ import type { NativeOrders, ServerProviderFactory, ServerProviderInstance, Serve
 import {
   msFromUs,
   nowUs,
+  usFromMs,
   type Market,
   type ProviderCapabilities,
   type ProviderKind,
@@ -11,7 +12,7 @@ import { carriesClientOrderId, clientOrderIdParams, exchangeOrderId, sameClientO
 import { canonicalExchangeId, venueOf } from '../services/exchangeIds';
 import { ContractError } from './errors';
 import { contractKind, LEVERAGE_WRITE_DELAY_MS, orderCarriesLeverage, orderLeverageParams, toLeverageMarket, toLeverageSetting } from './leverage';
-import { validateTransfer } from '../providers/transfers';
+import { balanceParamsFor, validateTransfer } from '../providers/transfers';
 import { marginOrderCapabilities } from '../providers/marginOrders';
 import { STREAM_BOOK_DEPTH } from './book';
 import {
@@ -121,8 +122,46 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
   const account: AccountApi = {
     async balances(req) {
       const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
-      // The wallet goes to the exchange as ccxt's `type`; without one the instance reads the wallet of its market.
-      const raw = await inst.fetchBalance(req.wallet ? { type: req.wallet } : undefined);
+      if (req.wallet === 'isolated') {
+        if (!inst.fetchIsolatedBalances) {
+          throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} does not read isolated margin balances`);
+        }
+        const isolated = await inst.fetchIsolatedBalances(req.symbol);
+        const tsUs =
+          isolated.timestamp !== undefined && Number.isFinite(isolated.timestamp) && isolated.timestamp >= 0
+            ? usFromMs(isolated.timestamp)
+            : now();
+        const pairs = isolated.pairs.map((p) => ({
+          symbol: p.symbol,
+          balances: p.balances.map((b) => ({
+            currency: b.currency,
+            free: b.free,
+            used: b.used,
+            total: b.total,
+            borrowed: b.borrowed,
+            interest: b.interest,
+          })),
+        }));
+        const matched = req.symbol ? pairs.find((p) => p.symbol === req.symbol) : undefined;
+        return {
+          account_id: req.accountId,
+          exchange: req.exchange,
+          wallet: 'isolated',
+          ...(req.symbol ? { symbol: req.symbol } : {}),
+          ts_us: tsUs,
+          ts_precision: 'ms',
+          balances: matched ? matched.balances : [],
+          pairs,
+        };
+      }
+      // The wallet goes to the exchange as ccxt's `type`; cross margin needs margin + marginMode, and without one the instance reads its market wallet.
+      const params =
+        req.wallet === 'cross' || req.wallet === 'cross_margin'
+          ? balanceParamsFor(req.wallet)
+          : req.wallet
+            ? { type: req.wallet }
+            : undefined;
+      const raw = await inst.fetchBalance(params);
       return toBalances(raw as Record<string, unknown>, req.accountId, req.exchange, req.wallet ?? null, now());
     },
     async orders(req) {
@@ -279,28 +318,48 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
     async transferWallets(req) {
       const inst = await factory.create({ ...req.config, exchangeId: req.exchange, marketType: req.market ?? req.config.marketType });
       const accounts = inst.transferAccounts ? await inst.transferAccounts() : { supported: false, accounts: [] };
-      return { account_id: req.accountId, exchange: req.exchange, supported: accounts.supported, wallets: accounts.accounts.map((a) => ({ id: a.id, label: a.label })) };
+      return {
+        account_id: req.accountId,
+        exchange: req.exchange,
+        supported: accounts.supported,
+        wallets: accounts.accounts.map((a) => ({ id: a.id, label: a.label, ...(a.needsSymbol ? { needs_symbol: true } : {}) })),
+      };
     },
     async transferBalances(req) {
       const { trading } = await tradingOf(req);
       if (!trading.fetchTransferBalances) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} does not move funds between wallets`);
-      const free = await trading.fetchTransferBalances(req.wallet);
+      const free = await trading.fetchTransferBalances(req.wallet, req.symbol);
       const balances = Object.entries(free)
         .filter(([, v]) => Number.isFinite(v) && v > 0)
         .map(([currency, v]) => ({ currency, free: v }))
         .sort((a, b) => a.currency.localeCompare(b.currency));
-      return { account_id: req.accountId, wallet: req.wallet, balances };
+      return { account_id: req.accountId, wallet: req.wallet, ...(req.symbol ? { symbol: req.symbol } : {}), balances };
     },
     async transfer(req) {
       const { inst, trading } = await tradingOf(req);
       if (!inst.transferAccounts || !trading.transfer) throw ContractError.of('NOT_SUPPORTED', `provider ${factory.id} does not move funds between wallets`);
-      const request = { code: req.currency.trim().toUpperCase(), amount: req.amount, fromAccount: req.from, toAccount: req.to };
+      const request = {
+        code: req.currency.trim().toUpperCase(),
+        amount: req.amount,
+        fromAccount: req.from,
+        toAccount: req.to,
+        ...(req.symbol ? { symbol: req.symbol } : {}),
+      };
       const problem = validateTransfer(request, await inst.transferAccounts());
       if (problem) throw ContractError.of('BAD_REQUEST', problem);
       const r = await trading.transfer(request);
       return {
         account_id: req.accountId,
-        transfer: { id: r.id ?? null, status: r.status ?? null, currency: r.code, amount: r.amount, from: r.fromAccount, to: r.toAccount, ts_us: r.timestampUs === undefined ? null : (r.timestampUs as TsUs) },
+        transfer: {
+          id: r.id ?? null,
+          status: r.status ?? null,
+          currency: r.code,
+          amount: r.amount,
+          from: r.fromAccount,
+          to: r.toAccount,
+          ...(r.symbol ? { symbol: r.symbol } : {}),
+          ts_us: r.timestampUs === undefined ? null : (r.timestampUs as TsUs),
+        },
       };
     },
   };
@@ -336,7 +395,11 @@ export function fromServerFactory(factory: ServerProviderFactory, options: Adapt
       const inst = await instance(req.exchange, req.market);
       const raw = (await inst.getMarket(req.symbol)) as Record<string, unknown> | null;
       if (!raw) return null;
-      const margin = raw.margin === false ? { margin_modes: [], margin_loans: [] } : marginOrderCapabilities(req.exchange, req.market);
+      const baseMargin = raw.margin === false ? { margin_modes: [], margin_loans: [] } : marginOrderCapabilities(req.exchange, req.market);
+      const margin =
+        raw.isolated === false
+          ? { ...baseMargin, margin_modes: baseMargin.margin_modes.filter((m) => m !== 'isolated') }
+          : baseMargin;
       return {
         ...toMarketInfo(raw, req, await inst.precisionMode?.()),
         ...(await nativeOrdersOf(inst, req.symbol)),

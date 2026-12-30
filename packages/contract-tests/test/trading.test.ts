@@ -296,4 +296,19 @@ describe('margin orders', () => {
     expect(info.margin_modes).toEqual([]);
     expect(info.margin_loans).toEqual([]);
   });
+
+  it('validates symbol refinements on isolated balances and transfers (#497)', async () => {
+    await refused('alice', 'account.balances', { ...account, symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+    await refused('alice', 'account.balances', { ...account, wallet: 'spot', symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transferBalances', { ...account, wallet: 'isolated' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transferBalances', { ...account, wallet: 'spot', symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transfer', { ...account, currency: 'USDT', amount: 10, from: 'spot', to: 'isolated' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transfer', { ...account, currency: 'USDT', amount: 10, from: 'isolated', to: 'spot' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transfer', { ...account, currency: 'USDT', amount: 10, from: 'spot', to: 'funding', symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+
+    const badBal = new URLSearchParams({ account_id: account.account_id, exchange: account.exchange, wallet: 'spot', symbol: 'BTC/USDT' }).toString();
+    await expectError(await send('alice', `/api/v2/account/balances?${badBal}`), 'BAD_REQUEST');
+    const badTfBal = new URLSearchParams({ account_id: account.account_id, exchange: account.exchange, wallet: 'isolated' }).toString();
+    await expectError(await send('alice', `/api/v2/account/transfer-balances?${badTfBal}`), 'BAD_REQUEST');
+  });
 });
