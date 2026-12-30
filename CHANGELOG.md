@@ -6,9 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.19.0] - 2026-12-31
+
+Server 0.49.0, web client 1.36.0, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
 ### Added
 
-- **Isolated margin balances, transfers and orders on Binance, Bitget and KuCoin (#497).** Contract 1.35.0 adds per-pair isolated margin balances (`account.balances` with `wallet: "isolated"` and optional `symbol`, returning `pairs` with `free`, `used`, `total`, `borrowed` and `interest`), per-pair isolated wallet transfers (`needs_symbol` on `account.transferWallets`, `symbol` on `account.transferBalances` and `account.transfer`), and `margin_mode: "isolated"` across orders, open/all order lists, cancels and own trades on Binance, Bitget (classic) and KuCoin (classic; balances and transfers also work on KuCoin unified accounts). Bitget unified accounts refuse isolated margin operations and KuCoin unified accounts refuse isolated margin orders with `NOT_SUPPORTED` before anything is sent. The Place Order widget offers the margin modes reported by `market.info` (`Cross` and `Isolated` when supported), reads the chosen pair's isolated balance instead of cross margin (and resolves clean `wallet: "cross"` balance params on OKX and Gate), and resets the loan choice back to `none` after each order or margin mode change; the Transfer widget prompts for a trading pair when moving funds into or out of an isolated margin wallet.
+- **Isolated margin balances, transfers and orders on Binance, Bitget and KuCoin (#497).** Contract 1.35.0 adds per-pair isolated margin balances (`account.balances` with `wallet: "isolated"` and optional `symbol`, returning `pairs` with `free`, `used`, `total`, `borrowed` and `interest`), per-pair isolated wallet transfers (`needs_symbol` on `account.transferWallets`, `symbol` on `account.transferBalances` and `account.transfer`), and `margin_mode: "isolated"` across orders, open/all order lists, cancels and own trades on Binance, Bitget (classic) and KuCoin (classic; balances and transfers also work on KuCoin unified accounts). Bitget unified accounts refuse isolated margin operations and KuCoin unified accounts refuse isolated margin orders with `NOT_SUPPORTED` before anything is sent. The Place Order widget offers the margin modes reported by `market.info` (`Cross` and `Isolated` when supported), reads the chosen pair's isolated balance instead of cross margin (and resolves clean `wallet: "cross"` balance params on OKX and Gate), and resets the loan choice back to `none` after each order or margin mode change; the Transfer widget prompts for a trading pair when moving funds into or out of an isolated margin wallet. Thanks to @KasenDing (#528).
 
 ## [4.18.0] - 2026-12-30
 
