@@ -140,12 +140,15 @@ export default function OrderForm(props: WidgetEnv) {
     return MARGIN_LOAN_OPTIONS.filter((o) => offered.includes(o.id));
   });
   const [loan, setLoan] = createSignal<MarginLoan>('none');
-  const activeLoan = createMemo((): MarginLoan => {
+  const activeLoan = createMemo((): MarginLoan | null => {
     const opts = availableLoanOptions();
     const current = loan();
-    return opts.some((o) => o.id === current) ? current : (opts[0]?.id ?? 'none');
+    return opts.some((o) => o.id === current) ? current : null;
   });
-  const marginUnsupported = createMemo(() => isMargin() && !!rules() && !marginMode());
+  const marginEntry = createMemo(() => isMargin() && type() !== 'stop');
+  const marginUnsupported = createMemo(
+    () => isMargin() && !!rules() && (!marginMode() || availableLoanOptions().length === 0),
+  );
   // Where each order names its leverage. An order that only reduces a position has none to name.
   const leverage = createOrderLeverage({ env: props, target, terms: () => (rules() ? rules()!.orderLeverage : undefined) });
   const levered = () => !!rules()?.orderLeverage && !reduceOnly();
@@ -185,7 +188,12 @@ export default function OrderForm(props: WidgetEnv) {
   const onExchange = () => exchangeCan() && (attended() || keepOn() === 'exchange');
   /** Why nobody can keep the stop or protection in the form, or null. Said in the form, and checked before anything goes out. */
   const nobodyKeeps = () => {
-    if (!rules() || !attended() || exchangeCan()) return null;
+    if (!rules()) return null;
+    if (isMargin() && !onExchange()) {
+      if (type() === 'stop') return MARGIN_UNKEPT_NOTE.stop;
+      if (protecting()) return MARGIN_UNKEPT_NOTE.protection;
+    }
+    if (!attended() || exchangeCan()) return null;
     if (type() === 'stop') return ATTENDED_NOTE.stop;
     if (!protecting()) return null;
     if (!rules()!.nativeAttached) return ATTENDED_NOTE.protection;
@@ -242,7 +250,9 @@ export default function OrderForm(props: WidgetEnv) {
   const check = (side: Side) => {
     const r = rules();
     const f = funds();
-    return r && f && errors().length === 0 ? sideCheck(side, modelDraft(), r, live(), f, undefined, isMargin() ? activeLoan() : undefined) : null;
+    return r && f && errors().length === 0
+      ? sideCheck(side, modelDraft(), r, live(), f, undefined, marginEntry() ? (activeLoan() ?? 'none') : undefined)
+      : null;
   };
   const showChecks = () => touched().all || touched().amount;
   const est = createMemo(() => {
@@ -253,7 +263,7 @@ export default function OrderForm(props: WidgetEnv) {
   const borrow = createMemo(() => {
     const r = rules();
     const f = funds();
-    return isMargin() && marginMode() && activeLoan() === 'borrow' && r && f ? borrowEstimate(modelDraft(), r, live(), f) : null;
+    return marginEntry() && marginMode() && activeLoan() === 'borrow' && r && f ? borrowEstimate(modelDraft(), r, live(), f) : null;
   });
 
   const [notice, setNotice] = createSignal<string | null>(null);
@@ -438,6 +448,9 @@ export default function OrderForm(props: WidgetEnv) {
     }
     const mMode = marginMode();
     const mLoan = activeLoan();
+    if (isMargin() && mMode && !mLoan) {
+      return setOutcome({ ok: false, title: 'Not sent', detail: 'Choose a loan option before placing a margin order.' });
+    }
     const input: CommandInput<'orders.place'> = {
       ...t,
       side,
@@ -448,12 +461,12 @@ export default function OrderForm(props: WidgetEnv) {
       ...(d.type === 'limit' && sentTif() !== 'GTC' ? { time_in_force: sentTif() } : {}),
       ...(r.contract && reduceOnly() ? { reduce_only: true } : {}),
       ...(lev === undefined ? {} : { leverage: lev }),
-      ...(isMargin() && mMode ? { margin_mode: mMode, loan: mLoan } : {}),
+      ...(isMargin() && mMode && mLoan ? { margin_mode: mMode, loan: mLoan } : {}),
       ...attached,
       client_order_id: clientOrderId(),
     };
     const where = p.price !== undefined ? `at ${showPrice(p.price)} ${r.quote}` : 'at market';
-    const withMargin = isMargin() && mMode ? `, ${MARGIN_MODE_LABELS[mMode].toLowerCase()} margin, ${MARGIN_LOAN_LABELS[mLoan].toLowerCase()}` : '';
+    const withMargin = isMargin() && mMode && mLoan ? `, ${MARGIN_MODE_LABELS[mMode].toLowerCase()} margin, ${MARGIN_LOAN_LABELS[mLoan].toLowerCase()}` : '';
     const summary = `${side === 'buy' ? 'Buy' : 'Sell'} ${fmt(p.amount)} ${amountUnit(r)} ${where}${withLev}${withMargin}${input.time_in_force ? `, ${input.time_in_force}` : ''}`;
     const native = input.take_profit !== undefined || input.stop_loss !== undefined;
     const guard: Guard | null = protecting() && !native ? { ...protection(), signInDays: signInDays() } : null;
@@ -671,7 +684,7 @@ export default function OrderForm(props: WidgetEnv) {
 
           <Show when={isMargin() && rules()}>
             <Show
-              when={marginMode()}
+              when={!marginUnsupported() ? marginMode() : null}
               fallback={
                 <div class="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400" role="status" data-pm-order-margin-unsupported="">
                   <Icon icon={TriangleAlert} size={14} class="mt-0.5 shrink-0" />
@@ -687,25 +700,26 @@ export default function OrderForm(props: WidgetEnv) {
                       {MARGIN_MODE_LABELS[mode()]}
                     </span>
                   </div>
-                  <Show when={availableLoanOptions().length > 0}>
+                  <Show when={marginEntry() && availableLoanOptions().length > 0}>
                     <div class="space-y-1">
                       <div class="text-terminal-muted">Loan</div>
                       <div
                         role="radiogroup"
                         aria-label="Loan"
                         class="flex flex-col gap-1"
-                        data-pm-order-loan={activeLoan()}
+                        data-pm-order-loan={activeLoan() ?? ''}
                         onKeyDown={onRadioKeys}
                       >
                         <For each={availableLoanOptions()}>
                           {(opt) => {
                             const selected = () => opt.id === activeLoan();
+                            const focusable = () => selected() || (activeLoan() === null && opt.id === availableLoanOptions()[0]?.id);
                             return (
                               <button
                                 type="button"
                                 role="radio"
                                 aria-checked={selected() ? 'true' : 'false'}
-                                tabindex={selected() ? 0 : -1}
+                                tabindex={focusable() ? 0 : -1}
                                 class={[
                                   'flex items-center gap-2 rounded-ui border px-2.5 py-1.5 text-left text-xs transition-colors',
                                   selected()
@@ -736,6 +750,11 @@ export default function OrderForm(props: WidgetEnv) {
                           }}
                         </For>
                       </div>
+                      <Show when={activeLoan() === null}>
+                        <p class="text-amber-700 dark:text-amber-400" data-pm-order-loan-required="">
+                          No loan is not offered on this market; choose a loan option before placing an order.
+                        </p>
+                      </Show>
                     </div>
                   </Show>
                   <Show when={borrow()}>
@@ -1313,6 +1332,10 @@ function byTime(rows: readonly StepDraft[] | undefined): string {
 }
 
 /** Said for an account whose keys its owner confirms, where the exchange cannot keep the order either. */
+const MARGIN_UNKEPT_NOTE = {
+  stop: 'Server-held stops are not supported on margin. Use a market or limit order instead.',
+  protection: 'Server-held take profit and stop loss are not supported on margin. Turn them off to place a plain margin order.',
+};
 const ATTENDED_NOTE = {
   stop: "This account's keys need your confirmation, so the server cannot place a stop while you are away, and this exchange does not keep one here. Use another account for the stop.",
   protection:

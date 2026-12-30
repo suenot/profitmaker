@@ -20,7 +20,7 @@ const MARGIN: MarketInfo = { ...SPOT, market: 'margin', margin_modes: ['cross'],
 
 const DAY_US = 86_400_000_000;
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; margin?: boolean; exchange?: string; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; sandbox?: boolean; accounts?: 'loading'; byTime?: boolean } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; margin?: boolean; exchange?: string; place?: () => Promise<unknown>; conditionalError?: string; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; sandbox?: boolean; accounts?: 'loading'; byTime?: boolean } = {}) {
   const f = fakeData();
   let info = opts.info ?? (opts.futures ? SWAP : opts.margin ? MARGIN : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
@@ -34,6 +34,7 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
       return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), average: 100, ...input };
     }
     if (name === 'conditional.create') {
+      if (opts.conditionalError) throw new Error(opts.conditionalError);
       const own = input.without_sign_in_us && opts.grant ? opts.grant() : null;
       return { id: `c${query.mock.calls.length}`, status: 'active', sign_in_until_ts_us: own ?? opts.signInUntilUs ?? null, without_sign_in_until_ts_us: own, ...input };
     }
@@ -768,6 +769,21 @@ describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
 
 describe('margin mode and loan in Place Order (#495)', () => {
   const loanRadio = (label: string) => screen.getByRole('radio', { name: label });
+  const note = (what: 'stop-note' | 'protection') => document.querySelector(`[data-pm-order-${what}]`)?.textContent ?? '';
+  const outcome = () => document.querySelector('[data-pm-order-outcome]')?.textContent ?? '';
+  const protect = (percent: 'Take profit' | 'Stop loss') => {
+    const at = percent === 'Take profit' ? 0 : 1;
+    fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[at]!);
+    flush();
+    fireEvent.input(screen.getByLabelText(`${percent} percent`), { target: { value: '2' } });
+    flush();
+  };
+  const buy = async () => {
+    fireEvent.click(side('buy'));
+    await tick();
+    await tick();
+    flush();
+  };
 
   it('shows no margin mode or loan field on spot and futures, and sends neither field outside margin', async () => {
     const spotRun = setup();
@@ -952,5 +968,88 @@ describe('margin mode and loan in Place Order (#495)', () => {
     setExchange('kucoin');
     await ready();
     expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('does not auto-select Borrow when No loan is unavailable, blocks until selected, and clears after an order', async () => {
+    const { query } = setup({
+      margin: true,
+      info: { ...MARGIN, margin_modes: ['cross'], margin_loans: ['borrow'] },
+      config: { defaultType: 'market' },
+    });
+    await ready();
+    expect(screen.queryByRole('radio', { name: 'No loan' })).toBeNull();
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('false');
+    expect(document.querySelector('[data-pm-order-borrow]')).toBeNull();
+    expect(document.querySelector('[data-pm-order-loan-required]')).toBeTruthy();
+
+    // Above free balance must not bypass funds check or place a borrowing order automatically.
+    type('15');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)).toEqual([]);
+
+    // Even within free balance, submission stays blocked until the user explicitly chooses a loan option.
+    type('0.5');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(outcome()).toContain('Not sent');
+    expect(outcome()).toMatch(/choose a loan option/i);
+    expect(placed(query)).toEqual([]);
+
+    // Explicitly selecting Borrow allows placement, then resets back to unselected after fill.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('true');
+    type('15');
+    expect(document.querySelector('[data-pm-order-borrow]')?.textContent).toContain('500.00 USDT');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)).toHaveLength(1);
+    expect(placed(query)[0]).toMatchObject({ market: 'margin', margin_mode: 'cross', loan: 'borrow', amount: 15 });
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('gates loan controls, borrow estimate, and loan funds check to entry orders rather than Stop', async () => {
+    const { query } = setup({ margin: true, config: { defaultType: 'limit' } });
+    await ready();
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    type('100', 'price');
+    type('15');
+    expect(document.querySelector('[data-pm-order-borrow]')?.textContent).toContain('500.00 USDT');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Stop' }));
+    flush();
+    expect(screen.queryByRole('radiogroup', { name: 'Loan' })).toBeNull();
+    expect(document.querySelector('[data-pm-order-borrow]')).toBeNull();
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(screen.getByText('Not enough USDT: the buy needs 1500, 1000 available')).toBeTruthy();
+    expect(placed(query)).toEqual([]);
+    expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
+  });
+
+  it('rejects server-held protection on margin before placing the entry, while keeping plain margin orders working', async () => {
+    const { query } = setup({
+      margin: true,
+      config: { defaultType: 'market' },
+      conditionalError: 'Binance does not support server-held conditional orders on margin.',
+    });
+    await ready();
+    type('0.1');
+    protect('Stop loss');
+    expect(note('protection')).toMatch(/not supported on margin/i);
+    await buy();
+    expect(outcome()).toContain('Not sent');
+    expect(outcome()).toMatch(/not supported on margin/i);
+    expect(placed(query)).toEqual([]);
+    expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
+
+    // Turning off protection lets a plain margin order go through cleanly.
+    fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[1]!);
+    flush();
+    await buy();
+    expect(placed(query)).toHaveLength(1);
+    expect(placed(query)[0]).toMatchObject({ market: 'margin', margin_mode: 'cross', loan: 'none', amount: 0.1 });
   });
 });
