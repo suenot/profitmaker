@@ -992,7 +992,7 @@ describe('cross margin orders on OKX (#496)', () => {
     expect(spotBorrow.sent[1]!.body).toMatchObject({ tdMode: 'cross' });
   });
 
-  it('allows loan: none on auto-borrowing accounts when the order fits within free balance (limit buy, sell, decimal exact, market buy)', async () => {
+  it('allows loan: none on auto-borrowing accounts when the order fits within free balance (limit buy, market/limit sell, decimal exact)', async () => {
     // Limit buy: 0.01 * 100000 = 1000 USDT <= 1000 free
     const buy = mockOkx({
       acctLv: '3',
@@ -1038,24 +1038,150 @@ describe('cross margin orders on OKX (#496)', () => {
     ]);
     expect(sell.sent[1]!.body).toEqual({ ccy: 'BTC' });
 
-    // Market buy in Spot mode with enableSpotBorrow: reads ticker cleanly without leaking params, then checks USDT
-    const mktBuy = mockOkx({
-      acctLv: '1',
-      enableSpotBorrow: true,
-      ticker: { askPx: '100000', last: '99900' },
-      details: [{ ccy: 'USDT', availBal: '1500', cashBal: '1500', frozenBal: '0' }],
-    });
+    // Market buy with loan: none works when autoLoan is off (OKX enforces no-borrow itself)
+    const mktNoAuto = mockOkx({ acctLv: '3', autoLoan: false });
     await (await providerFor('okx', 'margin')).trading!.createOrder(SPOT, 'market', 'buy', 0.01, undefined, {
       marginMode: 'cross',
       marginLoan: 'none',
     });
-    expect(mktBuy.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+    expect(mktNoAuto.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
       'GET /api/v5/account/config',
-      'GET /api/v5/market/ticker',
+      'POST /api/v5/trade/batch-orders',
+    ]);
+
+    // Market buy with loan: borrow works on auto-borrowing accounts
+    const mktBorrow = mockOkx({ acctLv: '1', enableSpotBorrow: true });
+    await (await providerFor('okx', 'margin')).trading!.createOrder(SPOT, 'market', 'buy', 0.01, undefined, {
+      marginMode: 'cross',
+      marginLoan: 'borrow',
+    });
+    expect(mktBorrow.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/v5/account/config',
+      'POST /api/v5/trade/batch-orders',
+    ]);
+  });
+
+  it('refuses market buy with loan: none on auto-borrowing OKX accounts because fill cost is unbounded', async () => {
+    for (const cfg of [
+      { acctLv: '1', enableSpotBorrow: true },
+      { acctLv: '2' },
+      { acctLv: '3', autoLoan: true },
+      { acctLv: '4', autoLoan: true },
+    ]) {
+      const { sent } = mockOkx({
+        ...cfg,
+        ticker: { askPx: '100000', last: '100000' },
+        details: [{ ccy: 'USDT', availBal: '5000', cashBal: '5000', frozenBal: '0' }],
+      });
+      const err = await (await providerFor('okx', 'margin')).trading!
+        .createOrder(SPOT, 'market', 'buy', 0.01, undefined, { marginMode: 'cross', marginLoan: 'none' })
+        .then(() => null, (e: unknown) => e);
+      expect(sentOnceError(err, 'orders.place').body).toMatchObject({
+        code: 'NOT_SUPPORTED',
+        retryable: false,
+        message: expect.stringMatching(/market buy.*loan: "none".*limit order.*was not sent/i),
+      });
+      expect(sentOnceError(err, 'orders.place').body.outcome).toBeUndefined();
+      // Must refuse right after config read: no ticker, no balance read, no order sent.
+      expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v5/account/config']);
+      expectNoSettingWrites(sent);
+    }
+  });
+
+  it('checks the precision-rounded serialized order cost rather than unrounded input cost on OKX loan: none', async () => {
+    // BTC/USDT price tick is 0.1: price 100000.06 serializes as 100000.1, requiring 1000.001 USDT.
+    const short = mockOkx({
+      acctLv: '3',
+      autoLoan: true,
+      details: [{ ccy: 'USDT', availBal: '1000.0006', cashBal: '1000.0006', frozenBal: '0' }],
+    });
+    const shortErr = await (await providerFor('okx', 'margin')).trading!
+      .createOrder(SPOT, 'limit', 'buy', 0.01, 100_000.06, { marginMode: 'cross', marginLoan: 'none' })
+      .then(() => null, (e: unknown) => e);
+    expect(sentOnceError(shortErr, 'orders.place').body).toMatchObject({
+      code: 'INSUFFICIENT_FUNDS',
+      message: expect.stringMatching(/1000\.001 USDT.*1000\.0006 USDT.*was not sent/i),
+    });
+    expect(sentOnceError(shortErr, 'orders.place').body.outcome).toBeUndefined();
+    expect(short.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/v5/account/config',
+      'GET /api/v5/account/balance',
+    ]);
+
+    const exact = mockOkx({
+      acctLv: '3',
+      autoLoan: true,
+      details: [{ ccy: 'USDT', availBal: '1000.001', cashBal: '1000.001', frozenBal: '0' }],
+    });
+    await (await providerFor('okx', 'margin')).trading!.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000.06, {
+      marginMode: 'cross',
+      marginLoan: 'none',
+    });
+    expect(exact.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/v5/account/config',
       'GET /api/v5/account/balance',
       'POST /api/v5/trade/batch-orders',
     ]);
-    expect(mktBuy.sent[1]!.body).toEqual({ instId: 'BTC-USDT' });
+    expect(exact.sent[2]!.body).toMatchObject({ sz: '0.01', px: '100000.1' });
+  });
+
+  it('serializes concurrent OKX loan: none placements per account and currency from balance read through dispatch', async () => {
+    let freeUsdt = 1000;
+    let releaseFirstDispatch!: () => void;
+    const firstDispatchGate = new Promise<void>((resolve) => {
+      releaseFirstDispatch = resolve;
+    });
+    let dispatchCount = 0;
+
+    const { sent } = withTransport('okx', async (url, init) => {
+      if (url.pathname === '/api/v5/account/config') {
+        return new Response(JSON.stringify({ code: '0', data: [{ acctLv: '3', autoLoan: true, enableSpotBorrow: false }] }), { status: 200 });
+      }
+      if (url.pathname === '/api/v5/account/balance') {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [{ details: [{ ccy: 'USDT', availBal: String(freeUsdt), cashBal: String(freeUsdt), frozenBal: '0' }] }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (init.method === 'POST' && url.pathname === '/api/v5/trade/batch-orders') {
+        dispatchCount += 1;
+        if (dispatchCount === 1) {
+          await firstDispatchGate;
+        }
+        const parsed = JSON.parse(init.body ?? '[]') as Array<{ sz: string; px: string }>;
+        const cost = Number(parsed[0]!.sz) * Number(parsed[0]!.px);
+        freeUsdt -= cost;
+        return new Response(JSON.stringify({ code: '0', data: [{ ordId: `okx-${dispatchCount}`, sCode: '0' }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ code: '0', data: [] }), { status: 200 });
+    });
+
+    const tradingA = (await providerFor('okx', 'margin')).trading!;
+    const tradingB = (await providerFor('okx', 'margin')).trading!;
+
+    // Two concurrent 600 USDT buys against 1000 USDT free: only the first can proceed.
+    const first = tradingA.createOrder(SPOT, 'limit', 'buy', 0.006, 100_000, { marginMode: 'cross', marginLoan: 'none' });
+    const second = tradingB.createOrder(SPOT, 'limit', 'buy', 0.006, 100_000, { marginMode: 'cross', marginLoan: 'none' });
+    // Let both calls enter preflight, then release the first order's dispatch.
+    await new Promise((r) => setTimeout(r, 20));
+    releaseFirstDispatch();
+
+    const [r1, r2] = await Promise.allSettled([first, second]);
+    expect(r1.status).toBe('fulfilled');
+    expect(r2.status).toBe('rejected');
+    expect(sentOnceError(r2.status === 'rejected' ? r2.reason : null, 'orders.place').body).toMatchObject({
+      code: 'INSUFFICIENT_FUNDS',
+      message: expect.stringMatching(/600 USDT.*400 USDT.*was not sent/i),
+    });
+    expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v5/trade/batch-orders')).toHaveLength(1);
+
+    // After the second order failed, the lock is released and a 400 USDT order succeeds.
+    await tradingB.createOrder(SPOT, 'limit', 'buy', 0.004, 100_000, { marginMode: 'cross', marginLoan: 'none' });
+    expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v5/trade/batch-orders')).toHaveLength(2);
+    expect(freeUsdt).toBe(0);
   });
 
   it('refuses loan: repay before creating a ccxt instance', async () => {
@@ -1206,30 +1332,28 @@ describe('cross margin orders on OKX (#496)', () => {
       'POST /api/v5/trade/batch-orders',
     ]);
 
-    // Spot mode with enableSpotBorrow: true, market buy exceeds free USDT at ask price
-    const spotMkt = mockOkx({
+    // Spot mode with enableSpotBorrow: true, limit buy exceeds free USDT
+    const spotLimit = mockOkx({
       acctLv: '1',
       enableSpotBorrow: true,
-      ticker: { askPx: '100000', last: '99500' },
       details: [{ ccy: 'USDT', availBal: '900', cashBal: '900', frozenBal: '0' }],
     });
     await expect(
-      (await providerFor('okx', 'margin')).trading!.createOrder(SPOT, 'market', 'buy', 0.01, undefined, {
+      (await providerFor('okx', 'margin')).trading!.createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, {
         marginMode: 'cross',
         marginLoan: 'none',
       }),
     ).rejects.toMatchObject({
       body: { code: 'INSUFFICIENT_FUNDS', message: expect.stringMatching(/enableSpotBorrow.*1000 USDT.*900 USDT.*was not sent/i) },
     });
-    expect(spotMkt.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+    expect(spotLimit.sent.map((r) => `${r.method} ${r.path}`)).toEqual([
       'GET /api/v5/account/config',
-      'GET /api/v5/market/ticker',
       'GET /api/v5/account/balance',
     ]);
-    expectNoSettingWrites(spotMkt.sent);
+    expectNoSettingWrites(spotLimit.sent);
   });
 
-  it('refuses cleanly without outcome: unknown when config, balance or ticker cannot be read', async () => {
+  it('refuses cleanly without outcome: unknown when config or balance fails, preserving RATE_LIMITED', async () => {
     mockOkx({ configError: new ccxt.NetworkError('offline') });
     const cfgErr = await (await providerFor('okx', 'margin')).trading!
       .createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'cross', marginLoan: 'none' })
@@ -1252,16 +1376,16 @@ describe('cross margin orders on OKX (#496)', () => {
     });
     expect(sentOnceError(balErr, 'orders.place').body.outcome).toBeUndefined();
 
-    mockOkx({ acctLv: '3', autoLoan: true, ticker: null });
-    const tickErr = await (await providerFor('okx', 'margin')).trading!
-      .createOrder(SPOT, 'market', 'buy', 0.01, undefined, { marginMode: 'cross', marginLoan: 'none' })
+    mockOkx({ acctLv: '3', autoLoan: true, balanceError: new ccxt.RateLimitExceeded('too many requests') });
+    const rlErr = await (await providerFor('okx', 'margin')).trading!
+      .createOrder(SPOT, 'limit', 'buy', 0.01, 100_000, { marginMode: 'cross', marginLoan: 'none' })
       .then(() => null, (e: unknown) => e);
-    expect(sentOnceError(tickErr, 'orders.place').body).toMatchObject({
-      code: 'INVALID_ORDER',
+    expect(sentOnceError(rlErr, 'orders.place').body).toMatchObject({
+      code: 'RATE_LIMITED',
       retryable: true,
       message: expect.stringContaining('was not sent'),
     });
-    expect(sentOnceError(tickErr, 'orders.place').body.outcome).toBeUndefined();
+    expect(sentOnceError(rlErr, 'orders.place').body.outcome).toBeUndefined();
   });
 });
 
