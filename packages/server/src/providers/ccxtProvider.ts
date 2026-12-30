@@ -15,7 +15,14 @@ import { bookDepth } from './bookDepth';
 import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
 import { cancelOrderMaybeWs, createOrderMaybeWs, warmWsOrders } from './ccxtWsOrders';
 import { readFuturesStats } from './futuresStats';
-import { isMarginMarket, marginOrderParams, prepareMarginList, prepareMarginTrades, type MarginOrderAction } from './marginOrders';
+import {
+  isMarginMarket,
+  marginOrderParams,
+  prepareMarginList,
+  prepareMarginTrades,
+  runMarginPlace,
+  type MarginOrderAction,
+} from './marginOrders';
 import { withReferencePrice } from './referencePrice';
 import { cexBalanceParams, listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
 
@@ -213,23 +220,30 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     async createOrder(symbol, type, side, amount, price, params) {
       resolveMargin('place', params);
       const ex = await instance();
-      const checked = resolveMargin('place', params, ex);
-      const native = await nativeOrderParams(ex, { symbol, type, side, params: checked ?? {} });
-      const sent = await withReferencePrice(ex, { symbol, type, price, params: native });
-      if (ex.id === 'cex' && !ex.options?.createOrder?.accountId && !sent.params.accountId) {
-        throw ContractError.of(
-          'BAD_REQUEST',
-          'CEX.IO needs the name of a sub-account to place an order. Set it on the exchange account. The order was not sent.',
+      const dispatch = async (orderAmount: number, orderPrice: number | undefined, orderParams: Record<string, unknown> | undefined) => {
+        const native = await nativeOrderParams(ex, { symbol, type, side, params: orderParams ?? {} });
+        const sent = await withReferencePrice(ex, { symbol, type, price: orderPrice, params: native });
+        if (ex.id === 'cex' && !ex.options?.createOrder?.accountId && !sent.params.accountId) {
+          throw ContractError.of(
+            'BAD_REQUEST',
+            'CEX.IO needs the name of a sub-account to place an order. Set it on the exchange account. The order was not sent.',
+          );
+        }
+        return createOrderMaybeWs(config, ex, {
+          symbol,
+          type,
+          side,
+          amount: orderAmount,
+          price: sent.price,
+          params: sent.params,
+        });
+      };
+      if (isMarginMarket(config.marketType, ex)) {
+        return runMarginPlace(ex, config, { symbol, type, side, amount, price, params }, (prepared) =>
+          dispatch(prepared.amount, prepared.price, prepared.params),
         );
       }
-      return createOrderMaybeWs(config, ex, {
-        symbol,
-        type,
-        side,
-        amount,
-        price: sent.price,
-        params: sent.params,
-      });
+      return dispatch(amount, price, params);
     },
     async cancelOrder(orderId, symbol, params) {
       resolveMargin('cancel', params);
