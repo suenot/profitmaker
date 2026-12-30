@@ -220,13 +220,8 @@ async fn nobody_knows_what_became_of_an_order_without_an_answer() {
     assert!(error.message.contains("The order may still have been placed"), "{}", error.message);
     ccxt.asked();
 
-    let transfer = TransferRequest {
-        currency: "EUR".into(),
-        amount: 1.0,
-        from: "a".into(),
-        to: "b".into(),
-        symbol: None,
-    };
+    let transfer =
+        TransferRequest { currency: "EUR".into(), amount: 1.0, from: "a".into(), to: "b".into(), symbol: None };
     let error = ccxt.provider.calls.transfer(&account(), &transfer).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert!(error.message.contains("The funds may still have moved"), "{}", error.message);
@@ -304,13 +299,8 @@ async fn what_ccxt_cannot_do_is_known_without_starting_it() {
     let provider = provider("exit 1").account_data();
     let wallets = provider.transfer_wallets(&account_on("kraken")).await.unwrap();
     assert_eq!((wallets.supported, wallets.exchange.as_str()), (false, "kraken"));
-    let transfer = TransferRequest {
-        currency: "USDT".into(),
-        amount: 1.0,
-        from: "a".into(),
-        to: "b".into(),
-        symbol: None,
-    };
+    let transfer =
+        TransferRequest { currency: "USDT".into(), amount: 1.0, from: "a".into(), to: "b".into(), symbol: None };
     let refused = [
         provider.ledger(&account_on("bitflyer"), &of(Market::Spot), None, None).await.unwrap_err(),
         provider.leverages(&account_on("upbit"), None, false).await.unwrap_err(),
@@ -328,13 +318,8 @@ async fn what_ccxt_cannot_do_is_known_without_starting_it() {
 #[tokio::test]
 async fn a_transfer_is_sent_once_on_an_exchange_of_the_library_too() {
     let ccxt = Ccxt::answering(|_| panic!("the process ends")).await;
-    let transfer = TransferRequest {
-        currency: "USDT".into(),
-        amount: 1.0,
-        from: "spot".into(),
-        to: "swap".into(),
-        symbol: None,
-    };
+    let transfer =
+        TransferRequest { currency: "USDT".into(), amount: 1.0, from: "spot".into(), to: "swap".into(), symbol: None };
     let error = ccxt.provider.account_data().transfer(&account_on("okx"), &transfer).await.unwrap_err();
     assert_eq!((error.outcome, error.retryable), (Some(Outcome::Unknown), false));
     assert_eq!(ccxt.asked().0, "/exchanges/transfer");
