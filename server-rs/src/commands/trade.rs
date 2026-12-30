@@ -9,8 +9,8 @@ use serde_json::Value;
 use super::{Answered, answer, not_served, parse};
 use crate::app::{App, Caller};
 use crate::contract::{
-    AccessLevel, ApiError, CanceledOrder, CanceledOrders, DataType, ErrorCode, FailedCancel, LeverageResults, Market,
-    Order, Reach, Side, TimeInForce, TransferResult,
+    AccessLevel, ApiError, CanceledOrder, CanceledOrders, DataType, ErrorCode, FailedCancel, LeverageResults,
+    MarginLoan, MarginMode, Market, Order, Reach, Side, TimeInForce, TransferResult,
 };
 use crate::keys::Owner;
 use crate::market::{
@@ -58,6 +58,8 @@ pub struct OrderInput {
     take_profit: Option<Attached>,
     stop_loss: Option<Attached>,
     leverage: Option<u32>,
+    margin_mode: Option<MarginMode>,
+    loan: Option<MarginLoan>,
 }
 
 impl OrderInput {
@@ -71,7 +73,10 @@ impl OrderInput {
         } else if self.trigger_price.is_some() && (post_only || self.take_profit.is_some() || self.stop_loss.is_some())
         {
             "a trigger order cannot be post-only or carry a take profit or a stop loss"
+        } else if self.loan.is_some() && self.target.market != Some(Market::Margin) {
+            "loan: loan is only allowed with market: \"margin\""
         } else {
+            MarginMode::check(self.margin_mode, self.target.market)?;
             return check_leverage(&self.target.exchange, &self.symbol, self.leverage);
         };
         Err(ApiError::with(ErrorCode::BadRequest, problem))
@@ -109,6 +114,7 @@ struct CancelInput {
     target: Target,
     symbol: String,
     order_id: String,
+    margin_mode: Option<MarginMode>,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +122,7 @@ struct CancelAllInput {
     #[serde(flatten)]
     target: Target,
     symbol: String,
+    margin_mode: Option<MarginMode>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -213,7 +220,8 @@ pub async fn place(app: &App, owner: &Owner, input: OrderInput) -> Result<(Order
 }
 
 async fn cancel(app: &App, owner: &Owner, input: CancelInput) -> Result<Answered, ApiError> {
-    let CancelInput { target, symbol, order_id } = &input;
+    let CancelInput { target, symbol, order_id, margin_mode } = &input;
+    MarginMode::check(*margin_mode, target.market)?;
     let account = &open(app, owner, target).await?;
     let market = target.market.unwrap_or_default();
     let acting = Acting { app, account, market, provider: target.provider.as_deref() };
@@ -223,7 +231,8 @@ async fn cancel(app: &App, owner: &Owner, input: CancelInput) -> Result<Answered
 }
 
 async fn cancel_all(app: &App, owner: &Owner, input: CancelAllInput) -> Result<Answered, ApiError> {
-    let CancelAllInput { target, symbol } = &input;
+    let CancelAllInput { target, symbol, margin_mode } = &input;
+    MarginMode::check(*margin_mode, target.market)?;
     let account = &open(app, owner, target).await?;
     let market = target.market.unwrap_or_default();
     let acting = Acting { app, account, market, provider: target.provider.as_deref() };
@@ -374,6 +383,34 @@ mod tests {
             more["trigger_price"] = json!(90);
             more["trigger_when"] = json!("below");
             assert_eq!(refused(more).code, ErrorCode::BadRequest);
+        }
+    }
+
+    #[test]
+    fn a_margin_mode_and_a_loan_go_with_the_margin_market() {
+        let refused = |more| {
+            let error = order(more).check().unwrap_err();
+            assert_eq!(error.code, ErrorCode::BadRequest);
+            error.message
+        };
+        let required = "margin_mode: margin_mode is required with market: \"margin\"";
+        assert_eq!(refused(json!({ "market": "margin" })), required);
+        assert_eq!(refused(json!({ "market": "margin", "loan": "borrow" })), required);
+        for other in [json!({}), json!({ "market": "spot" }), json!({ "market": "futures" })] {
+            let with = |field: &str, value: &str| {
+                let mut more = other.clone();
+                more[field] = json!(value);
+                more
+            };
+            assert_eq!(
+                refused(with("margin_mode", "cross")),
+                "margin_mode: margin_mode is only allowed with market: \"margin\""
+            );
+            assert_eq!(refused(with("loan", "none")), "loan: loan is only allowed with market: \"margin\"");
+        }
+        for mode in ["cross", "isolated"] {
+            let margin = json!({ "market": "margin", "margin_mode": mode, "loan": "repay" });
+            assert!(order(margin).check().is_ok());
         }
     }
 

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{Answered, answer, not_served, parse};
 use crate::app::{App, Caller};
-use crate::contract::{AccessLevel, ApiError, DataType, ErrorCode, LeverageMarketType, Market, TsUs};
+use crate::contract::{AccessLevel, ApiError, DataType, ErrorCode, LeverageMarketType, MarginMode, Market, TsUs};
 use crate::market::{AccountReader, Answer, HistoryQuery, MarketProvider, OpenAccount, Pick};
 
 /// The input of every command here; each one has some of the fields.
@@ -17,6 +17,7 @@ struct Query {
     account_id: String,
     exchange: String,
     market: Option<Market>,
+    margin_mode: Option<MarginMode>,
     provider: Option<String>,
     symbol: Option<String>,
     symbols: Option<Vec<String>>,
@@ -97,6 +98,9 @@ pub async fn run(app: &App, caller: &Caller, name: &str, input: Value) -> Result
         return Err(no_accounts());
     }
     let query: Query = parse(input)?;
+    if let "account.orders" | "account.myTrades" = name {
+        MarginMode::check(query.margin_mode, query.market)?;
+    }
     let account = &open(app, caller, &query.account_id, &query.exchange).await?;
     let provider = query.provider.as_deref();
     let on = |usual| Reading { app, account, market: query.market.unwrap_or(usual), provider };

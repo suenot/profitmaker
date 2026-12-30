@@ -10,6 +10,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 - **Cross margin orders on Bybit, OKX and Gate (#496).** Cross margin orders, order listings, cancels, own trades and order proposals now work on Bybit (`none`, `borrow`), OKX (`none`, `borrow`) and Gate (`none`, `borrow`, `repay`). Before sending an order, the server reads live account settings (`GET /v5/account/info` and `GET /v5/spot-margin-trade/state` on Bybit, `GET /api/v5/account/config` on OKX, `GET /api/v4/unified/unified_mode` on Gate) without changing any setting, refuses mismatches naming the setting to adjust on the exchange's site, and on OKX accounts that borrow automatically refuses `loan: "none"` market buys (whose cost is unbounded) and checks the precision-rounded order cost against free balance under a per-account/currency placement lock so `loan: "none"` never triggers an unwanted loan. On Gate, cross margin requests always pass `unifiedAccount: true` so ccxt sends `account: "unified"` instead of `cross_margin`.
 
+## [4.17.6] - 2026-12-30
+
+Server 0.47.1, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Margin rules on the Rust server (#511).** With `market: "margin"`, placing, proposing and canceling orders and reading `account.orders` and `account.myTrades` need `margin_mode`. With any other market all of them refuse `margin_mode`, and placing and proposing also refuse `loan`, with the same `BAD_REQUEST` as the Bun server. The Rust server used to ignore these fields. `market.info` there now reports empty `margin_modes` and `margin_loans`, since it places no margin orders. Thanks to PatrikPavlin (#525).
+
 ## [4.17.5] - 2026-12-29
 
 Server 0.47.1, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
