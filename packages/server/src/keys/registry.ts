@@ -9,7 +9,8 @@ import { findKeybook, openKeybook, type Keybook } from './keybookClient';
 import { createKeybookSource } from './keybookSource';
 import { bunSecretStore, createKeychainSource, memorySecretStore, type SecretStore } from './keychainSource';
 import { masterKeys, type MasterKeys } from './masterKeys';
-import { needsPassphrase, needsSubAccount } from './passphrase';
+import { canonicalExchangeId } from '../services/exchangeIds';
+import { needsPassphrase, needsSubAccount, unsupportedCredentials } from './passphrase';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type KeyOwner, type KeySource, type NewKeyAccount } from './types';
 
 /**
@@ -248,6 +249,11 @@ export function keySourcesFor(owner: KeyOwner | null): { id: string; label: stri
 export async function createAccount(owner: KeyOwner, sourceId: string, input: NewKeyAccount): Promise<ExchangeAccount> {
   const source = enabled.find((s) => s.id === sourceId);
   if (!source || !source.create || !source.writable(owner)) throw new KeyError('NOT_SUPPORTED', `accounts cannot be added to ${sourceId} here`);
+  const missing = unsupportedCredentials(input.exchange);
+  if (missing.length) {
+    const id = canonicalExchangeId(input.exchange.trim().toLowerCase());
+    throw new KeyError('NOT_SUPPORTED', `${id} accounts are not supported yet (requires ${missing.join(', ')}).`);
+  }
   return source.create(owner, input);
 }
 

@@ -14,7 +14,32 @@ const WITH_PASSPHRASE = new Set(['okx', 'kucoin', 'kucoinfutures', 'bitget']);
 /** Exchanges whose orders and transfers take the name of a sub-account. */
 const WITH_SUB_ACCOUNT = new Set(['cex']);
 
+/** Exchanges whose required ccxt credentials this form cannot collect yet (#466). */
+const UNSUPPORTED_CREDENTIALS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['aster', ['privateKey']],
+  ['coinmate', ['uid']],
+  ['cryptomus', ['uid']],
+  ['derive', ['privateKey', 'walletAddress']],
+  ['extended', ['privateKey']],
+  ['grvt', ['privateKey']],
+  ['hibachi', ['accountId', 'privateKey']],
+  ['hyperliquid', ['privateKey', 'walletAddress']],
+  ['kalshi', ['privateKey']],
+  ['lighter', ['privateKey']],
+  ['modetrade', ['accountId']],
+  ['nado', ['privateKey', 'walletAddress']],
+  ['ndax', ['login', 'uid']],
+  ['pacifica', ['privateKey']],
+  ['paradex', ['privateKey', 'walletAddress']],
+  ['polymarket', ['privateKey']],
+  ['revolutx', ['privateKey']],
+  ['woofipro', ['accountId']],
+]);
+
 export const needsSubAccount = (exchange: string): boolean => WITH_SUB_ACCOUNT.has(exchange.trim().toLowerCase());
+
+export const unsupportedCredentials = (exchange: string): readonly string[] =>
+  UNSUPPORTED_CREDENTIALS.get(exchange.trim().toLowerCase()) ?? [];
 
 export interface Keys {
   api_key: string;
@@ -94,9 +119,9 @@ export function FormError(props: { text: string | null }) {
   return <Show when={props.text}>{(t) => <p role="alert" class="text-xs text-terminal-negative">{t()}</p>}</Show>;
 }
 
-export function SubmitButton(props: { busy: boolean; children: JSX.Element }) {
+export function SubmitButton(props: { busy: boolean; disabled?: boolean; children: JSX.Element }) {
   return (
-    <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-ui bg-brand px-3 py-1.5 text-sm font-medium text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={props.busy}>
+    <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-ui bg-brand px-3 py-1.5 text-sm font-medium text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={props.busy || props.disabled}>
       <Show when={props.busy}>
         <Icon icon={LoaderCircle} size={14} class="animate-spin" />
       </Show>

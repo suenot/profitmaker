@@ -682,4 +682,39 @@ describe('Exchange accounts and the sign-in', () => {
     await submit('[data-pm-edit-account]');
     expect(row('c1')!.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
+
+  it('says when an exchange is not supported yet and blocks saving (#466)', async () => {
+    const { sent } = setup();
+    await tick();
+    const button = () => document.querySelector('[data-pm-add-account] button[type="submit"]') as HTMLButtonElement;
+
+    type('Exchange', ' Hyperliquid ');
+    const alert = document.querySelector('[data-pm-exchange-unsupported]')!;
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent).toBe('hyperliquid accounts are not supported yet (requires privateKey, walletAddress).');
+    expect(screen.queryByLabelText('API key')).toBeNull();
+    expect(screen.queryByLabelText('Secret')).toBeNull();
+    expect(screen.queryByLabelText('Read only')).toBeNull();
+    expect(button().disabled).toBe(true);
+    await submit('[data-pm-add-account]');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(sent()).toEqual([]);
+
+    type('Exchange', 'coinmate');
+    expect(document.querySelector('[data-pm-exchange-unsupported]')?.textContent).toBe(
+      'coinmate accounts are not supported yet (requires uid).',
+    );
+    expect(button().disabled).toBe(true);
+
+    // Switching back to a supported exchange restores key fields and allows saving.
+    type('Exchange', 'binance');
+    expect(document.querySelector('[data-pm-exchange-unsupported]')).toBeNull();
+    expect(button().disabled).toBe(false);
+    input('API key').value = 'bn-k';
+    input('Secret').value = 'bn-s';
+    await submit('[data-pm-add-account]');
+    expect(sent()).toEqual([
+      ['accounts.create', { source: 'keychain', exchange: 'binance', api_key: 'bn-k', secret: 'bn-s', read_only: false }],
+    ]);
+  });
 });
