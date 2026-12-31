@@ -6,6 +6,14 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.19.1] - 2026-12-31
+
+Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
+### Fixed
+
+- **An account that cannot work is no longer saved (#466).** 18 exchanges sign requests with a wallet address, a private key, an account id, a uid or a login, and the terminal has no fields for them yet. Adding such an account (Hyperliquid, for example) used to succeed, and then every balance and order on it failed. Now the account form names the missing credentials and does not save, and `accounts.create` answers `NOT_SUPPORTED`. Saved accounts are not changed. The Rust server does not have the check in its API yet. Thanks to @KasenDing (#532).
+
 ## [4.19.0] - 2026-12-31
 
 Server 0.49.0, web client 1.36.0, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
