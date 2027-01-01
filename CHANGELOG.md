@@ -6,9 +6,13 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.19.2] - 2027-01-01
+
+Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
 ### Fixed
 
-- **Rust server `accounts.create` refuses unsupported credentials (#534).** `server-rs/ccxt-exchanges.json` now records the required ccxt credentials this app cannot store yet (generated from `unsupportedCredentials`), and `Keys::create` checks the canonicalized exchange id before calling the key source—returning `NOT_SUPPORTED` naming the missing fields without echoing key material. Saved accounts, updates and removals are unchanged.
+- **The Rust server also refuses an account that cannot work (#534).** 18 exchanges need credentials that an account here has no field for, such as a wallet address or a private key. The Bun server refuses them since 4.19.1, but the Rust server still saved such an account when a client called `accounts.create` directly. Now it answers `NOT_SUPPORTED` with the same text, names the missing credentials and saves nothing. Saved accounts are not changed. The list of these exchanges is in `server-rs/ccxt-exchanges.json` and is generated from ccxt, so an update of ccxt keeps it right. The Rust server is not in production yet; the Bun server and the terminal work as in 4.19.1. Thanks to @KasenDing (#535).
 
 ## [4.19.1] - 2026-12-31
 
