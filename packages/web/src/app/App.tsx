@@ -192,6 +192,7 @@ export function App(props: AppProps) {
           header={
             <TabNavigation
               workspace={stores.workspace}
+              groups={stores.groups}
               bus={props.bus}
               notifications={stores.notifications}
               appearance={appearance}

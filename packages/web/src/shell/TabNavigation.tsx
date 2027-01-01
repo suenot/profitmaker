@@ -1,7 +1,10 @@
 import { For, Show, createEffect, createSignal, onSettled } from 'solid-js';
-import { Bell, Bot, KeyRound, Plus, SlidersHorizontal, X } from 'lucide';
+import { Portal } from '@solidjs/web';
+import { Bell, Bot, KeyRound, Link2, Plus, SlidersHorizontal, X } from 'lucide';
+import { freeViewport } from '../lib/viewport';
 import type { Sessions } from '../session/sessions';
 import type { Sso } from '../session/sso';
+import type { Groups } from '../state/groups';
 import type { Notifications } from '../state/notifications';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
@@ -9,7 +12,8 @@ import { Icon } from '../ui/Icon';
 import { AnimatedLogo } from './AnimatedLogo';
 import { COLOR_MODES } from './colorModes';
 import type { AppearanceState } from './appearanceState';
-import type { EmailSignIn } from './EmailSignIn';
+import { closesOutside, type EmailSignIn } from './EmailSignIn';
+import { buildOpenLink, copyOpenLink, openFromLink, parseOpenLink } from './openLink';
 import { UserChip } from './UserChip';
 
 /**
@@ -19,6 +23,7 @@ import { UserChip } from './UserChip';
  */
 export function TabNavigation(props: {
   workspace: Workspace;
+  groups: Groups;
   bus: Bus;
   notifications: Notifications;
   appearance: AppearanceState;
@@ -42,26 +47,65 @@ export function TabNavigation(props: {
 }) {
   const [editing, setEditing] = createSignal<string | null>(null);
   const [title, setTitle] = createSignal('');
+  const [tabMenu, setTabMenu] = createSignal<{ id: string; x: number; y: number } | null>(null);
+  let tabMenuEl: HTMLDivElement | undefined;
+  closesOutside(
+    () => tabMenuEl,
+    () => tabMenu() !== null,
+    () => setTabMenu(null),
+  );
   const dashboards = () => props.workspace.state.dashboards;
   const activeId = () => props.workspace.state.active_dashboard_id;
+  const copyUrl = () => {
+    const menu = tabMenu();
+    if (!menu) return null;
+    return buildOpenLink(props.workspace.dashboard(menu.id), props.groups.state.groups, props.groups.state.selected_group_id, window.location.origin, window.location.pathname);
+  };
 
   // The hash follows the tab, and a typed hash picks the tab. A link to a
   // dashboard that is not loaded yet waits for the first load from the
-  // server; a tab click or a link to an unknown dashboard drops it.
+  // server; a tab click or a link to an unknown dashboard drops it. A link
+  // opening a pair (?pair=...&exchanges=...) also waits for the first load
+  // so it survives sign-in, then creates the dashboard and replaces the query
+  // with #dashboard/<id>.
   const hashId = () => /^#dashboard\/(.+)$/.exec(window.location.hash)?.[1] ?? null;
   const writeHash = (id: string | null | undefined) => {
     if (id && window.location.hash !== `#dashboard/${id}`) history.replaceState(null, '', `#dashboard/${id}`);
   };
+  const parsedOpen = parseOpenLink(window.location.search);
+  let pendingOpen = parsedOpen?.ok ? parsedOpen.value : null;
+  let openHandled = false;
+  let openBadNotified = false;
+  let alive = true;
   let link: string | null = hashId();
   let ready = false;
   const follow = () => {
+    if (pendingOpen) {
+      if (!props.bus.synced() || openHandled) return;
+      openHandled = true;
+      const request = pendingOpen;
+      pendingOpen = null;
+      link = null;
+      void openFromLink(request, {
+        bus: props.bus,
+        notify: (n) => void props.notifications.add(n),
+        viewport: freeViewport,
+        replaceUrl: (url) => history.replaceState(null, '', url),
+        pathname: window.location.pathname,
+        hash: window.location.hash,
+        alive: () => alive,
+      }).then((result) => {
+        if (result.created && alive && !window.location.search) writeHash(activeId());
+      });
+      return;
+    }
     if (link && props.workspace.dashboard(link)) {
       if (link !== activeId()) props.bus.dashboards.setActive(link);
       link = null;
       return;
     }
     if (link && props.bus.synced()) link = null;
-    if (!link) writeHash(activeId());
+    if (!link && (!openHandled || !window.location.search)) writeHash(activeId());
   };
   const select = (id: string) => {
     link = null;
@@ -70,13 +114,21 @@ export function TabNavigation(props: {
   };
   onSettled(() => {
     ready = true;
+    if (parsedOpen && !parsedOpen.ok && !openBadNotified) {
+      openBadNotified = true;
+      history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+      props.notifications.add({ type: 'error', title: 'Invalid link', message: parsedOpen.error });
+    }
     follow();
     const onHash = () => {
       link = hashId();
       follow();
     };
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    return () => {
+      alive = false;
+      window.removeEventListener('hashchange', onHash);
+    };
   });
   createEffect(
     () => [activeId(), dashboards().length, props.bus.synced()] as const,
@@ -125,6 +177,11 @@ export function TabNavigation(props: {
                   class={`flex h-full cursor-pointer items-center whitespace-nowrap px-4 ${activeId() === d.id ? 'text-terminal-text' : 'text-terminal-muted hover:bg-terminal-accent/10'}`}
                   onClick={() => {
                     if (editing() !== d.id) select(d.id);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setTabMenu({ id: d.id, x: e.clientX, y: e.clientY });
                   }}
                   onKeyDown={(e) => {
                     // Keys on the close button or the rename field are theirs.
@@ -240,6 +297,41 @@ export function TabNavigation(props: {
           <UserChip sso={props.sso} sessions={props.sessions} {...(props.email ? { email: props.email } : {})} {...(props.ssoEnabled ? { enabled: props.ssoEnabled } : {})} {...(props.signInEnded ? { ended: props.signInEnded } : {})} />
         </div>
       </div>
+      <Show when={tabMenu()}>
+        {(m) => (
+          <Portal>
+            <div
+              ref={(el) => (tabMenuEl = el)}
+              role="menu"
+              data-pm-tab-menu=""
+              class="fixed z-[11000] w-44 rounded-ui border border-terminal-border bg-terminal-widget p-1 text-sm text-terminal-text shadow-lg"
+              style={{ left: `${Math.max(4, Math.min(m().x, window.innerWidth - 184))}px`, top: `${Math.max(4, Math.min(m().y, window.innerHeight - 48))}px` }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-pm-copy-link=""
+                disabled={!copyUrl()}
+                title={copyUrl() ? 'Copy a link to open this pair and exchanges' : 'No pair and exchange on this dashboard'}
+                class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-terminal-accent disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => {
+                  const url = copyUrl();
+                  setTabMenu(null);
+                  if (!url) return;
+                  void copyOpenLink(url, (n) => void props.notifications.add(n));
+                }}
+              >
+                <Icon icon={Link2} size={14} class="text-terminal-muted" />
+                Copy link
+              </button>
+            </div>
+          </Portal>
+        )}
+      </Show>
     </div>
   );
 }
