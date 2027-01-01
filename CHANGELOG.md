@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Percentage of the balance in Place Order (#536).** Under the amount field, a control sizes the amount as 25, 50, 75 or 100 % — or any whole percentage from 1 to 100 — of the free balance, taken of the quote currency (the size of a buy) or of the base currency (the size of a sell): the quote share is divided by the limit price, or by the live price for a market order, with the assumed fee left out the way the Max buy row does; the base share is taken as it is. The amount is floored onto the lot grid and never above the exchange maximum, and picking a percentage only fills the amount field: the order still goes out through the Buy and Sell buttons and their checks. With **All accounts**, the percentage is taken of the free balance of that currency summed over the connected accounts; the result is capped by what the selected account has free and the form says so, and accounts that did not answer are named instead of counted as zero. An unknown balance or price disables the control with a short reason; it never fills 0 or a guess. The control is hidden on contract markets, where the maximums are not calculated yet. Thanks to @LeonAlvarez.
+
 ## [4.19.2] - 2027-01-01
 
 Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.

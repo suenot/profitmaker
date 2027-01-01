@@ -297,6 +297,84 @@ export function estimate(d: OrderDraft, r: Rules, live: number | null, funds: Fu
   return { value, fee: value !== null ? Number((value * feeRate).toFixed(8)) : null, maxBuy, maxSell };
 }
 
+/** What a percentage of the balance is taken of: the quote currency (the size of a buy) or the base (the size of a sell) (#536). */
+export type ShareOf = 'quote' | 'base';
+
+/** The amount a percentage sizes to, and whether sizing over all accounts was capped by the selected account. */
+export interface ShareAmount {
+  /** The amount on the lot grid, never above the exchange maximum. */
+  amount: number;
+  /** True when the sum over the connected accounts was capped by what the selected account has free. */
+  capped: boolean;
+}
+
+/**
+ * The amount a share of the free balance sizes to, on the lot grid (#536): the
+ * quote share divided by the price with the fee left out the way maxBuyAmount
+ * leaves it, or the base share as it is; always floored onto the lot grid and
+ * capped by the exchange maximum. `total` is the free balance of that currency
+ * over the connected accounts when sizing over all of them; the result is then
+ * capped by what the selected account has free, and `capped` says so. Returns
+ * the reason when there is no amount: an unusable share, an unknown balance or
+ * price, or an amount under one lot or the exchange minimum. Never fills 0 or
+ * a guess.
+ */
+export function amountForShare(input: {
+  /** A whole percentage from 1 to 100. */
+  share: number;
+  of: ShareOf;
+  rules: Rules;
+  /** The price a quote share is valued at: the limit price typed, else the live price. */
+  price: number | null;
+  funds: Funds;
+  /** The free balance of that currency over the connected accounts, or null for this account only. */
+  total?: number | null;
+  feeRate?: number;
+}): ShareAmount | { error: string } {
+  const { share, of, rules: r, price, funds, feeRate = ASSUMED_TAKER_FEE } = input;
+  const total = input.total ?? null;
+  const unit = amountUnit(r);
+  if (!Number.isInteger(share) || share < 1 || share > 100) return { error: 'Enter a whole percentage from 1 to 100' };
+  if (r.contract) return { error: 'Percentage sizing is for spot markets' };
+  const cap = (x: number) => (r.maxAmount !== null ? Math.min(x, r.maxAmount) : x);
+  let amount: number;
+  let capped = false;
+  if (of === 'quote') {
+    if (funds.quote === null) return { error: `The ${funds.quoteCurrency} balance is unknown` };
+    if (price === null || !(price > 0)) return { error: 'No price yet: the percentage cannot be valued' };
+    try {
+      // The share of the quote balance buys at the price, fee left out the way maxBuyAmount leaves it.
+      amount = cap(maxBuyAmount((share / 100) * (total ?? funds.quote), price, feeRate, r.amountStep));
+      if (total !== null) {
+        const sel = cap(maxBuyAmount(funds.quote, price, feeRate, r.amountStep));
+        if (amount > sel) {
+          amount = sel;
+          capped = true;
+        }
+      }
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  } else {
+    if (funds.base === null) return { error: `The ${r.base} balance is unknown` };
+    try {
+      amount = cap(sentAmount((share / 100) * (total ?? funds.base), r));
+      if (total !== null) {
+        const sel = cap(sentAmount(funds.base, r));
+        if (amount > sel) {
+          amount = sel;
+          capped = true;
+        }
+      }
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (!(amount > 0)) return { error: `Less than one lot (${fmt(r.amountStep)} ${unit})` };
+  if (r.minAmount !== null && amount < r.minAmount) return { error: `${fmt(amount)} ${unit} is below the ${fmt(r.minAmount)} minimum` };
+  return { amount, capped };
+}
+
 /** The order to send for one side, on the exchange's grid; or why it cannot go. */
 export function prepare(side: Side, d: OrderDraft, r: Rules, live: number | null): { amount: number; price?: number } | { error: string } {
   try {
