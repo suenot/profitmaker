@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Rust server `accounts.create` refuses unsupported credentials (#534).** `server-rs/ccxt-exchanges.json` now records the required ccxt credentials this app cannot store yet (generated from `unsupportedCredentials`), and `Keys::create` checks the canonicalized exchange id before calling the key source—returning `NOT_SUPPORTED` naming the missing fields without echoing key material. Saved accounts, updates and removals are unchanged.
+
 ## [4.19.1] - 2026-12-31
 
 Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.

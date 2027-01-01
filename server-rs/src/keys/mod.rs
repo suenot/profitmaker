@@ -414,10 +414,16 @@ impl Keys {
 
     pub async fn create(&self, owner: &Owner, source_id: &str, account: NewAccount) -> Result<Account, ApiError> {
         let source = Kind::by_id(source_id).and_then(|kind| self.source(kind, owner));
-        match source.and_then(|source| source.editor()) {
-            Some(editor) => editor.create(owner, account).await,
-            None => Err(refused(format!("accounts cannot be added to {source_id} here"))),
+        let Some(editor) = source.and_then(|source| source.editor()) else {
+            return Err(refused(format!("accounts cannot be added to {source_id} here")));
+        };
+        let id = crate::exchange_ids::canonical_exchange_id(&account.exchange);
+        let missing = crate::providers::unsupported_credentials(&id);
+        if !missing.is_empty() {
+            let needs = missing.join(", ");
+            return Err(refused(format!("{id} accounts are not supported yet (requires {needs}).")));
         }
+        editor.create(owner, account).await
     }
 
     pub async fn update(&self, owner: &Owner, account_id: &str, edit: Edit) -> Result<Account, ApiError> {
@@ -553,5 +559,111 @@ mod tests {
         for id in ["c1", ":c1", "vault:c1"] {
             assert_eq!(Kind::of_account(id), (Kind::Auth, id));
         }
+    }
+
+    struct CountingEditor {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl KeySource for CountingEditor {
+        fn kind(&self) -> Kind {
+            Kind::Database
+        }
+
+        fn accepts(&self, _owner: &Owner) -> bool {
+            true
+        }
+
+        async fn list(&self, _owner: &Owner) -> Result<Vec<Account>, ApiError> {
+            Ok(Vec::new())
+        }
+
+        async fn resolve(
+            &self,
+            _owner: &Owner,
+            _id: &str,
+            _want: AccessLevel,
+            _exchange: &str,
+        ) -> Result<ExchangeKeys, ApiError> {
+            Err(refused("unused".to_owned()))
+        }
+
+        fn editor(&self) -> Option<&dyn Editor> {
+            Some(self)
+        }
+    }
+
+    #[async_trait]
+    impl Editor for CountingEditor {
+        async fn create(&self, _owner: &Owner, account: NewAccount) -> Result<Account, ApiError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Account {
+                id: "db:1".to_owned(),
+                exchange: account.exchange,
+                label: account.label,
+                read_only: account.read_only,
+                access_level: Some(AccessLevel::Trade),
+                shared: false,
+                source: Some(Kind::Database.id()),
+                key_suffix: None,
+                has_read_key: None,
+                has_sub_account: None,
+                created_ts_us: None,
+            })
+        }
+
+        async fn update(&self, _owner: &Owner, _id: &str, _edit: Edit) -> Result<Account, ApiError> {
+            Err(refused("unused".to_owned()))
+        }
+
+        async fn remove(&self, _owner: &Owner, _id: &str) -> Result<(), ApiError> {
+            Err(refused("unused".to_owned()))
+        }
+    }
+
+    fn test_keys() -> (Keys, Arc<std::sync::atomic::AtomicUsize>) {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let source = CountingEditor { calls: Arc::clone(&calls) };
+        let keys = Keys { sources: vec![Box::new(source)], audit: Audit::default(), held: Arc::default() };
+        (keys, calls)
+    }
+
+    fn new_account(exchange: &str, api_key: &str, secret: &str, password: &str) -> NewAccount {
+        let keys =
+            ExchangeKeys::new(Secret::from(api_key), Secret::from(secret), Some(Secret::from(password))).unwrap();
+        NewAccount { exchange: exchange.to_owned(), label: None, keys, read_only: false }
+    }
+
+    #[tokio::test]
+    async fn create_refuses_exchanges_with_unsupported_credentials() {
+        let (keys, calls) = test_keys();
+        let owner = Owner { id: "u1".to_owned(), sso: None };
+        let (api_key, secret, password) = ("ak-live-key-111", "sk-live-secret-999", "pw-live-pass-222");
+
+        for exchange in ["hyperliquid", "  HyperLiquid  "] {
+            let error = keys.create(&owner, "db", new_account(exchange, api_key, secret, password)).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::NotSupported);
+            assert!(error.message.contains("hyperliquid"), "{}", error.message);
+            assert!(error.message.contains("privateKey"), "{}", error.message);
+            assert!(error.message.contains("walletAddress"), "{}", error.message);
+            for leaked in [api_key, secret, password] {
+                assert!(!error.message.contains(leaked), "leaked secret in {}", error.message);
+            }
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn create_accepts_supported_and_aliased_exchanges() {
+        let (keys, calls) = test_keys();
+        let owner = Owner { id: "u1".to_owned(), sso: None };
+
+        let exchanges = ["binance", "okx", "  GateIO  ", "  Huobi  "];
+        for exchange in exchanges {
+            let account = keys.create(&owner, "db", new_account(exchange, "key", "secret", "pass")).await.unwrap();
+            assert_eq!(account.id, "db:1");
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), exchanges.len());
     }
 }
