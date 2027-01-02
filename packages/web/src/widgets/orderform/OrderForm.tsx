@@ -292,11 +292,6 @@ export default function OrderForm(props: WidgetEnv) {
   });
 
   // ---- percentage of the balance (#536) ---------------------------------------------------
-  // The share is taken of the quote currency (a buy's size) or of the base (a sell's);
-  // over all accounts the free balance of that currency is summed with the same
-  // account.balances read that feeds funds, and accounts that did not answer are named
-  // instead of counted as zero. Picking a percentage only fills the amount field: the
-  // order still goes out through the Buy and Sell buttons and their checks.
   const [shareOf, setShareOf] = createSignal<ShareOf>('quote');
   const [shareAll, setShareAll] = createSignal(false);
   const [shareText, setShareText] = createSignal('');
@@ -315,7 +310,6 @@ export default function OrderForm(props: WidgetEnv) {
     const r = rules();
     return !!r && !r.contract;
   });
-  // Read the connected accounts' balances while the control sizes over all of them.
   createEffect(
     () => {
       if (!shareAll() || !shareVisible()) return null;
@@ -375,7 +369,6 @@ export default function OrderForm(props: WidgetEnv) {
     }
     return null;
   });
-  /** Accounts that did not answer while at least one did: named, not counted as zero in silence. */
   const shareMissingNote = createMemo(() => {
     if (!shareAll()) return null;
     const t = shareTotals();

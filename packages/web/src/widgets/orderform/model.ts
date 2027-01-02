@@ -336,7 +336,13 @@ export function amountForShare(input: {
   const unit = amountUnit(r);
   if (!Number.isInteger(share) || share < 1 || share > 100) return { error: 'Enter a whole percentage from 1 to 100' };
   if (r.contract) return { error: 'Percentage sizing is for spot markets' };
-  const cap = (x: number) => (r.maxAmount !== null ? Math.min(x, r.maxAmount) : x);
+  // The exchange maximum caps the amount; a maximum need not sit on the lot grid
+  // (market.ts), so the capped result is floored back onto it.
+  const cap = (x: number) => {
+    if (r.maxAmount === null) return x;
+    const m = Math.min(x, r.maxAmount);
+    return isStep(r.amountStep) ? roundToStep(m, r.amountStep, 'floor') : m;
+  };
   let amount: number;
   let capped = false;
   if (of === 'quote') {

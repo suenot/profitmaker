@@ -320,6 +320,15 @@ describe('amountForShare (#536)', () => {
     expect(amountForShare({ share: 50, of: 'base', rules: spot, price: 100, funds: funds(0, 0.5) })).toEqual({ amount: 0.25, capped: false });
   });
 
+  it('floors a capped amount back onto the lot grid when the maximum is off-grid', () => {
+    // A valid max_amount need not be a multiple of the lot step: 1.05 on a 0.1 grid floors to 1.
+    const off = { ...spot, amountStep: 0.1, maxAmount: 1.05 };
+    expect(amountForShare({ share: 100, of: 'base', rules: off, price: 100, funds: funds(0, 2) })).toEqual({ amount: 1, capped: false });
+    expect(amountForShare({ share: 100, of: 'quote', rules: off, price: 100, funds: funds(1000, 0) })).toEqual({ amount: 1, capped: false });
+    // The all-accounts sum and the selected-account cap floor the same way.
+    expect(amountForShare({ share: 100, of: 'base', rules: off, price: 100, funds: funds(0, 0.5), total: 4 })).toEqual({ amount: 0.5, capped: true });
+  });
+
   it('refuses an unusable share, an unknown balance, no price, amounts under one lot or the minimum, and contracts', () => {
     const q = { share: 50, of: 'quote' as const, rules: spot, price: 100, funds: funds(1000, 0) };
     for (const share of [0, 101, 25.5]) {
