@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Balances, MarketInfo } from '@profitmaker/types/contract';
 import { legacyOrderFormConfig, readOrderFormConfig } from './config';
-import { borrowEstimate, estimate, fundsCheck, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, valueOf, type OrderDraft } from './model';
+import { amountForShare, borrowEstimate, estimate, fundsCheck, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, valueOf, type OrderDraft } from './model';
+import { ASSUMED_TAKER_FEE } from '../../trading/orderMath';
 import { FIRST_STEPS } from '../../trading/steps';
 
 const SPOT: MarketInfo = {
@@ -283,5 +284,68 @@ describe('margin rules, funds and borrow estimate (#495)', () => {
       sell: null,
       estimated: false,
     });
+  });
+});
+
+describe('amountForShare (#536)', () => {
+  it('sizes 50 % of 1000 USDT at a limit of 100 to an amount whose value plus the fee is not above 500, on the lot grid', () => {
+    const res = amountForShare({ share: 50, of: 'quote', rules: spot, price: 100, funds: funds(1000, 0) });
+    expect(res).toEqual({ amount: 4.995, capped: false });
+    if ('amount' in res) {
+      // Value plus the assumed taker fee stays within the 500 USDT the share covers.
+      const value = valueOf(res.amount, 100, spot);
+      expect(value).not.toBeNull();
+      expect((value ?? 0) * (1 + ASSUMED_TAKER_FEE)).toBeLessThanOrEqual(500);
+    }
+    // 25 % and 75 % of the same balance, on the same grid.
+    expect(amountForShare({ share: 25, of: 'quote', rules: spot, price: 100, funds: funds(1000, 0) })).toEqual({ amount: 2.4975, capped: false });
+    expect(amountForShare({ share: 75, of: 'quote', rules: spot, price: 100, funds: funds(1000, 0) })).toEqual({ amount: 7.4925, capped: false });
+  });
+
+  it('gives 100 % the same amount as the Max buy and Holdings rows', () => {
+    const f = funds(1000, 0.123456);
+    const est = estimate(d({ amount: 0.1 }), spot, 100, f);
+    expect(amountForShare({ share: 100, of: 'quote', rules: spot, price: 100, funds: f })).toEqual({ amount: est.maxBuy, capped: false });
+    expect(amountForShare({ share: 100, of: 'base', rules: spot, price: 100, funds: f })).toEqual({ amount: est.maxSell, capped: false });
+  });
+
+  it('caps the sum over all accounts by what the selected account has free, and says so', () => {
+    // 50 % of 5000 USDT over the accounts is 2500 USDT, but this account has 1000 free: capped at its max buy.
+    expect(amountForShare({ share: 50, of: 'quote', rules: spot, price: 100, funds: funds(1000, 0), total: 5000 })).toEqual({ amount: 9.99, capped: true });
+    // A sum not above the selected account is not capped: 50 % of 1500 is 750 USDT.
+    expect(amountForShare({ share: 50, of: 'quote', rules: spot, price: 100, funds: funds(1000, 0), total: 1500 })).toEqual({ amount: 7.4925, capped: false });
+    // The base side: 50 % of 4 BTC over the accounts, capped at the 0.5 BTC held here.
+    expect(amountForShare({ share: 50, of: 'base', rules: spot, price: 100, funds: funds(0, 0.5), total: 4 })).toEqual({ amount: 0.5, capped: true });
+    // Without a sum the share is taken of this account alone.
+    expect(amountForShare({ share: 50, of: 'base', rules: spot, price: 100, funds: funds(0, 0.5) })).toEqual({ amount: 0.25, capped: false });
+  });
+
+  it('floors a capped amount back onto the lot grid when the maximum is off-grid', () => {
+    // A valid max_amount need not be a multiple of the lot step: 1.05 on a 0.1 grid floors to 1.
+    const off = { ...spot, amountStep: 0.1, maxAmount: 1.05 };
+    expect(amountForShare({ share: 100, of: 'base', rules: off, price: 100, funds: funds(0, 2) })).toEqual({ amount: 1, capped: false });
+    expect(amountForShare({ share: 100, of: 'quote', rules: off, price: 100, funds: funds(1000, 0) })).toEqual({ amount: 1, capped: false });
+    // The all-accounts sum and the selected-account cap floor the same way.
+    expect(amountForShare({ share: 100, of: 'base', rules: off, price: 100, funds: funds(0, 0.5), total: 4 })).toEqual({ amount: 0.5, capped: true });
+  });
+
+  it('refuses an unusable share, an unknown balance, no price, amounts under one lot or the minimum, and contracts', () => {
+    const q = { share: 50, of: 'quote' as const, rules: spot, price: 100, funds: funds(1000, 0) };
+    for (const share of [0, 101, 25.5]) {
+      expect(amountForShare({ ...q, share })).toEqual({ error: 'Enter a whole percentage from 1 to 100' });
+    }
+    expect(amountForShare({ ...q, funds: funds(null, 0) })).toEqual({ error: 'The USDT balance is unknown' });
+    expect(amountForShare({ ...q, of: 'base', funds: funds(0, null) })).toEqual({ error: 'The BTC balance is unknown' });
+    expect(amountForShare({ ...q, price: null })).toEqual({ error: 'No price yet: the percentage cannot be valued' });
+    // A market order without a live price has nothing to be valued at.
+    expect(amountForShare({ ...q, price: 0 })).toEqual({ error: 'No price yet: the percentage cannot be valued' });
+    // The exchange maximum still caps the amount: 100 % of 1 000 000 USDT would buy 9990 BTC, the maximum is 9000.
+    expect(amountForShare({ ...q, share: 100, funds: funds(1_000_000, 0) })).toEqual({ amount: 9000, capped: false });
+    // 10 % of 1 USDT at 100 is 0.00099 BTC: under a 0.001 minimum amount.
+    expect(amountForShare({ ...q, share: 10, funds: funds(1, 0), rules: { ...spot, minAmount: 0.001 } })).toEqual({ error: '0.00099 BTC is below the 0.001 minimum' });
+    // A sum of zero never fills an amount.
+    expect(amountForShare({ ...q, total: 0 })).toEqual({ error: 'Less than one lot (0.00001 BTC)' });
+    // Contracts have no maximums calculated yet: no percentage sizing there.
+    expect(amountForShare({ share: 50, of: 'quote', rules: swap, price: 100, funds: funds(50, null) })).toEqual({ error: 'Percentage sizing is for spot markets' });
   });
 });

@@ -55,7 +55,10 @@ transfers and leverage need an account with the right to trade.
   profit and a stop loss, which the server keeps as [conditional orders](conditional-orders.md); their distance can
   change with time after the entry ([distance by time](conditional-orders.md#distance-by-time)). Amounts and prices are put on the exchange's lot and tick grid before sending: the amount down, a buy price
   down, a sell price up. Settings hold the defaults of a new order (post only, reduce only) and a confirmation step. A
-  click on a price in the Order Book of the same group fills the price field. On exchanges where each order carries its
+  click on a price in the Order Book of the same group fills the price field. Under the amount field, a control sizes
+  the amount as a percentage of the free balance — taken of the quote or the base currency, and of this account or of
+  all connected accounts — on spot markets; picking it only fills the amount field, and an unknown balance or price
+  disables it with a short reason. On exchanges where each order carries its
   own leverage (KuCoin futures, Bitfinex perpetuals, HTX coin-margined contracts) the form has a Leverage field. It is
   remembered in this browser for the account and the pair, and the DOM Ladder and the Scalper use the same one. Left
   empty, the exchange takes its default: 1x on KuCoin and HTX, 10x on Bitfinex.

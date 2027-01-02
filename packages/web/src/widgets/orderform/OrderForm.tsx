@@ -14,7 +14,7 @@ import { formatGrouped } from '../format';
 import { createOrderLeverage } from '../leverage';
 import { useMarketHandle } from '../market';
 import { KEEPERS, ORDER_TYPES, TIMES_IN_FORCE, readOrderFormConfig, type Keeper, type OrderType, type TimeInForce } from './config';
-import { MARGIN_LOAN_LABELS, MARGIN_LOAN_OPTIONS, MARGIN_MODE_LABELS, amountUnit, borrowEstimate, estimate, fmt, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type Side } from './model';
+import { MARGIN_LOAN_LABELS, MARGIN_LOAN_OPTIONS, MARGIN_MODE_LABELS, amountForShare, amountUnit, borrowEstimate, estimate, fmt, fundsOf, livePrice, prepare, priceOf, rulesOf, sideCheck, validate, type Field, type OrderDraft, type Rules, type ShareOf, type Side } from './model';
 import { KIND_LABEL, SIGN_IN_NOTE, allowedDays, cancelConditionals, conditionalLabel, conditionalsOf, daysWithoutSignIn, firesUntil, isAttended, needsOwnerSignIn, withoutSignIn, withoutSignInNote } from '../../trading/conditionals';
 import { readSteps, stepDrafts, stepsText, withStep, type StepDraft } from '../../trading/steps';
 import { protectionPlan, triggerOrder, type LevelUnit, type ProtectionDraft, type ProtectionOrder, type StopMode } from './protection';
@@ -24,6 +24,9 @@ type Guard = ProtectionDraft & { signInDays: number };
 
 /** Statuses with which the exchange answers an order it did not take. */
 const NOT_TAKEN: ReadonlySet<OrderStatus> = new Set(['canceled', 'expired', 'rejected']);
+
+/** Percentage buttons of the share control (#536). */
+const SHARE_BUTTONS: readonly number[] = [25, 50, 75, 100];
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -288,6 +291,117 @@ export default function OrderForm(props: WidgetEnv) {
     return marginEntry() && marginMode() && activeLoan() === 'borrow' && r && f ? borrowEstimate(modelDraft(), r, live(), f) : null;
   });
 
+  // ---- percentage of the balance (#536) ---------------------------------------------------
+  const [shareOf, setShareOf] = createSignal<ShareOf>('quote');
+  const [shareAll, setShareAll] = createSignal(false);
+  const [shareText, setShareText] = createSignal('');
+  const [shareNote, setShareNote] = createSignal<string | null>(null);
+  const shareId = `pm-order-share-${Math.random().toString(36).slice(2, 8)}`;
+  const shareCurrency = createMemo(() => {
+    const r = rules();
+    const f = funds();
+    if (!r || !f) return null;
+    return shareOf() === 'quote' ? f.quoteCurrency : r.base;
+  });
+  // The price a quote share is valued at: the limit price typed, else the live one, the way the Max buy row does.
+  const sharePrice = () => priceOf(modelDraft(), live()) ?? live();
+  const [shareTotals, setShareTotals] = createSignal<{ currency: string; total: number | null; missing: string[]; unknown: string[]; loading: boolean } | null>(null);
+  const shareVisible = createMemo(() => {
+    const r = rules();
+    return !!r && !r.contract;
+  });
+  createEffect(
+    () => {
+      if (!shareAll() || !shareVisible()) return null;
+      const t = target();
+      const cur = shareCurrency();
+      if (!t || !cur) return null;
+      const f = funds();
+      // The funds revision is in the key so the aggregate is re-read whenever the
+      // selected account's balances change, never left stale against them.
+      return JSON.stringify([instKey(), t.account_id, t.exchange, t.market, marginMode() ?? '', cur, props.bus.accounts().length, f ? [f.quote, f.base] : null]);
+    },
+    (key) => {
+      if (!key) return;
+      const t = target();
+      const cur = shareCurrency();
+      if (!t || !cur) return;
+      let current = true;
+      const accounts = props.bus.accounts();
+      setShareTotals({ currency: cur, total: null, missing: [], unknown: [], loading: true });
+      const wallet = t.market === 'margin' && marginMode() === 'isolated' ? { wallet: 'isolated', symbol: t.symbol } : t.market === 'margin' ? { wallet: 'cross' } : {};
+      Promise.allSettled(
+        accounts.map((a) => props.bus.query('account.balances', { account_id: a.id, exchange: a.exchange, market: t.market, ...wallet })),
+      ).then((results) => {
+        if (!current) return;
+        let total = 0;
+        let answered = 0;
+        const missing: string[] = [];
+        const unknown: string[] = [];
+        results.forEach((res, i) => {
+          const a = accounts[i]!;
+          if (res.status === 'fulfilled') {
+            answered += 1;
+            // The answer lists non-zero balances only: a currency it leaves out is zero;
+            // a row the exchange filled in without a free value is unknown, not zero.
+            const row = res.value.balances.find((x) => x.currency === cur);
+            if (row && row.free === null) unknown.push(a.label ?? a.id);
+            else total += row?.free ?? 0;
+          } else {
+            missing.push(a.label ?? a.id);
+          }
+        });
+        setShareTotals({ currency: cur, total: answered > 0 ? total : null, missing, unknown, loading: false });
+      });
+      return () => {
+        current = false;
+      };
+    },
+  );
+  /** Why the percentage control cannot size right now, or null when it can. */
+  const shareBlock = createMemo((): string | null => {
+    const r = rules();
+    const f = funds();
+    if (!r || !f || !shareVisible()) return null;
+    if (shareOf() === 'quote') {
+      if (f.quote === null) return `The ${f.quoteCurrency} balance is unknown`;
+      if (sharePrice() === null) return 'No price yet: the percentage cannot be valued';
+    } else if (f.base === null) {
+      return `The ${r.base} balance is unknown`;
+    }
+    if (shareAll()) {
+      const t = shareTotals();
+      if (!t || t.loading) return 'Reading the accounts’ balances…';
+      if (t.unknown.length > 0) return `Did not report a free balance: ${t.unknown.join(', ')}`;
+      if (t.total === null) return t.missing.length > 0 ? `Did not answer: ${t.missing.join(', ')}` : 'The accounts did not answer';
+    }
+    return null;
+  });
+  const shareMissingNote = createMemo(() => {
+    if (!shareAll()) return null;
+    const t = shareTotals();
+    return t && t.total !== null && t.missing.length > 0 ? `Did not answer: ${t.missing.join(', ')}` : null;
+  });
+  const pickShare = (share: number) => {
+    const r = rules();
+    const f = funds();
+    if (!r || !f || shareBlock() !== null) return;
+    const res = amountForShare({
+      share,
+      of: shareOf(),
+      rules: r,
+      price: shareOf() === 'quote' ? sharePrice() : null,
+      funds: f,
+      total: shareAll() ? shareTotals()?.total ?? null : null,
+    });
+    if ('error' in res) {
+      setShareNote(res.error);
+      return;
+    }
+    setShareNote(res.capped ? 'Capped at what this account has free.' : null);
+    fillAmount(res.amount);
+  };
+
   const [notice, setNotice] = createSignal<string | null>(null);
   const [outcome, setOutcome] = createSignal<Outcome | null>(null);
   // A confirmation holds what it will run, for the account and instrument it was asked for.
@@ -313,6 +427,9 @@ export default function OrderForm(props: WidgetEnv) {
     clearEntry();
     setPending(null);
     setOutcome(null);
+    setShareNote(null);
+    setShareText('');
+    setShareTotals(null);
     const symbol = (key: string) => (JSON.parse(key) as string[])[2];
     setNotice(had && k ? `Instrument changed from ${symbol(before)} to ${symbol(k)}. Amount and price were cleared.` : null);
   });
@@ -330,6 +447,9 @@ export default function OrderForm(props: WidgetEnv) {
     loanRevision += 1;
     setLoan('none');
     setPickedMarginMode('cross');
+    setShareNote(null);
+    setShareText('');
+    setShareTotals(null);
   });
   // Switching margin mode also resets loan back to 'none' so borrowing never carries over silently.
   let shownMarginMode: MarginMode | null = null;
@@ -891,6 +1011,112 @@ export default function OrderForm(props: WidgetEnv) {
             onLeave={() => leave('amount')}
             stepper={{ down: () => stepAmount(-1), up: () => stepAmount(1) }}
           />
+
+          <Show when={shareVisible()}>
+            <div class="space-y-1.5" data-pm-order-share="">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs text-terminal-muted">Size as % of</span>
+                <For each={SHARE_BUTTONS}>
+                  {(p) => (
+                    <button
+                      type="button"
+                      aria-label={`Use ${p}% of ${shareCurrency()}`}
+                      title={`${p}% of ${shareCurrency()}`}
+                      class="rounded border border-terminal-border px-2 py-1 text-xs text-terminal-muted hover:bg-terminal-accent/40 hover:text-terminal-text disabled:opacity-50"
+                      disabled={shareBlock() !== null}
+                      onClick={() => pickShare(p)}
+                    >
+                      {p}%
+                    </button>
+                  )}
+                </For>
+                <label class="sr-only" for={shareId}>
+                  Percentage of {shareCurrency()}
+                </label>
+                <input
+                  id={shareId}
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  class="w-16 rounded border border-terminal-border bg-terminal-accent/30 px-2 py-1 text-xs text-terminal-text outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-50"
+                  placeholder="1–100"
+                  aria-label={`Percentage of ${shareCurrency()} to size the amount`}
+                  value={shareText()}
+                  disabled={shareBlock() !== null}
+                  onInput={(e) => {
+                    const v = e.currentTarget.value;
+                    if (!/^\d{0,3}$/.test(v)) {
+                      e.currentTarget.value = shareText();
+                      return;
+                    }
+                    const n = Number.parseInt(v, 10);
+                    // Refuse the keystroke that leaves 1–100 rather than size by a valid prefix of it.
+                    if (v !== '' && n > 100) {
+                      e.currentTarget.value = shareText();
+                      setShareNote('Enter a whole percentage from 1 to 100');
+                      return;
+                    }
+                    setShareText(v);
+                    if (v !== '' && n >= 1 && n <= 100) pickShare(n);
+                  }}
+                  onBlur={() => {
+                    const n = Number.parseInt(shareText(), 10);
+                    if (shareText() === '' || !(n >= 1 && n <= 100)) setShareText('');
+                  }}
+                />
+                <span class="text-xs text-terminal-muted" aria-hidden="true">
+                  %
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <Segmented
+                  label="Percentage taken of"
+                  value={shareOf()}
+                  options={[
+                    { id: 'quote', label: `${funds()!.quoteCurrency} · buy` },
+                    { id: 'base', label: `${rules()!.base} · sell` },
+                  ]}
+                  onChange={(v) => {
+                    setShareOf(v);
+                    setShareNote(null);
+                  }}
+                />
+                <Segmented
+                  label="Percentage over"
+                  value={shareAll() ? 'all' : 'this'}
+                  options={[
+                    { id: 'this', label: 'This account' },
+                    { id: 'all', label: 'All accounts' },
+                  ]}
+                  onChange={(v) => {
+                    setShareAll(v === 'all');
+                    setShareNote(null);
+                  }}
+                />
+              </div>
+              <Show when={shareBlock()}>
+                {(msg) => (
+                  <p class="text-xs text-terminal-muted" data-pm-order-share-note="">
+                    {msg()}
+                  </p>
+                )}
+              </Show>
+              <Show when={shareNote()}>
+                {(msg) => (
+                  <p class="text-xs text-terminal-muted" data-pm-order-share-note="">
+                    {msg()}
+                  </p>
+                )}
+              </Show>
+              <Show when={shareMissingNote()}>
+                {(msg) => (
+                  <p class="text-xs text-terminal-muted" data-pm-order-share-note="">
+                    {msg()}
+                  </p>
+                )}
+              </Show>
+            </div>
+          </Show>
 
           <Show when={levered()}>
             <DecimalField
