@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DashboardWithWidgets, Group } from '@profitmaker/types/contract';
 import { MIN_HEIGHT, MIN_WIDTH } from '@profitmaker/wm-core';
 import { asUs } from '../lib/time';
-import { buildOpenLink, copyOpenLink, layoutPairWidgets, openFromLink, parseOpenLink, type OpenLinkDeps } from './openLink';
+import { buildOpenLink, copyOpenLink, layoutPairWidgets, openFromLink, parseOpenLink, symbolForPair, type OpenLinkDeps } from './openLink';
 
 const T = asUs(1);
 
@@ -250,6 +250,7 @@ describe('layoutPairWidgets', () => {
         expect(r.y + r.height).toBeLessThanOrEqual(height - 86);
       }
       const rowTops = [...new Set(frames.map((f) => f.chart.y))].sort((a, b) => a - b);
+      expect(rowTops).toHaveLength(count);
       for (let i = 1; i < rowTops.length; i++) expect(rowTops[i]! - rowTops[i - 1]!).toBeGreaterThanOrEqual(HEADER_HEIGHT);
       // A later row lies over an earlier one, so the covered part is never a header.
       const zs = frames.flatMap((f) => [f.chart.z_index ?? 0, f.orderbook.z_index ?? 0]);
@@ -264,7 +265,39 @@ describe('layoutPairWidgets', () => {
   });
 });
 
+describe('symbolForPair', () => {
+  const contracts = ['BTC/USD:BTC', 'BTC/USDC:USDC', 'BTC/USDT:USDT', 'BTC/USDT:USDT-270326'];
+
+  it('finds the perpetual of a plain pair on futures, settled in the quote coin first', () => {
+    expect(symbolForPair('BTC/USDT', 'futures', contracts)).toBe('BTC/USDT:USDT');
+    expect(symbolForPair('BTC/USD', 'futures', contracts)).toBe('BTC/USD:BTC');
+    expect(symbolForPair('BTC/USD', 'futures', ['BTC/USD:BTC', 'BTC/USD:USD'])).toBe('BTC/USD:USD');
+    expect(symbolForPair('ETH/USDT', 'futures', contracts)).toBeUndefined();
+  });
+
+  it('keeps an exact contract name and never swaps one contract for another', () => {
+    expect(symbolForPair('BTC/USDT:USDT-270326', 'futures', contracts)).toBe('BTC/USDT:USDT-270326');
+    expect(symbolForPair('BTC/USDT:USDT-270625', 'futures', contracts)).toBeUndefined();
+    expect(symbolForPair('BTC/USDT:USDC', 'futures', contracts)).toBeUndefined();
+  });
+
+  it('does not open a contract for a spot or margin link', () => {
+    expect(symbolForPair('BTC/USDT', 'spot', contracts)).toBeUndefined();
+    expect(symbolForPair('BTC/USDT', 'margin', contracts)).toBeUndefined();
+  });
+});
+
 describe('openFromLink', () => {
+  it('opens the perpetual for a plain pair on futures', async () => {
+    const { deps, calls } = fakeDeps({ symbols: { binance: ['BTC/USDT:USDT'], bybit: ['BTC/USDT:USDT', 'BTC/USDT:USDT-270326'] } });
+    const res = await openFromLink({ pair: 'BTC/USDT', exchanges: ['binance', 'bybit'], market: 'futures' }, deps);
+    expect(res.errors).toEqual([]);
+    expect(calls.groups.map((g) => [g.exchange, g.market, g.trading_pair])).toEqual([
+      ['binance', 'futures', 'BTC/USDT:USDT'],
+      ['bybit', 'futures', 'BTC/USDT:USDT'],
+    ]);
+  });
+
   it('creates one dashboard, one group per exchange (without account), chart and order book, and replaces the URL', async () => {
     const { deps, calls } = fakeDeps();
     const res = await openFromLink({ pair: 'ETH/BTC', exchanges: ['binance', 'kucoin'], market: 'spot' }, deps);

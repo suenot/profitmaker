@@ -248,6 +248,22 @@ export async function copyOpenLink(
 }
 
 /**
+ * The listed symbol a link's pair stands for. Contracts are listed with their
+ * settlement coin (BTC/USDT:USDT), so on futures a plain BASE/QUOTE also finds
+ * the perpetual settled in the quote coin, then the one settled in the base coin.
+ */
+export function symbolForPair(pair: string, market: Market, symbols: readonly string[]): string | undefined {
+  const [base, quote] = pair.split('/');
+  const names = market === 'futures' && !pair.includes(':') ? [pair, `${pair}:${quote}`, `${pair}:${base}`] : [pair];
+  for (const name of names) {
+    const upper = name.toUpperCase();
+    const match = symbols.find((s) => s === name) ?? symbols.find((s) => s.toUpperCase() === upper);
+    if (match) return match;
+  }
+  return undefined;
+}
+
+/**
  * Checks the requested exchanges and pair against the server's public market
  * catalog, creates a new dashboard with one group, a chart and an order book
  * per valid exchange, and replaces the address query with #dashboard/<id>.
@@ -274,8 +290,7 @@ export async function openFromLink(parsed: OpenLink, deps: OpenLinkDeps): Promis
       if (!canonical) return { ok: false, error: `Unknown exchange: ${exchange}.` };
       try {
         const res = await deps.bus.query('market.symbols', { exchange: canonical, market: parsed.market });
-        const upper = parsed.pair.toUpperCase();
-        const match = res.symbols.find((s) => s === parsed.pair) ?? res.symbols.find((s) => s.toUpperCase() === upper);
+        const match = symbolForPair(parsed.pair, parsed.market, res.symbols);
         if (!match) return { ok: false, error: `${canonical} does not have ${parsed.pair} on ${parsed.market}.` };
         return { ok: true, exchange: canonical, symbol: match };
       } catch {

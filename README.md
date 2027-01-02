@@ -91,7 +91,7 @@ Share or bookmark a market-data view with query parameters:
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| `pair` | yes | Trading pair as `BASE/QUOTE` (also accepted URL-encoded, e.g. `ETH%2FBTC`; swap/futures symbols such as `BTC/USDT:USDT` are supported) |
+| `pair` | yes | Trading pair as `BASE/QUOTE` (also accepted URL-encoded, e.g. `ETH%2FBTC`; with `market=futures` a plain `BTC/USDT` opens the perpetual `BTC/USDT:USDT`, and a full contract symbol works too) |
 | `exchanges` | yes | 1 to 6 comma-separated exchange ids (duplicates are dropped) |
 | `market` | no | Market type as groups store it: `spot` (default), `margin`, or `futures` |
 
