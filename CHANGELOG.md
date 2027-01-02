@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Open a pair on chosen exchanges from a link (#539).** Links such as `/?pair=ETH/BTC&exchanges=binance,kucoin` (with optional `market=spot|margin|futures`) wait for sign-in and workspace load, validate each exchange and pair against public market data, create a new dashboard named after the pair with one group, a chart and an order book per exchange in a grid fitting the window, and replace the query with `#dashboard/<id>` so reloads never create a duplicate dashboard. Unknown exchanges or unavailable pairs show a message naming them while valid exchanges still open; malformed input (missing `pair`, more than 6 unique exchanges, disallowed characters or oversized values) is refused with a message and creates nothing. With `market=futures` a plain `BTC/USDT` opens the perpetual `BTC/USDT:USDT`. Unknown query parameters are ignored, and links never select an account or modify existing dashboards. Right-clicking a dashboard tab now offers **Copy link** to build a shareable link for that dashboard's pair and exchanges.
+
 ## [4.19.2] - 2027-01-01
 
 Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
