@@ -1,7 +1,9 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { MarketInfo } from '@profitmaker/types/contract';
+import { historyCursorKey } from '../../state/historyCursor';
 import type { WidgetEnv } from '../env';
 import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped } from '../format';
+import { HistoryBar } from '../HistoryBar';
 import { resolveLook, type WidgetLook } from '../look';
 import { shownMarket, useMarketHandle } from '../market';
 import { NoMarket, WidgetErrorLine } from '../parts';
@@ -23,7 +25,49 @@ export default function OrderBook(props: WidgetEnv) {
   const cfg = createMemo(() => readOrderBookConfig(props.widget().config));
   const look = createMemo(() => resolveLook(props.look(), cfg().look));
   const handle = useMarketHandle(props.data, props.instrument, 'orderbook');
-  const book = () => handle()?.book() ?? null;
+  const [localCursor, setLocalCursor] = createSignal<number | null>(null);
+  const cursorKey = createMemo(() => {
+    const g = props.group();
+    const i = props.instrument();
+    return g && i ? historyCursorKey(g.id, i) : null;
+  });
+  const cursor = () => {
+    const k = cursorKey();
+    return k && props.historyCursor ? props.historyCursor.get(k) : localCursor();
+  };
+  const setCursor = (ts_us: number | null) => {
+    const k = cursorKey();
+    if (k && props.historyCursor) props.historyCursor.set(k, ts_us);
+    else setLocalCursor(ts_us);
+  };
+  const inHistory = () => cursor() !== null;
+  const timeline = createMemo(() => {
+    const h = handle();
+    if (!h?.history) return null;
+    h.version();
+    return h.history.timeline();
+  });
+  const book = createMemo(() => {
+    const h = handle();
+    if (!h) return null;
+    const c = cursor();
+    if (c === null) return h.book();
+    h.version();
+    return h.history?.bookAt(c) ?? null;
+  });
+  const stepHistory = (dir: -1 | 1) => {
+    const h = handle();
+    const hist = h?.history;
+    const tl = timeline();
+    if (!hist || !tl) return;
+    const c = cursor();
+    if (dir === -1) {
+      const prev = hist.prevTimestamp(c ?? tl.end_us);
+      if (prev !== null) setCursor(prev);
+    } else if (c !== null) {
+      setCursor(hist.nextTimestamp(c));
+    }
+  };
 
   // The trading rules of the instrument: its exact tick and lot.
   const instKey = createMemo(() => {
@@ -124,6 +168,7 @@ export default function OrderBook(props: WidgetEnv) {
     return g && g.color !== 'transparent' ? g.id : null;
   };
   const pick = (p: number, side: 'bid' | 'ask') => {
+    if (inHistory()) return;
     const g = pickGroup();
     const k = instKey();
     if (g && k) props.picks.pick(g, { price: p, side, instrument: k });
@@ -134,14 +179,30 @@ export default function OrderBook(props: WidgetEnv) {
 
   const drawnMarket = () => shownMarket(props, handle()?.error());
   return (
-    <div class="flex h-full w-full flex-col" data-pm-orderbook="">
+    <div
+      class="flex h-full w-full flex-col outline-none focus-visible:ring-1 focus-visible:ring-brand/40"
+      tabindex={0}
+      data-pm-orderbook=""
+      onKeyDown={(e) => {
+        if (e.target instanceof HTMLElement && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          stepHistory(-1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          stepHistory(1);
+        }
+      }}
+    >
       <Show when={drawnMarket() && handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
       <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view the order book" />}>
         <Show
           when={rows()}
           fallback={
             <div class="flex flex-1 items-center justify-center text-terminal-muted">
-              <div class="text-center">{handle()?.status() === 'connecting' ? 'Loading orderbook data...' : 'Waiting for data...'}</div>
+              <div class="text-center">
+                {inHistory() ? 'No data recorded at this moment (gap in stream)' : handle()?.status() === 'connecting' ? 'Loading orderbook data...' : 'Waiting for data...'}
+              </div>
             </div>
           }
         >
@@ -181,7 +242,7 @@ export default function OrderBook(props: WidgetEnv) {
                 <div class="text-right">{cfg().showCumulative ? 'Sum' : 'Total'}</div>
               </div>
               <div ref={measure} class="flex min-h-0 flex-1 flex-col justify-center overflow-hidden">
-                <BookSide side="ask" rows={r().asks} levels={levels()} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amount={amount} onPick={pickGroup() ? pick : undefined} />
+                <BookSide side="ask" rows={r().asks} levels={levels()} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amount={amount} onPick={pickGroup() && !inHistory() ? pick : undefined} />
                 <div
                   class={['flex shrink-0 items-center justify-center gap-2 border-y border-terminal-border font-mono', classic() ? 'bg-terminal-accent/60' : 'bg-terminal-accent']}
                   style={{ height: `${rowH()}px`, 'font-size': 'var(--pm-row-font)' }}
@@ -200,12 +261,13 @@ export default function OrderBook(props: WidgetEnv) {
                     )}
                   </Show>
                 </div>
-                <BookSide side="bid" rows={r().bids} levels={levels()} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amount={amount} onPick={pickGroup() ? pick : undefined} />
+                <BookSide side="bid" rows={r().bids} levels={levels()} look={look()} cumulative={cfg().showCumulative} max={r()} price={price} amount={amount} onPick={pickGroup() && !inHistory() ? pick : undefined} />
               </div>
               <Imbalance share={bidShare(r())} />
             </Show>
           )}
         </Show>
+        <HistoryBar timeline={timeline()} cursor={cursor()} tz={props.prefs.state.tz} unit={props.prefs.state.time_unit} onSelect={setCursor} onStep={stepHistory} />
       </Show>
     </div>
   );

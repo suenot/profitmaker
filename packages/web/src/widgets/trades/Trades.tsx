@@ -5,9 +5,11 @@ import type { Trade } from '@profitmaker/types/contract';
 import type { MarketHandle } from '../../data/client';
 import type { TradeGap } from '../../data/tape';
 import { formatClock } from '../../lib/time';
+import { historyCursorKey } from '../../state/historyCursor';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
 import { formatCompact, formatGrouped, formatSize, sourceDecimals } from '../format';
+import { HistoryBar } from '../HistoryBar';
 import { resolveLook, type WidgetLook } from '../look';
 import { shownMarket, useMarketHandle } from '../market';
 import { NoMarket, TapeGapLine, WidgetErrorLine } from '../parts';
@@ -30,16 +32,62 @@ export default function Trades(props: WidgetEnv) {
   const cfg = createMemo(() => readTradesConfig(props.widget().config));
   const look = createMemo(() => resolveLook(props.look(), cfg().look));
   const handle = useMarketHandle(props.data, props.instrument, 'trades');
+  const [localCursor, setLocalCursor] = createSignal<number | null>(null);
+  const cursorKey = createMemo(() => {
+    const g = props.group();
+    const i = props.instrument();
+    return g && i ? historyCursorKey(g.id, i) : null;
+  });
+  const cursor = () => {
+    const k = cursorKey();
+    return k && props.historyCursor ? props.historyCursor.get(k) : localCursor();
+  };
+  const setCursor = (ts_us: number | null) => {
+    const k = cursorKey();
+    if (k && props.historyCursor) props.historyCursor.set(k, ts_us);
+    else setLocalCursor(ts_us);
+  };
+  const inHistory = () => cursor() !== null;
+  const timeline = createMemo(() => {
+    const h = handle();
+    if (!h?.history) return null;
+    h.version();
+    return h.history.timeline();
+  });
+  const stepHistory = (dir: -1 | 1) => {
+    const h = handle();
+    const hist = h?.history;
+    const tl = timeline();
+    if (!hist || !tl) return;
+    const c = cursor();
+    if (dir === -1) {
+      const prev = hist.prevTimestamp(c ?? tl.end_us);
+      if (prev !== null) setCursor(prev);
+    } else if (c !== null) {
+      setCursor(hist.nextTimestamp(c));
+    }
+  };
+  const shownGaps = createMemo((): readonly TradeGap[] => {
+    const h = handle();
+    if (!h) return [];
+    const c = cursor();
+    if (c === null) return h.tradeGaps();
+    const histGaps = timeline()?.gaps ?? [];
+    const all = [...h.tradeGaps(), ...histGaps].filter((g) => g.from_us <= c);
+    return all.sort((a, b) => a.from_us - b.from_us);
+  });
   const rows = createMemo(() => {
     const h = handle();
     if (!h) return [];
     const c = cfg();
-    return processTrades(h.trades(), { filters: c.filters, sortBy: c.sortBy, sortOrder: c.sortOrder, mergeSamePrice: c.mergeSamePrice, limit: c.tradesLimit, gaps: h.tradeGaps() });
+    const cur = cursor();
+    const source = cur === null ? h.trades() : (h.version(), h.history?.tradesAt(cur) ?? []);
+    return processTrades(source, { filters: c.filters, sortBy: c.sortBy, sortOrder: c.sortOrder, mergeSamePrice: c.mergeSamePrice, limit: c.tradesLimit, gaps: shownGaps() });
   });
   /** What the tape draws: a gap has a place only among prints in time order. */
   const lines = createMemo((): readonly (Trade | TradeGap)[] => {
     const edge = newestEdge(cfg().sortBy, cfg().sortOrder);
-    return edge ? withGaps(rows(), handle()?.tradeGaps() ?? [], (t) => t.ts_us, edge === 'top') : rows();
+    return edge ? withGaps(rows(), shownGaps(), (t) => t.ts_us, edge === 'top') : rows();
   });
 
   // A blip on a large print that just arrived. Every new print is checked
@@ -82,7 +130,21 @@ export default function Trades(props: WidgetEnv) {
 
   const drawnMarket = () => shownMarket(props, handle()?.error());
   return (
-    <div class="flex h-full w-full flex-col" data-pm-trades="">
+    <div
+      class="flex h-full w-full flex-col outline-none focus-visible:ring-1 focus-visible:ring-brand/40"
+      tabindex={0}
+      data-pm-trades=""
+      onKeyDown={(e) => {
+        if (e.target instanceof HTMLElement && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          stepHistory(-1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          stepHistory(1);
+        }
+      }}
+    >
       <Show when={drawnMarket() && handle()?.error()}>{(err) => <WidgetErrorLine message={err().message} />}</Show>
       <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view trades" />}>
         <div class="min-h-0 flex-1 overflow-hidden">
@@ -90,12 +152,12 @@ export default function Trades(props: WidgetEnv) {
             market={handle()?.key}
             trades={rows()}
             lines={lines()}
-            live={handle()?.status() === 'live' || handle()?.status() === 'polling'}
+            live={!inHistory() && (handle()?.status() === 'live' || handle()?.status() === 'polling')}
             showHeader={cfg().showTableHeader}
             largeValue={cfg().highlightLarge ? cfg().largeTradeValue : 0}
             look={look()}
             ownRowHeight={cfg().look?.rowHeight !== undefined}
-            follow={cfg().autoScroll ? newestEdge(cfg().sortBy, cfg().sortOrder) : null}
+            follow={!inHistory() && cfg().autoScroll ? newestEdge(cfg().sortBy, cfg().sortOrder) : null}
             time={time}
             price={(p) => formatGrouped(p, priceDecimals(), priceDecimals())}
           />
@@ -108,6 +170,7 @@ export default function Trades(props: WidgetEnv) {
             <Stat icon={TrendingDown} label="Sells:" value={String(stats().sellCount)} tone="down" />
           </div>
         </Show>
+        <HistoryBar timeline={timeline()} cursor={cursor()} tz={props.prefs.state.tz} unit={props.prefs.state.time_unit} onSelect={setCursor} onStep={stepHistory} />
       </Show>
     </div>
   );
@@ -204,9 +267,9 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
     // The scroll event comes a frame later: the rows of the new place are drawn before that.
     setScrollTop(scroller.scrollTop);
   };
-  const toNewest = () => {
+  const toNewest = (edge: 'top' | 'bottom' | null = props.follow) => {
     setReading(false);
-    scrollTo(props.follow === 'top' ? 0 : (scroller?.scrollHeight ?? 0));
+    scrollTo(edge === 'top' ? 0 : (scroller?.scrollHeight ?? 0));
   };
   const onScroll = (el: HTMLDivElement) => {
     setScrollTop(el.scrollTop);
@@ -218,7 +281,7 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
       if (!scroller || !now.follow) return;
       // From the place before the change: a browser has moved the scroller already when the list got shorter.
       const kept = now.reading && before && now.market === before.market && now.follow === before.follow ? keptScrollTop(before, now, now.top) : null;
-      if (kept === null) return toNewest();
+      if (kept === null) return toNewest(now.follow);
       if (kept !== scroller.scrollTop) scrollTo(kept);
       // A taller widget or a shorter list can put the reader at the edge without a scroll event.
       if (standsAtEdge(now.follow, scroller)) setReading(false);
@@ -339,7 +402,7 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
                 'absolute left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-terminal-border bg-terminal-widget px-2 py-0.5 text-xs text-terminal-text shadow-md outline-none hover:bg-terminal-accent focus-visible:ring-2 focus-visible:ring-brand/50',
                 edge() === 'top' ? 'top-1' : 'bottom-1',
               ]}
-              onClick={toNewest}
+              onClick={() => toNewest()}
             >
               <Icon icon={edge() === 'top' ? ArrowUp : ArrowDown} size={12} />
               Newest

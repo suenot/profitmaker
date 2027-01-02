@@ -28,6 +28,7 @@ import { ApiError, request, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
 import type { FetchSettings } from '../state/connection';
 import { BookSide, FootprintBars, mergeCandles, type FootprintView } from './structures';
+import { MarketHistory } from './history';
 import { TradeTape, type TradeGap } from './tape';
 
 /**
@@ -121,6 +122,8 @@ export interface MarketHandle {
    * running share it.
    */
   loadEarlier(): Promise<number>;
+  /** Bounded in-memory history recorder for order book and trades entries; null for other kinds. */
+  history?: MarketHistory | null;
   release(): void;
 }
 
@@ -168,6 +171,8 @@ export interface AccountHandle {
   readSpan: Accessor<{ sent: number; read: number } | null>;
   /** Reads now instead of at the next poll (after an own order or cancel). */
   refresh(): void;
+  /** Bounded in-memory history recorder for order book and trades entries; null for other kinds. */
+  history?: MarketHistory | null;
   release(): void;
 }
 
@@ -219,6 +224,9 @@ interface MarketEntry {
   bids: BookSide;
   asks: BookSide;
   bookMeta: { ts_us: number; ts_precision: TsPrecision } | null;
+  /** True after a stream drop, resync, or provider switch until the next book snapshot starts a new history stretch. */
+  bookInterrupted: boolean;
+  history: MarketHistory | null;
   tape: TradeTape;
   candles: Candle[];
   /** The last candle from before the stream stopped, until a read has reached back to it. */
@@ -390,6 +398,11 @@ export function createDataClient(opts: DataClientOptions) {
         e.requestId = null;
         e.topic = m.topic;
         byTopic.set(m.topic, e);
+        const prevProvider = e.get.provider();
+        if (prevProvider !== null && prevProvider !== m.provider) {
+          e.bookInterrupted = true;
+          e.history?.markGap();
+        }
         e.set.provider(m.provider);
         e.set.transport(m.transport);
         e.set.isFallback(false);
@@ -407,7 +420,10 @@ export function createDataClient(opts: DataClientOptions) {
         e.asks.replace(m.data.asks);
         e.bookMeta = { ts_us: m.data.ts_us, ts_precision: m.data.ts_precision };
         e.seq = m.seq;
+        const newStretch = e.resyncing || e.bookInterrupted;
         e.resyncing = false;
+        e.bookInterrupted = false;
+        e.history?.recordBookSnapshot({ bids: e.bids.levels, asks: e.asks.levels, ts_us: m.data.ts_us, ts_precision: m.data.ts_precision, seq: m.seq }, { newStretch });
         touch(e);
         return;
       }
@@ -416,6 +432,8 @@ export function createDataClient(opts: DataClientOptions) {
         if (!e || e.resyncing) return;
         if (e.seq === null || m.data.seq !== e.seq + 1) {
           e.resyncing = true;
+          e.bookInterrupted = true;
+          e.history?.markGap();
           stream.send({ op: 'resync', topic: m.topic });
           return;
         }
@@ -423,6 +441,7 @@ export function createDataClient(opts: DataClientOptions) {
         for (const [p, a] of m.data.bids) e.bids.set(p, a);
         for (const [p, a] of m.data.asks) e.asks.set(p, a);
         e.bookMeta = { ts_us: m.data.ts_us, ts_precision: m.data.ts_precision };
+        e.history?.recordBookDelta({ bids: m.data.bids, asks: m.data.asks, ts_us: m.data.ts_us, ts_precision: m.data.ts_precision, seq: m.data.seq }, { bids: e.bids.levels, asks: e.asks.levels });
         touch(e);
         return;
       }
@@ -430,6 +449,7 @@ export function createDataClient(opts: DataClientOptions) {
         const e = byTopic.get(m.topic);
         if (!e) return;
         markPrecision(m.data.trades, m.data.ts_precision);
+        e.history?.recordTrades(m.data.trades);
         if (e.tape.live(m.data.trades) > 0) touch(e);
         if (e.tape.waiting && !e.catchUp && e.historyLoaded && !e.historyPending) readMissedLater(e, 0);
         return;
@@ -549,11 +569,14 @@ export function createDataClient(opts: DataClientOptions) {
         e.bids.replace(b.bids);
         e.asks.replace(b.asks);
         e.bookMeta = { ts_us: b.ts_us, ts_precision: b.ts_precision };
+        e.history?.recordBookSnapshot({ bids: e.bids.levels, asks: e.asks.levels, ts_us: b.ts_us, ts_precision: b.ts_precision, seq: null }, { newStretch: e.bookInterrupted });
+        e.bookInterrupted = false;
         break;
       }
       case 'trades': {
         const t = await request<Trades>(target, 'GET', '/api/v2/market/trades', undefined, { query: query(e, { limit: why === 'missed' ? MARKET_READ_LIMIT : history.trades }) });
         markPrecision(t.trades, t.ts_precision);
+        e.history?.recordTrades(t.trades);
         e.tape.read(t.trades);
         break;
       }
@@ -593,6 +616,8 @@ export function createDataClient(opts: DataClientOptions) {
   function interrupted(e: MarketEntry) {
     stopCatchUp(e);
     e.tape.interrupt();
+    e.bookInterrupted = true;
+    e.history?.markGap();
     e.heldTo ??= e.candles.at(-1)?.ts_us ?? null;
   }
 
@@ -990,6 +1015,8 @@ export function createDataClient(opts: DataClientOptions) {
         bids: new BookSide(true),
         asks: new BookSide(false),
         bookMeta: null,
+        bookInterrupted: false,
+        history: k.type === 'orderbook' || k.type === 'trades' ? new MarketHistory() : null,
         tape: new TradeTape(tradesCapacity),
         candles: [],
         heldTo: null,
@@ -1081,12 +1108,14 @@ export function createDataClient(opts: DataClientOptions) {
         return entry.cache.footprint;
       },
       loadEarlier: () => loadEarlier(entry),
+      history: entry.history,
       release() {
         if (released) return;
         released = true;
         entry.refs--;
         if (entry.refs > 0) return;
         entries.delete(key);
+        entry.history?.clear();
         stopPoll(entry);
         stopCatchUp(entry);
         dirty.delete(entry);
