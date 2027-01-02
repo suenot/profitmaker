@@ -8,12 +8,13 @@ mod change;
 mod installed;
 mod settings;
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::time::timeout;
+use tokio::sync::watch;
+use tokio::time::{sleep, timeout};
 
 use crate::hash::same_secret;
 use crate::host::{Host, Lease, Process, ProviderDescription, Unavailable};
@@ -27,6 +28,9 @@ pub const TERMINAL_API: &str = env!("PROFITMAKER_TERMINAL_API");
 
 /// How long the start of the server waits for the providers of its modules.
 const FIRST_PROVIDERS: Duration = Duration::from_secs(10);
+/// The wait before the process is asked again for what it did not tell. Each next one is twice as long.
+const FIRST_PAUSE: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE: Duration = Duration::from_secs(600);
 
 type Listed = Arc<[Arc<Module>]>;
 type Providers = Arc<[Arc<ProviderDescription>]>;
@@ -37,6 +41,7 @@ pub struct Modules {
     told: Arc<Told>,
     /// One change at a time.
     changing: tokio::sync::Mutex<()>,
+    closed: AtomicBool,
 }
 
 /// What the process has told, also after it stopped.
@@ -67,6 +72,7 @@ impl Modules {
                 followed: AtomicU64::new(0),
             }),
             changing: tokio::sync::Mutex::new(()),
+            closed: AtomicBool::new(false),
             settings,
         }
     }
@@ -83,15 +89,29 @@ impl Modules {
             // A failure is in the log already, and the next request tries again.
             let _ = modules.lease().await;
         });
-        let brings_providers = dev || known.iter().any(|module| module.may_register_providers());
-        if brings_providers && timeout(FIRST_PROVIDERS, started).await.is_err() {
+        if !dev && !known.iter().any(|module| module.may_register_providers()) {
+            return;
+        }
+        if timeout(FIRST_PROVIDERS, started).await.is_err() {
             let waited = FIRST_PROVIDERS.as_secs();
             tracing::warn!("the providers of the modules are not known after {waited} s: they come later");
+        }
+        tokio::spawn(Arc::clone(self).learn_providers());
+    }
+
+    /// Starts the process until one has told its providers. No request does that: their exchanges are unknown here.
+    async fn learn_providers(self: Arc<Self>) {
+        let mut pause = FIRST_PAUSE;
+        while self.told.known().told_by.is_none() && !self.closed.load(Ordering::Relaxed) {
+            sleep(pause).await;
+            pause = (pause * 2).min(LONGEST_PAUSE);
+            let _ = self.lease().await;
         }
     }
 
     /// Lets the modules save what they hold and ends their process. Nothing starts it again.
     pub async fn close(&self) {
+        self.closed.store(true, Ordering::Relaxed);
         self.host.close().await;
     }
 
@@ -99,7 +119,9 @@ impl Modules {
     pub async fn list(&self) -> Listed {
         match self.host.peek() {
             // A module may have failed since the last time.
-            Some(process) => self.told.refresh(&process).await,
+            Some(process) => {
+                self.told.refresh(&process).await;
+            }
             None => self.learn_dev_modules().await,
         }
         self.known()
@@ -130,18 +152,10 @@ impl Modules {
 
     /// Learns what a new process has to tell, now and whenever it changes.
     async fn meet(&self, process: &Lease) {
+        let has_told = self.told.refresh(process).await;
         if self.told.followed.fetch_max(process.id, Ordering::Relaxed) < process.id {
-            // Neither holds the other: a process may stop while its changes are followed.
-            let (told, mut changes, process) = (Arc::clone(&self.told), process.changes(), process.downgrade());
-            tokio::spawn(async move {
-                while changes.changed().await.is_ok()
-                    && let Some(process) = process.upgrade()
-                {
-                    told.refresh(&process).await;
-                }
-            });
+            tokio::spawn(Arc::clone(&self.told).follow(process.changes(), process.downgrade(), has_told));
         }
-        self.told.refresh(process).await;
     }
 
     /// Why this caller may not change the modules, or `None`.
@@ -179,13 +193,34 @@ impl Modules {
 }
 
 impl Told {
-    async fn refresh(&self, process: &Process) {
+    /// Asks the process after each of its changes, and again when it did not answer. Does not hold the process: it
+    /// may stop meanwhile, which ends this.
+    async fn follow(self: Arc<Self>, mut changes: watch::Receiver<()>, process: Weak<Process>, mut has_told: bool) {
+        let running = || process.upgrade().filter(|process| process.ended_at().is_none());
+        loop {
+            let mut pause = FIRST_PAUSE;
+            while !has_told {
+                sleep(pause).await;
+                pause = (pause * 2).min(LONGEST_PAUSE);
+                let Some(process) = running() else { return };
+                has_told = self.refresh(&process).await;
+            }
+            if changes.changed().await.is_err() {
+                return;
+            }
+            let Some(process) = running() else { return };
+            has_told = self.refresh(&process).await;
+        }
+    }
+
+    /// Whether the process has answered.
+    async fn refresh(&self, process: &Process) -> bool {
         let asked = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
         let state = match process.state().await {
             Ok(state) => state,
             Err(error) => {
                 tracing::warn!("the process of the modules does not tell its state: {}", error.without_url());
-                return;
+                return false;
             }
         };
         let modules = state.modules.into_iter().filter_map(Module::told).map(Arc::new).collect();
@@ -194,6 +229,7 @@ impl Told {
         if asked > known.asked {
             *known = Known { modules, providers, told_by: Some(process.id), asked };
         }
+        true
     }
 
     fn known(&self) -> MutexGuard<'_, Known> {

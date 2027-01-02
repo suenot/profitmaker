@@ -16,6 +16,8 @@ export const BUILTIN_PROVIDER_PRIORITY = 100;
  * built-in: they serve what the built-in does not.
  */
 const MIN_MODULE_PROVIDER_PRIORITY = BUILTIN_PROVIDER_PRIORITY + 1;
+/** The server in Rust keeps it in 32 bits. */
+const MAX_PROVIDER_PRIORITY = 2 ** 32 - 1;
 
 /**
  * Ids of the providers that a server brings itself, this one or the one in
@@ -65,7 +67,12 @@ export class ServerProviderRegistry {
           `module '${moduleId}' provider '${factory.id}': supportedExchanges '*' is not allowed for module providers; list exchanges explicitly`,
         );
       }
-      if (!Number.isFinite(factory.priority) || factory.priority < MIN_MODULE_PROVIDER_PRIORITY) {
+      if (!Number.isInteger(factory.priority) || factory.priority > MAX_PROVIDER_PRIORITY) {
+        throw new Error(
+          `module '${moduleId}' provider '${factory.id}': priority must be a whole number up to ${MAX_PROVIDER_PRIORITY} (got ${factory.priority})`,
+        );
+      }
+      if (factory.priority < MIN_MODULE_PROVIDER_PRIORITY) {
         throw new Error(
           `module '${moduleId}' provider '${factory.id}': priority must be >= ${MIN_MODULE_PROVIDER_PRIORITY} (got ${factory.priority}); module providers cannot outrank the built-in provider`,
         );

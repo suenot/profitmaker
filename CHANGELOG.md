@@ -17,10 +17,11 @@ Server 0.50.0, web client 1.37.0, CLI 2.19.0, contract 1.35.0, listing module 0.
 ### Changed
 
 - **A module cannot take the id of a provider of the server.** `ccxt`, `ccxt-accounts`, `demo` and `tradersdk` are refused on both servers, and the module does not start. Before, a request that named such an id could reach the module.
+- **The priority of a provider of a module is a whole number** from 101 to 4294967295. Another one is refused, and the module does not start.
 
 ### Fixed
 
-- The example of a provider module shows its balance. It answered in a shape that the terminal does not read.
+- The example of a provider module returns its balance in the shape that the server reads. The example does not trade, so the terminal does not ask it for a balance; a module made from it that does trade would have shown none.
 
 ## [4.20.0] - 2027-01-02
 

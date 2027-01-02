@@ -85,8 +85,8 @@ export class ProviderCalls {
   private readonly running = new Set<Promise<Response>>();
   private readonly streams = new Set<AbortController>();
 
-  /** `providerOf` finds the provider that the field `provider` of a request names, or throws. */
-  constructor(private readonly providerOf: (id: unknown) => MarketProvider) {}
+  /** `providerOf` finds the provider that the fields `provider` and `module` of a request name, or throws. */
+  constructor(private readonly providerOf: (id: unknown, moduleId: unknown) => MarketProvider) {}
 
   /** Calls one method. `keepOpen` lets the answer be silent for as long as it likes. */
   answer(method: string, request: Request, keepOpen: () => void): Promise<Response> {
@@ -105,8 +105,8 @@ export class ProviderCalls {
   private async call(method: string, request: Request, keepOpen: () => void): Promise<Response> {
     let provider: MarketProvider | undefined;
     try {
-      const { provider: id, ...query } = JSON.parse(await request.text(), withoutNulls);
-      provider = this.providerOf(id);
+      const { provider: id, module: moduleId, ...query } = JSON.parse(await request.text(), withoutNulls);
+      provider = this.providerOf(id, moduleId);
       if (method === 'stream') return this.stream(provider, query, request.signal, keepOpen);
       const call = callOf(provider, method);
       if (!call) throw ContractError.of('NOT_SUPPORTED', `provider ${provider.id} has no ${method || 'such'} method`);

@@ -112,6 +112,8 @@ impl Calls {
         #[derive(Serialize)]
         struct Addressed<'a, T> {
             provider: &'a str,
+            /// Another module may have taken the id since. It must not get the keys of this request.
+            module: Option<&'a str>,
             #[serde(flatten)]
             request: &'a T,
         }
@@ -120,7 +122,7 @@ impl Calls {
             // Not a route of a module: a caller of the API must not reach it.
             Self::Module { provider, .. } => process
                 .own_request(Method::POST, &format!("/providers/{method}"))
-                .json(&Addressed { provider: &provider.id, request }),
+                .json(&Addressed { provider: &provider.id, module: provider.module_id.as_deref(), request }),
         }
     }
 

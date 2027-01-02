@@ -85,6 +85,7 @@ async function startHost(...role: string[]) {
 }
 
 const ask = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+const PRICES = { provider: 'prices', module: 'prices' };
 const PAIR = { exchange: 'pricesx', market: 'spot', symbol: 'BTC/USDT' };
 
 describe('the providers of modules', () => {
@@ -94,28 +95,28 @@ describe('the providers of modules', () => {
     expect(providers).toEqual([
       expect.objectContaining({ id: 'prices', display_name: 'Prices', module_id: 'prices', priority: 150, capabilities: expect.objectContaining({ exchanges: ['pricesx'], trading: false }) }),
     ]);
-    const ticker = await (await own('/providers/ticker', ask({ provider: 'prices', ...PAIR }))).json();
+    const ticker = await (await own('/providers/ticker', ask({ ...PRICES, ...PAIR }))).json();
     expect(ticker).toMatchObject({ ...PAIR, last: 7 });
   }, 20_000);
 
   it('answer only the parent itself', async () => {
     const { call } = await startHost();
     for (const path of ['/providers/ticker', '/api/modules/../../providers/ticker']) {
-      expect((await call(path, ask({ provider: 'prices', ...PAIR }))).status).toBe(404);
+      expect((await call(path, ask({ ...PRICES, ...PAIR }))).status).toBe(404);
     }
   }, 20_000);
 
-  it('are refused when no module registered them', async () => {
+  it('are refused when this module has not registered them', async () => {
     const { own } = await startHost();
-    for (const provider of ['ccxt', undefined]) {
-      const res = await own('/providers/ticker', ask({ provider, ...PAIR }));
+    for (const named of [{ provider: 'ccxt' }, {}, { provider: 'prices' }, { provider: 'prices', module: 'echo' }]) {
+      const res = await own('/providers/ticker', ask({ ...named, ...PAIR }));
       expect((await res.json()).error).toMatchObject({ code: 'NO_PROVIDER' });
     }
   }, 20_000);
 
   it('tell the parent when they change, and a removed one ends its streams', async () => {
     const { call, own, told } = await startHost();
-    const stream = await own('/providers/stream', ask({ provider: 'prices', ...PAIR, type: 'ticker' }));
+    const stream = await own('/providers/stream', ask({ ...PRICES, ...PAIR, type: 'ticker' }));
     const lines = stream.text();
     await call('/api/modules/prices/more');
     expect(await told()).toEqual({ changed: true });

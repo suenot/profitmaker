@@ -248,10 +248,12 @@ const mod: BackendModule = {
 ```
 
 The server refuses a registration, and the module fails to start, when it names
-`'*'` as its exchanges, when its priority is below 101, or when its `id` belongs
-to the server (`ccxt`, `ccxt-accounts`, `demo`, `tradersdk`). So an installed
-module cannot put itself in front of the providers of the server and receive the
-keys of every account.
+`'*'` as its exchanges, when its priority is not a whole number from 101 to
+4294967295, or when its `id` belongs to the server (`ccxt`, `ccxt-accounts`,
+`demo`, `tradersdk`). So an installed module cannot put itself in front of the
+providers of the server and receive the keys of every account. A module that
+declares trading for an exchange does get the keys of the accounts on that
+exchange: install only modules that you trust with them.
 
 `create(config)` returns a `ServerProviderInstance` implementing
 `fetchTicker/OrderBook/Trades/OHLCV/Balance`, `getCapabilities`, `getMarket`,

@@ -35,8 +35,9 @@ export function moduleRole(): HostRole {
       return { error: 'operator credential required', details: 'the server makes this call itself' };
     }),
   );
-  const calls = new ProviderCalls((id) => {
-    const provider = providers().find((p) => p.id === id);
+  const calls = new ProviderCalls((id, moduleId) => {
+    // The id alone is not enough: another module may have taken it, and the request may carry keys.
+    const provider = providers().find((p) => p.id === id && p.moduleId === moduleId);
     if (!provider) throw ContractError.of('NO_PROVIDER', `provider ${String(id)} is not registered`);
     return provider;
   });

@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use axum::http::{HeaderMap, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::IntoResponse;
 use axum::{Json, Router};
 use serde_json::{Value, json};
@@ -24,17 +25,25 @@ struct ModuleHost {
     providers: Arc<Mutex<Value>>,
     /// The path, the operator mark and the body of each question to a provider.
     asked: Arc<Mutex<Vec<(String, bool, Value)>>>,
+    /// So many of the next questions about its state get no answer.
+    silent: Arc<AtomicU32>,
     /// The process says that something changed as soon as this file exists.
     changed: PathBuf,
+    /// The process ends while it starts as long as this file exists. It takes the file away.
+    broken: PathBuf,
 }
 
 impl ModuleHost {
     async fn with(providers: Value) -> Self {
         let providers = Arc::new(Mutex::new(providers));
         let asked: Arc<Mutex<Vec<(String, bool, Value)>>> = Arc::default();
-        let (told, log) = (Arc::clone(&providers), Arc::clone(&asked));
+        let silent: Arc<AtomicU32> = Arc::default();
+        let (told, log, quiet) = (Arc::clone(&providers), Arc::clone(&asked), Arc::clone(&silent));
         let router = Router::new().fallback(async move |uri: Uri, headers: HeaderMap, body: String| {
             if uri.path() == "/host/state" {
+                if quiet.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_ok() {
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
                 let providers = told.lock().unwrap().clone();
                 return Json(json!({ "modules": [], "providers": providers, "jobs": 0 })).into_response();
             }
@@ -46,10 +55,11 @@ impl ModuleHost {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(listener, router).await });
 
-        let changed = std::env::temp_dir().join(format!("pm-changed-{}", uuid::Uuid::new_v4()));
-        let file = changed.display();
+        let file = |what: &str| std::env::temp_dir().join(format!("pm-{what}-{}", uuid::Uuid::new_v4()));
+        let (changed, broken) = (file("changed"), file("broken"));
+        let (file, fault) = (changed.display(), broken.display());
         let script = format!(
-            "read token; echo '@profitmaker-host {{\"port\":{port}}}'; until [ -e '{file}' ]; do sleep 0.02; done; \
+            "if [ -e '{fault}' ]; then rm '{fault}'; exit 3; fi; read token; echo '@profitmaker-host {{\"port\":{port}}}'; until [ -e '{file}' ]; do sleep 0.02; done; \
              rm '{file}'; echo '@profitmaker-host {{\"changed\":true}}'; read end"
         );
         let vars = [("PROFITMAKER_DEV_MODULES", "here"), ("PATH", &std::env::var("PATH").unwrap())];
@@ -57,7 +67,17 @@ impl ModuleHost {
         let mut settings = ModuleSettings::read(&vars, &HostSettings::read(&vars).unwrap()).unwrap();
         settings.program.path = "sh".into();
         settings.program.args = vec!["-c".into(), script.into()];
-        Self { modules: Arc::new(Modules::new(settings)), providers, asked, changed }
+        Self { modules: Arc::new(Modules::new(settings)), providers, asked, silent, changed, broken }
+    }
+
+    /// Waits until the server knows so many providers, without a question from anybody.
+    async fn knows(&self, count: usize) {
+        let known = async {
+            while self.modules.providers().len() != count {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(Duration::from_secs(10), known).await.expect("the server learns what the modules have registered");
     }
 
     fn registry(&self) -> Registry {
@@ -95,7 +115,7 @@ async fn a_provider_of_a_module_answers_like_any_other() {
 
     let candidates = lineup.candidates(&at("mockex")).unwrap();
     assert_eq!(candidates[0].symbols("mockex", Market::Spot).await.unwrap(), ["BTC/MOCK"]);
-    let asked = json!({ "provider": "prices", "exchange": "mockex", "market": "spot" });
+    let asked = json!({ "provider": "prices", "module": "prices", "exchange": "mockex", "market": "spot" });
     assert_eq!(*host.asked.lock().unwrap(), [("/providers/symbols".to_owned(), true, asked)]);
 }
 
@@ -121,10 +141,28 @@ async fn a_change_in_the_process_is_known_without_a_question() {
 
     *host.providers.lock().unwrap() = json!([]);
     std::fs::write(&host.changed, "").unwrap();
-    let gone = async {
-        while !host.modules.providers().is_empty() {
-            sleep(Duration::from_millis(10)).await;
-        }
-    };
-    timeout(Duration::from_secs(10), gone).await.expect("the provider is gone");
+    host.knows(0).await;
+}
+
+#[tokio::test]
+async fn a_process_that_did_not_start_is_started_again() {
+    let host = ModuleHost::with(json!([prices("prices")])).await;
+    std::fs::write(&host.broken, "").unwrap();
+    host.modules.start().await;
+    assert!(host.modules.providers().is_empty());
+    host.knows(1).await;
+}
+
+#[tokio::test]
+async fn a_process_that_did_not_tell_its_providers_is_asked_again() {
+    let host = ModuleHost::with(json!([prices("prices")])).await;
+    host.silent.store(1, Ordering::Relaxed);
+    host.modules.start().await;
+    assert!(host.modules.providers().is_empty());
+    host.knows(1).await;
+
+    host.silent.store(1, Ordering::Relaxed);
+    *host.providers.lock().unwrap() = json!([prices("prices"), prices("more")]);
+    std::fs::write(&host.changed, "").unwrap();
+    host.knows(2).await;
 }

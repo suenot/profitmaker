@@ -54,7 +54,7 @@ Modules are JavaScript, so a Bun process runs them: `packages/server/src/host.ts
 - **The right to change modules is checked in Rust.** The process accepts such a change only in a call that the server makes itself, so no path below the address of a module leads to it.
 - **The list and the files for the page are read from the disk,** so opening the terminal starts no Bun.
 - **After a crash the next request starts it again;** after several in a row there is a pause that grows.
-- **A module can bring an exchange.** The process tells the server which providers its modules registered, and again when that changes. The server keeps the list, so only a request for the data or an account of such an exchange starts the process. An open stream keeps it running. A provider of a module gets the keys of the accounts on its own exchanges only, each in the body of the request that needs them.
+- **A module can bring an exchange.** The process tells the server which providers its modules registered, and again when that changes. The server keeps the list, so only a request for the data or an account of such an exchange starts the process. An open stream keeps it running. When the process does not start or does not tell its providers, the server tries again by itself, first after a second and then less and less often. A provider of a module gets the keys of the accounts on its own exchanges only, each in the body of the request that needs them.
 
 The settings are `MODULES_DIR`, `PROFITMAKER_HOST_ENTRY`, `PROFITMAKER_HOST_IDLE_SECONDS` and `PROFITMAKER_MODULES_ENV`. What a module may expect is in [its guide](../docs/modules.md#in-the-rust-server).
 
