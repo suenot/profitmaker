@@ -1,6 +1,7 @@
 import type { DashboardWithWidgets, Group, Market, WidgetPosition } from '@profitmaker/types/contract';
 import { GroupColors } from '@profitmaker/types/group-colors';
 import { MIN_HEIGHT, MIN_WIDTH } from '@profitmaker/wm-core';
+import { transparentOf } from '../state/groups';
 import type { NotificationType } from '../state/notifications';
 import type { Bus } from '../sync/bus';
 import { widgetInfo } from '../widgets/catalog';
@@ -135,7 +136,9 @@ export function parseOpenLink(search: string): ParseOpenLinkResult {
 
 /**
  * Places one chart and one order book per exchange in a grid inside the
- * desktop work area, keeping every window at or above wm-core minimums.
+ * desktop work area, keeping every window at or above wm-core minimums. Rows
+ * that do not fit at the minimum height overlap: a later row covers the lower
+ * part of the one above it, never its header.
  */
 export function layoutPairWidgets(count: number, viewport: { width: number; height: number }): PairWidgetFrames[] {
   if (count <= 0) return [];
@@ -148,13 +151,14 @@ export function layoutPairWidgets(count: number, viewport: { width: number; heig
   const cellH = Math.max(MIN_HEIGHT, Math.floor((usableH - GRID_GAP * (rows - 1)) / rows));
   const chartW = Math.max(MIN_WIDTH, Math.min(cellW - INNER_GAP - MIN_WIDTH, Math.floor((cellW - INNER_GAP) * CHART_SHARE)));
   const bookW = Math.max(MIN_WIDTH, cellW - INNER_GAP - chartW);
+  const rowStep = rows > 1 ? Math.max(0, Math.min(cellH + GRID_GAP, Math.floor((usableH - cellH) / (rows - 1)))) : 0;
 
   const frames: PairWidgetFrames[] = [];
   for (let i = 0; i < count; i++) {
     const col = i % cols;
     const row = Math.floor(i / cols);
     const x = GRID_PAD + col * (cellW + GRID_GAP);
-    const y = GRID_PAD + row * (cellH + GRID_GAP);
+    const y = GRID_PAD + row * rowStep;
     frames.push({
       chart: { x, y, width: chartW, height: cellH, z_index: i * 2 + 1 },
       orderbook: { x: x + chartW + INNER_GAP, y, width: bookW, height: cellH, z_index: i * 2 + 2 },
@@ -167,11 +171,12 @@ function encodeQueryValue(value: string): string {
   return encodeURIComponent(value).replace(/%2F/gi, '/').replace(/%3A/gi, ':');
 }
 
+/** The group a widget shows on screen, as `Groups.of` picks it: a group that is gone falls back to the transparent one. */
 function groupForWidget(widget: DashboardWithWidgets['widgets'][number], groups: readonly Group[], selectedGroupId: string | null): Group | undefined {
-  if (widget.group_id) return groups.find((g) => g.id === widget.group_id);
+  if (widget.group_id) return groups.find((g) => g.id === widget.group_id) ?? transparentOf(groups);
   const showsGroup = widgetInfo(widget.type)?.showGroupSelector ?? widget.show_group_selector;
   if (!showsGroup) return undefined;
-  return groups.find((g) => g.id === selectedGroupId) ?? groups.find((g) => g.color === 'transparent');
+  return groups.find((g) => g.id === selectedGroupId) ?? transparentOf(groups);
 }
 
 /**

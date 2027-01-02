@@ -233,6 +233,30 @@ describe('layoutPairWidgets', () => {
     }
   });
 
+  const SMALL_WINDOWS = [
+    { width: 800, height: 600 },
+    { width: 1024, height: 768 },
+  ];
+  it.each(SMALL_WINDOWS.flatMap((v) => [1, 2, 3, 4, 5, 6].map((count) => [count, v.width, v.height] as const)))(
+    'keeps %i exchange(s) inside a %ix%i window with every header visible',
+    (count, width, height) => {
+      const HEADER_HEIGHT = 40;
+      const frames = layoutPairWidgets(count, { width, height });
+      expect(frames).toHaveLength(count);
+      for (const r of frames.flatMap((f) => [f.chart, f.orderbook])) {
+        expect(r.width).toBeGreaterThanOrEqual(MIN_WIDTH);
+        expect(r.height).toBeGreaterThanOrEqual(MIN_HEIGHT);
+        expect(r.x + r.width).toBeLessThanOrEqual(width);
+        expect(r.y + r.height).toBeLessThanOrEqual(height - 86);
+      }
+      const rowTops = [...new Set(frames.map((f) => f.chart.y))].sort((a, b) => a - b);
+      for (let i = 1; i < rowTops.length; i++) expect(rowTops[i]! - rowTops[i - 1]!).toBeGreaterThanOrEqual(HEADER_HEIGHT);
+      // A later row lies over an earlier one, so the covered part is never a header.
+      const zs = frames.flatMap((f) => [f.chart.z_index ?? 0, f.orderbook.z_index ?? 0]);
+      expect(zs).toEqual([...zs].sort((a, b) => a - b));
+    },
+  );
+
   it('falls back to one column when the viewport is too narrow for two columns', () => {
     const frames = layoutPairWidgets(4, { width: 800, height: 900 });
     const xs = new Set(frames.map((f) => f.chart.x));
@@ -336,6 +360,12 @@ describe('buildOpenLink & copyOpenLink', () => {
     expect(buildOpenLink(d, [gT], null, 'http://localhost:5173')).toBe('http://localhost:5173/?pair=BTC/USDT&exchanges=binance');
     const onlyPortfolio = makeDashboard([makeWidget('w1', 'portfolio', null, true)]);
     expect(buildOpenLink(onlyPortfolio, [gT], null, 'http://localhost:5173')).toBeNull();
+  });
+
+  it('takes the transparent group for a widget whose own group is gone, as the widget does on screen', () => {
+    const gT = makeGroup({ id: 'gT', color: 'transparent', exchange: 'binance', market: 'spot', trading_pair: 'BTC/USDT' });
+    const d = makeDashboard([makeWidget('w1', 'chart', 'removed')]);
+    expect(buildOpenLink(d, [gT], null, 'http://localhost:5173')).toBe('http://localhost:5173/?pair=BTC/USDT&exchanges=binance');
   });
 
   it('returns null when no group has both pair and exchange', () => {
