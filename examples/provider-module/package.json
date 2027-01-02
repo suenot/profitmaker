@@ -1,6 +1,6 @@
 {
   "name": "profitmaker-module-mock-provider",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Example Profitmaker module that registers a server-side mock data provider",
   "type": "module",
   "license": "MIT",

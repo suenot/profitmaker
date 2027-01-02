@@ -59,7 +59,8 @@ fn may_pass(error: &ApiError) -> bool {
 async fn find(app: &App, stored: &Stored, fired: TsUs) -> Result<Option<String>, ApiError> {
     let ConditionalOrder { id, at, .. } = &stored.order;
     let account = open_account(app, stored).await?;
-    let Some(trader) = app.registry.trader(&at.exchange, at.market) else {
+    let registry = app.registry.now();
+    let Some(trader) = registry.trader(&at.exchange, at.market) else {
         return Err(ApiError::new(ErrorCode::NoProvider));
     };
     let found = trader.find(&account, at.market, &at.symbol, &client_order_id(id), fired - MINUTE).await?;

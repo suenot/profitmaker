@@ -10,6 +10,19 @@ const factory = (id: string): ServerProviderFactory => ({
   create: async () => ({}) as never,
 });
 
+describe('the priority of a provider of a module', () => {
+  const register = (priority: number) => () => new ServerProviderRegistry().register({ ...factory('mod'), priority }, 'alpha');
+
+  it('comes after that of the server', () => {
+    expect(register(100)).toThrow('must be >= 101');
+    for (const priority of [101, 2 ** 32 - 1]) expect(register(priority)).not.toThrow();
+  });
+
+  it('is a number that both servers can read', () => {
+    for (const priority of [150.5, 2 ** 32, Number.NaN, Number.POSITIVE_INFINITY]) expect(register(priority)).toThrow('must be a whole number up to 4294967295');
+  });
+});
+
 describe('ServerProviderRegistry removal signals', () => {
   it('aborts only the removed provider registration, scoped to its module', () => {
     const registry = new ServerProviderRegistry();

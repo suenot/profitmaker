@@ -223,7 +223,7 @@ impl Page {
     async fn open(exchange: &Arc<Exchange>) -> Self {
         let config = config(&[("PROFITMAKER_DEMO", "1"), ("KEYS_MASTER_KEY", master_key::KEY)]).unwrap();
         let mut app = App::new(config).await.unwrap();
-        app.registry = Arc::new(Registry::new(vec![Box::new(Arc::clone(exchange))]));
+        app.registry = Arc::new(Registry::new(vec![Arc::new(Arc::clone(exchange))]));
         let app = Arc::new(app);
         let made = app.db.run(|db| users::register(db, "ann@example.test", None, "hash", TOKEN)).await.unwrap();
         let owner = Owner { id: made.expect("a new person").id, sso: None };

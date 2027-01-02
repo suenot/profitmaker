@@ -74,7 +74,7 @@ pub async fn run(
     spec.check(&mut input)?;
     match name {
         "runtime.info" => answer(&app.runtime_info(), None),
-        "providers.list" => answer(&app.registry.info(), None),
+        "providers.list" => answer(&app.registry.now().info(), None),
         _ if name.starts_with("market.") => market::run(app, name, input).await,
         "orders.propose" | "orders.confirmProposal" | "orders.rejectProposal" => {
             proposals::run(app, caller, name, input).await

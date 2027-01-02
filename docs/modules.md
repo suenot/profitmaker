@@ -247,6 +247,14 @@ const mod: BackendModule = {
 };
 ```
 
+The server refuses a registration, and the module fails to start, when it names
+`'*'` as its exchanges, when its priority is not a whole number from 101 to
+4294967295, or when its `id` belongs to the server (`ccxt`, `ccxt-accounts`,
+`demo`, `tradersdk`). So an installed module cannot put itself in front of the
+providers of the server and receive the keys of every account. A module that
+declares trading for an exchange does get the keys of the accounts on that
+exchange: install only modules that you trust with them.
+
 `create(config)` returns a `ServerProviderInstance` implementing
 `fetchTicker/OrderBook/Trades/OHLCV/Balance`, `getCapabilities`, `getMarket`,
 `watch(dataType, symbol, timeframe?)`, and an optional `trading` block (omit it
@@ -334,8 +342,12 @@ separate Bun process:
 This is no sandbox. The process runs as the same user as the server and can read
 the same files, so the rule stays: install only modules you trust.
 
-Provider modules do not work there yet
-([#437](https://github.com/suenot/profitmaker/issues/437)).
+**Provider modules** work there too. The server asks the process once, at its
+start and after every change, which providers the modules registered, and
+remembers the answer. So the lists of providers and exchanges start nothing. A
+request for an exchange of a module starts the process, and an open subscription
+keeps it running. When the module ends the process, the subscription goes on
+after the next start.
 
 ### Dev modules
 

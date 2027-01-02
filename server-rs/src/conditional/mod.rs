@@ -416,9 +416,10 @@ async fn keep_ready(app: &App) {
             waiting.push(row.stored.clone());
         }
     }
+    let registry = app.registry.now();
     for stored in waiting {
         let Instrument { exchange, market, .. } = &stored.order.at;
-        let Some(trader) = app.registry.trader(exchange, *market) else { continue };
+        let Some(trader) = registry.trader(exchange, *market) else { continue };
         if trader.keep(&stored.order.account_id, exchange, *market) {
             continue;
         }

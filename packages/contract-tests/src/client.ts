@@ -53,7 +53,7 @@ export async function send(caller: Caller, path: string, opts: RequestOptions = 
 }
 
 /** The whole answer to a request whose path goes out as it is written: `fetch` would clean up `..` first. */
-export async function sendRaw(url: string, method: string, path: string, headers: readonly string[]): Promise<string> {
+export async function sendRaw(url: string, method: string, path: string, headers: readonly string[], body = ''): Promise<string> {
   const { hostname, port } = new URL(url);
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const decoder = new TextDecoder();
@@ -62,7 +62,7 @@ export async function sendRaw(url: string, method: string, path: string, headers
     hostname,
     port: Number(port),
     socket: {
-      open: (socket) => void socket.write([`${method} ${path} HTTP/1.1`, `host: ${hostname}:${port}`, 'connection: close', 'content-length: 0', ...headers, '', ''].join('\r\n')),
+      open: (socket) => void socket.write([`${method} ${path} HTTP/1.1`, `host: ${hostname}:${port}`, 'connection: close', `content-length: ${Buffer.byteLength(body)}`, ...headers, '', body].join('\r\n')),
       data: (_, bytes) => void (answer += decoder.decode(bytes, { stream: true })),
       close: () => resolve(answer),
       error: (_, error) => reject(error),

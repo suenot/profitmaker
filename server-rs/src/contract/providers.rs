@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
-use serde::{Serialize, Serializer};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{ErrorCode, Market, TsUs};
 
 /// What a provider can be asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DataType {
     Ticker,
@@ -46,14 +47,14 @@ impl DataType {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StreamMode {
     Push,
     Pull,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataSupport {
     /// Answers one request.
     pub fetch: bool,
@@ -86,7 +87,23 @@ impl Serialize for ServedExchanges {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+impl<'de> Deserialize<'de> for ServedExchanges {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Written {
+            Word(String),
+            List(Vec<String>),
+        }
+        match Written::deserialize(deserializer)? {
+            Written::Word(word) if word == "*" => Ok(Self::All),
+            Written::Word(_) => Err(D::Error::custom("expected \"*\" or a list of exchange ids")),
+            Written::List(ids) => Ok(Self::Listed(ids)),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
     pub exchanges: ServedExchanges,
     pub markets: Vec<Market>,
@@ -98,6 +115,8 @@ pub struct ProviderCapabilities {
 #[serde(rename_all = "lowercase")]
 pub enum ProviderKind {
     Builtin,
+    /// It comes from an installed module.
+    Module,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -125,6 +144,8 @@ pub struct ProviderInfo {
     pub display_name: String,
     pub kind: ProviderKind,
     pub priority: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module_id: Option<String>,
     pub capabilities: ProviderCapabilities,
     pub health: ProviderHealth,
 }

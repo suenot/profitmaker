@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::calls::Calls;
+use super::super::hosted::Calls;
 use super::{Abilities, Ability};
 use crate::contract::{
     ApiError, Balances, Candles, DataSupport, DataType, ErrorCode, FuturesStats, Instrument, Ledger,

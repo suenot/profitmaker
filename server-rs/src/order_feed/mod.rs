@@ -116,13 +116,14 @@ impl Follower {
     async fn look(&mut self) -> Answer<OrderSignal> {
         let account = &*self.account().await?;
         let (market, known) = (self.channel.market, &self.sent.orders);
-        if let Some(trader) = self.app.registry.trader(&account.exchange, market) {
+        let registry = self.app.registry.now();
+        if let Some(trader) = registry.trader(&account.exchange, market) {
             trader.ready(account, market);
         }
         let query = &HistoryQuery { market, symbol: self.channel.symbol.clone(), since_us: None, limit: None };
         let exchange = &account.exchange;
         let pick = Pick { exchange, market, data: Some(DataType::Orders), pinned: None, live: false };
-        let asking = self.app.registry.call(pick, |provider| {
+        let asking = registry.call(pick, |provider| {
             async move {
                 let Some(reader) = provider.accounts() else {
                     return Err(ApiError::with(ErrorCode::NotSupported, "the provider reads no exchange accounts"));

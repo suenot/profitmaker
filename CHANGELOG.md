@@ -6,6 +6,23 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.21.0] - 2027-01-02
+
+Server 0.50.0, web client 1.37.0, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
+### Added
+
+- **A module can bring an exchange to the Rust server (#437).** Market data, live streams, accounts and orders of such an exchange come from the Bun process that runs the modules. The server remembers what each module brings, so the lists of providers and exchanges start nothing; a request for the exchange starts the process, and an open stream keeps it running. Keys go only to the provider of their own exchange. Nothing runs on the Rust server yet.
+
+### Changed
+
+- **A module cannot take the id of a provider of the server.** `ccxt`, `ccxt-accounts`, `demo` and `tradersdk` are refused on both servers, and the module does not start. Before, a request that named such an id could reach the module.
+- **The priority of a provider of a module is a whole number** from 101 to 4294967295. Another one is refused, and the module does not start.
+
+### Fixed
+
+- The example of a provider module returns its balance in the shape that the server reads. The example does not trade, so the terminal does not ask it for a balance; a module made from it that does trade would have shown none.
+
 ## [4.20.0] - 2027-01-02
 
 Server 0.49.1, web client 1.37.0, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.

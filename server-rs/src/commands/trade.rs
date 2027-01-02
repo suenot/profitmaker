@@ -14,7 +14,8 @@ use crate::contract::{
 };
 use crate::keys::Owner;
 use crate::market::{
-    Answer, HistoryQuery, MarketProvider, OpenAccount, OrderRequest, Pick, Trader, TransferRequest, check_leverage,
+    Answer, HistoryQuery, Lineup, MarketProvider, OpenAccount, OrderRequest, Pick, Trader, TransferRequest,
+    check_leverage,
 };
 
 /// The account that a command acts on, and which provider it goes through.
@@ -85,7 +86,8 @@ impl OrderInput {
     /// Refuses, before it is kept or shown, an order that can never be placed.
     pub fn check_placeable(&self, app: &App) -> Result<(), ApiError> {
         let market = self.target.market.unwrap_or_default();
-        let trader = app.registry.trader(&self.target.exchange, market);
+        let lineup = app.registry.now();
+        let trader = lineup.trader(&self.target.exchange, market);
         trader.map_or(Ok(()), |trader| trader.accepts(&self.target.exchange, market))
     }
 
@@ -160,6 +162,7 @@ struct TransferInput {
 /// An account that is open for trading, and who is asked to act on it.
 struct Acting<'a> {
     app: &'a App,
+    lineup: &'a Lineup,
     account: &'a OpenAccount,
     market: Market,
     provider: Option<&'a str>,
@@ -196,7 +199,7 @@ impl<'a> Acting<'a> {
             }
             .boxed()
         };
-        let answered = self.app.registry.call_once(pick, ask).await;
+        let answered = self.lineup.call_once(pick, ask).await;
         if answered.as_ref().is_err_and(|error| error.code == ErrorCode::ExchangeAccessDenied) {
             self.app.keys.forget(&self.account.id);
         }
@@ -215,7 +218,13 @@ pub async fn place(app: &App, owner: &Owner, input: OrderInput) -> Result<(Order
     let target = input.target.clone();
     let account = &open(app, owner, &target).await?;
     let order = &input.request();
-    let acting = Acting { app, account, market: order.market, provider: target.provider.as_deref() };
+    let acting = Acting {
+        app,
+        lineup: &app.registry.now(),
+        account,
+        market: order.market,
+        provider: target.provider.as_deref(),
+    };
     let (placed, by) = acting.ask(DataType::Orders, |_, trader| trader.place(account, order)).await?;
     Ok((placed, by.to_owned()))
 }
@@ -225,7 +234,7 @@ async fn cancel(app: &App, owner: &Owner, input: CancelInput) -> Result<Answered
     MarginMode::check(*margin_mode, target.market)?;
     let account = &open(app, owner, target).await?;
     let market = target.market.unwrap_or_default();
-    let acting = Acting { app, account, market, provider: target.provider.as_deref() };
+    let acting = Acting { app, lineup: &app.registry.now(), account, market, provider: target.provider.as_deref() };
     let (order, by) =
         acting.ask(DataType::Orders, |_, trader| trader.cancel(account, market, symbol, order_id)).await?;
     answer(&CanceledOrder { account_id: account.id.clone(), order_id: order_id.clone(), order }, Some(by))
@@ -236,7 +245,7 @@ async fn cancel_all(app: &App, owner: &Owner, input: CancelAllInput) -> Result<A
     MarginMode::check(*margin_mode, target.market)?;
     let account = &open(app, owner, target).await?;
     let market = target.market.unwrap_or_default();
-    let acting = Acting { app, account, market, provider: target.provider.as_deref() };
+    let acting = Acting { app, lineup: &app.registry.now(), account, market, provider: target.provider.as_deref() };
     let (canceled, by) =
         acting.ask(DataType::Orders, |provider, trader| cancel_open(provider, trader, account, market, symbol)).await?;
     answer(&canceled, Some(by))
@@ -273,7 +282,7 @@ async fn set_leverage(app: &App, owner: &Owner, input: LeverageInput) -> Result<
     };
     let account = &open(app, owner, target).await?;
     let market = target.market.unwrap_or(Market::Futures);
-    let acting = Acting { app, account, market, provider: target.provider.as_deref() };
+    let acting = Acting { app, lineup: &app.registry.now(), account, market, provider: target.provider.as_deref() };
     let (results, by) =
         acting.ask(DataType::Orders, |_, trader| trader.set_leverage(account, symbols, leverage)).await?;
     answer(&LeverageResults { account_id: account.id.clone(), results }, Some(by))
@@ -301,7 +310,7 @@ async fn transfer(app: &App, owner: &Owner, input: TransferInput) -> Result<Answ
     }
     let account = &open(app, owner, &target).await?;
     let market = target.market.unwrap_or_default();
-    let acting = Acting { app, account, market, provider: target.provider.as_deref() };
+    let acting = Acting { app, lineup: &app.registry.now(), account, market, provider: target.provider.as_deref() };
     let (transfer, by) = acting.ask(DataType::Transfers, |_, trader| trader.transfer(account, asked)).await?;
     answer(&TransferResult { account_id: account.id.clone(), transfer }, Some(by))
 }

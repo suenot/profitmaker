@@ -7,7 +7,7 @@ use super::hub::{Hub, nobody_streams, pick};
 use super::source::Source;
 use super::topic::{Event, Topic};
 use crate::contract::{ApiError, ChannelKind, Status, StreamState, Timeframe};
-use crate::market::{MarketProvider, Pick, Registry, StreamRequest, Update};
+use crate::market::{Lineup, MarketProvider, Pick, Registry, StreamRequest, Update};
 
 const RETRY_BASE_MS: u64 = 1000;
 const RETRY_MAX_MS: u64 = 60_000;
@@ -38,23 +38,24 @@ struct Upstream<'a> {
     request: &'a StreamRequest,
     pick: Pick<'a>,
     /// They said that they do not have the data: no use to go back to them.
-    refused: Vec<&'a str>,
+    refused: Vec<String>,
     /// Rounds in a row in which nobody sent anything.
     attempt: u32,
 }
 
-impl<'a> Upstream<'a> {
+impl Upstream<'_> {
     /// Returns why nobody can serve the topic.
     async fn run(&mut self) -> ApiError {
         loop {
-            let candidates = match self.registry.candidates(&self.pick) {
+            let lineup = self.registry.now();
+            let candidates = match lineup.candidates(&self.pick) {
                 Ok(candidates) => candidates,
                 Err(error) => return error,
             };
             let mut tried = Vec::new();
             let mut reason: Option<ApiError> = None;
             while let Some(provider) = candidates.iter().find(|provider| !tried.contains(&provider.id())) {
-                let (id, error) = self.serve(*provider).await;
+                let (id, error) = self.serve(&lineup, *provider).await;
                 if !error.code.allows_failover() {
                     return error;
                 }
@@ -80,50 +81,56 @@ impl<'a> Upstream<'a> {
 
     /// Follows the provider, and moves to a better one as soon as that sends data.
     /// Returns who failed in the end, and why.
-    async fn serve(&mut self, provider: &'a dyn MarketProvider) -> (&'a str, ApiError) {
+    async fn serve<'l>(&mut self, lineup: &'l Lineup, provider: &'l dyn MarketProvider) -> (&'l str, ApiError)
+    where
+        Self: 'l,
+    {
         let mut current = Source::open(provider, self.request);
-        let mut better: Option<Source<'a>> = None;
+        let mut better = None;
         let mut look = interval_at(Instant::now() + LOOK_FOR_BETTER, LOOK_FOR_BETTER);
         loop {
             tokio::select! {
                 update = current.next() => match update {
-                    Ok(update) => self.deliver(&current, update),
+                    Ok(update) => self.deliver(lineup, &current, update),
                     Err(error) => {
-                        self.failed(current.id(), &error);
+                        self.failed(lineup, current.id(), &error);
                         return (current.id(), error);
                     }
                 },
                 Some((source, update)) = first_of(&mut better) => match update {
                     Ok(update) => {
-                        self.deliver(&source, update);
+                        self.deliver(lineup, &source, update);
                         current = source;
                     }
-                    Err(error) => self.failed(source.id(), &error),
+                    Err(error) => self.failed(lineup, source.id(), &error),
                 },
                 _ = look.tick() => if better.is_none() {
-                    better = self.better_than(current.id());
+                    better = self.better_than(lineup, current.id());
                 },
             }
         }
     }
 
-    fn better_than(&self, id: &str) -> Option<Source<'a>> {
-        let better = self.registry.better(&self.pick, id);
-        let provider = better.into_iter().find(|provider| !self.refused.contains(&provider.id()))?;
+    fn better_than<'l>(&self, lineup: &'l Lineup, id: &str) -> Option<Source<'l>>
+    where
+        Self: 'l,
+    {
+        let mut better = lineup.better(&self.pick, id).into_iter();
+        let provider = better.find(|provider| !self.refused.iter().any(|refused| refused == provider.id()))?;
         Some(Source::open(provider, self.request))
     }
 
-    fn deliver(&mut self, source: &Source<'a>, update: Update) {
+    fn deliver(&mut self, lineup: &Lineup, source: &Source<'_>, update: Update) {
         self.attempt = 0;
-        self.registry.health().success(source.id(), self.pick.exchange);
+        lineup.health().success(source.id(), self.pick.exchange);
         self.topic.deliver(source.live(), update);
     }
 
-    fn failed(&mut self, id: &'a str, error: &ApiError) {
+    fn failed(&mut self, lineup: &Lineup, id: &str, error: &ApiError) {
         if error.code.counts_against_health() {
-            self.registry.health().failure(id, self.pick.exchange, error.code);
+            lineup.health().failure(id, self.pick.exchange, error.code);
         } else {
-            self.refused.push(id);
+            self.refused.push(id.to_owned());
         }
     }
 }

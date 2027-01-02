@@ -35,6 +35,10 @@ pub trait MarketProvider: Send + Sync {
     fn display_name(&self) -> &str;
     /// The lowest number is asked first.
     fn priority(&self) -> u32;
+    /// The installed module it comes from. `None`: it is a part of the server.
+    fn module_id(&self) -> Option<&str> {
+        None
+    }
     fn capabilities(&self) -> &ProviderCapabilities;
 
     async fn exchanges(&self) -> Answer<Vec<String>>;

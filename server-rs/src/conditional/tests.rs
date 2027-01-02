@@ -197,7 +197,7 @@ async fn proofs_of_a_person_who_signed_out() {
 #[tokio::test]
 async fn a_margin_order_that_can_never_be_placed_is_not_taken() {
     let (mut app, owner, account) = server().await;
-    let providers: Vec<Box<dyn MarketProvider>> = vec![Box::new(TradersdkProvider::new(KucoinPartners::default()))];
+    let providers: Vec<Arc<dyn MarketProvider>> = vec![Arc::new(TradersdkProvider::new(KucoinPartners::default()))];
     Arc::get_mut(&mut app).expect("nothing runs yet").registry = Arc::new(Registry::new(providers));
     let caller = Caller::User(owner.clone());
     let order = json!({

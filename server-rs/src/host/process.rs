@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use axum::http::{HeaderValue, Method};
@@ -16,6 +16,7 @@ use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
 use super::Environment;
+use crate::contract::ProviderCapabilities;
 
 /// Installed modules start before the first request is answered.
 const STARTING: Duration = Duration::from_secs(60);
@@ -24,7 +25,7 @@ const STOPPING: Duration = Duration::from_secs(5);
 const STATE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_LINE: usize = 4096;
 
-const READY_MARK: &str = "@profitmaker-host ";
+const NOTICE_MARK: &str = "@profitmaker-host ";
 const TOKEN_HEADER: &str = "x-pm-host-token";
 const OPERATOR_HEADER: &str = "x-pm-host-operator";
 
@@ -77,9 +78,23 @@ pub struct Program {
 pub struct State {
     #[serde(default)]
     pub modules: Vec<Value>,
+    /// What modules have registered: a [`ProviderDescription`] each.
+    #[serde(default)]
+    pub providers: Vec<Value>,
     /// Work of modules that goes on without a request.
     #[serde(default)]
     pub jobs: u64,
+}
+
+/// A provider of market data in a helper.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ProviderDescription {
+    pub id: String,
+    pub display_name: String,
+    /// The module that has registered it.
+    pub module_id: Option<String>,
+    pub priority: u32,
+    pub capabilities: ProviderCapabilities,
 }
 
 /// A running helper.
@@ -92,6 +107,7 @@ pub struct Process {
     http: reqwest::Client,
     usage: Mutex<Usage>,
     stop: watch::Sender<bool>,
+    changes: watch::Receiver<()>,
     /// When it ended.
     ended: watch::Receiver<Option<Instant>>,
 }
@@ -127,7 +143,8 @@ impl Process {
             return Err("its pipes are missing".to_owned());
         };
         let (ready, port) = oneshot::channel();
-        tokio::spawn(log_output(program.role, stdout, Some(ready)));
+        let (changed, changes) = watch::channel(());
+        tokio::spawn(log_output(program.role, stdout, Some(Notices { ready: Some(ready), changed })));
         tokio::spawn(log_output(program.role, stderr, None));
         // A failure here means that it has ended, which shows below.
         let _ = stdin.write_all(format!("{token}\n").as_bytes()).await;
@@ -149,6 +166,7 @@ impl Process {
             http,
             usage: Mutex::new(Usage { leases: 0, last: now }),
             stop,
+            changes,
             ended,
         })
     }
@@ -171,6 +189,11 @@ impl Process {
             .error_for_status()?
             .json()
             .await
+    }
+
+    /// Marks each time when the state is another one since the start. Ends with the process.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.changes.clone()
     }
 
     pub fn ended_at(&self) -> Option<Instant> {
@@ -206,6 +229,11 @@ impl Lease {
     pub fn new(process: Arc<Process>) -> Self {
         process.usage().leases += 1;
         Self(process)
+    }
+
+    /// To look at the process now and then without keeping it.
+    pub fn downgrade(&self) -> Weak<Process> {
+        Arc::downgrade(&self.0)
     }
 }
 
@@ -250,14 +278,44 @@ async fn keep(
     end.send_replace(Some(Instant::now()));
 }
 
-/// Passes the output on to the log. The line that names the port is not for the log.
-async fn log_output(role: Role, output: impl AsyncRead + Unpin, mut ready: Option<oneshot::Sender<u16>>) {
+/// Who waits for what the helper says to this server between the lines of its log.
+struct Notices {
+    ready: Option<oneshot::Sender<u16>>,
+    changed: watch::Sender<()>,
+}
+
+impl Notices {
+    fn take(&mut self, notice: &Notice) {
+        match notice {
+            Notice::Ready { port } => {
+                if let Some(ready) = self.ready.take() {
+                    // Nobody listens any more when the start took too long.
+                    let _ = ready.send(*port);
+                }
+            }
+            Notice::Changed { changed: _ } => {
+                self.changed.send_replace(());
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+enum Notice {
+    /// It listens there.
+    Ready { port: u16 },
+    /// Its state is another one now.
+    Changed { changed: bool },
+}
+
+/// Passes the output on to the log, without the notices.
+async fn log_output(role: Role, output: impl AsyncRead + Unpin, mut notices: Option<Notices>) {
     each_line(output, |line| {
-        if let Some(port) = port_in(line)
-            && let Some(ready) = ready.take()
+        if let Some(notices) = &mut notices
+            && let Some(notice) = notice_in(line)
         {
-            // Nobody listens any more when the start took too long.
-            let _ = ready.send(port);
+            notices.take(&notice);
         } else if !line.is_empty() {
             role.log(line);
         }
@@ -265,12 +323,8 @@ async fn log_output(role: Role, output: impl AsyncRead + Unpin, mut ready: Optio
     .await;
 }
 
-fn port_in(line: &str) -> Option<u16> {
-    #[derive(Deserialize)]
-    struct Ready {
-        port: u16,
-    }
-    Some(serde_json::from_str::<Ready>(line.strip_prefix(READY_MARK)?).ok()?.port)
+fn notice_in(line: &str) -> Option<Notice> {
+    serde_json::from_str(line.strip_prefix(NOTICE_MARK)?).ok()
 }
 
 /// Lines of any length do no harm: only the start of a long one is kept.
@@ -311,9 +365,21 @@ mod tests {
     }
 
     #[test]
-    fn only_the_marked_line_names_the_port() {
-        assert_eq!(port_in("@profitmaker-host {\"port\":4123}"), Some(4123));
-        assert_eq!(port_in("{\"port\":4123}"), None);
-        assert_eq!(port_in("@profitmaker-host soon"), None);
+    fn only_a_marked_line_is_a_notice() {
+        assert_eq!(notice_in("@profitmaker-host {\"port\":4123}"), Some(Notice::Ready { port: 4123 }));
+        assert_eq!(notice_in("@profitmaker-host {\"changed\":true}"), Some(Notice::Changed { changed: true }));
+        assert_eq!(notice_in("{\"port\":4123}"), None);
+        assert_eq!(notice_in("@profitmaker-host soon"), None);
+    }
+
+    #[tokio::test]
+    async fn a_change_is_marked_for_those_who_wait() {
+        let (ready, port) = oneshot::channel();
+        let (changed, mut changes) = watch::channel(());
+        let output = "@profitmaker-host {\"port\":4123}\nloaded\n@profitmaker-host {\"changed\":true}\n";
+        log_output(Role::Modules, output.as_bytes(), Some(Notices { ready: Some(ready), changed })).await;
+        assert_eq!(port.await, Ok(4123));
+        assert!(changes.changed().await.is_ok(), "the change came before the end");
+        assert!(changes.changed().await.is_err(), "nothing more comes");
     }
 }

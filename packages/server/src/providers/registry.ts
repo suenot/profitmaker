@@ -16,6 +16,14 @@ export const BUILTIN_PROVIDER_PRIORITY = 100;
  * built-in: they serve what the built-in does not.
  */
 const MIN_MODULE_PROVIDER_PRIORITY = BUILTIN_PROVIDER_PRIORITY + 1;
+/** The server in Rust keeps it in 32 bits. */
+const MAX_PROVIDER_PRIORITY = 2 ** 32 - 1;
+
+/**
+ * Ids of the providers that a server brings itself, this one or the one in
+ * Rust. A module that took such an id would answer the requests that name it.
+ */
+const SERVER_PROVIDER_IDS = ['ccxt', 'ccxt-accounts', 'demo', 'tradersdk'];
 
 /** One registered provider and the signal that tells its consumers it is gone. */
 export interface RegisteredProvider {
@@ -38,6 +46,8 @@ interface Registration {
  */
 export class ServerProviderRegistry {
   private registrations = new Map<string, Registration>();
+  /** Called after every registration and removal. */
+  onChange: (() => void) | undefined;
 
   /**
    * Register a provider factory. `moduleId` is set when the provider comes from
@@ -45,6 +55,9 @@ export class ServerProviderRegistry {
    * owner shown by providers.list).
    */
   register(factory: ServerProviderFactory, moduleId?: string): void {
+    if (moduleId && SERVER_PROVIDER_IDS.includes(factory.id)) {
+      throw new Error(`module '${moduleId}': the provider id '${factory.id}' belongs to the server`);
+    }
     if (this.registrations.has(factory.id)) {
       throw new Error(`provider '${factory.id}' is already registered`);
     }
@@ -54,7 +67,12 @@ export class ServerProviderRegistry {
           `module '${moduleId}' provider '${factory.id}': supportedExchanges '*' is not allowed for module providers; list exchanges explicitly`,
         );
       }
-      if (!Number.isFinite(factory.priority) || factory.priority < MIN_MODULE_PROVIDER_PRIORITY) {
+      if (!Number.isInteger(factory.priority) || factory.priority > MAX_PROVIDER_PRIORITY) {
+        throw new Error(
+          `module '${moduleId}' provider '${factory.id}': priority must be a whole number up to ${MAX_PROVIDER_PRIORITY} (got ${factory.priority})`,
+        );
+      }
+      if (factory.priority < MIN_MODULE_PROVIDER_PRIORITY) {
         throw new Error(
           `module '${moduleId}' provider '${factory.id}': priority must be >= ${MIN_MODULE_PROVIDER_PRIORITY} (got ${factory.priority}); module providers cannot outrank the built-in provider`,
         );
@@ -65,6 +83,7 @@ export class ServerProviderRegistry {
       ...(moduleId ? { moduleId } : {}),
       removal: new AbortController(),
     });
+    this.onChange?.();
   }
 
   /**
@@ -79,20 +98,14 @@ export class ServerProviderRegistry {
     if (moduleId && registration.moduleId !== moduleId) return false;
     this.registrations.delete(id);
     registration.removal.abort();
+    this.onChange?.();
     return true;
   }
 
   /** Remove every provider owned by a module (called on module stop/disable). */
   unregisterModule(moduleId: string): string[] {
-    const removed: string[] = [];
-    for (const [providerId, registration] of this.registrations) {
-      if (registration.moduleId === moduleId) {
-        this.registrations.delete(providerId);
-        registration.removal.abort();
-        removed.push(providerId);
-      }
-    }
-    return removed;
+    const owned = this.entries().filter((entry) => entry.moduleId === moduleId).map((entry) => entry.factory.id);
+    return owned.filter((id) => this.unregister(id, moduleId));
   }
 
   has(id: string): boolean {

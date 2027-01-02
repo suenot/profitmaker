@@ -136,7 +136,7 @@ impl NewOrder {
 
 async fn create(app: &Arc<App>, owner: &Owner, page: Option<String>, input: NewOrder) -> Result<Answered, ApiError> {
     input.check()?;
-    if let Some(trader) = app.registry.trader(&input.exchange, input.market) {
+    if let Some(trader) = app.registry.now().trader(&input.exchange, input.market) {
         trader.accepts(&input.exchange, input.market)?;
     }
     // From now on the server keeps the sign-in of the person, first of all this one.
@@ -158,7 +158,7 @@ async fn create(app: &Arc<App>, owner: &Owner, page: Option<String>, input: NewO
     }
     let answered = answer(&shown(app, &stored), None);
     let Instrument { exchange, market, .. } = stored.order.at.clone();
-    if let Some(trader) = app.registry.trader(&exchange, market) {
+    if let Some(trader) = app.registry.now().trader(&exchange, market) {
         trader.ready(&OpenAccount { id: stored.order.account_id.clone(), exchange, keys }, market);
     }
     add(app, stored);
