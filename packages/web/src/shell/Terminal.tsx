@@ -14,6 +14,7 @@ import type { Prefs } from '../state/prefs';
 import type { Workspace } from '../state/workspace';
 import type { Bus } from '../sync/bus';
 import { createWidgetEnv, type WidgetEnvDeps } from '../widgets/env';
+import { createHistoryCursor } from '../state/historyCursor';
 import { createPicks } from '../state/picks';
 import type { WidgetLook } from '../widgets/look';
 import { widgetModule } from '../widgets/registry';
@@ -77,6 +78,7 @@ export function Terminal(props: {
     return id ? props.workspace.widget(id) : undefined;
   };
   const picks = createPicks();
+  const historyCursor = createHistoryCursor();
   const deps: WidgetEnvDeps = {
     groups: props.groups,
     data: props.data,
@@ -88,6 +90,7 @@ export function Terminal(props: {
     portfolio: props.portfolio,
     deals: props.deals,
     picks,
+    historyCursor,
     system: props.system,
   };
   let main: HTMLElement | undefined;

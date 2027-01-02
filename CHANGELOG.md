@@ -6,6 +6,10 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **History time slider for the Order Book and Trades widgets (#538).** While an order book or trades market is open, a bounded in-memory recorder keeps up to 10 minutes of recent snapshots, deltas (with periodic checkpoints and caps on deltas, level changes, checkpoints and levels per side) and trades, freed when the last widget for that market closes. Stream gaps, `seq` skips and provider switches start a new stretch shown as a gap along the slider without inventing data. Both widgets show a compact time slider, timestamp, **History** mark and **Live** button, support left/right arrow keys while focused, keep recording while inspecting the past, move together within the same group and market, and return to live without creating a new subscription. Clicking a price in history mode does not fill the order form.
+
 ## [4.19.2] - 2027-01-01
 
 Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.

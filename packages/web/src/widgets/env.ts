@@ -2,6 +2,7 @@ import { createMemo } from 'solid-js';
 import type { Group, Market, Widget } from '@profitmaker/types/contract';
 import type { DataClient } from '../data/client';
 import type { Portfolio } from '../portfolio/service';
+import type { HistoryCursor } from '../state/historyCursor';
 import type { Picks } from '../state/picks';
 import type { RuntimeInfo } from '@profitmaker/types/contract';
 import type { StreamState } from '../server/stream';
@@ -47,6 +48,8 @@ export interface WidgetEnv {
   deals: Deals;
   /** Prices picked in one widget for the others of its group (Order Book to Place Order). */
   picks: Picks;
+  /** Shared history timestamp cursor across widgets of the same group and market (Order Book and Trades move together). */
+  historyCursor?: HistoryCursor;
   /** The server this page uses: connection settings, the stream and the runtime (the data provider widgets). */
   system: SystemEnv;
 }
@@ -76,6 +79,7 @@ export interface WidgetEnvDeps {
   portfolio: Portfolio;
   deals: Deals;
   picks: Picks;
+  historyCursor?: HistoryCursor;
   system: SystemEnv;
 }
 
@@ -113,6 +117,7 @@ export function createWidgetEnv(widget: () => Widget, deps: WidgetEnvDeps): Widg
     portfolio: deps.portfolio,
     deals: deps.deals,
     picks: deps.picks,
+    ...(deps.historyCursor ? { historyCursor: deps.historyCursor } : {}),
     system: deps.system,
     setConfig(patch) {
       const w = widget();
