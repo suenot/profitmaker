@@ -305,7 +305,7 @@ export default function OrderForm(props: WidgetEnv) {
   });
   // The price a quote share is valued at: the limit price typed, else the live one, the way the Max buy row does.
   const sharePrice = () => priceOf(modelDraft(), live()) ?? live();
-  const [shareTotals, setShareTotals] = createSignal<{ currency: string; total: number | null; missing: string[]; loading: boolean } | null>(null);
+  const [shareTotals, setShareTotals] = createSignal<{ currency: string; total: number | null; missing: string[]; unknown: string[]; loading: boolean } | null>(null);
   const shareVisible = createMemo(() => {
     const r = rules();
     return !!r && !r.contract;
@@ -316,7 +316,10 @@ export default function OrderForm(props: WidgetEnv) {
       const t = target();
       const cur = shareCurrency();
       if (!t || !cur) return null;
-      return JSON.stringify([instKey(), t.account_id, t.exchange, t.market, marginMode() ?? '', cur, props.bus.accounts().length]);
+      const f = funds();
+      // The funds revision is in the key so the aggregate is re-read whenever the
+      // selected account's balances change, never left stale against them.
+      return JSON.stringify([instKey(), t.account_id, t.exchange, t.market, marginMode() ?? '', cur, props.bus.accounts().length, f ? [f.quote, f.base] : null]);
     },
     (key) => {
       if (!key) return;
@@ -325,7 +328,7 @@ export default function OrderForm(props: WidgetEnv) {
       if (!t || !cur) return;
       let current = true;
       const accounts = props.bus.accounts();
-      setShareTotals({ currency: cur, total: null, missing: [], loading: true });
+      setShareTotals({ currency: cur, total: null, missing: [], unknown: [], loading: true });
       const wallet = t.market === 'margin' && marginMode() === 'isolated' ? { wallet: 'isolated', symbol: t.symbol } : t.market === 'margin' ? { wallet: 'cross' } : {};
       Promise.allSettled(
         accounts.map((a) => props.bus.query('account.balances', { account_id: a.id, exchange: a.exchange, market: t.market, ...wallet })),
@@ -334,17 +337,21 @@ export default function OrderForm(props: WidgetEnv) {
         let total = 0;
         let answered = 0;
         const missing: string[] = [];
+        const unknown: string[] = [];
         results.forEach((res, i) => {
           const a = accounts[i]!;
           if (res.status === 'fulfilled') {
             answered += 1;
-            // The answer lists non-zero balances only: a currency it leaves out is zero.
-            total += res.value.balances.find((x) => x.currency === cur)?.free ?? 0;
+            // The answer lists non-zero balances only: a currency it leaves out is zero;
+            // a row the exchange filled in without a free value is unknown, not zero.
+            const row = res.value.balances.find((x) => x.currency === cur);
+            if (row && row.free === null) unknown.push(a.label ?? a.id);
+            else total += row?.free ?? 0;
           } else {
             missing.push(a.label ?? a.id);
           }
         });
-        setShareTotals({ currency: cur, total: answered > 0 ? total : null, missing, loading: false });
+        setShareTotals({ currency: cur, total: answered > 0 ? total : null, missing, unknown, loading: false });
       });
       return () => {
         current = false;
@@ -365,6 +372,7 @@ export default function OrderForm(props: WidgetEnv) {
     if (shareAll()) {
       const t = shareTotals();
       if (!t || t.loading) return 'Reading the accounts’ balances…';
+      if (t.unknown.length > 0) return `Did not report a free balance: ${t.unknown.join(', ')}`;
       if (t.total === null) return t.missing.length > 0 ? `Did not answer: ${t.missing.join(', ')}` : 'The accounts did not answer';
     }
     return null;
@@ -1041,8 +1049,14 @@ export default function OrderForm(props: WidgetEnv) {
                       e.currentTarget.value = shareText();
                       return;
                     }
-                    setShareText(v);
                     const n = Number.parseInt(v, 10);
+                    // Refuse the keystroke that leaves 1–100 rather than size by a valid prefix of it.
+                    if (v !== '' && n > 100) {
+                      e.currentTarget.value = shareText();
+                      setShareNote('Enter a whole percentage from 1 to 100');
+                      return;
+                    }
+                    setShareText(v);
                     if (v !== '' && n >= 1 && n <= 100) pickShare(n);
                   }}
                   onBlur={() => {
@@ -1080,7 +1094,21 @@ export default function OrderForm(props: WidgetEnv) {
                   }}
                 />
               </div>
-              <Show when={shareBlock() ?? shareNote() ?? shareMissingNote()}>
+              <Show when={shareBlock()}>
+                {(msg) => (
+                  <p class="text-xs text-terminal-muted" data-pm-order-share-note="">
+                    {msg()}
+                  </p>
+                )}
+              </Show>
+              <Show when={shareNote()}>
+                {(msg) => (
+                  <p class="text-xs text-terminal-muted" data-pm-order-share-note="">
+                    {msg()}
+                  </p>
+                )}
+              </Show>
+              <Show when={shareMissingNote()}>
                 {(msg) => (
                   <p class="text-xs text-terminal-muted" data-pm-order-share-note="">
                     {msg()}
