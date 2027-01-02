@@ -121,9 +121,8 @@ describe('the providers of modules', () => {
     expect(await told()).toEqual({ changed: true });
     await call('/api/modules/prices/less');
     expect(await told()).toEqual({ changed: true });
-    const [first, last, ...rest] = (await lines).trim().split('\n').map((line) => JSON.parse(line));
+    const [first, ...rest] = (await lines).trim().split('\n').map((line) => JSON.parse(line));
     expect(first).toMatchObject({ type: 'ticker', data: { last: 8 } });
-    expect(last).toMatchObject({ type: 'error', data: { code: 'UPSTREAM_UNAVAILABLE', retryable: true } });
     expect(rest).toEqual([]);
     const { providers } = await (await own('/host/state')).json();
     expect(providers.map((p: { id: string }) => p.id)).toEqual(['more']);

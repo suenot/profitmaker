@@ -16,12 +16,13 @@ const SPOT: MarketInfo = {
   contract_size: null, expiry_ts_us: null, price_step: 0.01, amount_step: 0.00001, min_amount: 0.00001, max_amount: 9000, min_cost: 5, min_price: null, max_price: null,
 };
 const SWAP: MarketInfo = { ...SPOT, market: 'futures', symbol: 'BTC/USDT:USDT', settle: 'USDT', contract: true, linear: true, contract_size: 0.001, amount_step: 1, min_amount: 1, min_cost: null };
+const MARGIN: MarketInfo = { ...SPOT, market: 'margin', margin_modes: ['cross'], margin_loans: ['none', 'borrow', 'repay'] };
 
 const DAY_US = 86_400_000_000;
 
-function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; place?: () => Promise<unknown>; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; accounts?: 'loading'; byTime?: boolean } = {}) {
+function setup(opts: { account?: string | null; config?: Record<string, unknown>; info?: MarketInfo | Error; status?: string; filled?: number; futures?: boolean; margin?: boolean; exchange?: string; place?: () => Promise<unknown>; conditionalError?: string; picks?: Picks; signInUntilUs?: number; longestDays?: number; grant?: () => number; source?: string; attended?: boolean; sandbox?: boolean; accounts?: 'loading'; byTime?: boolean } = {}) {
   const f = fakeData();
-  let info = opts.info ?? (opts.futures ? SWAP : SPOT);
+  let info = opts.info ?? (opts.futures ? SWAP : opts.margin ? MARGIN : SPOT);
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
     if (name === 'market.info') {
       if (info instanceof Error) throw info;
@@ -33,13 +34,20 @@ function setup(opts: { account?: string | null; config?: Record<string, unknown>
       return { id: 'n1', status, filled: opts.filled ?? (status === 'closed' ? input.amount : 0), average: 100, ...input };
     }
     if (name === 'conditional.create') {
+      if (opts.conditionalError) throw new Error(opts.conditionalError);
       const own = input.without_sign_in_us && opts.grant ? opts.grant() : null;
       return { id: `c${query.mock.calls.length}`, status: 'active', sign_in_until_ts_us: own ?? opts.signInUntilUs ?? null, without_sign_in_until_ts_us: own, ...input };
     }
     throw new Error(name);
   });
-  const group = { id: 'g-red', color: '#ef4444', account: opts.account === undefined ? 'a1' : opts.account, ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : {}) };
-  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => (opts.accounts ? [] : [{ id: 'a1', source: opts.source, attended: opts.attended }]), accountsUnavailable: () => (opts.accounts ? null : []) } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
+  const group = {
+    id: 'g-red',
+    color: '#ef4444',
+    account: opts.account === undefined ? 'a1' : opts.account,
+    ...(opts.exchange ? { exchange: opts.exchange } : {}),
+    ...(opts.futures ? { market: 'futures', trading_pair: 'BTC/USDT:USDT' } : opts.margin ? { market: 'margin' } : {}),
+  };
+  const { env, writes } = envFor('orderForm', opts.config ?? {}, f.data, { bus: { query, conditionals: () => [], accounts: () => (opts.accounts ? [] : [{ id: 'a1', source: opts.source, attended: opts.attended, ...(opts.sandbox ? { sandbox: true } : {}) }]), accountsUnavailable: () => (opts.accounts ? null : []) } as never, group, ...(opts.picks ? { picks: opts.picks } : {}) });
   if (opts.signInUntilUs) env.system = { ...env.system, runtime: () => ({ features: { conditional_needs_sign_in: true }, ...(opts.longestDays === undefined ? {} : { limits: { conditional_without_sign_in_us: opts.longestDays * DAY_US } }) }) as never };
   if (opts.byTime) env.system = { ...env.system, runtime: () => ({ features: { conditional_steps: true } }) as never };
   render(() => <OrderForm {...env} />);
@@ -744,5 +752,557 @@ describe('stops and protection kept by the exchange (contract 1.9.0)', () => {
     flush();
     expect(document.querySelector('[data-pm-order-keeper]')).toBeNull();
     expect(document.querySelector('[data-pm-order-stop-note]')!.textContent).toContain('The server keeps a stop');
+  });
+
+  it('shows a Sandbox mark only when the selected account trades on the sandbox (#505)', async () => {
+    setup();
+    await ready();
+    expect(document.querySelector('[data-pm-sandbox]')).toBeNull();
+    expect(document.body.textContent).not.toContain('Sandbox');
+    cleanup();
+
+    setup({ sandbox: true });
+    await ready();
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+  });
+
+  describe('isolated margin orders (#497)', () => {
+    const MARGIN_INFO: MarketInfo = {
+      ...SPOT,
+      market: 'margin',
+      margin_modes: ['cross', 'isolated'],
+      margin_loans: ['none', 'borrow', 'repay'],
+      trigger_orders: false,
+      attached_tp_sl: false,
+    };
+
+    function mountMargin(info: MarketInfo = MARGIN_INFO, config: Record<string, unknown> = {}) {
+      const f = fakeData();
+      const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+        if (name === 'market.info') return info;
+        if (name === 'orders.place') return { id: 'm1', status: 'closed', filled: input.amount, average: 100, ...input };
+        throw new Error(name);
+      });
+      const { env } = envFor('orderForm', config, f.data, {
+        bus: { query, conditionals: () => [], accounts: () => [{ id: 'a1' }], accountsUnavailable: () => [] } as never,
+        group: { id: 'g-m', color: '#ef4444', account: 'a1', exchange: 'binance', market: 'margin', trading_pair: 'BTC/USDT' },
+      });
+      f.setTicker({ last: 100 });
+      f.setBalancesByKey((k) => {
+        if (k.wallet === 'cross') {
+          return {
+            account_id: 'a1',
+            exchange: 'binance',
+            wallet: 'cross',
+            ts_us: 1 as never,
+            ts_precision: 'ms',
+            balances: [
+              { currency: 'USDT', free: 100_000, used: 0, total: 100_000 },
+              { currency: 'BTC', free: 10, used: 0, total: 10 },
+            ],
+          };
+        }
+        if (k.wallet === 'isolated' && k.symbol === 'BTC/USDT') {
+          return {
+            account_id: 'a1',
+            exchange: 'binance',
+            wallet: 'isolated',
+            symbol: 'BTC/USDT',
+            ts_us: 1 as never,
+            ts_precision: 'ms',
+            balances: [
+              { currency: 'USDT', free: 50, used: 0, total: 50, borrowed: 0, interest: 0 },
+              { currency: 'BTC', free: 0.2, used: 0.05, total: 0.25, borrowed: 0.1, interest: 0.002 },
+            ],
+          };
+        }
+        return null;
+      });
+      render(() => <OrderForm {...env} />);
+      return { f, query };
+    }
+
+    it('uses the chosen isolated pair balance instead of cross margin, blocks overspending without borrow, and resets loan to none after placing', async () => {
+      const { f, query } = mountMargin();
+      await ready();
+
+      // Switch to Isolated margin mode.
+      fireEvent.click(screen.getByRole('radio', { name: 'Isolated' }));
+      flush();
+
+      // Must subscribe to the isolated pair wallet, never using cross balance for isolated sizing.
+      expect(f.accountKeys.at(-1)).toMatchObject({
+        account_id: 'a1',
+        exchange: 'binance',
+        market: 'margin',
+        type: 'balances',
+        wallet: 'isolated',
+        symbol: 'BTC/USDT',
+      });
+      const estimateText = document.querySelector('[data-pm-order-estimate]')!.textContent!;
+      expect(estimateText).toContain('50.00 USDT');
+      expect(estimateText).not.toContain('100,000');
+      expect(estimateText).toContain('0.2 BTC');
+      expect(estimateText).toContain('Borrowed');
+      expect(estimateText).toContain('0.1 BTC');
+      expect(estimateText).toContain('Interest');
+      expect(estimateText).toContain('0.002 BTC');
+
+      // Buying 1 BTC (100 USDT) with No loan is blocked by the pair's 50 USDT balance despite 100,000 USDT in cross!
+      type('1');
+      fireEvent.click(side('buy'));
+      await ready();
+      expect(screen.getByText('Not enough USDT: the buy needs 100, 50 available')).toBeTruthy();
+      expect(placed(query)).toEqual([]);
+
+      // Switching to Borrow what is missing allows the order and sends margin_mode: 'isolated' and loan: 'borrow'.
+      fireEvent.click(screen.getByRole('radio', { name: 'Borrow what is missing' }));
+      flush();
+      fireEvent.click(side('buy'));
+      await ready();
+      expect(placed(query)[0]).toMatchObject({
+        market: 'margin',
+        symbol: 'BTC/USDT',
+        side: 'buy',
+        amount: 1,
+        margin_mode: 'isolated',
+        loan: 'borrow',
+      });
+      // Loan resets to none after placing so the next order never borrows by accident.
+      expect(document.querySelector('[data-pm-order-loan]')!.getAttribute('data-pm-order-loan')).toBe('none');
+    });
+
+    it('shows unknown borrowed and interest as em dashes when the exchange reports null', async () => {
+      const { f } = mountMargin();
+      f.setBalancesByKey((k) => {
+        if (k.wallet === 'isolated' && k.symbol === 'BTC/USDT') {
+          return {
+            account_id: 'a1',
+            exchange: 'binance',
+            wallet: 'isolated',
+            symbol: 'BTC/USDT',
+            ts_us: 1 as never,
+            ts_precision: 'ms',
+            balances: [
+              { currency: 'USDT', free: 50, used: 0, total: 50, borrowed: null, interest: null },
+              { currency: 'BTC', free: 0.2, used: 0, total: 0.2, borrowed: null, interest: null },
+            ],
+          };
+        }
+        return null;
+      });
+      await ready();
+      fireEvent.click(screen.getByRole('radio', { name: 'Isolated' }));
+      flush();
+      const rows = Array.from(document.querySelectorAll('[data-pm-order-estimate] dt')).map((dt) => [
+        dt.textContent,
+        dt.nextElementSibling?.textContent,
+      ]);
+      expect(rows).toContainEqual(['Borrowed', '—']);
+      expect(rows).toContainEqual(['Interest', '—']);
+    });
+
+    it('refuses unsupported margin pairs and never subscribes to cross balances', async () => {
+      const { f, query } = mountMargin({ ...MARGIN_INFO, margin_modes: [], margin_loans: [] });
+      await ready();
+      expect(document.querySelector('[data-pm-order-margin-unsupported]')!.textContent).toMatch(/does not support margin orders/i);
+      expect(side('buy').disabled).toBe(true);
+      expect(side('sell').disabled).toBe(true);
+      expect(f.accountKeys).toEqual([]);
+      expect(placed(query)).toEqual([]);
+    });
+  });
+});
+
+describe('margin mode and loan in Place Order (#495)', () => {
+  const loanRadio = (label: string) => screen.getByRole('radio', { name: label });
+  const note = (what: 'stop-note' | 'protection') => document.querySelector(`[data-pm-order-${what}]`)?.textContent ?? '';
+  const outcome = () => document.querySelector('[data-pm-order-outcome]')?.textContent ?? '';
+  const protect = (percent: 'Take profit' | 'Stop loss') => {
+    const at = percent === 'Take profit' ? 0 : 1;
+    fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[at]!);
+    flush();
+    fireEvent.input(screen.getByLabelText(`${percent} percent`), { target: { value: '2' } });
+    flush();
+  };
+  const buy = async () => {
+    fireEvent.click(side('buy'));
+    await tick();
+    await tick();
+    flush();
+  };
+
+  it('shows no margin mode or loan field on spot and futures, and sends neither field outside margin', async () => {
+    const spotRun = setup();
+    await ready();
+    expect(document.querySelector('[data-pm-order-margin]')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Loan' })).toBeNull();
+    type('0.1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(spotRun.query)[0]).not.toHaveProperty('margin_mode');
+    expect(placed(spotRun.query)[0]).not.toHaveProperty('loan');
+    cleanup();
+
+    const futRun = setup({ futures: true });
+    await ready();
+    expect(document.querySelector('[data-pm-order-margin]')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Loan' })).toBeNull();
+    type('2');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(futRun.query)[0]).not.toHaveProperty('margin_mode');
+    expect(placed(futRun.query)[0]).not.toHaveProperty('loan');
+  });
+
+  it('shows only margin modes reported by market.info and starts on Cross and No loan without saving config', async () => {
+    const crossOnly = setup({ margin: true, info: { ...MARGIN, margin_modes: ['cross'] } });
+    await ready();
+    expect(document.querySelector('[data-pm-order-margin-mode="cross"]')?.textContent).toContain('Cross');
+    expect(document.body.textContent).not.toContain('Isolated');
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+    expect(crossOnly.writes).toEqual([]);
+    cleanup();
+
+    const { writes } = setup({ margin: true, info: { ...MARGIN, margin_modes: ['cross', 'isolated'] } });
+    await ready();
+    expect(document.querySelector('[data-pm-order-margin-mode="cross"]')?.textContent).toContain('Cross');
+    expect(screen.getByRole('radio', { name: 'Cross' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Isolated' }).getAttribute('aria-checked')).toBe('false');
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('false');
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('true');
+
+    // Switching margin mode resets loan back to No loan without saving widget config.
+    fireEvent.click(screen.getByRole('radio', { name: 'Isolated' }));
+    flush();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+    expect(writes).toEqual([]);
+  });
+
+  it('hides loan choices that market.info does not offer for the exchange and blocks unsupported margin exchanges', async () => {
+    setup({ margin: true, exchange: 'bybit', info: { ...MARGIN, exchange: 'bybit', margin_loans: ['none', 'borrow'] } });
+    await ready();
+    expect(screen.queryByRole('radio', { name: 'No loan' })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Borrow what is missing' })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Repay debt' })).toBeNull();
+    cleanup();
+
+    const unsup = setup({ margin: true, exchange: 'htx', info: { ...MARGIN, exchange: 'htx', margin_modes: [], margin_loans: [] } });
+    await ready();
+    expect(document.querySelector('[data-pm-order-margin-mode]')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Loan' })).toBeNull();
+    expect(side('buy').disabled).toBe(true);
+    expect(side('sell').disabled).toBe(true);
+    expect(document.body.textContent).toMatch(/does not support margin orders/i);
+    expect(placed(unsup.query)).toEqual([]);
+  });
+
+  it('blocks sizes above free balance with No loan and allows them with Borrow what is missing', async () => {
+    const { query } = setup({ margin: true, config: { defaultType: 'limit' } });
+    await ready();
+    type('100', 'price');
+    type('15');
+    // 15 * 100 = 1500 USDT > 1000 USDT free -> blocked under No loan.
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(screen.getByText('Not enough USDT: the buy needs 1500, 1000 available')).toBeTruthy();
+    expect(placed(query)).toEqual([]);
+
+    // Switching to Borrow what is missing allows the order above free balance and sends margin_mode + loan.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)[0]).toMatchObject({
+      market: 'margin',
+      margin_mode: 'cross',
+      loan: 'borrow',
+      side: 'buy',
+      type: 'limit',
+      amount: 15,
+      price: 100,
+    });
+  });
+
+  it('shows the borrowed amount and currency for limit orders, interest warning, and estimate wording for market orders', async () => {
+    setup({ margin: true, config: { defaultType: 'limit' } });
+    await ready();
+    type('100', 'price');
+    type('15');
+    expect(document.querySelector('[data-pm-order-borrow]')).toBeNull();
+
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    const limitBox = document.querySelector('[data-pm-order-borrow]')!;
+    expect(limitBox.textContent).toContain('500.00 USDT');
+    expect(limitBox.textContent).toContain('14.5 BTC');
+    expect(limitBox.textContent).toMatch(/interest runs until the loan is repaid/i);
+    expect(limitBox.textContent).not.toMatch(/estimate/i);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Market' }));
+    flush();
+    const marketBox = document.querySelector('[data-pm-order-borrow]')!;
+    expect(marketBox.textContent).toContain('500.00 USDT');
+    expect(marketBox.textContent).toMatch(/estimate/i);
+    expect(marketBox.textContent).toMatch(/interest runs until the loan is repaid/i);
+  });
+
+  it('resets loan back to No loan after each placed order', async () => {
+    const { query } = setup({ margin: true, config: { defaultType: 'limit' } });
+    await ready();
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    type('100', 'price');
+    type('15');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)[0]).toMatchObject({ margin_mode: 'cross', loan: 'borrow' });
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+
+    // Repay debt also resets back to No loan after placing an order.
+    fireEvent.click(loanRadio('Repay debt'));
+    flush();
+    type('100', 'price');
+    type('0.2');
+    fireEvent.click(side('sell'));
+    await ready();
+    expect(placed(query)[1]).toMatchObject({ margin_mode: 'cross', loan: 'repay' });
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('resets loan back to No loan on a change of symbol, account or exchange', async () => {
+    const f = fakeData();
+    const query = vi.fn(async (name: string, input: Record<string, unknown>) =>
+      name === 'market.info'
+        ? { ...MARGIN, exchange: String(input.exchange), symbol: String(input.symbol), base: String(input.symbol).split('/')[0] }
+        : null,
+    );
+    const { env } = envFor('orderForm', {}, f.data, {
+      bus: { query, conditionals: () => [], accounts: () => [], accountsUnavailable: () => [] } as never,
+      group: { account: 'a1', exchange: 'binance', market: 'margin', trading_pair: 'BTC/USDT' },
+    });
+    const [account, setAccount] = createSignal('a1');
+    const [exchange, setExchange] = createSignal('binance');
+    const [pair, setPair] = createSignal('BTC/USDT');
+    render(() => {
+      const instrument = createMemo(() => ({ exchange: exchange(), market: 'margin' as never, symbol: pair() }));
+      return (
+        <OrderForm
+          {...env}
+          group={() => ({ ...env.group()!, account: account(), exchange: exchange(), market: 'margin', trading_pair: pair() })}
+          instrument={instrument}
+        />
+      );
+    });
+    f.setTicker({ last: 100 });
+    f.setBalances([
+      { currency: 'USDT', free: 1000 },
+      { currency: 'BTC', free: 0.5 },
+    ]);
+    await ready();
+
+    // Symbol change resets loan to No loan.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('true');
+    setPair('ETH/USDT');
+    await ready();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+
+    // Account change resets loan to No loan.
+    fireEvent.click(loanRadio('Repay debt'));
+    flush();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+    setAccount('a2');
+    await ready();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+
+    // Exchange change resets loan to No loan.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('true');
+    setExchange('kucoin');
+    await ready();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('does not auto-select Borrow when No loan is unavailable, blocks until selected, and clears after an order', async () => {
+    const { query } = setup({
+      margin: true,
+      info: { ...MARGIN, margin_modes: ['cross'], margin_loans: ['borrow'] },
+      config: { defaultType: 'market' },
+    });
+    await ready();
+    expect(screen.queryByRole('radio', { name: 'No loan' })).toBeNull();
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('false');
+    expect(document.querySelector('[data-pm-order-borrow]')).toBeNull();
+    expect(document.querySelector('[data-pm-order-loan-required]')).toBeTruthy();
+
+    // Above free balance must not bypass funds check or place a borrowing order automatically.
+    type('15');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)).toEqual([]);
+
+    // Even within free balance, submission stays blocked until the user explicitly chooses a loan option.
+    type('0.5');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(outcome()).toContain('Not sent');
+    expect(outcome()).toMatch(/choose a loan option/i);
+    expect(placed(query)).toEqual([]);
+
+    // Explicitly selecting Borrow allows placement, then resets back to unselected after fill.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('true');
+    type('15');
+    expect(document.querySelector('[data-pm-order-borrow]')?.textContent).toContain('500.00 USDT');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(placed(query)).toHaveLength(1);
+    expect(placed(query)[0]).toMatchObject({ market: 'margin', margin_mode: 'cross', loan: 'borrow', amount: 15 });
+    expect(loanRadio('Borrow what is missing').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('gates loan controls, borrow estimate, and loan funds check to entry orders rather than Stop', async () => {
+    const { query } = setup({ margin: true, config: { defaultType: 'limit' } });
+    await ready();
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    type('100', 'price');
+    type('15');
+    expect(document.querySelector('[data-pm-order-borrow]')?.textContent).toContain('500.00 USDT');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Stop' }));
+    flush();
+    expect(screen.queryByRole('radiogroup', { name: 'Loan' })).toBeNull();
+    expect(document.querySelector('[data-pm-order-borrow]')).toBeNull();
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(screen.getByText('Not enough USDT: the buy needs 1500, 1000 available')).toBeTruthy();
+    expect(placed(query)).toEqual([]);
+    expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
+  });
+
+  it('rejects server-held protection on margin before placing the entry, while keeping plain margin orders working', async () => {
+    const { query } = setup({
+      margin: true,
+      config: { defaultType: 'market' },
+      conditionalError: 'Binance does not support server-held conditional orders on margin.',
+    });
+    await ready();
+    type('0.1');
+    protect('Stop loss');
+    expect(note('protection')).toMatch(/not supported on margin/i);
+    await buy();
+    expect(outcome()).toContain('Not sent');
+    expect(outcome()).toMatch(/not supported on margin/i);
+    expect(placed(query)).toEqual([]);
+    expect(query.mock.calls.some(([n]) => n === 'conditional.create')).toBe(false);
+
+    // Turning off protection lets a plain margin order go through cleanly.
+    fireEvent.click(document.querySelectorAll('[data-pm-order-protection] [role="switch"]')[1]!);
+    flush();
+    await buy();
+    expect(placed(query)).toHaveLength(1);
+    expect(placed(query)[0]).toMatchObject({ market: 'margin', margin_mode: 'cross', loan: 'none', amount: 0.1 });
+  });
+
+  it('preserves a newer loan choice made after switching target or radio while a margin order is pending, and resets on uninterrupted completion', async () => {
+    const f = fakeData();
+    const pendingPlaces: Array<(v: unknown) => void> = [];
+    const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
+      if (name === 'market.info') {
+        return { ...MARGIN, exchange: String(input.exchange), symbol: String(input.symbol), base: String(input.symbol).split('/')[0] };
+      }
+      if (name === 'orders.place') {
+        return new Promise((resolve) => pendingPlaces.push(resolve));
+      }
+      throw new Error(name);
+    });
+    const { env } = envFor('orderForm', { defaultType: 'limit' }, f.data, {
+      bus: { query, conditionals: () => [], accounts: () => [], accountsUnavailable: () => [] } as never,
+      group: { account: 'a1', exchange: 'binance', market: 'margin', trading_pair: 'BTC/USDT' },
+    });
+    const [account, setAccount] = createSignal('a1');
+    const [pair, setPair] = createSignal('BTC/USDT');
+    render(() => {
+      const instrument = createMemo(() => ({ exchange: 'binance', market: 'margin' as never, symbol: pair() }));
+      return (
+        <OrderForm
+          {...env}
+          group={() => ({ ...env.group()!, account: account(), exchange: 'binance', market: 'margin', trading_pair: pair() })}
+          instrument={instrument}
+        />
+      );
+    });
+    f.setTicker({ last: 100 });
+    f.setBalances([
+      { currency: 'USDT', free: 1000 },
+      { currency: 'BTC', free: 0.5 },
+      { currency: 'ETH', free: 1 },
+    ]);
+    await ready();
+
+    // Start a margin order for target A (a1, BTC/USDT) with Borrow.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    type('100', 'price');
+    type('15');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(pendingPlaces).toHaveLength(1);
+    expect(placed(query)[0]).toMatchObject({ account_id: 'a1', symbol: 'BTC/USDT', market: 'margin', loan: 'borrow' });
+
+    // Switch to target B (a2, ETH/USDT) and choose Repay while target A's request is still in flight.
+    setAccount('a2');
+    setPair('ETH/USDT');
+    await ready();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(loanRadio('Repay debt'));
+    flush();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+
+    // Resolving target A must not reset target B's newer Repay selection.
+    pendingPlaces[0]!({ id: 'n1', status: 'closed', filled: 15, amount: 15 });
+    await ready();
+    expect(document.querySelector('[data-pm-order-outcome="ok"]')).toBeTruthy();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('false');
+
+    // A normal uninterrupted margin order on target B still resets back to No loan.
+    type('100', 'price');
+    type('0.2');
+    fireEvent.click(side('sell'));
+    await ready();
+    expect(pendingPlaces).toHaveLength(2);
+    expect(placed(query)[1]).toMatchObject({ account_id: 'a2', symbol: 'ETH/USDT', market: 'margin', loan: 'repay' });
+    pendingPlaces[1]!({ id: 'n2', status: 'closed', filled: 0.2, amount: 0.2 });
+    await ready();
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('true');
+
+    // Selecting a different loan via keyboard navigation while in flight also prevents reset.
+    fireEvent.click(loanRadio('Borrow what is missing'));
+    flush();
+    type('100', 'price');
+    type('1');
+    fireEvent.click(side('buy'));
+    await ready();
+    expect(pendingPlaces).toHaveLength(3);
+    const borrowRadio = loanRadio('Borrow what is missing');
+    borrowRadio.focus();
+    fireEvent.keyDown(screen.getByRole('radiogroup', { name: 'Loan' }), { key: 'ArrowDown' });
+    flush();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+    pendingPlaces[2]!({ id: 'n3', status: 'closed', filled: 1, amount: 1 });
+    await ready();
+    expect(loanRadio('Repay debt').getAttribute('aria-checked')).toBe('true');
+    expect(loanRadio('No loan').getAttribute('aria-checked')).toBe('false');
   });
 });

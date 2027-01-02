@@ -31,7 +31,13 @@
     </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- Shown until the scripts have run; src/main.tsx removes it. -->
+      <div class="flex h-screen flex-col items-center justify-center gap-3 px-6 text-center">
+        <p class="text-2xl font-semibold text-terminal-text">Profitmaker</p>
+        <p class="max-w-md text-lg text-terminal-muted">Loading the open-source trading terminal: charts, order books, trades and orders on crypto exchanges in one workspace.</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -49,6 +49,7 @@ async fn propose(app: &Arc<App>, user: &str, input: Value) -> Result<Answered, A
     let Waiting { wait_s } = parse(input.clone())?;
     let order: OrderInput = parse(input.clone())?;
     order.check()?;
+    order.check_placeable(app)?;
     let proposal = app.proposals.add(user, order, now_us());
     let id = &proposal.proposal_id;
 

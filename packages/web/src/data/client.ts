@@ -27,7 +27,8 @@ import { satisfies } from '../modules/semver';
 import { ApiError, request, type ServerTarget } from '../server/http';
 import type { Stream } from '../server/stream';
 import type { FetchSettings } from '../state/connection';
-import { BookSide, FootprintBars, mergeCandles, TradeRing, type FootprintView } from './structures';
+import { BookSide, FootprintBars, mergeCandles, type FootprintView } from './structures';
+import { TradeTape, type TradeGap } from './tape';
 
 /**
  * The data client: market and account data for the widgets, from the server
@@ -41,6 +42,9 @@ import { BookSide, FootprintBars, mergeCandles, TradeRing, type FootprintView } 
  *   so a burst of messages costs one update of the screen.
  * - Order book and footprint updates carry seq; a gap asks the server for a
  *   fresh snapshot.
+ * - The stream sends nothing of what passed while it was away. When it is back,
+ *   trades and candles of the pause are read over REST, again and again while
+ *   the answers are behind the stream; trades no answer had stay a marked gap.
  * - The stream is the default. While it is down past its quick retries (1, 2
  *   and 4 s), or when the user chose REST, the client polls REST v2 at the
  *   old intervals; entries say is_fallback while that is a fallback. When the
@@ -91,6 +95,8 @@ export interface MarketHandle {
   bookRaw: () => { bids: readonly BookLevel[]; asks: readonly BookLevel[] };
   /** Oldest first, a copy made at most once per version. */
   trades: Accessor<Trade[]>;
+  /** Where the trades have a hole nothing could fill: between these moments some may be missing. Oldest first. */
+  tradeGaps: Accessor<readonly TradeGap[]>;
   /** How precisely the source measured this trade's time (a batch says it; providers can differ). */
   tradePrecision: (t: Trade) => TsPrecision | undefined;
   /** Oldest first; the last one may still be open. */
@@ -123,7 +129,9 @@ export interface AccountKey {
   exchange: string;
   market?: Market;
   type: 'balances' | 'orders' | 'positions' | 'myTrades';
-  /** Orders, positions and fills of one symbol only. */
+  /** Wallet to read (`balances` only, e.g. 'cross', 'isolated'). */
+  wallet?: string;
+  /** Orders, positions, fills, or isolated margin balances of one symbol only. */
   symbol?: string;
   /** Fills from this time on (µs); `myTrades` only. */
   since_us?: number;
@@ -137,6 +145,10 @@ export const MY_TRADES_POLL_MS = 10_000;
 export const FILL_READ_MS = 200;
 /** The pause before history that failed for a passing reason is asked for again. */
 export const HISTORY_RETRY_MS = 5000;
+/** The pauses between the reads of what the stream missed: the REST answers of some exchanges are up to a minute behind their streams. */
+export const CATCH_UP_DELAYS_MS: readonly number[] = [1000, 2000, 4000, 8000, 16_000, 32_000];
+/** Most trades or candles read at once (the server's limit). */
+export const MARKET_READ_LIMIT = 1000;
 /** Most fills read at once (the server's limit). */
 export const MY_TRADES_LIMIT = 1000;
 
@@ -207,8 +219,10 @@ interface MarketEntry {
   bids: BookSide;
   asks: BookSide;
   bookMeta: { ts_us: number; ts_precision: TsPrecision } | null;
-  ring: TradeRing;
+  tape: TradeTape;
   candles: Candle[];
+  /** The last candle from before the stream stopped, until a read has reached back to it. */
+  heldTo: number | null;
   /** How many candles the entry keeps: candlesMax, raised by older pages. */
   candlesCap: number;
   earlier: Promise<number> | null;
@@ -217,6 +231,8 @@ interface MarketEntry {
   footprint: FootprintBars;
   ticker: Ticker | null;
   poll: ReturnType<typeof setTimeout> | null;
+  /** The reading of what the stream missed: one that runs, or the timer of the next. */
+  catchUp: { timer: ReturnType<typeof setTimeout> | null } | null;
   historyLoaded: boolean;
   /** The history was asked for and has no final answer yet; read with the version. */
   historyPending: boolean;
@@ -239,7 +255,7 @@ interface MarketEntry {
     isFallback: Accessor<boolean>;
     error: Accessor<{ code: string; message: string } | null>;
   };
-  cache: { bookAt: number; book: BookView | null; tradesAt: number; trades: Trade[]; candlesAt: number; candles: Candle[]; footprintAt: number; footprint: FootprintView | null };
+  cache: { bookAt: number; book: BookView | null; tradesAt: number; trades: Trade[]; gapsAt: number; gaps: readonly TradeGap[]; candlesAt: number; candles: Candle[]; footprintAt: number; footprint: FootprintView | null };
 }
 
 interface AccountEntry {
@@ -290,6 +306,8 @@ export function createDataClient(opts: DataClientOptions) {
   const dirty = new Set<MarketEntry>();
   let framePending = false;
   let polling = false;
+  /** The last poll failed: the first answered one says the server is back, and the stream need not wait for its turn. */
+  let pollsFail = false;
   const offs: Array<() => void> = [];
 
   // ---- frames ---------------------------------------------------------------
@@ -378,7 +396,8 @@ export function createDataClient(opts: DataClientOptions) {
         e.set.status('live');
         e.set.error(null);
         stopPoll(e);
-        loadHistory(e); // where it failed before: the page was not signed in, or the server was away
+        if (e.historyLoaded) void readMissed(e);
+        else loadHistory(e); // it failed before: the page was not signed in, or the server was away
         return;
       }
       case 'book_snapshot': {
@@ -411,7 +430,8 @@ export function createDataClient(opts: DataClientOptions) {
         const e = byTopic.get(m.topic);
         if (!e) return;
         markPrecision(m.data.trades, m.data.ts_precision);
-        if (e.ring.push(m.data.trades) > 0) touch(e);
+        if (e.tape.live(m.data.trades) > 0) touch(e);
+        if (e.tape.waiting && !e.catchUp && e.historyLoaded && !e.historyPending) readMissedLater(e, 0);
         return;
       }
       case 'candles': {
@@ -449,6 +469,9 @@ export function createDataClient(opts: DataClientOptions) {
         e.set.status(m.state === 'live' ? 'live' : 'retrying');
         if (m.provider) e.set.provider(m.provider);
         e.set.error(m.error ? { code: m.error.code, message: m.error.message } : null);
+        // The server lost its own stream, or has another one: a pause for the topic as well.
+        interrupted(e);
+        if (m.state === 'live') void readMissed(e);
         return;
       }
       case 'error': {
@@ -479,6 +502,7 @@ export function createDataClient(opts: DataClientOptions) {
     polling = false;
     for (const e of entries.values()) {
       forgetStream(e);
+      interrupted(e);
       e.refusedBy = null; // another server, or the same one with other providers
       if (streamWanted()) subscribeOnStream(e);
       else if (e.poll && e.get.error()?.code === 'UNAUTHORIZED') {
@@ -494,6 +518,7 @@ export function createDataClient(opts: DataClientOptions) {
   function onStreamDown() {
     for (const e of entries.values()) {
       forgetStream(e);
+      interrupted(e);
       if (e.get.status() !== 'polling') e.set.status('connecting');
     }
     if (stream.failures() > QUICK_RETRIES || !streamWanted()) startPollingAll(streamWanted());
@@ -508,8 +533,12 @@ export function createDataClient(opts: DataClientOptions) {
     return { exchange: e.channel.exchange, market: e.channel.market, symbol: e.channel.symbol, provider: e.channel.provider, ...extra };
   }
 
-  /** One REST read; history asks for the full depth, a poll for the last few candles. */
-  async function fetchOnce(e: MarketEntry, historyRead = false): Promise<void> {
+  /**
+   * One REST read. History asks for the full depth; a poll and a read of what
+   * the stream missed ask for the candles since the last one, and the latter
+   * for as many trades as there are to get.
+   */
+  async function fetchOnce(e: MarketEntry, why: 'poll' | 'history' | 'missed'): Promise<void> {
     switch (e.channel.type) {
       case 'ticker': {
         e.ticker = await request<Ticker>(target, 'GET', '/api/v2/market/ticker', undefined, { query: query(e) });
@@ -523,15 +552,20 @@ export function createDataClient(opts: DataClientOptions) {
         break;
       }
       case 'trades': {
-        const t = await request<Trades>(target, 'GET', '/api/v2/market/trades', undefined, { query: query(e, { limit: history.trades }) });
+        const t = await request<Trades>(target, 'GET', '/api/v2/market/trades', undefined, { query: query(e, { limit: why === 'missed' ? MARKET_READ_LIMIT : history.trades }) });
         markPrecision(t.trades, t.ts_precision);
-        e.ring.push(t.trades);
+        e.tape.read(t.trades);
         break;
       }
       case 'candles': {
+        const timeframe = (e.channel.timeframe ?? '1m') as Timeframe;
+        const held = e.heldTo ?? e.candles.at(-1)?.ts_us ?? null;
+        const since = held === null ? 0 : Math.max(0, Math.ceil((Date.now() * 1000 - held) / timeframeUs(timeframe)));
         const c = await request<Candles>(target, 'GET', '/api/v2/market/candles', undefined, {
-          query: query(e, { timeframe: e.channel.timeframe ?? '1m', limit: historyRead || e.candles.length === 0 ? history.candles : 10 }),
+          query: query(e, { timeframe, limit: held === null || why === 'history' ? history.candles : Math.min(MARKET_READ_LIMIT, since + 10) }),
         });
+        const oldest = c.candles.reduce((min, x) => Math.min(min, x.ts_us), Infinity);
+        if (held !== null && oldest !== Infinity && oldest > held + timeframeUs(timeframe)) dropCandlesBefore(e, oldest);
         mergeCandles(e.candles, c.candles, e.candlesCap);
         break;
       }
@@ -547,6 +581,68 @@ export function createDataClient(opts: DataClientOptions) {
     touch(e);
   }
 
+  /** A chart does not show a hole between its candles: the ones before it go, and loadEarlier reads them again. */
+  function dropCandlesBefore(e: MarketEntry, ts_us: number) {
+    e.candles = e.candles.filter((x) => x.ts_us >= ts_us);
+    e.noEarlier = false;
+  }
+
+  // ---- what the stream missed -------------------------------------------------
+
+  /** The stream stopped, or starts anew: what it sends next does not follow on what the entry holds. */
+  function interrupted(e: MarketEntry) {
+    stopCatchUp(e);
+    e.tape.interrupt();
+    e.heldTo ??= e.candles.at(-1)?.ts_us ?? null;
+  }
+
+  function stopCatchUp(e: MarketEntry) {
+    if (e.catchUp?.timer) clearTimeout(e.catchUp.timer);
+    e.catchUp = null;
+  }
+
+  /** Reads the trades or candles of a pause; `tries` were made after it already. */
+  async function readMissed(e: MarketEntry, tries = 0): Promise<void> {
+    if ((e.channel.type !== 'candles' && e.channel.type !== 'trades') || !e.historyLoaded || e.historyPending) return;
+    stopCatchUp(e);
+    const run = { timer: null };
+    e.catchUp = run;
+    let failure: unknown = null;
+    try {
+      await fetchOnce(e, 'missed');
+    } catch (err) {
+      failure = err;
+    }
+    if (e.catchUp !== run) return; // released, polled or interrupted again meanwhile
+    e.catchUp = null;
+    if (failure === null) {
+      e.heldTo = null;
+      if (!e.tape.waiting) return;
+    } else {
+      console.warn(`[data] what ${e.key} missed was not read: ${failure instanceof Error ? failure.message : String(failure)}`);
+      if (!(failure instanceof ApiError && failure.retryable)) return missedForGood(e);
+    }
+    readMissedLater(e, tries);
+  }
+
+  function readMissedLater(e: MarketEntry, tries: number) {
+    const delay = CATCH_UP_DELAYS_MS[tries];
+    if (delay === undefined) return missedForGood(e);
+    e.catchUp = { timer: setTimeout(() => void readMissed(e, tries + 1), delay) };
+  }
+
+  /** No answer came or none reached far enough: the tape marks the gap; candles with a hole are no history, it is asked for anew. */
+  function missedForGood(e: MarketEntry) {
+    e.tape.giveUp();
+    if (e.heldTo !== null) {
+      e.historyLoaded = false;
+      loadHistory(e);
+    }
+    touch(e);
+  }
+
+  // ---- history ----------------------------------------------------------------
+
   /** One page of candles before the oldest one; see MarketHandle.loadEarlier. */
   function loadEarlier(e: MarketEntry): Promise<number> {
     // At the history cap an older page would only push itself out again.
@@ -558,8 +654,8 @@ export function createDataClient(opts: DataClientOptions) {
       const c = await request<Candles>(target, 'GET', '/api/v2/market/candles', undefined, {
         query: query(e, { timeframe, since_us: Math.max(0, oldest - history.candles * timeframeUs(timeframe)), limit: history.candles }),
       });
-      // The entry may have closed while the read ran.
-      if (entries.get(e.key) !== e) return 0;
+      // The entry may have closed while the read ran, or its oldest candles went: the page would not join.
+      if (entries.get(e.key) !== e || e.candles[0]?.ts_us !== oldest) return 0;
       // The newest of the older candles, as many as the cap leaves room for.
       const older = c.candles.filter((x) => x.ts_us < oldest).slice(-Math.max(0, candlesHistoryMax - e.candles.length));
       if (older.length === 0) {
@@ -588,13 +684,22 @@ export function createDataClient(opts: DataClientOptions) {
    */
   function loadHistory(e: MarketEntry) {
     if (e.historyLoaded || (e.channel.type !== 'candles' && e.channel.type !== 'trades')) return;
+    const asked = target.token();
+    if (!asked) {
+      // Signed out: the server refuses every read without a token, so none is made.
+      e.historyPending = false;
+      e.historyRefusal = { code: 'UNAUTHORIZED', message: 'Access token required', token: asked };
+      touch(e);
+      return;
+    }
     e.historyLoaded = true;
     e.historyPending = true;
-    const asked = target.token();
-    fetchOnce(e, true).then(
+    fetchOnce(e, 'history').then(
       () => {
         e.historyPending = false; // shown with the version the read has just marked
         e.historyRefusal = null;
+        e.heldTo = null;
+        if (e.tape.waiting && e.topic && !e.catchUp) readMissedLater(e, 0);
       },
       (err: unknown) => {
         e.historyLoaded = false;
@@ -630,18 +735,23 @@ export function createDataClient(opts: DataClientOptions) {
 
   function startPoll(e: MarketEntry, fallback: boolean) {
     stopPoll(e);
+    stopCatchUp(e);
     e.set.status('polling');
     e.set.transport('rest');
     e.set.isFallback(fallback);
     const tick = async () => {
       if (!entries.has(e.key)) return;
       try {
-        await fetchOnce(e, e.historyRefusal !== null);
+        await fetchOnce(e, e.historyRefusal !== null ? 'history' : 'poll');
         e.historyPending = false;
         e.historyRefusal = null;
+        e.heldTo = null;
         e.set.error(null);
+        if (pollsFail) stream.retryNow();
+        pollsFail = false;
       } catch (err) {
         e.set.error(reasonOf(err));
+        pollsFail = true;
       }
       if (entries.has(e.key) && e.get.status() === 'polling') e.poll = setTimeout(() => void tick(), intervalOf(e.channel.type));
     };
@@ -674,7 +784,16 @@ export function createDataClient(opts: DataClientOptions) {
       a.poll = null;
       const t = ++a.ticket;
       const c = a.channel;
-      const symbol = c.symbol ? (c.type === 'positions' ? { symbols: c.symbol } : c.type === 'balances' ? {} : { symbol: c.symbol }) : {};
+      const symbol = c.symbol
+        ? c.type === 'positions'
+          ? { symbols: c.symbol }
+          : c.type === 'balances'
+            ? c.wallet === 'isolated'
+              ? { symbol: c.symbol }
+              : {}
+            : { symbol: c.symbol }
+        : {};
+      const wallet = c.type === 'balances' && c.wallet ? { wallet: c.wallet } : {};
       // Fills are read on from the newest one already held (the same time
       // again, as another fill can share it), so a poll reads only what is
       // new and a day of more fills than one page still comes in whole.
@@ -685,7 +804,7 @@ export function createDataClient(opts: DataClientOptions) {
       const sent = Date.now() * 1000;
       try {
         const out = await request<Balances | Orders | Positions | MyTrades>(target, 'GET', ACCOUNT_PATHS[c.type], undefined, {
-          query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...symbol, ...fills },
+          query: { account_id: c.account_id, exchange: c.exchange, market: c.market, ...wallet, ...symbol, ...fills },
         });
         if (t !== a.ticket) return;
         if (c.type === 'balances') a.balances = out as Balances;
@@ -871,21 +990,23 @@ export function createDataClient(opts: DataClientOptions) {
         bids: new BookSide(true),
         asks: new BookSide(false),
         bookMeta: null,
-        ring: new TradeRing(tradesCapacity),
+        tape: new TradeTape(tradesCapacity),
         candles: [],
+        heldTo: null,
         candlesCap: candlesMax,
         earlier: null,
         noEarlier: false,
         footprint: new FootprintBars(FOOTPRINT_MAX_BARS),
         ticker: null,
         poll: null,
+        catchUp: null,
         historyLoaded: false,
         historyPending: false,
         historyRefusal: null,
         dirty: false,
         set: { version: setVersion, status: setStatus, provider: setProvider, transport: setTransport, isFallback: setIsFallback, error: setError },
         get: { version, status, provider, transport, isFallback, error },
-        cache: { bookAt: -1, book: null, tradesAt: -1, trades: [], candlesAt: -1, candles: [], footprintAt: -1, footprint: null },
+        cache: { bookAt: -1, book: null, tradesAt: -1, trades: [], gapsAt: -1, gaps: [], candlesAt: -1, candles: [], footprintAt: -1, footprint: null },
       };
       e = created;
       entries.set(key, e);
@@ -922,9 +1043,17 @@ export function createDataClient(opts: DataClientOptions) {
         const v = entry.get.version();
         if (entry.cache.tradesAt !== v) {
           entry.cache.tradesAt = v;
-          entry.cache.trades = entry.ring.toArray();
+          entry.cache.trades = entry.tape.toArray();
         }
         return entry.cache.trades;
+      },
+      tradeGaps: () => {
+        const v = entry.get.version();
+        if (entry.cache.gapsAt !== v) {
+          entry.cache.gapsAt = v;
+          entry.cache.gaps = entry.tape.gaps();
+        }
+        return entry.cache.gaps;
       },
       candles: () => {
         const v = entry.get.version();
@@ -959,6 +1088,7 @@ export function createDataClient(opts: DataClientOptions) {
         if (entry.refs > 0) return;
         entries.delete(key);
         stopPoll(entry);
+        stopCatchUp(entry);
         dirty.delete(entry);
         leaveStream(entry);
       },
@@ -966,7 +1096,7 @@ export function createDataClient(opts: DataClientOptions) {
   }
 
   function account(k: AccountKey): AccountHandle {
-    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? '', k.since_us ?? ''].join(':');
+    const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.wallet ?? '', k.symbol ?? '', k.since_us ?? ''].join(':');
     let a = accounts.get(key);
     if (!a) {
       const [version, setVersion] = createSignal(0);

@@ -15,14 +15,14 @@ const P: ProposalView = {
   order: { account_id: 'a1', exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', side: 'buy', type: 'limit', amount: 0.01, price: 88000, time_in_force: 'GTC' },
 };
 
-function fakeBus(query: (name: string, input: unknown) => Promise<unknown>) {
+function fakeBus(query: (name: string, input: unknown) => Promise<unknown>, sandbox = false) {
   const [list, setList] = createSignal<readonly ProposalView[]>([P]);
   return {
     bus: {
       proposals: list,
       dismissProposal: (id: string) => setList((l) => l.filter((x) => x.proposal_id !== id)),
       holdProposal: () => undefined,
-      accounts: () => [{ id: 'a1', label: 'Paper Binance' }],
+      accounts: () => [{ id: 'a1', label: 'Paper Binance', ...(sandbox ? { sandbox: true } : {}) }],
       query,
     } as never,
     list,
@@ -91,9 +91,10 @@ describe('order proposals', () => {
     // Settled as failed: only Close is left.
     expect(screen.queryByText('Confirm and place')).toBeNull();
     fireEvent.click(screen.getByText('Close'));
-    await new Promise((r) => setTimeout(r, 5));
-    flush();
-    expect(list()).toEqual([]);
+    await vi.waitFor(() => {
+      flush();
+      expect(list()).toEqual([]);
+    });
   });
 
   it('rejects', async () => {
@@ -124,8 +125,82 @@ describe('order proposals', () => {
     const { bus, list } = fakeBus(vi.fn(async () => ({ status: 'rejected' })));
     render(() => <OrderProposals bus={bus} />);
     fireEvent.click(screen.getByText('Reject'));
-    await new Promise((r) => setTimeout(r, 5));
+    await vi.waitFor(() => {
+      flush();
+      expect(list()).toEqual([]);
+    });
+  });
+
+  it('shows a Sandbox mark on proposals for sandbox accounts only (#505)', () => {
+    const live = fakeBus(vi.fn());
+    render(() => <OrderProposals bus={live.bus} />);
+    expect(document.querySelector('[data-pm-sandbox]')).toBeNull();
+    cleanup();
+
+    const sandbox = fakeBus(vi.fn(), true);
+    render(() => <OrderProposals bus={sandbox.bus} />);
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+  });
+
+  it('shows margin mode and loan on its own line, and flags borrowing proposals in the title and confirm button (#495)', async () => {
+    // Spot proposal has no margin line and keeps standard title & confirm button.
+    const spotBus = fakeBus(vi.fn());
+    render(() => <OrderProposals bus={spotBus.bus} />);
+    expect(document.querySelector('[data-pm-proposal-margin]')).toBeNull();
+    expect(document.querySelector('[data-pm-proposal-title]')?.textContent).toBe('An agent proposes an order');
+    expect(screen.getByText('Confirm and place')).toBeTruthy();
+    cleanup();
+
+    // Margin proposal with No loan: shows own line, keeps standard title & confirm button.
+    const noLoanBus = {
+      proposals: () => [{ ...P, order: { ...P.order, market: 'margin', margin_mode: 'cross' as const, loan: 'none' as const } }],
+      accounts: () => [{ id: 'a1', label: 'Margin Binance' }],
+      holdProposal: () => undefined,
+      dismissProposal: () => undefined,
+      query: vi.fn(),
+    } as never;
+    render(() => <OrderProposals bus={noLoanBus} />);
+    expect(document.querySelector('[data-pm-proposal-margin]')?.textContent).toContain('Cross margin');
+    expect(document.querySelector('[data-pm-proposal-margin]')?.textContent).toContain('No loan');
+    expect(document.querySelector('[data-pm-proposal-title]')?.textContent).toBe('An agent proposes an order');
+    expect(screen.getByText('Confirm and place')).toBeTruthy();
+    cleanup();
+
+    // Margin proposal with Repay debt: shows own line, keeps standard title & confirm button.
+    const repayBus = {
+      proposals: () => [{ ...P, order: { ...P.order, market: 'margin', margin_mode: 'cross' as const, loan: 'repay' as const } }],
+      accounts: () => [{ id: 'a1', label: 'Margin Binance' }],
+      holdProposal: () => undefined,
+      dismissProposal: () => undefined,
+      query: vi.fn(),
+    } as never;
+    render(() => <OrderProposals bus={repayBus} />);
+    expect(document.querySelector('[data-pm-proposal-margin]')?.textContent).toContain('Cross margin');
+    expect(document.querySelector('[data-pm-proposal-margin]')?.textContent).toContain('Repay debt');
+    expect(document.querySelector('[data-pm-proposal-title]')?.textContent).toBe('An agent proposes an order');
+    expect(screen.getByText('Confirm and place')).toBeTruthy();
+    cleanup();
+
+    // Margin proposal that borrows: says so in the title, on its own margin line, and on the confirm button.
+    const query = vi.fn(async () => ({ proposal_id: 'p1', status: 'placed', order: { id: 'o-borrow' }, message: null, expires_ts_us: 0 }));
+    const borrowBus = {
+      proposals: () => [{ ...P, order: { ...P.order, market: 'margin', margin_mode: 'cross' as const, loan: 'borrow' as const } }],
+      accounts: () => [{ id: 'a1', label: 'Margin Binance' }],
+      holdProposal: () => undefined,
+      dismissProposal: () => undefined,
+      query,
+    } as never;
+    render(() => <OrderProposals bus={borrowBus} />);
+    const marginLine = document.querySelector('[data-pm-proposal-margin]')!;
+    expect(marginLine.textContent).toContain('Cross margin');
+    expect(marginLine.textContent).toContain('Borrow what is missing');
+    expect(document.querySelector('[data-pm-proposal-title]')?.textContent).toMatch(/borrow/i);
+    const confirmBtn = screen.getByRole('button', { name: /confirm.*borrow/i });
+    expect(confirmBtn).toBeTruthy();
+    fireEvent.click(confirmBtn);
+    await Promise.resolve();
+    await Promise.resolve();
     flush();
-    expect(list()).toEqual([]);
+    expect(query).toHaveBeenCalledWith('orders.confirmProposal', { proposal_id: 'p1' });
   });
 });

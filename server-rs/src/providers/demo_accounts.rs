@@ -120,7 +120,13 @@ impl DemoAccounts {
 
 #[async_trait]
 impl AccountReader for DemoAccounts {
-    async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances> {
+    async fn balances(
+        &self,
+        account: &OpenAccount,
+        market: Market,
+        wallet: Option<&str>,
+        _symbol: Option<&str>,
+    ) -> Answer<Balances> {
         let held = wallet_of(market, wallet)?;
         let (ts_us, balances) = self.on(account, move |at| Ok((at.t_us, at.paper.balances(held)))).await?;
         Ok(Balances {
@@ -225,7 +231,11 @@ impl AccountReader for DemoAccounts {
     }
 
     async fn transfer_wallets(&self, account: &OpenAccount) -> Answer<TransferWallets> {
-        let info = |wallet: Wallet| WalletInfo { id: wallet.id().to_owned(), label: wallet.label().to_owned() };
+        let info = |wallet: Wallet| WalletInfo {
+            id: wallet.id().to_owned(),
+            label: wallet.label().to_owned(),
+            needs_symbol: None,
+        };
         Ok(TransferWallets {
             account_id: account.id.clone(),
             exchange: account.exchange.clone(),
@@ -234,12 +244,17 @@ impl AccountReader for DemoAccounts {
         })
     }
 
-    async fn transfer_balances(&self, account: &OpenAccount, wallet: &str) -> Answer<TransferBalances> {
+    async fn transfer_balances(
+        &self,
+        account: &OpenAccount,
+        wallet: &str,
+        _symbol: Option<&str>,
+    ) -> Answer<TransferBalances> {
         let Some(held) = Wallet::ALL.into_iter().find(|held| held.id() == wallet) else {
             return Err(ApiError::with(ErrorCode::BadRequest, format!("Unknown account: {wallet}")));
         };
         let balances = self.on(account, move |at| Ok(at.paper.transferable(at.floor, held, at.t_us))).await?;
-        Ok(TransferBalances { account_id: account.id.clone(), wallet: wallet.to_owned(), balances })
+        Ok(TransferBalances { account_id: account.id.clone(), wallet: wallet.to_owned(), symbol: None, balances })
     }
 }
 
@@ -311,6 +326,7 @@ impl Trader for DemoAccounts {
             amount: moved.amount,
             from: asked.from.clone(),
             to: asked.to.clone(),
+            symbol: None,
             ts_us: Some(moved.ts_us),
         })
     }

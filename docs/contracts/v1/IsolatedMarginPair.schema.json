@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "IsolatedMarginPair.schema.json",
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+    },
+    "balances": {
+      "type": "array",
+      "items": {
+        "$ref": "Balance.schema.json"
+      },
+      "description": "Base and quote balances of this isolated pair, including free, used, borrowed and interest."
+    }
+  },
+  "required": [
+    "symbol",
+    "balances"
+  ],
+  "description": "Balances of one isolated margin trading pair (1.35.0)."
+}

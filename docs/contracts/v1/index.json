@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.29.0",
+  "contract_version": "1.35.0",
   "schemas": [
     "AccountDataType.schema.json",
     "AccountGrant.schema.json",
@@ -47,6 +47,7 @@
     "FuturesStatsSection.schema.json",
     "Group.schema.json",
     "Instrument.schema.json",
+    "IsolatedMarginPair.schema.json",
     "KeySources.schema.json",
     "Ledger.schema.json",
     "LedgerDirection.schema.json",
@@ -57,6 +58,8 @@
     "LeverageResults.schema.json",
     "LeverageSetting.schema.json",
     "Leverages.schema.json",
+    "MarginLoan.schema.json",
+    "MarginMode.schema.json",
     "Market.schema.json",
     "MarketDataType.schema.json",
     "MarketInfo.schema.json",

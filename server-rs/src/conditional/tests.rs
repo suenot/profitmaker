@@ -1,9 +1,13 @@
 use super::testing::waiting;
 use super::*;
+use crate::app::Caller;
+use crate::commands::{self, Page};
 use crate::config::tests::read as config;
 use crate::contract::{AccessLevel, ConditionalKind, DistanceStep, Side};
 use crate::db::users;
 use crate::keys::{ExchangeKeys, NewAccount, Permit, master_key};
+use crate::market::{MarketProvider, Registry};
+use crate::providers::{KucoinPartners, TradersdkProvider};
 use crate::time::SECOND;
 
 fn topic(rows: Vec<Stored>, now: Instant) -> Topic {
@@ -188,4 +192,36 @@ async fn proofs_of_a_person_who_signed_out() {
 
     stored.permit = Some(Permit { id: "p1".to_owned(), until_us: now_us() - 1 });
     assert!(owners(&app, &stored).is_empty());
+}
+
+#[tokio::test]
+async fn a_margin_order_that_can_never_be_placed_is_not_taken() {
+    let (mut app, owner, account) = server().await;
+    let providers: Vec<Arc<dyn MarketProvider>> = vec![Arc::new(TradersdkProvider::new(KucoinPartners::default()))];
+    Arc::get_mut(&mut app).expect("nothing runs yet").registry = Arc::new(Registry::new(providers));
+    let caller = Caller::User(owner.clone());
+    let order = json!({
+        "account_id": account, "exchange": "binance", "market": "margin", "symbol": "BTC/USDT", "side": "sell",
+        "amount": 1,
+    });
+    let with = |field: &str, value: &str| {
+        let mut input = order.clone();
+        input[field] = value.into();
+        input
+    };
+    let mut stop = with("kind", "stop_loss");
+    (stop["trigger_price"], stop["when"]) = (90.into(), "below".into());
+    let mut proposed = with("type", "market");
+    proposed["margin_mode"] = "cross".into();
+    for (command, input) in [("conditional.create", stop), ("orders.propose", proposed)] {
+        let error = commands::run(&app, &caller, Page::default(), command, input).await.err().expect(command);
+        assert_eq!(error.code, ErrorCode::NotSupported, "{command}: {}", error.message);
+        assert!(error.message.starts_with("binance does not support margin orders yet"), "{}", error.message);
+    }
+    let user = owner.id.clone();
+    let kept = app.db.run(move |db| {
+        db.query_row("SELECT count(*) FROM conditional_orders WHERE user_id = ?1", [user], |row| row.get::<_, i64>(0))
+    });
+    assert_eq!(kept.await.unwrap(), 0);
+    assert!(app.proposals.is_empty());
 }

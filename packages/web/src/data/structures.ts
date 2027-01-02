@@ -111,6 +111,12 @@ export class TradeRing {
     for (let i = 0; i < this.count; i++) out.push(this.buf[(this.start + i) % this.capacity]!);
     return out;
   }
+  has(id: string): boolean {
+    return this.seen.has(id);
+  }
+  first(): Trade | undefined {
+    return this.count ? this.buf[this.start] : undefined;
+  }
   last(): Trade | undefined {
     return this.count ? this.buf[(this.start + this.count - 1) % this.capacity] : undefined;
   }

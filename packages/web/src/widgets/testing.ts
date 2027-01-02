@@ -3,6 +3,7 @@ import { createSignal } from 'solid-js';
 import type { Balances, BookLevel, Candle, Group, MyTrade, Order, Position, Ticker, Trade, Widget } from '@profitmaker/types/contract';
 import type { AccountHandle, AccountKey, DataClient, MarketHandle, MarketKey } from '../data/client';
 import type { FootprintView } from '../data/structures';
+import type { TradeGap } from '../data/tape';
 import type { Portfolio } from '../portfolio/service';
 import type { TzValue } from '../lib/tz';
 import { createDeals, type Deals } from '../state/deals';
@@ -24,6 +25,7 @@ export function fakeData() {
   const [version, setVersion] = createSignal(0);
   let book: { bids: BookLevel[]; asks: BookLevel[] } | null = null;
   let trades: Trade[] = [];
+  let tradeGaps: TradeGap[] = [];
   let candles: Candle[] = [];
   let historyPending = false;
   let historyError: { code: string; message: string } | null = null;
@@ -36,6 +38,7 @@ export function fakeData() {
   let myTrades: MyTrade[] | null = null;
   let ticker: Ticker | null = null;
   let balances: Balances | null = null;
+  let balancesFor: ((k: AccountKey) => Balances | null) | null = null;
   // Positions read now, fills read after them: a coherent pair unless a test says otherwise.
   const now = Date.now() * 1000;
   let spans: Partial<Record<AccountKey['type'], { sent: number; read: number }>> = { positions: { sent: now, read: now + 1000 }, myTrades: { sent: now + 10_000_000, read: now + 10_001_000 } };
@@ -59,6 +62,7 @@ export function fakeData() {
         book: () => (version(), book ? { ...book, ts_us: 1, ts_precision: 'ms' } : null),
         bookRaw: () => book ?? { bids: [], asks: [] },
         trades: () => (version(), trades),
+        tradeGaps: () => (version(), tradeGaps),
         tradePrecision: () => 'ms',
         candles: () => (version(), candles),
         historyPending: () => (version(), historyPending),
@@ -73,13 +77,13 @@ export function fakeData() {
     },
     account(k: AccountKey): AccountHandle {
       accountKeys.push(k);
-      const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.symbol ?? ''].join(':');
+      const key = ['account', k.account_id, k.exchange, k.market ?? '', k.type, k.wallet ?? '', k.symbol ?? ''].join(':');
       return {
         key,
         version,
         status: () => 'polling',
         error: () => null,
-        balances: () => (version(), balances),
+        balances: () => (version(), balancesFor ? balancesFor(k) : balances),
         orders: () => (version(), { account_id: k.account_id, orders }),
         positions: () => (version(), positions && { account_id: k.account_id, positions }),
         myTrades: () => (version(), myTrades && { account_id: k.account_id, trades: myTrades }),
@@ -116,16 +120,23 @@ export function fakeData() {
       ticker = t ? ({ exchange: 'binance', market: 'spot', symbol: 'BTC/USDT', ts_us: now, ts_precision: 'ms', bid: null, ask: null, last: null, ...t } as Ticker) : null;
       setVersion((v) => v + 1);
     },
-    setBalances(list: { currency: string; free: number | null }[] | null) {
+    setBalances(list: { currency: string; free: number | null; borrowed?: number | null; interest?: number | null }[] | null) {
+      balancesFor = null;
       balances = list ? ({ account_id: 'a1', exchange: 'binance', wallet: null, ts_us: now, ts_precision: 'ms', balances: list.map((b) => ({ ...b, used: 0, total: b.free })) } as Balances) : null;
+      setVersion((v) => v + 1);
+    },
+    setBalancesByKey(resolver: ((k: AccountKey) => Balances | null) | null) {
+      balancesFor = resolver;
       setVersion((v) => v + 1);
     },
     setBook(b: { bids: BookLevel[]; asks: BookLevel[] }) {
       book = b;
       setVersion((v) => v + 1);
     },
-    setTrades(t: Trade[]) {
+    /** The prints of the tape, and where prints may be missing between them. */
+    setTrades(t: Trade[], gaps: TradeGap[] = []) {
       trades = t;
+      tradeGaps = gaps;
       setVersion((v) => v + 1);
     },
     /** The candles of every handle; pending: the history they belong to has no answer yet. */
@@ -180,7 +191,7 @@ export function envFor(
     look: () => DEFAULT_LOOK,
     data,
     // A widget reads the trading rules by itself; a test that needs an answer passes its own query.
-    bus: { query: () => Promise.reject(new Error('this test answers no queries')), conditionals: () => [], registerChart: () => () => undefined, ...opts.bus } as Bus,
+    bus: { query: () => Promise.reject(new Error('this test answers no queries')), accounts: () => [], conditionals: () => [], registerChart: () => () => undefined, ...opts.bus } as Bus,
     prefs,
     setConfig: (patch) => {
       writes.push(patch);

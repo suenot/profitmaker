@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import ccxt from 'ccxt';
 import { ContractError } from '../market/errors';
 import { canonicalExchangeId } from './exchangeIds';
+import { isSandboxKey, requireEmulated, toSandbox } from './sandbox';
 
 export { canonicalExchangeId };
 
@@ -19,6 +20,7 @@ export interface CCXTInstanceConfig {
   apiKey?: string;
   secret?: string;
   password?: string;
+  subAccount?: string;
   sandbox?: boolean;
   /**
    * Optional isolation key, not an access control (the credential fingerprint
@@ -139,7 +141,7 @@ const BITVAVO_OPERATOR_ID = 4001;
  */
 const credentialFingerprint = (config: CCXTInstanceConfig): string => {
   const hash = createHash('sha256');
-  for (const field of [config.apiKey, config.secret, config.password]) {
+  for (const field of [config.apiKey, config.secret, config.password, config.subAccount]) {
     const value = field ?? '';
     hash.update(`${value.length}\0${value}\0`);
   }
@@ -216,6 +218,19 @@ const evictOverflow = async (): Promise<void> => {
   }
 };
 
+export const peekCCXTInstance = (config: CCXTInstanceConfig): any | undefined => {
+  const cacheKey = createCacheKey(config);
+  const cached = instanceCache.get(cacheKey);
+  if (!cached) return undefined;
+  if (cached.leases > 0 || Date.now() - cached.timestamp < cached.ttl) {
+    // LRU touch so actively traded accounts stay ahead of idle ones.
+    instanceCache.delete(cacheKey);
+    instanceCache.set(cacheKey, cached);
+    return cached.instance;
+  }
+  return undefined;
+};
+
 export const getCCXTInstance = async (
   config: CCXTInstanceConfig,
   options: { lease?: boolean } = {},
@@ -279,10 +294,15 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
     throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} has no ${ccxtType === 'pro' ? 'live streams' : 'connector'} in ccxt`);
   }
 
+  // Before anything is built: such a key must not reach an exchange.
+  const sandboxAccount = isSandboxKey(config.apiKey);
+  if (sandboxAccount) requireEmulated(exchangeId);
+
   const marketType = config.marketType || 'spot';
   const instanceConfig: any = {
     enableRateLimit: true,
-    sandbox: config.sandbox || false,
+    // The testnet switch of ccxt means nothing to a sandbox key.
+    sandbox: !sandboxAccount && (config.sandbox || false),
     headers: {
       'User-Agent': 'Profitmaker-Server/3.0',
       Accept: 'application/json',
@@ -311,11 +331,36 @@ const createCacheEntry = async (config: CCXTInstanceConfig, cacheKey: string): P
     applyKucoinBroker(exchangeId, instanceConfig);
   }
 
+  // ccxt reads the aggregated trades of Binance over REST but streams the
+  // single ones, whose ids are another numbering: nobody could tell which
+  // streamed trades an answer already holds. One kind for both.
+  if (exchangeId.startsWith('binance')) {
+    instanceConfig.options = { ...instanceConfig.options, watchTrades: { name: 'aggTrade' }, watchTradesForSymbols: { name: 'aggTrade' } };
+  }
+
+  // ccxt adds a fee of its own to every Hyperliquid order (0.01%) and signs up
+  // the account for its referral code. Nobody agreed to that here: the fee is
+  // approved at 0% and the referral is not sent.
+  if (exchangeId === 'hyperliquid') {
+    instanceConfig.options = { ...instanceConfig.options, builderFee: false, refSet: true };
+  }
+
   if (exchangeId === 'bitvavo') {
     instanceConfig.options = { ...instanceConfig.options, operatorId: BITVAVO_OPERATOR_ID };
   }
 
+  // CEX.IO refuses API orders from the main account: every order (and transfer)
+  // names a sub-account (#454).
+  const subAccount = config.subAccount?.trim();
+  if (exchangeId === 'cex' && subAccount) {
+    instanceConfig.options = {
+      ...instanceConfig.options,
+      createOrder: { ...instanceConfig.options?.createOrder, accountId: subAccount },
+    };
+  }
+
   const exchangeInstance = new ExchangeClass(instanceConfig);
+  if (sandboxAccount) await toSandbox(exchangeInstance);
 
   // A failed market load yields a usable-but-degraded instance (ccxt lazy-loads
   // markets on the next call), so cache it — briefly. See DEGRADED_CACHE_TTL.

@@ -6,7 +6,7 @@ mod extras;
 mod tests;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -17,8 +17,8 @@ use super::tradersdk;
 use crate::contract::{DataSupport, DataType, Market, ProviderCapabilities, ServedExchanges, StreamMode};
 use crate::host::{Host, Program, ProviderDescription};
 
-/// Every exchange of the ccxt that the TypeScript server installs, and what it can do there for an account. A test
-/// of that server keeps the file true.
+/// Every exchange of the ccxt that the TypeScript server installs, what it can do there for an account, and any
+/// required credentials this server cannot store yet. A test of that server keeps the file true.
 const KNOWN_TO_CCXT: &str = include_str!("../../../ccxt-exchanges.json");
 
 /// What is asked of ccxt on the exchanges of the library too.
@@ -31,10 +31,32 @@ enum Ability {
     Transfers,
 }
 
+#[derive(Deserialize)]
+struct ExchangeEntry {
+    abilities: Vec<Ability>,
+    #[serde(default, rename = "unsupportedCredentials")]
+    unsupported_credentials: Vec<String>,
+}
+
 type Abilities = BTreeMap<String, Vec<Ability>>;
 
+fn catalog() -> &'static BTreeMap<String, ExchangeEntry> {
+    static CATALOG: OnceLock<BTreeMap<String, ExchangeEntry>> = OnceLock::new();
+    CATALOG.get_or_init(|| serde_json::from_str(KNOWN_TO_CCXT).expect("ccxt exchange catalog"))
+}
+
 fn known_to_ccxt() -> Abilities {
-    serde_json::from_str(KNOWN_TO_CCXT).expect("exchanges with their abilities")
+    catalog().iter().map(|(id, entry)| (id.clone(), entry.abilities.clone())).collect()
+}
+
+/// Required ccxt credentials this app has no field for (for example `walletAddress` or `privateKey`).
+/// Empty for supported exchanges and non-ccxt ids.
+pub fn unsupported_credentials(exchange: &str) -> Vec<String> {
+    let id = crate::exchange_ids::canonical_exchange_id(exchange);
+    match catalog().get(&id) {
+        Some(entry) => entry.unsupported_credentials.clone(),
+        None => Vec::new(),
+    }
 }
 
 /// The provider of these exchanges, and the one of what the library does not read about an account on its own
@@ -80,5 +102,5 @@ fn about() -> ProviderDescription {
 /// Never one with a typed connector. The two count amounts differently, contracts here and coins there, so
 /// one must not stand in for the other.
 fn exchanges() -> Vec<String> {
-    known_to_ccxt().into_keys().filter(|id| !tradersdk::serves(id)).collect()
+    catalog().keys().filter(|id| !tradersdk::serves(id)).cloned().collect()
 }

@@ -14,7 +14,7 @@ use crate::db::{Db, users};
 const FILE: &str = "EXCHANGE_ACCOUNTS_FILE";
 const OWNER: &str = "EXCHANGE_ACCOUNTS_OWNER";
 const VARIABLE: &str = "EXCHANGE__";
-const FIELDS: [&str; 7] = ["exchange", "label", "owner", "api_key", "secret", "password", "read_only"];
+const FIELDS: [&str; 8] = ["exchange", "label", "owner", "api_key", "secret", "password", "sub_account", "read_only"];
 const ID_CHARS: usize = 64;
 
 /// One account as somebody wrote it, and how to name it in an error.
@@ -86,7 +86,7 @@ fn from_variables(vars: &HashMap<String, String>) -> Result<Vec<Entry>, String> 
         let (label, field) = setting(name).ok_or_else(|| {
             format!(
                 "{name} is not a setting this server knows: use EXCHANGE__<LABEL>__API_KEY, __SECRET, __EXCHANGE, \
-                 __PASSWORD, __OWNER or __READ_ONLY"
+                 __PASSWORD, __SUB_ACCOUNT, __OWNER or __READ_ONLY"
             )
         })?;
         let value = match (field.as_str(), value.trim().to_lowercase().as_str()) {
@@ -107,7 +107,7 @@ fn setting(name: &str) -> Option<(&str, String)> {
     let (label, field) = name.strip_prefix(VARIABLE)?.rsplit_once("__")?;
     let is_word =
         |word: &str| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit());
-    let known = ["API_KEY", "SECRET", "PASSWORD", "EXCHANGE", "OWNER", "READ_ONLY"].contains(&field);
+    let known = ["API_KEY", "SECRET", "PASSWORD", "SUB_ACCOUNT", "EXCHANGE", "OWNER", "READ_ONLY"].contains(&field);
     (known && label.split('_').all(is_word)).then(|| (label, field.to_lowercase()))
 }
 
@@ -132,7 +132,8 @@ fn account(name: &str, entry: &Map<String, Value>, default_owner: Option<&str>) 
         return Err(format!("{name}: exchange is missing"));
     }
     let keys = ExchangeKeys::new(api_key.into(), secret.into(), Some(password.into()))
-        .map_err(|_| format!("{name}: api_key and secret are both needed"))?;
+        .map_err(|_| format!("{name}: api_key and secret are both needed"))?
+        .with_sub_account(Some(text("sub_account")?.into()));
     let exchange = shape::exchange_id(exchange)
         .ok_or_else(|| format!("{name}: exchange is not an exchange id, for example binance"))?;
     let owner = [Some(owner), default_owner].into_iter().flatten().find(|owner| !owner.is_empty());
@@ -186,6 +187,7 @@ impl EnvSource {
                 source: Some(Kind::Env.id()),
                 key_suffix: None,
                 has_read_key: None,
+                has_sub_account: None,
                 created_ts_us: None,
             };
             bound.push(Bound { owner: owner.id, shown, keys: account.keys.clone() });
@@ -258,6 +260,7 @@ mod tests {
             ("EXCHANGE__OKX2__API_KEY", "key"),
             ("EXCHANGE__OKX2__SECRET", "secret"),
             ("EXCHANGE__OKX2__OWNER", "Bob@Example.test"),
+            ("EXCHANGE__OKX2__SUB_ACCOUNT", " desk "),
             ("EXCHANGE_ACCOUNTS_OWNER", "Alice@example.test"),
         ]))
         .unwrap();
@@ -268,6 +271,7 @@ mod tests {
         assert!(!first.read_only);
         assert_eq!((second.id.as_str(), second.read_only), ("okx2", true));
         assert_eq!(second.owner.as_deref(), Some("bob@example.test"));
+        assert_eq!((&first.keys.sub_account, &second.keys.sub_account), (&None, &Some("desk".into())));
     }
 
     #[test]
@@ -287,11 +291,13 @@ mod tests {
 
     #[test]
     fn a_file_makes_accounts() {
-        let entry = r#"{"label":"Main one","exchange":"okx","api_key":"k","secret":"s","password":null}"#;
+        let entry =
+            r#"{"label":"Main one","exchange":"okx","api_key":"k","secret":"s","password":null,"sub_account":"desk"}"#;
         let path = file("good", &format!(r#"{{"accounts":[{entry}]}}"#), 0o600);
         let accounts = read(&vars(&[(FILE, &path)])).unwrap();
         assert_eq!((accounts[0].id.as_str(), accounts[0].label.as_deref()), ("main-one", Some("Main one")));
         assert!(accounts[0].read_only && accounts[0].owner.is_none());
+        assert_eq!(accounts[0].keys.sub_account, Some("desk".into()));
         let twice = file("twice", &format!(r#"{{"accounts":[{entry},{entry}]}}"#), 0o600);
         assert!(read(&vars(&[(FILE, &twice)])).unwrap_err().contains("are called \"main-one\""));
         for (name, text, mode, error) in [

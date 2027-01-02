@@ -235,7 +235,7 @@ import type { ServerProviderFactory } from '@profitmaker/module-sdk';
 const factory: ServerProviderFactory = {
   id: 'mock',                       // stable id used for explicit selection + listing
   displayName: 'Mock Provider',
-  supportedExchanges: ['mockex'],   // every exchange by its id
+  supportedExchanges: ['mockex'],   // every exchange by its id; '*' is refused
   priority: 150,                    // lower wins; 101 is the lowest for a module
   create: (config) => makeInstance(config), // -> ServerProviderInstance
 };
@@ -280,8 +280,10 @@ and health.
 ### Lifecycle
 
 All providers a module registers are **auto-unregistered when the module stops
-or is disabled** — no manual cleanup needed. Its live topics end then: they go
-to another provider that serves the exchange, or answer `NO_PROVIDER`.
+or is disabled** — no manual cleanup needed. Live subscriptions that were served
+by the provider stop with it: the topic moves to another provider that serves the
+exchange, or ends with `NO_PROVIDER` when none does. Enabling the module again
+lets new subscriptions use its provider once more.
 
 A full working example lives in [`examples/provider-module`](../examples/provider-module).
 

@@ -11,4 +11,4 @@ pub use account::{AccountReader, HistoryQuery, OpenAccount, OrderKey, OrderSigna
 pub use leverage::{carries_leverage, check_leverage};
 pub use provider::{Answer, MarketProvider, StreamRequest, Update};
 pub use registry::{Lineup, Pick, Registry};
-pub use trade::{OrderRequest, Trader, TransferRequest, find_listed};
+pub use trade::{OrderRequest, Trader, TransferRequest, find_listed, refuse_margin_orders};

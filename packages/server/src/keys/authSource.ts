@@ -1,5 +1,6 @@
 import { usFromIso, type AccountGrant, type ExchangeAccount } from '@profitmaker/types/contract';
 import { AuthAccountsError, fetchCredentials, invalidateCredentialCache, proxyMeExchanges, requestStandingGrant, revokeStandingGrant, safeWords, type ResolvedCredentials } from '../services/authAccounts';
+import { isSandboxKey } from '../services/sandbox';
 import { onlyOf } from './shape';
 import { KeyError, type KeyAccess, type KeyErrorCode, type KeyOwner, type KeySource } from './types';
 
@@ -27,6 +28,8 @@ export function toExchangeAccount(v: unknown): ExchangeAccount | null {
     shared: r.shared === true,
     ...(suffix ? { key_suffix: suffix.slice(-8) } : {}),
     ...(typeof r.has_ro_keys === 'boolean' ? { has_read_key: r.has_ro_keys } : {}),
+    ...(typeof r.has_sub_account === 'boolean' ? { has_sub_account: r.has_sub_account } : {}),
+    ...(r.sandbox === true ? { sandbox: true } : {}),
     ...createdAt(r.created_at),
   };
 }
@@ -134,7 +137,12 @@ export const authSource: KeySource = {
     });
     // The service names the exchange together with the keys, so this is the first moment to compare.
     onlyOf(c.exchange, exchange);
-    return { apiKey: c.apiKey, secret: c.secret, ...(c.password ? { password: c.password } : {}) };
+    return {
+      apiKey: c.apiKey,
+      secret: c.secret,
+      ...(c.password ? { password: c.password } : {}),
+      ...(c.subAccount ? { subAccount: c.subAccount } : {}),
+    };
   },
   standing: {
     async grant(owner, localId, forUs) {
@@ -156,12 +164,13 @@ export const authSource: KeySource = {
         api_key: input.apiKey.trim(),
         api_secret: input.secret.trim(),
         ...(input.password?.trim() ? { passphrase: input.password.trim() } : {}),
+        ...(input.subAccount?.trim() ? { sub_account: input.subAccount.trim() } : {}),
         read_only: input.readOnly,
       },
-      secrets: [input.apiKey.trim(), input.secret.trim(), input.password?.trim()],
+      secrets: [input.apiKey.trim(), input.secret.trim(), input.password?.trim(), input.subAccount?.trim()],
       say: { 409: NAME_TAKEN },
     });
-    return ownAccount(row);
+    return ownAccount(row, !!input.subAccount?.trim(), isSandboxKey(input.apiKey.trim()));
   },
   async update(owner, localId, edit) {
     const readKey = edit.readKey === null ? { apiKey: '', secret: '', password: '' } : edit.readKey;
@@ -172,14 +181,19 @@ export const authSource: KeySource = {
         ...(edit.label === undefined ? {} : { label: edit.label?.trim() ?? '' }),
         ...(edit.keys ? { api_key: edit.keys.apiKey.trim(), api_secret: edit.keys.secret.trim() } : {}),
         ...(edit.password === undefined ? {} : { passphrase: edit.password.trim() }),
+        ...(edit.subAccount === undefined ? {} : { sub_account: edit.subAccount.trim() }),
         ...(edit.readOnly === undefined ? {} : { read_only: edit.readOnly }),
         ...(readKey ? { api_key_ro: readKey.apiKey.trim(), api_secret_ro: readKey.secret.trim(), passphrase_ro: readKey.password?.trim() ?? '' } : {}),
       },
-      secrets: [edit.keys?.apiKey.trim(), edit.keys?.secret.trim(), edit.password?.trim(), readKey?.apiKey.trim(), readKey?.secret.trim(), readKey?.password?.trim()],
+      secrets: [edit.keys?.apiKey.trim(), edit.keys?.secret.trim(), edit.password?.trim(), edit.subAccount?.trim(), readKey?.apiKey.trim(), readKey?.secret.trim(), readKey?.password?.trim()],
       say: { 404: NOT_OWN, 409: NAME_TAKEN },
     });
     invalidateCredentialCache(localId);
-    return ownAccount(row);
+    return ownAccount(
+      row,
+      edit.subAccount === undefined ? undefined : !!edit.subAccount.trim(),
+      edit.keys ? isSandboxKey(edit.keys.apiKey.trim()) : undefined,
+    );
   },
   async remove(owner, localId) {
     await callAuth(owner, { method: 'DELETE', path: [localId], say: { 404: NOT_OWN } });
@@ -219,9 +233,18 @@ export const authSource: KeySource = {
   },
 };
 
-/** The row auth answers a write with: always the caller's own account, though it does not say so. */
-function ownAccount(row: unknown): ExchangeAccount {
-  const account = toExchangeAccount({ access_level: 'trade', ...record(row), shared: false });
+/**
+ * The row auth answers a write with: always the caller's own account, though it does not say so.
+ * It names a sub-account or sandbox key in the list alone, so `named` and `sandbox` are what the write itself tells about them.
+ */
+function ownAccount(row: unknown, named: boolean | undefined, sandbox: boolean | undefined): ExchangeAccount {
+  const account = toExchangeAccount({
+    access_level: 'trade',
+    has_sub_account: named,
+    ...record(row),
+    ...(sandbox === undefined ? {} : { sandbox }),
+    shared: false,
+  });
   if (!account) throw new KeyError('UPSTREAM_UNAVAILABLE', 'The accounts service kept the change but did not describe the account. Reload the list.');
   return account;
 }

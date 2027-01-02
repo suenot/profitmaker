@@ -11,7 +11,7 @@ The built-in types are listed in `packages/web/src/widgets/catalog.ts`. The cate
 
 | Type | Title | Category | Shows |
 |------|-------|----------|-------|
-| `chart` | Chart | public | Live candles with volume, indicators, drawings, news and signal marks |
+| `chart` | Chart | public | Live candles with volume, indicators, news and signal marks |
 | `orderbook` | Order Book | public | Live book with depth and spread |
 | `trades` | Trades | public | Live tape |
 | `footprint` | Footprint | public | Clusters: bid and ask volume per price, imbalances, point of control |
@@ -63,7 +63,16 @@ transfers and leverage need an account with the right to trade.
 - **DOM Ladder.** A fixed price grid with the book, your orders and recent prints per row. A click on a bid cell places
   a limit buy at that row, on an ask cell a limit sell; a click on your own size cancels those orders. Conditional orders
   that the server keeps (take profit, stop loss, trailing stop, stop) show as a tag on the row where they fire. The
-  leverage next to the quantity shows where each order carries its own.
+  leverage next to the quantity shows where each order carries its own. Clicks at different prices do not wait for one
+  another; a second click on the same side at the same price does nothing until the exchange has answered the first, and the
+  status line says so. Cancel all, close and flatten do not wait either, and the status line says when an order was still on the way,
+  because they may have missed it.
+
+- **Trades.** The live tape, newest first. It follows new prints while you stand at the newest one. Scroll away and the
+  rows you read stay in place while prints are added. It follows again once you scroll back to the newest print or press
+  Newest, a button that shows until then. The setting Auto-scroll turns the following off. After a lost connection the
+  tape reads the trades it missed. When the exchange gives no history that far back, a dashed line marks the place and
+  says for how long there is no data. The tape of the Scalper does the same.
 
 - **Scalper.** Several views of one instrument on one shared price axis, so a price sits at the same height in all of
   them. Clusters, bubbles and the book are on by default; tick candles and the tape are off. The keys 1 to 5 toggle the
@@ -112,6 +121,14 @@ The rules (snap distance, smallest size, bounds, slots of collapsed windows, ord
 once, when the pointer goes up.
 
 A widget that throws shows its error inside its own window with a retry button. The others keep working.
+
+## On a phone
+
+Below 768px wide the terminal has no windows. One widget of the dashboard
+fills the screen, and the bar at the bottom switches between widgets and adds
+new ones. Dragging, resizing, collapsing and maximizing are off. The saved
+positions are not touched, so the same dashboard looks as before on a wide
+screen. The version is at the bottom of the add sheet.
 
 ## Groups
 
@@ -186,9 +203,11 @@ Rules that keep widgets fast and predictable:
 
 `assetfeedMentions` shows, for the coin of the selected group, how many posts mention it per day (bars) and the
 [AssetFeed](https://assetfeed.com) sentiment index (line, 0 very bearish to 100 very bullish), plus a badge when
-today holds at least twice the usual mentions. The badge needs a usual of at least five mentions per day, so a rise
-from one to three mentions shows no badge. If today has no count yet, the widget shows the latest day that has one,
-with its date.
+the newest day holds at least twice the usual mentions. The badge needs a usual of at least five mentions per day, so a
+rise from one to three mentions shows no badge. The widget starts with 7 days, the window every AssetFeed key covers. The data
+may be behind, so the newest day can be the day before yesterday; the count is shown with its date, and a day without a
+count is not read as zero. The buttons ask for up to 90 days; more than 7 needs a key that includes it. A refused
+request shows what happened and what to do.
 
 - **Key.** The widget asks for an AssetFeed API key on first use. AssetFeed is a paid API: a free account gets
   100 credits a month, and the widget says so next to the key field. The terminal server keeps the key for the signed-in
@@ -197,9 +216,10 @@ with its date.
   left in the browser's `localStorage` moves to the server once and is deleted there.
 - **Calls.** The widget runs the `assetfeed.mentions` command. The server calls
   `GET https://api.assetfeed.com/api/v2/get_chart_data` (`kind=mentions` and `kind=index`) with the user's key. Each
-  refresh is two requests. The server keeps an answer for 55 minutes and shares it between widgets of the same user, coin
-  and period; the refresh button asks again, at most once a minute. The widget refreshes once an hour and when the user presses its refresh button. AssetFeed updates
-  its counts every 15 minutes, but polling at that rate would use up a free key's credits.
+  refresh is two requests. The server keeps an answer for six hours (one hour if the sentiment request failed) and shares
+  it between widgets of the same user, coin and period; the refresh button asks again, at most once a minute. The widget
+  asks the server once an hour, which mostly answers from that cache, so an open widget does not use up a key's credits
+  on data that changes once a day.
 - **Sentiment.** If the index request fails (usage limit, network), the widget shows "Sentiment unavailable" rather
   than "Not enough posts", which is kept for days with too few posts.
 - **Coins only.** The pair `BTC/USDT` (or `BTC/USDT:USDT`) is read as the coin `BTC`.

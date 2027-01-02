@@ -1,7 +1,7 @@
 /** Orders on a paper account: placing, canceling, leverage, transfers and proposals of an agent. */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
-import { get, refused, run, sendCommand, StreamClient } from '../src/client';
+import { expectError, get, refused, run, send, sendCommand, StreamClient } from '../src/client';
 import { marketInfoSchema, tickerSchema } from '@profitmaker/types/contract';
 
 const NOWHERE = '00000000-0000-4000-8000-00000000dead';
@@ -257,5 +257,58 @@ describe('proposals', () => {
   it('need an open page', async () => {
     await refused('bob', 'orders.propose', { ...resting(), wait_s: 0 }, 'NO_UI_CLIENT');
     await refused('alice', 'orders.confirmProposal', { proposal_id: NOWHERE }, 'NOT_FOUND');
+  });
+});
+
+describe('margin orders', () => {
+  const margin = () => ({ ...account, market: 'margin' as const, symbol: 'BTC/USDT' });
+
+  it('refuses market: "margin" without margin_mode on every order and account read', async () => {
+    await refused('alice', 'orders.place', { ...margin(), side: 'buy', type: 'limit', amount: 0.01, price: Math.round(price / 2) }, 'BAD_REQUEST');
+    await refused('alice', 'orders.propose', { ...margin(), side: 'buy', type: 'limit', amount: 0.01, price: Math.round(price / 2), wait_s: 0 }, 'BAD_REQUEST');
+    await refused('alice', 'orders.cancel', { ...margin(), order_id: '1' }, 'BAD_REQUEST');
+    await refused('alice', 'orders.cancelAll', margin(), 'BAD_REQUEST');
+    await refused('alice', 'account.orders', { ...margin(), status: 'open' }, 'BAD_REQUEST');
+    await refused('alice', 'account.myTrades', margin(), 'BAD_REQUEST');
+
+    const q = new URLSearchParams({ account_id: account.account_id, exchange: account.exchange, market: 'margin', symbol: 'BTC/USDT' }).toString();
+    await expectError(await send('alice', `/api/v2/account/orders?${q}`), 'BAD_REQUEST');
+    await expectError(await send('alice', `/api/v2/account/my-trades?${q}`), 'BAD_REQUEST');
+  });
+
+  it('refuses margin_mode and loan outside market: "margin"', async () => {
+    await refused('alice', 'orders.place', resting({ margin_mode: 'cross' }), 'BAD_REQUEST');
+    await refused('alice', 'orders.place', resting({ loan: 'borrow' }), 'BAD_REQUEST');
+    await refused('alice', 'orders.propose', { ...resting({ margin_mode: 'cross' }), wait_s: 0 }, 'BAD_REQUEST');
+    await refused('alice', 'orders.propose', { ...resting({ loan: 'repay' }), wait_s: 0 }, 'BAD_REQUEST');
+    await refused('alice', 'orders.cancel', { ...spot(), order_id: '1', margin_mode: 'cross' }, 'BAD_REQUEST');
+    await refused('alice', 'orders.cancelAll', { ...spot(), margin_mode: 'cross' }, 'BAD_REQUEST');
+    await refused('alice', 'account.orders', { ...spot(), status: 'open', margin_mode: 'cross' }, 'BAD_REQUEST');
+    await refused('alice', 'account.myTrades', { ...spot(), margin_mode: 'cross' }, 'BAD_REQUEST');
+
+    const q = new URLSearchParams({ account_id: account.account_id, exchange: account.exchange, market: 'spot', margin_mode: 'cross' }).toString();
+    await expectError(await send('alice', `/api/v2/account/orders?${q}`), 'BAD_REQUEST');
+    await expectError(await send('alice', `/api/v2/account/my-trades?${q}`), 'BAD_REQUEST');
+  });
+
+  it('reports empty margin_modes and margin_loans on spot in market.info', async () => {
+    const info = await get(marketInfoSchema, '/api/v2/market/info', { exchange: 'binance', market: 'spot', symbol: 'BTC/USDT' });
+    expect(info.margin_modes).toEqual([]);
+    expect(info.margin_loans).toEqual([]);
+  });
+
+  it('validates symbol refinements on isolated balances and transfers (#497)', async () => {
+    await refused('alice', 'account.balances', { ...account, symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+    await refused('alice', 'account.balances', { ...account, wallet: 'spot', symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transferBalances', { ...account, wallet: 'isolated' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transferBalances', { ...account, wallet: 'spot', symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transfer', { ...account, currency: 'USDT', amount: 10, from: 'spot', to: 'isolated' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transfer', { ...account, currency: 'USDT', amount: 10, from: 'isolated', to: 'spot' }, 'BAD_REQUEST');
+    await refused('alice', 'account.transfer', { ...account, currency: 'USDT', amount: 10, from: 'spot', to: 'funding', symbol: 'BTC/USDT' }, 'BAD_REQUEST');
+
+    const badBal = new URLSearchParams({ account_id: account.account_id, exchange: account.exchange, wallet: 'spot', symbol: 'BTC/USDT' }).toString();
+    await expectError(await send('alice', `/api/v2/account/balances?${badBal}`), 'BAD_REQUEST');
+    const badTfBal = new URLSearchParams({ account_id: account.account_id, exchange: account.exchange, wallet: 'isolated' }).toString();
+    await expectError(await send('alice', `/api/v2/account/transfer-balances?${badTfBal}`), 'BAD_REQUEST');
   });
 });

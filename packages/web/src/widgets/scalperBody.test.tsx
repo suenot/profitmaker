@@ -15,7 +15,7 @@ const H = 200;
 
 type Span = { sent: number; read: number };
 
-function setup(opts: { account?: string | null; market?: string; orders?: Order[]; positions?: Position[]; fills?: MyTrade[]; trades?: Trade[]; config?: Record<string, unknown>; spans?: { positions?: Span; myTrades?: Span } } = {}) {
+function setup(opts: { account?: string | null; market?: string; orders?: Order[]; positions?: Position[]; fills?: MyTrade[]; trades?: Trade[]; config?: Record<string, unknown>; spans?: { positions?: Span; myTrades?: Span }; sandbox?: boolean } = {}) {
   const f = fakeData();
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
     if (name === 'orders.place') return { id: 'n1', status: 'open', ...input };
@@ -24,7 +24,10 @@ function setup(opts: { account?: string | null; market?: string; orders?: Order[
     throw new Error(name);
   });
   const group = { account: opts.account === undefined ? 'a1' : opts.account, ...(opts.market ? { market: opts.market, trading_pair: 'BTC/USDT:USDT' } : {}) };
-  const { env, writes, notices } = envFor('scalper', opts.config ?? {}, f.data, { bus: { query } as never, group });
+  const { env, writes, notices } = envFor('scalper', opts.config ?? {}, f.data, {
+    bus: { query, accounts: () => [{ id: 'a1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, ...(opts.sandbox ? { sandbox: true } : {}) }] } as never,
+    group,
+  });
   render(() => <Scalper {...env} />);
   if (opts.spans) f.setReadSpans(opts.spans);
   if (opts.orders) f.setOrders(opts.orders);
@@ -190,6 +193,40 @@ describe('Scalper body', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain('99');
     expect(rows[1]).toContain('100');
+  });
+
+  it('marks the place in the tape where prints are missing', async () => {
+    const { f } = setup({ config: { layout: { visible: { tape: true } } } });
+    f.setTrades(
+      [
+        { id: 'a', ts_us: 1_000_000, price: 100, amount: 1, side: 'buy' },
+        { id: 'b', ts_us: 31_000_000, price: 99, amount: 2, side: 'sell' },
+      ] as Trade[],
+      [{ from_us: 1_000_000, to_us: 31_000_000 }],
+    );
+    flush();
+    await tick();
+    const rows = [...document.querySelectorAll('[data-pm-print], [data-pm-tape-gap]')].map((r) => r.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toBe('30s without data');
+  });
+
+  it('shows a Sandbox mark only for sandbox accounts, with or without the header (#505)', async () => {
+    setup();
+    await tick();
+    expect(document.querySelector('[data-pm-sandbox]')).toBeNull();
+    cleanup();
+
+    setup({ sandbox: true });
+    await tick();
+    expect(document.querySelectorAll('[data-pm-sandbox]')).toHaveLength(1);
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+    cleanup();
+
+    setup({ sandbox: true, config: { showHeader: false } });
+    await tick();
+    expect(document.querySelectorAll('[data-pm-sandbox]')).toHaveLength(1);
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
 });
 

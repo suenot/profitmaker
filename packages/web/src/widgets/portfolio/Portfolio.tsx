@@ -89,8 +89,8 @@ export default function PortfolioBody(props: WidgetEnv) {
             </button>
           </div>
 
-          <div class="mb-3 grid grid-cols-3 gap-3">
-            <Kpi label="Total Value">
+          <div class="mb-3 grid grid-cols-2 gap-3 @md:grid-cols-3">
+            <Kpi label="Total Value" wide>
               <span
                 class={['flex items-center gap-1', total().stale ? 'text-amber-500' : 'text-emerald-500']}
                 title={total().stale ? `Some assets: ${STALE_PRICE_HINT.toLowerCase()}` : undefined}
@@ -132,9 +132,9 @@ export default function PortfolioBody(props: WidgetEnv) {
             <div class="min-h-0 flex-1 overflow-auto">
               <div class="flex items-center border-b border-terminal-border px-2 py-2 text-xs font-medium text-terminal-muted">
                 <div class="flex-1">Asset</div>
-                <div class="flex-1 text-right">Amount</div>
+                <div class="hidden flex-1 text-right @md:block">Amount</div>
                 <div class="flex-1 text-right">Value</div>
-                <div class="w-28 text-right">Allocation</div>
+                <div class="hidden w-28 text-right @md:block">Allocation</div>
               </div>
               <For each={shown()}>
                 {(r) => (
@@ -150,11 +150,15 @@ export default function PortfolioBody(props: WidgetEnv) {
                         <Icon icon={ChevronRight} size={14} class={`shrink-0 text-terminal-muted transition-transform ${open().has(r.currency) ? 'rotate-90' : ''}`} />
                         <span class="h-2.5 w-2.5 shrink-0 rounded-full" style={{ 'background-color': r.color }} />
                         <CoinIcon currency={r.currency} />
-                        <span class="truncate font-medium">{r.currency}</span>
-                        <span class="shrink-0 text-[10px] text-terminal-muted">{r.sources.length}×</span>
+                        <div class="min-w-0">
+                          <div class="truncate font-medium">
+                            {r.currency} <span class="text-[10px] font-normal text-terminal-muted">{r.sources.length}×</span>
+                          </div>
+                          <div class="truncate text-xs tabular-nums text-terminal-muted @md:hidden">{fmtAmount(r.total)}</div>
+                        </div>
                       </div>
-                      <div class="flex-1 truncate text-right tabular-nums">{fmtAmount(r.total)}</div>
-                      <Value usd={r.usdValue} loading={r.loading} stale={r.stale} unpriced={r.unpriced && r.usdValue === 0} strong />
+                      <div class="hidden flex-1 truncate text-right tabular-nums @md:block">{fmtAmount(r.total)}</div>
+                      <Value usd={r.usdValue} loading={r.loading} stale={r.stale} unpriced={r.unpriced && r.usdValue === 0} strong pct={r.pct} />
                       <Share pct={r.pct} color={r.color} />
                     </button>
                     <Show when={open().has(r.currency)}>
@@ -165,10 +169,11 @@ export default function PortfolioBody(props: WidgetEnv) {
                               <div class="flex min-w-0 flex-1 items-center gap-2 pl-6">
                                 <span class="h-1.5 w-1.5 shrink-0 rounded-full opacity-60" style={{ 'background-color': r.color }} />
                                 <span class="truncate">{s.label}</span>
-                                <span class="shrink-0 text-terminal-muted">{s.exchange}</span>
+                                <span class="shrink-0 tabular-nums text-terminal-muted @md:hidden">{fmtAmount(s.total)}</span>
+                                <span class="hidden shrink-0 text-terminal-muted @md:inline">{s.exchange}</span>
                                 <span class="shrink-0 rounded bg-terminal-accent/40 px-1 text-[10px] text-terminal-muted">{WALLET_LABEL[s.wallet]}</span>
                               </div>
-                              <div class="flex-1 truncate text-right tabular-nums" title={s.used > 0 ? `free ${fmtAmount(s.free)} · in orders ${fmtAmount(s.used)}` : undefined}>
+                              <div class="hidden flex-1 truncate text-right tabular-nums @md:block" title={s.used > 0 ? `free ${fmtAmount(s.free)} · in orders ${fmtAmount(s.used)}` : undefined}>
                                 {fmtAmount(s.total)}
                                 <Show when={s.used > 0}>
                                   <span class="text-terminal-muted"> ({fmtAmount(s.used)} used)</span>
@@ -193,23 +198,27 @@ export default function PortfolioBody(props: WidgetEnv) {
   );
 }
 
-function Kpi(props: { label: string; children: import('@solidjs/web').JSX.Element }) {
+/** `wide`: the whole first row of a narrow widget, so a long sum is not cut. */
+function Kpi(props: { label: string; wide?: boolean; children: import('@solidjs/web').JSX.Element }) {
   return (
-    <div class="rounded-md bg-terminal-accent/20 p-3">
+    <div class={['min-w-0 rounded-md bg-terminal-accent/20 p-3', { 'col-span-2 @md:col-span-1': !!props.wide }]}>
       <div class="mb-1 text-xs text-terminal-muted">{props.label}</div>
       <div class="text-xl font-semibold tabular-nums">{props.children}</div>
     </div>
   );
 }
 
-function Value(props: { usd: number; loading: boolean; stale: boolean; unpriced: boolean; strong?: boolean }) {
+function Value(props: { usd: number; loading: boolean; stale: boolean; unpriced: boolean; strong?: boolean; pct?: number }) {
   return (
     <div
-      class={['flex flex-1 items-center justify-end gap-1 tabular-nums', props.stale ? 'text-amber-500' : props.strong ? 'text-emerald-500' : 'text-terminal-muted']}
+      class={['flex flex-1 flex-wrap items-center justify-end gap-x-1 tabular-nums', props.stale ? 'text-amber-500' : props.strong ? 'text-emerald-500' : 'text-terminal-muted']}
       title={props.stale ? STALE_PRICE_HINT : props.unpriced ? 'No USD market on this exchange: not counted' : undefined}
     >
       <Show when={!(props.loading && !props.usd)} fallback={<Icon icon={LoaderCircle} size={12} class="animate-spin" />}>
         {props.usd ? fmtUsd(props.usd) : '-'}
+      </Show>
+      <Show when={props.pct !== undefined}>
+        <span class="basis-full text-right text-xs text-terminal-muted @md:hidden">{props.pct!.toFixed(1)}%</span>
       </Show>
     </div>
   );
@@ -217,7 +226,7 @@ function Value(props: { usd: number; loading: boolean; stale: boolean; unpriced:
 
 function Share(props: { pct: number; color: string; thin?: boolean }) {
   return (
-    <div class="w-28 pl-3">
+    <div class="hidden w-28 pl-3 @md:block">
       <div class="flex items-center gap-2">
         <div class={['flex-grow overflow-hidden rounded-full bg-terminal-border/40', props.thin ? 'h-1' : 'h-1.5']}>
           <div class={['h-full rounded-full', { 'opacity-70': !!props.thin }]} style={{ width: `${Math.min(100, props.pct)}%`, 'background-color': props.color }} />

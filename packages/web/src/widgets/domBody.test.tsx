@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
-import type { ConditionalOrder, Order, Trade } from '@profitmaker/types/contract';
+import type { ConditionalOrder, Order, Position, Trade } from '@profitmaker/types/contract';
 import DomLadder from './dom/DomLadder';
 import DomSettings from './dom/DomSettings';
 import { envFor, fakeData, tick } from './testing';
@@ -21,7 +21,7 @@ const cond = (o: Partial<ConditionalOrder> = {}): ConditionalOrder => ({
   oco_group: null, status: 'active', order_id: null, message: null, created_ts_us: 0, updated_ts_us: 0, fired_ts_us: null, ...o,
 });
 
-function setup(opts: { account?: string | null; orders?: Order[]; conditionals?: ConditionalOrder[] } = {}) {
+function setup(opts: { account?: string | null; orders?: Order[]; conditionals?: ConditionalOrder[]; sandbox?: boolean } = {}) {
   const f = fakeData();
   const query = vi.fn(async (name: string, input: Record<string, unknown>) => {
     if (name === 'orders.place') return { id: 'n1', status: 'open', ...input };
@@ -30,7 +30,10 @@ function setup(opts: { account?: string | null; orders?: Order[]; conditionals?:
     if (name === 'conditional.cancel') return { id: input.id, status: 'canceled' };
     throw new Error(name);
   });
-  const { env, writes, notices } = envFor('dom', {}, f.data, { bus: { query, conditionals: () => opts.conditionals ?? [] } as never, group: { account: opts.account === undefined ? 'a1' : opts.account } });
+  const { env, writes, notices } = envFor('dom', {}, f.data, {
+    bus: { query, conditionals: () => opts.conditionals ?? [], accounts: () => [{ id: 'a1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, ...(opts.sandbox ? { sandbox: true } : {}) }] } as never,
+    group: { account: opts.account === undefined ? 'a1' : opts.account },
+  });
   render(() => <DomLadder {...env} />);
   if (opts.orders) f.setOrders(opts.orders);
   f.setBook(book);
@@ -163,6 +166,31 @@ describe('DOM Ladder body', () => {
     expect(writes).toEqual([]);
   });
 
+  it.each([
+    { side: 'long', pnl: -2.5, sideColor: 'var(--price-up)', pnlColor: 'var(--price-down)', text: '-2.50' },
+    { side: 'short', pnl: 2.5, sideColor: 'var(--price-down)', pnlColor: 'var(--price-up)', text: '+2.50' },
+    { side: 'long', pnl: 0, sideColor: 'var(--price-up)', pnlColor: '', text: '+0.00' },
+  ] as const)('colors $side position PnL by its own sign ($pnl)', async ({ side, pnl, sideColor, pnlColor, text }) => {
+    const f = fakeData();
+    const { env } = envFor('dom', {}, f.data, { group: { account: 'a1', market: 'futures', trading_pair: 'BTC/USDT:USDT' } });
+    render(() => <DomLadder {...env} />);
+    f.setPositions([{ symbol: 'BTC/USDT:USDT', side, contracts: 1, entry_price: 100, unrealized_pnl: pnl, mark_price: 100 + pnl, contract_size: 1 } as Position]);
+    f.setBook(book);
+    flush();
+    await tick();
+    const status = document.querySelector('[data-pm-dom-status]')!;
+    const sideEl = (status.querySelector('[data-pm-position-side]')
+      ?? [...status.querySelectorAll('span')].find((el) => el.textContent?.includes(`${side} 1.00`))) as HTMLElement | null;
+    expect(sideEl).toBeTruthy();
+    expect(sideEl!.style.color).toBe(sideColor);
+    const pnlEl = (status.querySelector('[data-pm-position-pnl]')
+      ?? [...status.querySelectorAll('span')].find((el) => el.textContent?.includes('PnL'))) as HTMLElement | null;
+    expect(pnlEl).toBeTruthy();
+    expect(pnlEl!.style.color).toBe(pnlColor);
+    expect(pnlEl!.textContent).toContain(text);
+    expect(status.textContent).toContain(`${side} 1.00 @ 100 · PnL ${text}`);
+  });
+
   it('keeps the volume column to recent prints', async () => {
     const { f } = setup();
     const t = (price: number, amount: number, side: 'buy' | 'sell', ts_us: number) => ({ id: String(ts_us), price, amount, side, ts_us }) as Trade;
@@ -170,6 +198,17 @@ describe('DOM Ladder body', () => {
     flush();
     await tick();
     expect(row(98).lastElementChild!.textContent).toBe('0.25');
+  });
+
+  it('shows a Sandbox mark only for sandbox accounts (#505)', async () => {
+    setup();
+    await tick();
+    expect(document.querySelector('[data-pm-sandbox]')).toBeNull();
+    cleanup();
+
+    setup({ sandbox: true });
+    await tick();
+    expect(document.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
 });
 

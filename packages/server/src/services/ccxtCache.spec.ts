@@ -4,6 +4,7 @@ import {
   canonicalExchangeId,
   createCacheKey,
   getCCXTInstance,
+  peekCCXTInstance,
   type CCXTInstanceConfig,
 } from './ccxtCache';
 
@@ -54,6 +55,14 @@ describe('createCacheKey — credential isolation', () => {
     expect(a).not.toBe(b);
   });
 
+  it('does NOT collide when only the subAccount differs', () => {
+    const a = createCacheKey({ ...base, exchangeId: 'cex', apiKey: 'k', secret: 's', subAccount: 'sub-a' });
+    const b = createCacheKey({ ...base, exchangeId: 'cex', apiKey: 'k', secret: 's', subAccount: 'sub-b' });
+    const c = createCacheKey({ ...base, exchangeId: 'cex', apiKey: 'k', secret: 's' });
+
+    expect(new Set([a, b, c]).size).toBe(3);
+  });
+
   it('does NOT collide across credential field boundaries', () => {
     // ('ab','c') vs ('a','bc') must differ — guards the length-prefixing in the
     // fingerprint against a naive concatenation.
@@ -85,10 +94,12 @@ describe('createCacheKey — credential isolation', () => {
     const apiKey = 'AKIAJ7QX-victim-key';
     const secret = 'super-secret-value';
     const password = 'trading-passphrase';
-    const key = createCacheKey({ ...base, apiKey, secret, password });
+    const subAccount = 'desk-sub-account';
+    const key = createCacheKey({ ...base, apiKey, secret, password, subAccount });
 
     expect(key).not.toContain(secret);
     expect(key).not.toContain(password);
+    expect(key).not.toContain(subAccount);
     expect(key).not.toContain(apiKey);
     // Not even the 8-char prefix the old implementation embedded verbatim.
     expect(key).not.toContain(apiKey.substring(0, 8));
@@ -150,6 +161,20 @@ describe('getCCXTInstance — exchangeId validation', () => {
   });
 });
 
+describe('getCCXTInstance: one name for a trade', () => {
+  // By default ccxt streams single fills of Binance and reads the aggregated trades over REST: two numberings, so the two cannot be put together (#388).
+  it.each(['binance', 'binanceusdm', 'binancecoinm', 'binanceus'])('streams the trades of %s REST answers with', async (exchangeId) => {
+    const markets = vi.spyOn(ccxt.binance.prototype, 'loadMarkets').mockResolvedValue({});
+    try {
+      const binance = await getCCXTInstance({ ...base, exchangeId, ccxtType: 'pro' });
+      expect(binance.options.watchTrades).toMatchObject({ name: 'aggTrade' });
+      expect(binance.options.watchTradesForSymbols).toMatchObject({ name: 'aggTrade' });
+    } finally {
+      markets.mockRestore();
+    }
+  });
+});
+
 describe('getCCXTInstance: what an exchange wants with every order', () => {
   it('gives Bitvavo the number of the terminal, without which ccxt sends no order (#445)', async () => {
     const markets = vi.spyOn(ccxt.bitvavo.prototype, 'loadMarkets').mockResolvedValue({});
@@ -159,6 +184,48 @@ describe('getCCXTInstance: what an exchange wants with every order', () => {
       const operatorId = expect.any(Number);
       expect(bitvavo.createOrderRequest('BTC/EUR', 'limit', 'buy', 1, 40_000)).toMatchObject({ market: 'BTC-EUR', operatorId });
       expect(bitvavo.cancelOrderRequest('1', 'BTC/EUR')).toMatchObject({ orderId: '1', operatorId });
+    } finally {
+      markets.mockRestore();
+    }
+  });
+
+  it('sends orders to Hyperliquid without the fee and the referral of ccxt', async () => {
+    const markets = vi.spyOn(ccxt.hyperliquid.prototype, 'loadMarkets').mockResolvedValue({});
+    try {
+      const hyperliquid = await getCCXTInstance({ ...base, exchangeId: 'hyperliquid', marketType: 'futures' });
+      const signed: unknown[] = [];
+      hyperliquid.signUserSignedAction = hyperliquid.signL1Action = () => ({});
+      hyperliquid.checkRequiredCredentials = () => true;
+      hyperliquid.isUnifiedEnabled = async () => false;
+      hyperliquid.privatePostExchange = async (request: { action: unknown }) => void signed.push(request.action);
+      await hyperliquid.initializeClient();
+      expect(signed).toMatchObject([{ type: 'approveBuilderFee', maxFeeRate: '0%' }]);
+      hyperliquid.setMarkets([{ id: '0', baseId: '0', symbol: 'BTC/USDC:USDC', base: 'BTC', quote: 'USDC', settle: 'USDC', type: 'swap', swap: true, spot: false, contract: true, linear: true, precision: { amount: 1e-5, price: 1 }, limits: {}, info: {} }]);
+      const request = hyperliquid.createOrdersRequest([{ symbol: 'BTC/USDC:USDC', type: 'limit', side: 'buy', amount: 1, price: 50_000, params: {} }]);
+      expect(request.action.builder.f).toBe(0);
+    } finally {
+      markets.mockRestore();
+    }
+  });
+});
+
+describe('peekCCXTInstance', () => {
+  it('returns undefined without creating an instance, and returns the cached pro instance once created', async () => {
+    const proConfig: CCXTInstanceConfig = {
+      exchangeId: 'bitvavo',
+      marketType: 'spot',
+      ccxtType: 'pro',
+      apiKey: 'peek-test-key',
+      secret: 'peek-test-secret',
+    };
+    expect(peekCCXTInstance(proConfig)).toBeUndefined();
+
+    const markets = vi.spyOn(ccxt.pro.bitvavo.prototype, 'loadMarkets').mockResolvedValue({});
+    try {
+      const created = await getCCXTInstance(proConfig);
+      expect(peekCCXTInstance(proConfig)).toBe(created);
+      expect(peekCCXTInstance({ ...proConfig, ccxtType: 'regular' })).toBeUndefined();
+      expect(peekCCXTInstance({ ...proConfig, secret: 'other-secret' })).toBeUndefined();
     } finally {
       markets.mockRestore();
     }

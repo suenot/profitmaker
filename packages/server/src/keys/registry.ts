@@ -9,7 +9,8 @@ import { findKeybook, openKeybook, type Keybook } from './keybookClient';
 import { createKeybookSource } from './keybookSource';
 import { bunSecretStore, createKeychainSource, memorySecretStore, type SecretStore } from './keychainSource';
 import { masterKeys, type MasterKeys } from './masterKeys';
-import { needsPassphrase } from './passphrase';
+import { canonicalExchangeId } from '../services/exchangeIds';
+import { needsPassphrase, needsSubAccount, unsupportedCredentials } from './passphrase';
 import { KeyError, type ExchangeKeys, type KeyAccess, type KeyAccountEdit, type KeyOwner, type KeySource, type NewKeyAccount } from './types';
 
 /**
@@ -53,7 +54,7 @@ const noDatabase = createDbSource(
   unconfigured,
 );
 const closed = () => Promise.reject(new Error('KeyBook is not used here'));
-const noKeybook = createKeybookSource({ keybook: { find: closed, secret: closed }, folder: 'profitmaker', userId: '', needsPassphrase });
+const noKeybook = createKeybookSource({ keybook: { find: closed, secret: closed }, folder: 'profitmaker', userId: '', needsPassphrase, needsSubAccount });
 const UNSTARTED: readonly KeySource[] = [authSource, keychainSource, noKeybook, createEnvSource([]), noDatabase];
 
 /** Every source this server knows, and the ones it uses, in their order. */
@@ -98,7 +99,7 @@ export async function startKeySources(env: Record<string, string | undefined>, d
   const all: readonly KeySource[] = [
     authSource,
     keychainSource,
-    vault && typeof vault === 'object' ? createKeybookSource({ ...vault, needsPassphrase }) : noKeybook,
+    vault && typeof vault === 'object' ? createKeybookSource({ ...vault, needsPassphrase, needsSubAccount }) : noKeybook,
     createEnvSource(accounts),
     createDbSource(
       deps.repos.credentials,
@@ -248,6 +249,11 @@ export function keySourcesFor(owner: KeyOwner | null): { id: string; label: stri
 export async function createAccount(owner: KeyOwner, sourceId: string, input: NewKeyAccount): Promise<ExchangeAccount> {
   const source = enabled.find((s) => s.id === sourceId);
   if (!source || !source.create || !source.writable(owner)) throw new KeyError('NOT_SUPPORTED', `accounts cannot be added to ${sourceId} here`);
+  const missing = unsupportedCredentials(input.exchange);
+  if (missing.length) {
+    const id = canonicalExchangeId(input.exchange.trim().toLowerCase());
+    throw new KeyError('NOT_SUPPORTED', `${id} accounts are not supported yet (requires ${missing.join(', ')}).`);
+  }
   return source.create(owner, input);
 }
 

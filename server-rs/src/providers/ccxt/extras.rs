@@ -70,7 +70,7 @@ fn not_from_here<T>() -> Answer<T> {
 
 #[async_trait]
 impl AccountReader for CcxtAccounts {
-    async fn balances(&self, _: &OpenAccount, _: Market, _: Option<&str>) -> Answer<Balances> {
+    async fn balances(&self, _: &OpenAccount, _: Market, _: Option<&str>, _: Option<&str>) -> Answer<Balances> {
         not_from_here()
     }
 
@@ -121,9 +121,14 @@ impl AccountReader for CcxtAccounts {
         }
     }
 
-    async fn transfer_balances(&self, account: &OpenAccount, wallet: &str) -> Answer<TransferBalances> {
+    async fn transfer_balances(
+        &self,
+        account: &OpenAccount,
+        wallet: &str,
+        symbol: Option<&str>,
+    ) -> Answer<TransferBalances> {
         match self.in_ccxt(account, Market::Spot, Ability::Transfers) {
-            Some(there) => self.calls.transfer_balances(&there, wallet).await,
+            Some(there) => self.calls.transfer_balances(&there, wallet, symbol).await,
             None => not_there("transfers between the wallets", account),
         }
     }

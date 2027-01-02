@@ -1,16 +1,19 @@
-import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { Clock, DollarSign, Hash, TrendingDown, TrendingUp, type IconNode } from 'lucide';
+import { ArrowDown, ArrowUp, Clock, DollarSign, Hash, TrendingDown, TrendingUp, type IconNode } from 'lucide';
 import type { Trade } from '@profitmaker/types/contract';
 import type { MarketHandle } from '../../data/client';
+import type { TradeGap } from '../../data/tape';
 import { formatClock } from '../../lib/time';
 import { Icon } from '../../ui/Icon';
 import type { WidgetEnv } from '../env';
 import { formatCompact, formatGrouped, formatSize, sourceDecimals } from '../format';
 import { resolveLook, type WidgetLook } from '../look';
 import { shownMarket, useMarketHandle } from '../market';
-import { NoMarket, WidgetErrorLine } from '../parts';
+import { NoMarket, TapeGapLine, WidgetErrorLine } from '../parts';
 import { playTradeBlip } from './blip';
+import { isGap, withGaps } from './gaps';
+import { keptScrollTop, standsAtEdge } from './reading';
 import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeColumns, tapeStats, tradeFilter } from './view';
 
 /** Rows drawn above and below the visible ones. */
@@ -31,7 +34,12 @@ export default function Trades(props: WidgetEnv) {
     const h = handle();
     if (!h) return [];
     const c = cfg();
-    return processTrades(h.trades(), { filters: c.filters, sortBy: c.sortBy, sortOrder: c.sortOrder, mergeSamePrice: c.mergeSamePrice, limit: c.tradesLimit });
+    return processTrades(h.trades(), { filters: c.filters, sortBy: c.sortBy, sortOrder: c.sortOrder, mergeSamePrice: c.mergeSamePrice, limit: c.tradesLimit, gaps: h.tradeGaps() });
+  });
+  /** What the tape draws: a gap has a place only among prints in time order. */
+  const lines = createMemo((): readonly (Trade | TradeGap)[] => {
+    const edge = newestEdge(cfg().sortBy, cfg().sortOrder);
+    return edge ? withGaps(rows(), handle()?.tradeGaps() ?? [], (t) => t.ts_us, edge === 'top') : rows();
   });
 
   // A blip on a large print that just arrived. Every new print is checked
@@ -79,7 +87,9 @@ export default function Trades(props: WidgetEnv) {
       <Show when={drawnMarket()} fallback={<NoMarket instrument={props.instrument()} signIn="Sign in to view trades" />}>
         <div class="min-h-0 flex-1 overflow-hidden">
           <Tape
+            market={handle()?.key}
             trades={rows()}
+            lines={lines()}
             live={handle()?.status() === 'live' || handle()?.status() === 'polling'}
             showHeader={cfg().showTableHeader}
             largeValue={cfg().highlightLarge ? cfg().largeTradeValue : 0}
@@ -117,7 +127,11 @@ function Stat(props: { icon: IconNode; label: string; value: string; tone?: 'up'
 
 /** The virtualized rows: fixed height, only the visible ones (and a few around) in the DOM. */
 function Tape(props: {
+  /** The market the prints are of. */
+  market: string | undefined;
   trades: readonly Trade[];
+  /** The prints with the gaps between them: one line of the tape each. */
+  lines: readonly (Trade | TradeGap)[];
   live: boolean;
   showHeader: boolean;
   /** Quote value at or above which a row is emphasized; 0 turns it off. */
@@ -125,7 +139,7 @@ function Tape(props: {
   look: WidgetLook;
   /** The widget picked its own row height (the classic tape keeps 20 px otherwise). */
   ownRowHeight: boolean;
-  /** Edge kept in view as prints arrive; null leaves the scroll alone. */
+  /** Edge kept in view as prints arrive, until the reader scrolls away from it; null leaves the scroll alone. */
   follow: 'top' | 'bottom' | null;
   time: (t: Trade) => string;
   price: (p: number) => string;
@@ -168,38 +182,63 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
     return () => ro.disconnect();
   });
   const start = createMemo(() => Math.max(0, Math.floor(scrollTop() / rowH()) - OVERSCAN));
-  const end = createMemo(() => Math.min(props.trades.length, Math.ceil((scrollTop() + viewH()) / rowH()) + OVERSCAN));
-  const visible = createMemo(() => props.trades.slice(start(), end()));
+  const end = createMemo(() => Math.min(props.lines.length, Math.ceil((scrollTop() + viewH()) / rowH()) + OVERSCAN));
+  const visible = createMemo(() => {
+    const prints: { trade: Trade; line: number }[] = [];
+    const gaps: { gap: TradeGap; line: number }[] = [];
+    for (let line = start(); line < end(); line++) {
+      const l = props.lines[line]!;
+      if (isGap(l)) gaps.push({ gap: l, line });
+      else prints.push({ trade: l, line });
+    }
+    return { prints, gaps };
+  });
 
-  // Auto-scroll: when the row at the followed edge changes, bring the edge
-  // back into view. Keyed on that row, so updates that add no print leave a
-  // reader's scroll alone.
+  // Auto-scroll: the tape follows its newest prints while the reader stands at
+  // that edge. Away from it the lines in view stay where they are, also when
+  // the limit drops old ones, until the reader comes back to the edge.
+  const [reading, setReading] = createSignal(false);
+  const scrollTo = (top: number) => {
+    if (!scroller) return;
+    scroller.scrollTop = top;
+    // The scroll event comes a frame later: the rows of the new place are drawn before that.
+    setScrollTop(scroller.scrollTop);
+  };
+  const toNewest = () => {
+    setReading(false);
+    scrollTo(props.follow === 'top' ? 0 : (scroller?.scrollHeight ?? 0));
+  };
+  const onScroll = (el: HTMLDivElement) => {
+    setScrollTop(el.scrollTop);
+    if (props.follow) setReading(!standsAtEdge(props.follow, el));
+  };
   createEffect(
-    () => {
-      const t = props.trades;
-      const edge = props.follow === 'top' ? t[0] : props.follow === 'bottom' ? t[t.length - 1] : undefined;
-      return edge ? `${props.follow}:${t.length}:${edge.id}:${edge.ts_us}:${edge.amount}` : '';
-    },
-    (key) => {
-      if (!scroller || !key) return;
-      scroller.scrollTop = props.follow === 'top' ? 0 : scroller.scrollHeight;
+    () => ({ market: props.market, follow: props.follow, lines: props.lines, rowH: rowH(), viewH: viewH(), ...untrack(() => ({ reading: reading(), top: scrollTop() })) }),
+    (now, before) => {
+      if (!scroller || !now.follow) return;
+      // From the place before the change: a browser has moved the scroller already when the list got shorter.
+      const kept = now.reading && before && now.market === before.market && now.follow === before.follow ? keptScrollTop(before, now, now.top) : null;
+      if (kept === null) return toNewest();
+      if (kept !== scroller.scrollTop) scrollTo(kept);
+      // A taller widget or a shorter list can put the reader at the edge without a scroll event.
+      if (standsAtEdge(now.follow, scroller)) setReading(false);
     },
   );
 
   // The widest time and price of the rows in view decide the shares; every time has the same length.
   const columns = createMemo(() => {
-    const shown = visible();
-    const longest = (of: (t: Trade) => string) => shown.reduce((max, t) => Math.max(max, of(t).length), 0);
+    const shown = visible().prints;
+    const longest = (of: (t: Trade) => string) => shown.reduce((max, { trade }) => Math.max(max, of(trade).length), 0);
     return tapeColumns(longest(props.time), Math.max(8, longest((t) => props.price(t.price))), viewW(), CHAR_PX);
   }, { equals: (a, b) => a.template === b.template });
 
-  const position = (i: number): JSX.CSSProperties => ({
+  const position = (line: number): JSX.CSSProperties => ({
     position: 'absolute',
     top: '0',
     left: '0',
     width: '100%',
     height: `${rowH()}px`,
-    transform: `translateY(${(start() + i) * rowH()}px)`,
+    transform: `translateY(${line * rowH()}px)`,
   });
 
   return (
@@ -220,68 +259,93 @@ function TapeRows(props: Parameters<typeof Tape>[0]) {
           </Show>
         </div>
       </Show>
-      <div ref={(el) => (scroller = el)} class="flex-1 overflow-auto" style={{ 'min-height': '0' }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
-        <div style={{ height: `${props.trades.length * rowH()}px`, width: '100%', position: 'relative' }}>
-          <For each={visible()} keyed={false}>
-            {(trade, i) => {
-              const isBuy = () => trade().side === 'buy';
-              const value = () => trade().price * trade().amount;
-              const em = () => rowEmphasis(value(), props.largeValue);
-              const side = () => (isBuy() ? 'bid' : 'ask');
-              return (
-                <Show
-                  when={props.look.tape !== 'classic'}
-                  fallback={
-                    <div style={position(i)}>
-                      <div
-                        class={['pm-tape-row grid gap-x-2 px-2 font-mono text-xs', { 'font-semibold': em().large }]}
-                        style={{
-                          height: `${rowH()}px`,
-                          'line-height': `${rowH()}px`,
-                          'grid-template-columns': columns().template,
-                          'background-color': `hsl(var(${isBuy() ? '--pm-tape-up' : '--pm-tape-down'}) / ${em().alpha})`,
-                          'box-shadow': em().large ? `inset 2px 0 0 var(${isBuy() ? '--pm-tape-up-edge' : '--pm-tape-down-edge'})` : undefined,
-                        }}
-                      >
-                        <div class="pm-tape-time flex items-center">{props.time(trade())}</div>
-                        <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{props.price(trade().price)}</div>
-                        <div class="pm-tape-strong flex items-center justify-end text-right">{formatSize(trade().amount)}</div>
-                        <Show when={columns().total}>
-                          <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{formatGrouped(value(), 2, 2)}</div>
-                        </Show>
+      <div class="relative min-h-0 flex-1">
+        <div ref={(el) => (scroller = el)} class="h-full overflow-auto" onScroll={(e) => onScroll(e.currentTarget)}>
+          <div style={{ height: `${props.lines.length * rowH()}px`, width: '100%', position: 'relative' }}>
+            <For each={visible().gaps} keyed={false}>
+              {(g) => (
+                <div style={position(g().line)}>
+                  <TapeGapLine gap={g().gap} />
+                </div>
+              )}
+            </For>
+            <For each={visible().prints} keyed={false}>
+              {(print) => {
+                const trade = () => print().trade;
+                const isBuy = () => trade().side === 'buy';
+                const value = () => trade().price * trade().amount;
+                const em = () => rowEmphasis(value(), props.largeValue);
+                const side = () => (isBuy() ? 'bid' : 'ask');
+                return (
+                  <Show
+                    when={props.look.tape !== 'classic'}
+                    fallback={
+                      <div style={position(print().line)}>
+                        <div
+                          class={['pm-tape-row grid gap-x-2 px-2 font-mono text-xs', { 'font-semibold': em().large }]}
+                          style={{
+                            height: `${rowH()}px`,
+                            'line-height': `${rowH()}px`,
+                            'grid-template-columns': columns().template,
+                            'background-color': `hsl(var(${isBuy() ? '--pm-tape-up' : '--pm-tape-down'}) / ${em().alpha})`,
+                            'box-shadow': em().large ? `inset 2px 0 0 var(${isBuy() ? '--pm-tape-up-edge' : '--pm-tape-down-edge'})` : undefined,
+                          }}
+                        >
+                          <div class="pm-tape-time flex items-center">{props.time(trade())}</div>
+                          <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{props.price(trade().price)}</div>
+                          <div class="pm-tape-strong flex items-center justify-end text-right">{formatSize(trade().amount)}</div>
+                          <Show when={columns().total}>
+                            <div class={['flex items-center justify-end text-right', isBuy() ? 'pm-up-text' : 'pm-down-text']}>{formatGrouped(value(), 2, 2)}</div>
+                          </Show>
+                        </div>
                       </div>
-                    </div>
-                  }
-                >
-                  <div
-                    style={{
-                      ...position(i),
-                      'font-size': 'var(--pm-row-font)',
-                      'grid-template-columns': columns().template,
-                      background: props.look.tape === 'tinted' ? `var(--pm-book-${side()}-zone)` : undefined,
-                      'box-shadow': em().large ? `inset 2px 0 0 var(--pm-book-${side()}-text)` : undefined,
-                    }}
-                    class={[
-                      'grid items-center gap-x-2 px-2 font-mono leading-none hover:bg-terminal-accent/60',
-                      { 'border-b border-terminal-border': props.look.tape === 'tinted', 'font-semibold': em().large },
-                    ]}
+                    }
                   >
-                    <div class="text-terminal-muted">{props.time(trade())}</div>
-                    <div class="text-right" style={{ color: `var(--pm-book-${side()}-text)` }}>
-                      {props.price(trade().price)}
-                    </div>
-                    <div class="text-right text-terminal-text">{formatSize(trade().amount)}</div>
-                    <Show when={columns().total}>
+                    <div
+                      style={{
+                        ...position(print().line),
+                        'font-size': 'var(--pm-row-font)',
+                        'grid-template-columns': columns().template,
+                        background: props.look.tape === 'tinted' ? `var(--pm-book-${side()}-zone)` : undefined,
+                        'box-shadow': em().large ? `inset 2px 0 0 var(--pm-book-${side()}-text)` : undefined,
+                      }}
+                      class={[
+                        'grid items-center gap-x-2 px-2 font-mono leading-none hover:bg-terminal-accent/60',
+                        { 'border-b border-terminal-border': props.look.tape === 'tinted', 'font-semibold': em().large },
+                      ]}
+                    >
+                      <div class="text-terminal-muted">{props.time(trade())}</div>
                       <div class="text-right" style={{ color: `var(--pm-book-${side()}-text)` }}>
-                        {formatGrouped(value(), 2, 2)}
+                        {props.price(trade().price)}
                       </div>
-                    </Show>
-                  </div>
-                </Show>
-              );
-            }}
-          </For>
+                      <div class="text-right text-terminal-text">{formatSize(trade().amount)}</div>
+                      <Show when={columns().total}>
+                        <div class="text-right" style={{ color: `var(--pm-book-${side()}-text)` }}>
+                          {formatGrouped(value(), 2, 2)}
+                        </div>
+                      </Show>
+                    </div>
+                  </Show>
+                );
+              }}
+            </For>
+          </div>
         </div>
+        <Show when={reading() && props.follow}>
+          {(edge) => (
+            <button
+              type="button"
+              class={[
+                'absolute left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-terminal-border bg-terminal-widget px-2 py-0.5 text-xs text-terminal-text shadow-md outline-none hover:bg-terminal-accent focus-visible:ring-2 focus-visible:ring-brand/50',
+                edge() === 'top' ? 'top-1' : 'bottom-1',
+              ]}
+              onClick={toNewest}
+            >
+              <Icon icon={edge() === 'top' ? ArrowUp : ArrowDown} size={12} />
+              Newest
+            </button>
+          )}
+        </Show>
       </div>
     </div>
   );

@@ -10,6 +10,7 @@
       "type": "number",
       "enum": [
         7,
+        14,
         30,
         90
       ]
@@ -38,6 +39,10 @@
         }
       ],
       "description": "Sentiment index a day, 0 to 100, oldest first; null when it could not be read"
+    },
+    "index_problem": {
+      "description": "Why the sentiment index could not be read, when `index` is null. Since contract 1.30.0.",
+      "type": "string"
     }
   },
   "required": [

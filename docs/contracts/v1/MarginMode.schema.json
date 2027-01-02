@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MarginMode.schema.json",
+  "type": "string",
+  "enum": [
+    "cross",
+    "isolated"
+  ],
+  "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
+}

@@ -5,6 +5,7 @@ import { adaptivePriceDecimals, decimalsOf, formatCompact, formatGrouped, format
 import { DEFAULT_LOOK, readLookOverride, resolveLook, themeLook } from './look';
 import { bookTickSize, buildRows, formatStep, groupSide, inferTickSize, readOrderBookConfig, stepDecimals } from './orderbook/book';
 import { askDepthAt, bidDepthAt, buildDepthSeries, compactAmount } from './orderbook/depth';
+import { gapText, isGap, withGaps } from './trades/gaps';
 import { mergedSource, newestEdge, processTrades, readTradesConfig, rowEmphasis, tapeColumns, tapeStats, DEFAULT_FILTERS } from './trades/view';
 
 const trade = (id: string, ts: number, price: number, amount: number, side: 'buy' | 'sell'): Trade => ({ id, ts_us: ts as Trade['ts_us'], price, amount, side });
@@ -136,6 +137,10 @@ describe('trades tape', () => {
     const run = [trade('a', 1, 10, 5, 'buy'), trade('b', 2, 10, 6, 'buy'), trade('c', 3, 11, 10, 'buy')];
     expect(processTrades(run, { ...base, sortBy: 'amount', sortOrder: 'asc', mergeSamePrice: true }).map((t) => t.amount)).toEqual([10, 11]);
   });
+  it('keeps prints apart that a gap lies between', () => {
+    const run = [trade('a', 1, 10, 5, 'buy'), trade('b', 2, 10, 6, 'buy'), trade('c', 8, 10, 7, 'buy')];
+    expect(processTrades(run, { ...base, mergeSamePrice: true, gaps: [{ from_us: 2, to_us: 8 }] }).map((t) => t.amount)).toEqual([7, 11]);
+  });
   it('finds the edge where the newest print is', () => {
     expect(newestEdge('timestamp', 'desc')).toBe('top');
     expect(newestEdge('timestamp', 'asc')).toBe('bottom');
@@ -153,6 +158,27 @@ describe('trades tape', () => {
     expect(c.filters).toEqual({ ...DEFAULT_FILTERS, side: 'buy' });
     expect(c.sortOrder).toBe('desc');
     expect(c.autoScroll).toBe(true);
+  });
+});
+
+describe('gaps of the tape', () => {
+  const rows = [trade('d', 9, 1, 1, 'buy'), trade('c', 8, 1, 1, 'buy'), trade('b', 2, 1, 1, 'buy'), trade('a', 1, 1, 1, 'buy')];
+  const shown = (list: readonly Trade[], gaps: { from_us: number; to_us: number }[], newestFirst = true) =>
+    withGaps(list, gaps, (t) => t.ts_us, newestFirst).map((r) => (isGap(r) ? '-' : r.id)).join('');
+
+  it('stands between the prints on both sides of it, whichever way the tape runs', () => {
+    expect(shown(rows, [{ from_us: 2, to_us: 8 }])).toBe('dc-ba');
+    expect(shown([...rows].reverse(), [{ from_us: 2, to_us: 8 }], false)).toBe('ab-cd');
+    expect(shown(rows, [{ from_us: 1, to_us: 2 }, { from_us: 8, to_us: 9 }])).toBe('d-cb-a');
+  });
+  it('stays when the prints next to it are filtered out, and goes with the last older print', () => {
+    expect(shown(rows.filter((t) => t.id !== 'c' && t.id !== 'b'), [{ from_us: 2, to_us: 8 }])).toBe('d-a');
+    expect(shown(rows.slice(2), [{ from_us: 2, to_us: 8 }])).toBe('-ba');
+    expect(shown(rows.slice(0, 2), [{ from_us: 2, to_us: 8 }])).toBe('dc');
+    expect(shown([], [{ from_us: 2, to_us: 8 }])).toBe('');
+  });
+  it('says how long it is, without digits nobody needs', () => {
+    expect([400_000, 12_345_678, 90_000_000, 7_200_000_000].map((us) => gapText({ from_us: 5, to_us: 5 + us }))).toEqual(['under 1s without data', '12s without data', '1m 30s without data', '2h without data']);
   });
 });
 

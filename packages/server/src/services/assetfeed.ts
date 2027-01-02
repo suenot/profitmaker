@@ -21,18 +21,32 @@ type Kind = 'mentions' | 'index';
 const SECRET = 'assetfeed';
 const CHART_URL = 'https://api.assetfeed.com/api/v2/get_chart_data';
 
-/** Under the hour a widget waits before it asks again. */
-export const MENTIONS_CACHE_MS = 55 * 60_000;
+/** The data is one point a day and may be a day or two behind, so an answer is good for hours. */
+export const MENTIONS_CACHE_MS = 6 * 60 * 60_000;
 /** An answer without its sentiment is worth another try sooner. */
-export const PARTIAL_CACHE_MS = 5 * 60_000;
+export const PARTIAL_CACHE_MS = 60 * 60_000;
 /** Even a request for a fresh answer takes one this young. */
 export const FRESH_MIN_MS = 60_000;
 const CACHE_MAX = 500;
 
-/** The answer to the user when AssetFeed gives a status that is not a success. */
-function refusal(status: number): ContractError {
-  if (status === 401 || status === 403) return ContractError.of('FORBIDDEN', 'AssetFeed does not accept this API key. Check it, or get a new one at assetfeed.com.');
-  if (status === 402 || status === 429) return ContractError.of('RATE_LIMITED', 'AssetFeed says the usage limit is reached. Try again later.');
+const NO_REQUESTS_LEFT = ['credits_exhausted', 'insufficient_credits', 'member_limit_reached'];
+
+/** What the user is told when AssetFeed does not answer with data: what happened and what to do. */
+async function refusal(response: Response, days: number): Promise<ContractError> {
+  const { status } = response;
+  const body: unknown = await response.json().catch(() => null);
+  const error: Record<string, unknown> = isRecord(body) && isRecord(body.error) ? body.error : {};
+  const code = typeof error.code === 'string' ? error.code : '';
+  if (status === 401) return ContractError.of('FORBIDDEN', 'AssetFeed: the API key was not accepted. Check it, or get a new one at assetfeed.com.');
+  if (status === 403 && code === 'tier_restricted') {
+    return ContractError.of('FORBIDDEN', days > 7 ? `AssetFeed: this key does not include ${days} days. Choose a shorter window.` : 'AssetFeed: this key does not include this data.');
+  }
+  if (status === 403) return ContractError.of('FORBIDDEN', 'AssetFeed: this account cannot use the data right now. Check it at assetfeed.com.');
+  if (status === 402 || (status === 429 && NO_REQUESTS_LEFT.includes(code))) {
+    const until = typeof error.resets_at === 'string' ? /^\d{4}-\d{2}-\d{2}/.exec(error.resets_at)?.[0] : undefined;
+    return ContractError.of('RATE_LIMITED', `AssetFeed: this key has no requests left for now. Try again ${until ? `after ${until}` : 'later'}.`);
+  }
+  if (status === 429) return ContractError.of('RATE_LIMITED', 'AssetFeed: too many requests in a short time. Try again later.');
   if (status === 404 || status === 422) return ContractError.of('NOT_FOUND', 'AssetFeed has no mention data for this coin.');
   return ContractError.of('UPSTREAM_UNAVAILABLE', `AssetFeed answered ${status}. Try again later.`);
 }
@@ -67,10 +81,7 @@ async function ask(key: string, coin: string, kind: Kind, days: number): Promise
   } catch (error) {
     throw failure(error);
   }
-  if (!response.ok) {
-    void response.body?.cancel().catch(() => undefined);
-    throw refusal(response.status);
-  }
+  if (!response.ok) throw await refusal(response, days);
   let body: unknown;
   try {
     body = await response.json();
@@ -87,7 +98,11 @@ async function readBoth(key: string, coin: string, days: MentionsInput['days']):
   const [mentions, index] = await Promise.allSettled([ask(key, coin, 'mentions', days), ask(key, coin, 'index', days)]);
   if (mentions.status === 'rejected') throw mentions.reason;
   const noIndex = index.status === 'rejected' && index.reason instanceof ContractError && index.reason.body.code === 'NOT_FOUND';
-  return { coin, days, ts_us: nowUs(), mentions: mentions.value, index: index.status === 'fulfilled' ? index.value : noIndex ? [] : null };
+  const answer = { coin, days, ts_us: nowUs(), mentions: mentions.value };
+  if (index.status === 'fulfilled') return { ...answer, index: index.value };
+  if (noIndex) return { ...answer, index: [] };
+  const why = index.reason instanceof ContractError ? index.reason.body.message : undefined;
+  return { ...answer, index: null, ...(why ? { index_problem: why } : {}) };
 }
 
 interface Entry {

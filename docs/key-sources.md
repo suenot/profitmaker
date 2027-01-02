@@ -118,6 +118,7 @@ EXCHANGE_ACCOUNTS_OWNER=me@example.com
 | `exchange` | `__EXCHANGE` | Required: the [ccxt](https://github.com/ccxt/ccxt) id, for example `binance`. |
 | `api_key`, `secret` | `__API_KEY`, `__SECRET` | Required. |
 | `password` | `__PASSWORD` | The passphrase, on exchanges that have one. |
+| `sub_account` | `__SUB_ACCOUNT` | The sub-account name, on exchanges whose orders and transfers need one (CEX.IO). |
 | `owner` | `__OWNER` | The email of the user who has this account. Without it, `EXCHANGE_ACCOUNTS_OWNER`. A local install needs neither: its accounts belong to its owner. |
 | `read_only` | `__READ_ONLY` | `true` unless you say `false`: an account trades only when you allow it. |
 
@@ -141,7 +142,7 @@ On a [local install](../README.md#run-it-on-your-mac) keys go to the keychain of
    | Name | The name of the account in the terminal |
    | User name | The API key |
    | Password | The secret of the API key |
-   | Notes | `passphrase: ...` on a line of its own, on exchanges that have one (OKX, KuCoin, Bitget) |
+   | Notes | `passphrase: ...` on a line of its own, on exchanges that have one (OKX, KuCoin, Bitget); `sub-account: ...` on exchanges whose orders and transfers need one (CEX.IO) |
 
 2. Name the first part of the folder in the settings of the server, `~/.profitmaker/state/env`. This also turns the source on:
 
@@ -164,7 +165,11 @@ On a [local install](../README.md#run-it-on-your-mac) keys go to the keychain of
 
 ## auth
 
-People who sign in with a MarketMaker account keep their exchange accounts there. They see them on every server with this sign-in, and can share one with another user, to read or to trade. The server needs `AUTH_INTERNAL_SECRET`, or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET` ([configuration.md](configuration.md#single-sign-on-marketmaker-accounts)).
+People who sign in with a MarketMaker account keep their exchange accounts there. They see them on every server with this sign-in, and can share one with another user, to read or to trade. The name of a sub-account is kept there too, on exchanges whose orders and transfers need one (CEX.IO). The server needs `AUTH_INTERNAL_SECRET`, or `EXCHANGE_KEYS_URL` with `EXCHANGE_KEYS_SECRET` ([configuration.md](configuration.md#single-sign-on-marketmaker-accounts)).
+
+## Sandbox keys
+
+In every source, a key that starts with `mk_live_` is a key of the [trading sandbox](https://sandbox.marketmaker.cc), never of an exchange. A Binance, Bybit or OKX account with it trades on the sandbox (the key is also the secret, and the passphrase of OKX). On any other exchange it is refused and nothing is sent. The server marks such accounts with `sandbox: true` in the account list without sending any key material to the client.
 
 ## Audit
 

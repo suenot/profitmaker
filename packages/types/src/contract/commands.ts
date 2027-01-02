@@ -19,7 +19,7 @@ import {
   transferWalletsSchema,
 } from './account';
 import { ASSETFEED_DAYS, assetFeedKeySchema, assetFeedMentionsSchema } from './assetfeed';
-import { exchangeIdSchema, footprintTimeframeSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
+import { exchangeIdSchema, footprintTimeframeSchema, marginLoanSchema, marginModeSchema, marketSchema, sideSchema, symbolSchema, timeframeSchema } from './common';
 import {
   candlesSchema,
   exchangesSchema,
@@ -111,6 +111,21 @@ const deleted = z.object({ deleted: z.string().describe('Id of the removed item.
 
 /** The leverage an order carries itself, on the exchanges whose orders do. */
 const orderLeverage = z.number().int().min(1).max(1000).optional();
+const marginModeField = marginModeSchema
+  .optional()
+  .describe('Margin mode (cross or isolated). Required with market: "margin"; refused with any other market. Since contract 1.34.0.');
+const marginLoanField = marginLoanSchema
+  .optional()
+  .describe('Whether the exchange borrows or repays for this margin order: none (default, spends only free funds), borrow (lends what is missing), repay (what the order brings pays back debt). Only with market: "margin". Since contract 1.34.0.');
+
+type MarginModeFields = { market?: string | undefined; margin_mode?: string | undefined };
+type MarginOrderFields = MarginModeFields & { loan?: string | undefined };
+const needsMarginMode = (o: MarginModeFields) => o.market !== 'margin' || o.margin_mode !== undefined;
+const marginModeOnlyOnMargin = (o: MarginModeFields) => o.market === 'margin' || o.margin_mode === undefined;
+const marginLoanOnlyOnMargin = (o: MarginOrderFields) => o.market === 'margin' || o.loan === undefined;
+const NEEDS_MARGIN_MODE = { message: 'margin_mode is required with market: "margin"', path: ['margin_mode'] };
+const MARGIN_MODE_ONLY = { message: 'margin_mode is only allowed with market: "margin"', path: ['margin_mode'] };
+const MARGIN_LOAN_ONLY = { message: 'loan is only allowed with market: "margin"', path: ['loan'] };
 
 /** An order as orders.place and orders.propose take it. */
 const orderFields = account.extend({
@@ -139,6 +154,8 @@ const orderFields = account.extend({
     .describe('A take profit the exchange attaches to the entry: once it fills, a closing order at market when the price reaches this level. Needs attached_tp_sl in market.info.'),
   stop_loss: z.object({ trigger_price: z.number().positive() }).optional().describe('A stop loss the exchange attaches to the entry, as take_profit.'),
   leverage: orderLeverage.describe('The leverage of this order. Needs order_leverage in market.info; elsewhere the leverage is a setting of the account (account.setLeverage) and the order is refused. Left out: the default of the exchange. Since contract 1.29.0.'),
+  margin_mode: marginModeField,
+  loan: marginLoanField,
 });
 const needsPrice = (o: { type: string; price?: number | undefined }) => o.type === 'market' || o.price !== undefined;
 type TriggerFields = { trigger_price?: number | undefined; trigger_when?: string | undefined; post_only?: boolean | undefined; take_profit?: unknown; stop_loss?: unknown };
@@ -146,7 +163,13 @@ const triggerPaired = (o: TriggerFields) => (o.trigger_price === undefined) === 
 const triggerPlain = (o: TriggerFields) => o.trigger_price === undefined || (!o.post_only && o.take_profit === undefined && o.stop_loss === undefined);
 const PAIRED = { message: 'trigger_price and trigger_when go together', path: ['trigger_when'] };
 const PLAIN = { message: 'a trigger order cannot be post-only or carry a take profit or a stop loss', path: ['trigger_price'] };
-const orderInput = orderFields.refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] }).refine(triggerPaired, PAIRED).refine(triggerPlain, PLAIN);
+const orderInput = orderFields
+  .refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] })
+  .refine(triggerPaired, PAIRED)
+  .refine(triggerPlain, PLAIN)
+  .refine(needsMarginMode, NEEDS_MARGIN_MODE)
+  .refine(marginModeOnlyOnMargin, MARGIN_MODE_ONLY)
+  .refine(marginLoanOnlyOnMargin, MARGIN_LOAN_ONLY);
 
 export const orderProposalSchema = z
   .object({
@@ -575,13 +598,13 @@ export const COMMANDS = {
     name: 'assetfeed.mentions',
     title: 'Social mentions of a coin',
     description:
-      "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about an hour. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
+      "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about six hours, or one hour when the sentiment request failed. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
     input: z.object({
       coin: z
         .string()
         .regex(/^[A-Za-z0-9]{1,20}$/)
         .describe('Base coin, e.g. BTC. Not a pair: BTC/USDT is BTC.'),
-      days: z.literal(ASSETFEED_DAYS).default(30).describe('Window in days.'),
+      days: z.literal(ASSETFEED_DAYS).default(7).describe('Window in days. More than 7 works only with a key that includes it.'),
       fresh: z.boolean().default(false).describe('Ask AssetFeed again even when a kept answer exists, unless it is younger than a minute. Costs two requests.'),
     }),
     output: assetFeedMentionsSchema,
@@ -658,6 +681,7 @@ export const COMMANDS = {
       api_key: z.string().min(1).max(512),
       secret: z.string().min(1).max(4096),
       password: z.string().max(512).optional().describe('The passphrase some exchanges add (OKX, KuCoin).'),
+      sub_account: z.string().max(128).optional().describe('The sub-account name some exchanges need for orders and transfers (CEX.IO) (1.31.0).'),
       read_only: z.boolean().default(false).describe('The keys can only read: the terminal never trades through them.'),
     }),
     output: exchangeAccountSchema,
@@ -674,6 +698,7 @@ export const COMMANDS = {
       api_key: z.string().min(1).max(512).optional().describe('A new API key: together with its secret.'),
       secret: z.string().min(1).max(4096).optional(),
       password: z.string().max(512).optional().describe('A new passphrase; an empty one removes it.'),
+      sub_account: z.string().max(128).optional().describe('A new sub-account name; an empty one removes it (1.31.0).'),
       read_only: z.boolean().optional(),
       read_key: z
         .object({ api_key: z.string().min(1).max(512), secret: z.string().min(1).max(4096), password: z.string().max(512).optional() })
@@ -729,10 +754,16 @@ export const COMMANDS = {
   'account.balances': spec({
     name: 'account.balances',
     title: 'Balances',
-    description: 'Get the balances of an exchange account. Needs your own sign-in, not an access token.',
-    input: account.extend({
-      wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future, swap...); by default the wallet of the market.'),
-    }),
+    description: 'Get the balances of an exchange account. Pass wallet: "isolated" (and optionally symbol) to read isolated margin balances per pair, including borrowed and interest (1.35.0). Needs your own sign-in, not an access token.',
+    input: account
+      .extend({
+        wallet: z.string().min(1).max(32).optional().describe('Wallet to read as the exchange names it (spot, funding, future, swap, isolated...); by default the wallet of the market.'),
+        symbol: symbolSchema.optional().describe('Trading pair (e.g. BTC/USDT) when wallet is "isolated"; refused for other wallets (1.35.0).'),
+      })
+      .refine((o) => o.symbol === undefined || o.wallet === 'isolated', {
+        message: 'symbol is only allowed with wallet: "isolated"',
+        path: ['symbol'],
+      }),
     output: balancesSchema,
     access: 'read',
     target: 'server',
@@ -740,8 +771,17 @@ export const COMMANDS = {
   'account.orders': spec({
     name: 'account.orders',
     title: 'Orders',
-    description: 'Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token.',
-    input: account.extend({ symbol: symbolSchema.optional(), status: z.enum(['open', 'all']).default('open'), since_us: sinceUs, limit }),
+    description: 'Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token. With market: "margin", margin_mode is required (1.34.0).',
+    input: account
+      .extend({
+        symbol: symbolSchema.optional(),
+        status: z.enum(['open', 'all']).default('open'),
+        margin_mode: marginModeField,
+        since_us: sinceUs,
+        limit,
+      })
+      .refine(needsMarginMode, NEEDS_MARGIN_MODE)
+      .refine(marginModeOnlyOnMargin, MARGIN_MODE_ONLY),
     output: ordersSchema,
     access: 'read',
     target: 'server',
@@ -758,8 +798,16 @@ export const COMMANDS = {
   'account.myTrades': spec({
     name: 'account.myTrades',
     title: 'Own trades',
-    description: 'Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token.',
-    input: account.extend({ symbol: symbolSchema.optional(), since_us: sinceUs, limit }),
+    description: 'Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token. With market: "margin", margin_mode is required (1.34.0).',
+    input: account
+      .extend({
+        symbol: symbolSchema.optional(),
+        margin_mode: marginModeField,
+        since_us: sinceUs,
+        limit,
+      })
+      .refine(needsMarginMode, NEEDS_MARGIN_MODE)
+      .refine(marginModeOnlyOnMargin, MARGIN_MODE_ONLY),
     output: myTradesSchema,
     access: 'read',
     target: 'server',
@@ -822,8 +870,20 @@ export const COMMANDS = {
   'account.transferBalances': spec({
     name: 'account.transferBalances',
     title: 'Transfer balances',
-    description: 'Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. Needs your own sign-in, not an access token.',
-    input: account.extend({ wallet: z.string().min(1).max(32) }),
+    description: 'Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. With wallet: "isolated", symbol is required (1.35.0). Needs your own sign-in, not an access token.',
+    input: account
+      .extend({
+        wallet: z.string().min(1).max(32),
+        symbol: symbolSchema.optional().describe('Trading pair (e.g. BTC/USDT) when wallet is "isolated"; required with isolated, refused otherwise (1.35.0).'),
+      })
+      .refine((o) => o.wallet !== 'isolated' || o.symbol !== undefined, {
+        message: 'symbol is required with wallet: "isolated"',
+        path: ['symbol'],
+      })
+      .refine((o) => o.wallet === 'isolated' || o.symbol === undefined, {
+        message: 'symbol is only allowed with wallet: "isolated"',
+        path: ['symbol'],
+      }),
     output: transferBalancesSchema,
     access: 'read',
     target: 'server',
@@ -837,7 +897,7 @@ export const COMMANDS = {
     name: 'orders.place',
     title: 'Place an order',
     description:
-      'Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.',
+      'Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can. Since 1.34.0 a margin order names margin_mode and optionally loan (none by default), where market.info offers them.',
     input: orderInput,
     output: orderSchema,
     access: 'trade',
@@ -847,8 +907,11 @@ export const COMMANDS = {
   'orders.cancel': spec({
     name: 'orders.cancel',
     title: 'Cancel an order',
-    description: 'Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access.',
-    input: account.extend({ symbol: symbolSchema, order_id: id('Order') }),
+    description: 'Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access. With market: "margin", margin_mode is required (1.34.0).',
+    input: account
+      .extend({ symbol: symbolSchema, order_id: id('Order'), margin_mode: marginModeField })
+      .refine(needsMarginMode, NEEDS_MARGIN_MODE)
+      .refine(marginModeOnlyOnMargin, MARGIN_MODE_ONLY),
     output: z
       .object({
         account_id: z.string(),
@@ -862,8 +925,11 @@ export const COMMANDS = {
   'orders.cancelAll': spec({
     name: 'orders.cancelAll',
     title: 'Cancel all orders of a symbol',
-    description: 'Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access.',
-    input: account.extend({ symbol: symbolSchema }),
+    description: 'Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access. With market: "margin", margin_mode is required (1.34.0).',
+    input: account
+      .extend({ symbol: symbolSchema, margin_mode: marginModeField })
+      .refine(needsMarginMode, NEEDS_MARGIN_MODE)
+      .refine(marginModeOnlyOnMargin, MARGIN_MODE_ONLY),
     output: z
       .object({
         account_id: z.string(),
@@ -879,7 +945,7 @@ export const COMMANDS = {
     name: 'orders.propose',
     title: 'Propose an order',
     description:
-      'Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page.',
+      'Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page. Since 1.34.0 a margin order names margin_mode and optionally loan (none by default).',
     input: orderFields
       .extend({
         note: z.string().max(500).optional().describe('Why this order: shown to the owner with it.'),
@@ -887,7 +953,10 @@ export const COMMANDS = {
       })
       .refine(needsPrice, { message: 'a limit order needs a price', path: ['price'] })
       .refine(triggerPaired, PAIRED)
-      .refine(triggerPlain, PLAIN),
+      .refine(triggerPlain, PLAIN)
+      .refine(needsMarginMode, NEEDS_MARGIN_MODE)
+      .refine(marginModeOnlyOnMargin, MARGIN_MODE_ONLY)
+      .refine(marginLoanOnlyOnMargin, MARGIN_LOAN_ONLY),
     output: orderProposalSchema,
     access: 'write',
     target: 'server',
@@ -1000,13 +1069,23 @@ export const COMMANDS = {
     name: 'account.transfer',
     title: 'Transfer',
     description:
-      'Move funds between two wallets of an exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs your own sign-in in the terminal.',
-    input: account.extend({
-      currency: z.string().min(1).max(32),
-      amount: z.number().positive(),
-      from: z.string().min(1).max(32),
-      to: z.string().min(1).max(32),
-    }),
+      'Move funds between two wallets of an exchange account that has trade access (spot to futures, or into/out of an isolated margin pair), by the wallet ids of account.transferWallets. Pass symbol when from or to is "isolated" (1.35.0). Needs your own sign-in in the terminal.',
+    input: account
+      .extend({
+        currency: z.string().min(1).max(32),
+        amount: z.number().positive(),
+        from: z.string().min(1).max(32),
+        to: z.string().min(1).max(32),
+        symbol: symbolSchema.optional().describe('Trading pair (e.g. BTC/USDT) when from or to is "isolated"; required with isolated, refused otherwise (1.35.0).'),
+      })
+      .refine((o) => (o.from !== 'isolated' && o.to !== 'isolated') || o.symbol !== undefined, {
+        message: 'symbol is required when from or to is "isolated"',
+        path: ['symbol'],
+      })
+      .refine((o) => o.from === 'isolated' || o.to === 'isolated' || o.symbol === undefined, {
+        message: 'symbol is only allowed when from or to is "isolated"',
+        path: ['symbol'],
+      }),
     output: transferResultSchema,
     access: 'trade',
     target: 'server',

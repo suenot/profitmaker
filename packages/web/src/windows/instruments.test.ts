@@ -40,6 +40,14 @@ describe('buildInstruments and searchInstruments', () => {
     expect(searchInstruments(all, 'usdt', null).total).toBe(4);
   });
 
+  it('carries sandbox on sandbox accounts only and matches sandbox queries (#505)', () => {
+    const sandboxAccount: ExchangeAccount = { ...paper, id: 'acc-sb', label: 'Desk', sandbox: true };
+    const both = buildInstruments([paper, sandboxAccount], catalogs);
+    expect(both.find((i) => i.account === 'acc-1')?.sandbox).toBeUndefined();
+    expect(both.find((i) => i.account === 'acc-sb')?.sandbox).toBe(true);
+    expect(searchInstruments(both, 'sandbox spot btc', null).rows.map(instrumentKey)).toEqual(['acc-sb|binance|spot|BTC/USDT']);
+  });
+
   it('puts the current selection first and caps the rows', () => {
     const current = all[2]!;
     expect(searchInstruments(all, '', current).rows[0]).toEqual(current);

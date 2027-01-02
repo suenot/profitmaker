@@ -6,15 +6,252 @@ The format follows Keep a Changelog and versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [4.21.0] - 2027-01-02
+
+Server 0.50.0, web client 1.37.0, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
 ### Added
 
-- **The first part of a server in Rust, for less memory and CPU (#380, #395, #402, #415).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 24 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about a tenth of the memory of the Bun server: 65 MB against 643 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. It keeps dashboards, widgets, groups and settings in the SQLite file of the Bun server, tells every open page of a person what changed, and passes commands on to an open page. People sign in with an email and a password too, and an account made on one server works on the other. They add, change, remove and share exchange accounts, and keys that the Bun server encrypted open in it, so nobody enters them again. It reads what an account holds: balances, positions, orders, own trades and leverage, on paper accounts of the demo market and on real exchanges. Open orders come from the private stream of the exchange, and an open page hears of each change at once (#420). It places and cancels orders and sets leverage, over the WebSocket of a real exchange first and over REST where there is none, and handles the orders that an agent proposes. An order whose answer is lost is looked for by its client order id and is never sent twice. On paper accounts it moves funds between wallets too. It keeps conditional orders and places them when the price is there, also after a restart and, with the owner's permission, while the owner is signed out. Modules work on it too, in a Bun process of their own that starts when a module is asked and stops when nothing uses it, without the secrets of the server (#437). The 80 exchanges that only ccxt knows work the same way: market data, streams, accounts and orders come from a second Bun process, apart from the modules, that runs only while somebody needs such an exchange (#437). On the other 24 exchanges it gives the ledger of an account, the transfers between its wallets and the leverage of contracts without a position (#443). A module can bring an exchange to it as well, with market data, streams, accounts and orders (#437). Nothing runs on it yet.
+- **A module can bring an exchange to the Rust server (#437).** Market data, live streams, accounts and orders of such an exchange come from the Bun process that runs the modules. The server remembers what each module brings, so the lists of providers and exchanges start nothing; a request for the exchange starts the process, and an open stream keeps it running. Keys go only to the provider of their own exchange. Nothing runs on the Rust server yet.
+
+### Changed
+
+- **A module cannot take the id of a provider of the server.** `ccxt`, `ccxt-accounts`, `demo` and `tradersdk` are refused on both servers, and the module does not start. Before, a request that named such an id could reach the module.
 
 ### Fixed
 
-- Orders work on an exchange that a module brings. Before, every one was refused with `NO_PROVIDER`: the server offered it to ccxt, which does not know the exchange (#452).
-- The live data of a module stops when the module is disabled or removed. Before, an open page went on receiving it (#453).
 - The example of a provider module shows its balance. It answered in a shape that the terminal does not read.
+
+## [4.20.0] - 2027-01-02
+
+Server 0.49.1, web client 1.37.0, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
+### Added
+
+- **Open a pair on chosen exchanges from a link (#539).** Links such as `/?pair=ETH/BTC&exchanges=binance,kucoin` (with optional `market=spot|margin|futures`) wait for sign-in and workspace load, validate each exchange and pair against public market data, create a new dashboard named after the pair with one group, a chart and an order book per exchange in a grid fitting the window, and replace the query with `#dashboard/<id>` so reloads never create a duplicate dashboard. Unknown exchanges or unavailable pairs show a message naming them while valid exchanges still open; malformed input (missing `pair`, more than 6 unique exchanges, disallowed characters or oversized values) is refused with a message and creates nothing. With `market=futures` a plain `BTC/USDT` opens the perpetual `BTC/USDT:USDT`. Unknown query parameters are ignored, and links never select an account or modify existing dashboards. Right-clicking a dashboard tab now offers **Copy link** to build a shareable link for that dashboard's pair and exchanges. Thanks to @KasenDing (#541).
+
+## [4.19.2] - 2027-01-01
+
+Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
+### Fixed
+
+- **The Rust server also refuses an account that cannot work (#534).** 18 exchanges need credentials that an account here has no field for, such as a wallet address or a private key. The Bun server refuses them since 4.19.1, but the Rust server still saved such an account when a client called `accounts.create` directly. Now it answers `NOT_SUPPORTED` with the same text, names the missing credentials and saves nothing. Saved accounts are not changed. The list of these exchanges is in `server-rs/ccxt-exchanges.json` and is generated from ccxt, so an update of ccxt keeps it right. The Rust server is not in production yet; the Bun server and the terminal work as in 4.19.1. Thanks to @KasenDing (#535).
+
+## [4.19.1] - 2026-12-31
+
+Server 0.49.1, web client 1.36.1, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
+### Fixed
+
+- **An account that cannot work is no longer saved (#466).** 18 exchanges sign requests with a wallet address, a private key, an account id, a uid or a login, and the terminal has no fields for them yet. Adding such an account (Hyperliquid, for example) used to succeed, and then every balance and order on it failed. Now the account form names the missing credentials and does not save, and `accounts.create` answers `NOT_SUPPORTED`. Saved accounts are not changed. The Rust server does not have the check in its API yet. Thanks to @KasenDing (#532).
+
+## [4.19.0] - 2026-12-31
+
+Server 0.49.0, web client 1.36.0, CLI 2.19.0, contract 1.35.0, listing module 0.4.1.
+
+### Added
+
+- **Isolated margin balances, transfers and orders on Binance, Bitget and KuCoin (#497).** Contract 1.35.0 adds per-pair isolated margin balances (`account.balances` with `wallet: "isolated"` and optional `symbol`, returning `pairs` with `free`, `used`, `total`, `borrowed` and `interest`), per-pair isolated wallet transfers (`needs_symbol` on `account.transferWallets`, `symbol` on `account.transferBalances` and `account.transfer`), and `margin_mode: "isolated"` across orders, open/all order lists, cancels and own trades on Binance, Bitget (classic) and KuCoin (classic; balances and transfers also work on KuCoin unified accounts). Bitget unified accounts refuse isolated margin operations and KuCoin unified accounts refuse isolated margin orders with `NOT_SUPPORTED` before anything is sent. The Place Order widget offers the margin modes reported by `market.info` (`Cross` and `Isolated` when supported), reads the chosen pair's isolated balance instead of cross margin (and resolves clean `wallet: "cross"` balance params on OKX and Gate), and resets the loan choice back to `none` after each order or margin mode change; the Transfer widget prompts for a trading pair when moving funds into or out of an isolated margin wallet. Thanks to @KasenDing (#528).
+
+## [4.18.0] - 2026-12-30
+
+Server 0.48.0, web client 1.35.0, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Changed
+
+- **ccxt 4.6.0 (#529).** Exchange library update from 4.5.99. KuCoin unified accounts now use KuCoin's v2 order API.
+
+### Added
+
+- **Margin mode and loan in Place Order and order proposals (#495).** On `margin` markets, the Place Order widget now shows Cross mode and the loan choices offered by `market.info` (**No loan**, **Borrow what is missing**, **Repay debt**), always starting on **No loan** and resetting after each order or on a change of account, exchange or symbol. With **No loan**, sizes stay capped by the free balance as on spot; with **Borrow what is missing**, the form shows how much each side would borrow above the free balance (noting that market orders are an estimate and that interest runs until repaid). Agent order proposals on `margin` display mode and loan on their own line, and borrowing proposals flag it in both the dialog title and the confirm button. Thanks to KasenDing (#527).
+- **Cross margin orders on Bybit, OKX and Gate (#496).** Cross margin orders, order listings, cancels, own trades and order proposals now work on Bybit (`none`, `borrow`), OKX (`none`, `borrow`) and Gate (`none`, `borrow`, `repay`). Before sending an order, the server reads live account settings (`GET /v5/account/info` and `GET /v5/spot-margin-trade/state` on Bybit, `GET /api/v5/account/config` on OKX, `GET /api/v4/unified/unified_mode` on Gate) without changing any setting, refuses mismatches naming the setting to adjust on the exchange's site, and on OKX accounts that borrow automatically refuses `loan: "none"` market buys (whose cost is unbounded) and checks the precision-rounded order cost against free balance under a per-account/currency placement lock so `loan: "none"` never triggers an unwanted loan. On Gate, cross margin requests always pass `unifiedAccount: true` so ccxt sends `account: "unified"` instead of `cross_margin`. Thanks to KasenDing (#526).
+
+## [4.17.6] - 2026-12-30
+
+Server 0.47.1, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Margin rules on the Rust server (#511).** With `market: "margin"`, placing, proposing and canceling orders and reading `account.orders` and `account.myTrades` need `margin_mode`. With any other market all of them refuse `margin_mode`, and placing and proposing also refuse `loan`, with the same `BAD_REQUEST` as the Bun server. The Rust server used to ignore these fields. `market.info` there now reports empty `margin_modes` and `margin_loans`, since it places no margin orders. Thanks to PatrikPavlin (#525).
+
+## [4.17.5] - 2026-12-29
+
+Server 0.47.1, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Orders over WebSocket (#512).** An order or cancellation goes over REST when its socket closes before the message is written. It used to fail with an error although nothing had been sent. Thanks to PatrikPavlin (#524).
+
+## [4.17.4] - 2026-12-29
+
+Server 0.47.0, web client 1.34.4, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Banners on a phone (#522).** The token and connection banners no longer cover the widget header: the widget area starts below them.
+
+## [4.17.3] - 2026-12-29
+
+Server 0.47.0, web client 1.34.3, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Fixed
+
+- **Balance and Leverages on a phone (#520).** Asset and pair names are no longer cut off: a narrow widget shows fewer columns and puts the rest under the name.
+
+## [4.17.2] - 2026-12-29
+
+Server 0.47.0, web client 1.34.2, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Changed
+
+- **A loading screen instead of a blank page.** While the scripts load, the page shows the name of the terminal and what is loading.
+
+## [4.17.1] - 2026-12-29
+
+Server 0.47.0, web client 1.34.1, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Changed
+
+- **The first screen appears sooner (#517).** The scripts it needs come in one file instead of about 65, the stylesheet is in the HTML, and the hosted terminal connects to its API and sign-in service before the scripts run.
+
+## [4.17.0] - 2026-12-29
+
+Server 0.47.0, web client 1.34.0, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Added
+
+- **The terminal works on phones (#515).** Below 768px wide one widget fills the screen and a bottom bar switches between widgets and adds them. The header fits, touch targets are larger, and saved window positions are not changed.
+- **`robots.txt` and `llms.txt` on the hosted terminal (#514).**
+
+### Changed
+
+- **Faster and quieter first load (#514).** A signed-out page no longer loads the chart engine, asks for candle history or gets 401 answers from the session check. The "New dashboard" button is outside the tab list, which fixes an accessibility error, and the active dashboard tab scrolls into view.
+
+## [4.16.0] - 2026-12-29
+
+Server 0.47.0, web client 1.33.0, CLI 2.19.0, contract 1.34.0, listing module 0.4.1.
+
+### Added
+
+- **Cross margin orders on Binance, Bitget and KuCoin, contract and server (#494, #510, thanks @KasenDing).** Contract 1.34.0 adds `margin_mode` (`cross` or `isolated`, required with `market: "margin"`, refused elsewhere) on `orders.place`, `orders.propose`, `orders.cancel`, `orders.cancelAll`, `account.orders` and `account.myTrades`, `loan` (`none`, `borrow`, `repay`, defaulting to `none`) on `orders.place` and `orders.propose`, and `margin_modes` / `margin_loans` on `market.info`. The Bun server maps cross margin and explicit loan fields per exchange (`sideEffectType` on Binance, `loanType` on Bitget, `autoBorrow`/`autoRepay` on KuCoin) for placing, listing, canceling and own trades, always sending the loan field including for `none`. Other exchanges, `isolated`, trigger orders, attached take profit or stop loss, `reduce_only` and `conditional.create` on margin are refused with `NOT_SUPPORTED` before anything is sent.
+
+### Changed
+
+- **Orders and cancellations through ccxt use WebSocket where supported (#444, #507, thanks @KasenDing).** Reading an account's orders or positions warms its `ccxt.pro` order WebSocket in the background; once open and authenticated, matching orders and cancellations go over that socket instead of REST, with a reply deadline tied to the exchange timeout and no REST resend if an answer is lost. Margin orders, unchecked exchanges, sockets not ready yet, and orders with parameters an exchange's WebSocket method drops or rejects stay on REST.
+
+## [4.15.0] - 2026-12-29
+
+Server 0.46.0, web client 1.33.0, CLI 2.19.0, contract 1.33.0, listing module 0.4.1.
+
+### Added
+
+- **A Sandbox mark on sandbox accounts (#505, #506, thanks @KasenDing).** The server says which accounts hold a sandbox key, and the account list, the order forms and the account selectors show it, so virtual money does not look like real money. A keychain account added before this release gets the mark after its keys are replaced.
+
+- **The first part of a server in Rust, for less memory and CPU (#380, #395, #402, #415).** `server-rs` answers `/health`, `/api/runtime`, the command catalog, the providers and the market reads of the demo market, with the same sign-in and the same errors as the Bun server. It serves the live stream too: tickers, order books, trades, candles and footprints, with the switch to another provider and back. Without demo mode it reads 24 real exchanges through the tradersdk library, with trades and order books over their WebSockets. Under the same load it takes about a tenth of the memory of the Bun server: 65 MB against 643 MB with eight real exchanges open. The numbers and the way to repeat them are in `docs/server-load.md`. It keeps dashboards, widgets, groups and settings in the SQLite file of the Bun server, tells every open page of a person what changed, and passes commands on to an open page. People sign in with an email and a password too, and an account made on one server works on the other. They add, change, remove and share exchange accounts, and keys that the Bun server encrypted open in it, so nobody enters them again. It reads what an account holds: balances, positions, orders, own trades and leverage, on paper accounts of the demo market and on real exchanges. Open orders come from the private stream of the exchange, and an open page hears of each change at once (#420). It places and cancels orders and sets leverage, over the WebSocket of a real exchange first and over REST where there is none, and handles the orders that an agent proposes. An order whose answer is lost is looked for by its client order id and is never sent twice. On paper accounts it moves funds between wallets too. It keeps conditional orders and places them when the price is there, also after a restart and, with the owner's permission, while the owner is signed out. Modules work on it too, in a Bun process of their own that starts when a module is asked and stops when nothing uses it, without the secrets of the server (#437). The 80 exchanges that only ccxt knows work the same way: market data, streams, accounts and orders come from a second Bun process, apart from the modules, that runs only while somebody needs such an exchange (#437). On the other 24 exchanges it gives the ledger of an account, the transfers between its wallets and the leverage of contracts without a position (#443). An account can have a sub-account on it as well: the name is kept with the keys and goes along with orders, reads and transfers. Thanks to PatrikPavlin for that part (#485, #489). Nothing runs on it yet.
+
+### Fixed
+
+- **The Rust server no longer uses the spot account for margin (#498).** On the exchanges that go through tradersdk, orders, cancels, open orders, own trades, positions and balances with `market: "margin"` went to the spot account. Now they are refused with `NOT_SUPPORTED` and nothing is sent, as on the Bun server. Prices, order books, trades and candles of margin markets work as before. Thanks to PatrikPavlin (#500).
+- **The Rust server refuses a margin stop loss at once (#501).** `conditional.create` and `orders.propose` took a margin order that could never be placed, so a stop looked set and failed only when its price was reached. Both now answer `NOT_SUPPORTED`, as on the Bun server.
+
+## [4.14.0] - 2026-12-29
+
+Server 0.45.0, web client 1.32.0, CLI 2.19.0, contract 1.32.0, listing module 0.4.1.
+
+### Added
+
+- **Trade on virtual money in the sandbox (#503).** A Binance, Bybit or OKX account with a key of sandbox.marketmaker.cc places orders there, with no other setting. Orders, balances and the private stream go to the sandbox, market data stays that of the exchange. On any other exchange such a key is refused. The Rust server does the same, on tradersdk 0.16.0.
+
+## [4.13.0] - 2026-12-28
+
+Server 0.44.0, web client 1.31.0, CLI 2.19.0, contract 1.32.0, listing module 0.4.1.
+
+### Added
+
+- **The edit form shows if an account has a sub-account, and can remove it (#486).** Before, the form could only replace the name. The answer of `accounts.list` has a new field `has_sub_account` (contract 1.32.0): true or false where the server can tell, never the name itself. Thanks to PatrikPavlin for the work (#490).
+- **A MarketMaker account keeps the name of a sub-account too (#491).** Orders and transfers on CEX.IO now work with an exchange account kept there. Before, the terminal refused to save the name.
+
+## [4.12.0] - 2026-12-28
+
+Server 0.43.0, web client 1.30.0, CLI 2.19.0, contract 1.31.0, listing module 0.4.1.
+
+### Added
+
+- **Orders and transfers work on CEX.IO (#454).** The exchange takes orders only for a named sub-account, and the terminal had no place for the name, so every order failed. Now an account has a sub-account field, in the terminal, in the `accounts.create` and `accounts.update` commands and in every key source on your side (server database, keychain, KeyBook, environment). Funds move between the main wallet and the sub-account, and the balance is that of the sub-account, which orders spend. An order without a sub-account is refused before it is sent. An account kept in a MarketMaker account cannot store the name yet: the terminal says so and saves nothing. Thanks to KasenDing for the work (#482).
+
+### Fixed
+
+- **A margin account no longer trades on the spot account (#468).** Orders, open orders, cancels and own trades with `market: "margin"` went to the spot account of the exchange without a word. Now ccxt exchanges refuse them with `NOT_SUPPORTED` and nothing is sent. Balances and transfers of the margin wallet work as before. Margin orders themselves come later, with a choice of cross or isolated margin. Thanks to KasenDing for the fix (#483).
+
+## [4.11.4] - 2026-12-27
+
+Server 0.42.3, web client 1.29.3, CLI 2.19.0, contract 1.30.0, listing module 0.4.1.
+
+### Fixed
+
+- **Market orders work on Hyperliquid (#467).** Before, every one was refused: the exchange has no market orders, and the server did not send the price that a replacement needs. Now it reads the current price and sends a limit order that fills at once, at most 5% from that price. What does not fill is cancelled and never stays on the book. Without a fresh price nothing is sent. Markets that builders run on Hyperliquid work too. Thanks to PatrikPavlin for the fix (#480).
+- **The Trades list stays where you scrolled it (#462).** New prints pushed the rows you were reading out of view. Now they stay in place, and the button "Newest" brings you back to the live end. Thanks to PatrikPavlin for the fix (#479).
+
+## [4.11.3] - 2026-12-27
+
+Server 0.42.2, web client 1.29.2, CLI 2.19.0, contract 1.30.0, listing module 0.4.1.
+
+### Fixed
+
+- **Orders work on an exchange that a module brings (#452).** Before, every one was refused with `NO_PROVIDER`: the server offered it to ccxt, which does not know the exchange. Reads of such an exchange no longer try ccxt first either. For the exchanges ccxt knows nothing changes.
+
+## [4.11.2] - 2026-12-27
+
+Server 0.42.1, web client 1.29.2, CLI 2.19.0, contract 1.30.0, listing module 0.4.1.
+
+### Fixed
+
+- **Turning a module off ends its live data (#453).** A subscription served by the provider of a stopped module went on forever with the old data. Now it moves to another provider that serves the exchange, or ends with `NO_PROVIDER`. Thanks to BalderSKY for the fix (#474).
+- **Live Listings keeps its rows in time order and shows the date (#379).** History and live rows are sorted by the time the row shows, a row from another day carries its date, and a row whose listing is later than its detection says in its title when the listing starts. Thanks to MikeFTV for the fix (#473). It is in version 0.4.1 of the listing module: upgrade it in the Module Store.
+
+## [4.11.1] - 2026-12-26
+
+Server 0.42.0, web client 1.29.2, CLI 2.19.0, contract 1.30.0.
+
+### Fixed
+
+- **DOM Ladder shows a losing position in red (#458).** The whole line of the position took the color of its side, so a long position at a loss was green. Now the side keeps its color and the PnL has its own: green for a profit, red for a loss, no color at zero. Thanks to BalderSKY for the fix (#459).
+
+## [4.11.0] - 2026-12-26
+
+Server 0.42.0, web client 1.29.1, CLI 2.19.0, contract 1.30.0.
+
+### Changed
+
+- **"Kept by Exchange" is offered only where the exchange keeps the order you asked for (#315, #463).** The terminal used to repeat what ccxt says about the whole exchange. Now it answers per market, from a list of nine exchanges whose requests were read field by field: Binance, Bybit, OKX, Bitget, Gate, KuCoin, HTX, BingX and Hyperliquid. The table is in `docs/conditional-orders.md`. On the other exchanges the server keeps the order. No order was placed with real money for this; that check stays open in #315.
+
+### Fixed
+
+- **A stop entry kept by the exchange opens a position (#463).** On Bybit contracts, KuCoin futures, Bitget USDT-margined and HTX coin-margined contracts it went out as an order that may only close one, so it did nothing or closed a position you wanted to keep.
+- **A take profit or a stop loss is never dropped without a word (#463).** Binance, Gate, KuCoin spot and BingX spot filled the entry and ignored them, so nothing protected the position. Such an order is now refused before it is sent.
+- **Trigger orders waiting on the exchange are in the Orders tab and can be canceled (#463).** Most exchanges keep them in a list of their own, which nobody read.
+- **The Orders tab works on Binance (#464).** It showed an error of ccxt instead of the orders of the account.
+- **Hyperliquid orders will not carry the 0.01% fee and the referral code of ccxt (#465).** Nobody paid it: accounts of Hyperliquid cannot be connected yet (#466).
+
+## [4.10.1] - 2026-12-26
+
+Server 0.41.1, web client 1.29.1, CLI 2.19.0, contract 1.30.0.
+
+### Fixed
+
+- **Trades and candles missed during a short break are read when the connection is back (#388).** Before, the tape went on as if nothing had happened, and the clusters, bubbles and delta built from it were wrong without a word. Each trade is still in the tape once. Some exchanges keep only seconds of public trades (Bybit spot gives the last 60), so a longer break cannot be filled there: Trades and the Scalper then show a dashed line at the place, with the time without data.
+- **Trades on Binance have the same id live and in the history (#388).** The live stream gave single trades and the history gave trades joined by order, so at the start of a tape the same trade could be counted twice. Now both give the joined ones.
+- **The page is back on the live stream seconds after a server restart (#460).** After more than 7 seconds without the server it waited up to a minute and read prices over HTTP meanwhile. Now it connects as soon as the server answers again.
+
+## [4.10.0] - 2026-12-26
+
+Server 0.41.0, web client 1.29.0, CLI 2.19.0, contract 1.30.0.
+
+### Fixed
+
+- **Fast clicks in the DOM Ladder and the Scalper are no longer lost (#389, #432).** While one order waited for the exchange, every other click was dropped without a word. Orders at different prices, on the other side and cancels of different rows now go out at once. Only a repeat is ignored: the same price and side again, or the cancel of an order that is already being canceled; the status line says so. Cancel all, close and flatten also go out at once, and the status line says when an order was still on the way and may have been missed.
+- **AssetFeed Mentions works with a key of a small plan (#397, #455).** The widget asked for 30 days, which such a key does not include, and then said that the key was wrong. It now starts with 7 days. A window that the key does not include, used-up credits and a rate limit each have their own message, and only a rejected key asks for the key again. When only the sentiment request fails, the counts still show, with the reason next to them. There is also a window of 14 days.
 
 ## [4.9.2] - 2026-12-26
 
@@ -22,7 +259,6 @@ Server 0.40.2, web client 1.28.1, CLI 2.18.0, contract 1.29.0.
 
 ### Fixed
 
-- A live subscription to an exchange that ccxt does not know, or has no live streams of, no longer stops the server. Any signed-in person or API token could do that in 4.9.1 and before (#450).
 - Live trades, order books and tickers work on the 31 exchanges that ccxt has no live streams of, for example bitbank, Delta and bitFlyer: the server polls them. Before, such a subscription failed (#450).
 - An exchange that nobody knows is answered with `NO_PROVIDER`, over HTTP and in the stream. Before, the answer was an internal error (#450).
 

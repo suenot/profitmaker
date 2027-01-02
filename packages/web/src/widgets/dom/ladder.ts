@@ -1,4 +1,5 @@
 import type { BookLevel, ConditionalOrder, Order, Trade } from '@profitmaker/types/contract';
+import type { TradeGap } from '../../data/tape';
 import { KIND_TAG, conditionalLevel } from '../../trading/conditionals';
 import { GROUP_MULTIPLIERS, stepDecimals } from '../orderbook/book';
 
@@ -72,6 +73,8 @@ export function autoMultiplier(tick: number, bids: readonly BookLevel[], asks: r
  * beyond `cap`.
  */
 export class PrintWindow {
+  /** Where prints may be missing between the ones kept, oldest first. */
+  gaps: readonly TradeGap[] = [];
   private prints: Trade[] = [];
   private seen = new Set<string>();
   private floor = { ts_us: -Infinity, id: '' };
@@ -84,11 +87,21 @@ export class PrintWindow {
 
   /**
    * Adds the prints of a tape snapshot not seen yet; returns the window.
+   * `gaps` are the ones of that snapshot. The tape forgets a gap with the
+   * prints before it; this window can still have those, so it keeps the gap.
    * Late history that arrives after newer prints is merged in time order (and
    * by id when times match) instead of being dropped, then the window and the
    * cap keep the newest prints.
    */
-  ingest(tape: readonly Trade[]): readonly Trade[] {
+  ingest(tape: readonly Trade[], gaps: readonly TradeGap[] = []): readonly Trade[] {
+    const prints = this.add(tape);
+    const begins = tape[0]?.ts_us ?? Infinity;
+    const first = prints[0]?.ts_us ?? Infinity;
+    this.gaps = [...this.gaps.filter((g) => g.to_us <= begins), ...gaps].filter((g) => g.to_us > first);
+    return prints;
+  }
+
+  private add(tape: readonly Trade[]): readonly Trade[] {
     const fresh: Trade[] = [];
     const batch = new Set<string>();
     for (const t of tape) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Balances, MarketInfo } from '@profitmaker/types/contract';
 import { legacyOrderFormConfig, readOrderFormConfig } from './config';
-import { estimate, fundsCheck, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, valueOf, type OrderDraft } from './model';
+import { borrowEstimate, estimate, fundsCheck, fundsOf, livePrice, prepare, rulesOf, sideCheck, validate, valueOf, type OrderDraft } from './model';
 import { FIRST_STEPS } from '../../trading/steps';
 
 const SPOT: MarketInfo = {
@@ -42,6 +42,49 @@ describe('rules', () => {
     expect(fundsOf(b, spot)).toEqual({ quote: 250, base: 0, quoteCurrency: 'USDT' });
     expect(fundsOf(b, swap)).toEqual({ quote: 250, base: null, quoteCurrency: 'USDT' });
     expect(fundsOf(null, spot)).toEqual({ quote: null, base: null, quoteCurrency: 'USDT' });
+  });
+
+  it('reads margin modes, loans, borrowed and interest for isolated margin (#497)', () => {
+    const margin = rulesOf({ ...SPOT, market: 'margin', margin_modes: ['cross', 'isolated'], margin_loans: ['none', 'borrow', 'repay'] });
+    expect(margin.marginModes).toEqual(['cross', 'isolated']);
+    expect(margin.marginLoans).toEqual(['none', 'borrow', 'repay']);
+    const iso = {
+      wallet: 'isolated',
+      symbol: 'BTC/USDT',
+      balances: [
+        { currency: 'BTC', free: 0.2, used: 0.05, total: 0.25, borrowed: 0.1, interest: 0.002 },
+        { currency: 'USDT', free: 50, used: 0, total: 50, borrowed: 0, interest: 0 },
+      ],
+    } as unknown as Balances;
+    expect(fundsOf(iso, margin)).toEqual({
+      quote: 50,
+      base: 0.2,
+      quoteCurrency: 'USDT',
+      quoteBorrowed: 0,
+      quoteInterest: 0,
+      baseBorrowed: 0.1,
+      baseInterest: 0.002,
+    });
+    expect(sideCheck('buy', d({ amount: 1 }), margin, 100, fundsOf(iso, margin))).toEqual({
+      level: 'block',
+      message: 'Not enough USDT: the buy needs 100, 50 available',
+    });
+    expect(sideCheck('buy', d({ amount: 1 }), margin, 100, fundsOf(iso, margin), undefined, 'borrow')).toBeNull();
+
+    const unknownDebt = {
+      wallet: 'isolated',
+      symbol: 'BTC/USDT',
+      balances: [{ currency: 'BTC', free: 0.2, used: 0, total: 0.2, borrowed: null, interest: null }],
+    } as unknown as Balances;
+    expect(fundsOf(unknownDebt, margin)).toEqual({
+      quote: 0,
+      base: 0.2,
+      quoteCurrency: 'USDT',
+      quoteBorrowed: 0,
+      quoteInterest: 0,
+      baseBorrowed: null,
+      baseInterest: null,
+    });
   });
 });
 
@@ -171,5 +214,74 @@ describe('config', () => {
     expect(legacyOrderFormConfig({ defaultTimeInForce: 'DAY' })).toEqual({});
     expect(legacyOrderFormConfig({ defaultOrderType: 'stop_loss' })).toEqual({ defaultType: 'market' });
     expect(legacyOrderFormConfig('x')).toEqual({});
+  });
+});
+
+describe('margin rules, funds and borrow estimate (#495)', () => {
+  const MARGIN: MarketInfo = { ...SPOT, market: 'margin', margin_modes: ['cross'], margin_loans: ['none', 'borrow', 'repay'] };
+  const margin = rulesOf(MARGIN);
+
+  it('reads margin_modes and margin_loans from market.info with empty defaults', () => {
+    expect(margin.marginModes).toEqual(['cross']);
+    expect(margin.marginLoans).toEqual(['none', 'borrow', 'repay']);
+    expect(spot.marginModes).toEqual([]);
+    expect(spot.marginLoans).toEqual([]);
+    expect(rulesOf({ ...MARGIN, margin_loans: ['none', 'borrow'] }).marginLoans).toEqual(['none', 'borrow']);
+  });
+
+  it('enforces free balance with No loan and Repay debt, and allows exceeding free balance with Borrow', () => {
+    expect(sideCheck('buy', d({ type: 'limit', amount: 15, price: 100 }), margin, null, funds(1000, 0.5), undefined, 'none')).toEqual({
+      level: 'block',
+      message: 'Not enough USDT: the buy needs 1500, 1000 available',
+    });
+    expect(sideCheck('sell', d({ type: 'limit', amount: 1, price: 100 }), margin, null, funds(1000, 0.5), undefined, 'none')).toEqual({
+      level: 'block',
+      message: 'Not enough BTC: the sell needs 1, 0.5 available',
+    });
+    expect(sideCheck('buy', d({ type: 'limit', amount: 15, price: 100 }), margin, null, funds(1000, 0.5), undefined, 'repay')).toEqual({
+      level: 'block',
+      message: 'Not enough USDT: the buy needs 1500, 1000 available',
+    });
+    expect(sideCheck('buy', d({ type: 'limit', amount: 15, price: 100 }), margin, null, funds(1000, 0.5), undefined, 'borrow')).toBeNull();
+    expect(sideCheck('sell', d({ type: 'limit', amount: 1, price: 100 }), margin, null, funds(1000, 0.5), undefined, 'borrow')).toBeNull();
+    expect(fundsCheck('buy', { amount: 15, price: 100 }, margin, null, funds(1000, 0.5), undefined, 'borrow')).toBeNull();
+  });
+
+  it('computes borrowed amounts as cost minus free balance for limit and market orders', () => {
+    // Limit buy needs 1500 USDT (1000 free => borrows 500 USDT); sell needs 15 BTC (0.5 free => borrows 14.5 BTC).
+    expect(borrowEstimate(d({ type: 'limit', amount: 15, price: 100 }), margin, null, funds(1000, 0.5))).toEqual({
+      buy: { amount: 500, currency: 'USDT' },
+      sell: { amount: 14.5, currency: 'BTC' },
+      estimated: false,
+    });
+    // Covered on buy (200 <= 1000), borrows on sell (2 - 0.5 = 1.5 BTC).
+    expect(borrowEstimate(d({ type: 'limit', amount: 2, price: 100 }), margin, null, funds(1000, 0.5))).toEqual({
+      buy: null,
+      sell: { amount: 1.5, currency: 'BTC' },
+      estimated: false,
+    });
+    // Covered on both sides: nothing borrowed.
+    expect(borrowEstimate(d({ type: 'limit', amount: 0.2, price: 100 }), margin, null, funds(1000, 0.5))).toEqual({
+      buy: null,
+      sell: null,
+      estimated: false,
+    });
+    // Market order marks the amount as an estimate.
+    expect(borrowEstimate(d({ type: 'market', amount: 15 }), margin, 100, funds(1000, 0.5))).toEqual({
+      buy: { amount: 500, currency: 'USDT' },
+      sell: { amount: 14.5, currency: 'BTC' },
+      estimated: true,
+    });
+    // Unknown balances or missing limit price yield null without throwing.
+    expect(borrowEstimate(d({ type: 'limit', amount: 15 }), margin, 100, funds(1000, 0.5))).toEqual({
+      buy: null,
+      sell: { amount: 14.5, currency: 'BTC' },
+      estimated: false,
+    });
+    expect(borrowEstimate(d({ type: 'limit', amount: 15, price: 100 }), margin, null, funds(null, null))).toEqual({
+      buy: null,
+      sell: null,
+      estimated: false,
+    });
   });
 });

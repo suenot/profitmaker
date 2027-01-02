@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tradersdk_providers::exchange::{self as sdk, Capability, Exchange};
 use tradersdk_providers::{ErrorKind, ExchangeError};
 
-use super::accounts::Adapter;
+use super::accounts::{Adapter, refuse_margin};
 use super::convert::{refused, with_reason};
 use super::open_orders::OpenOrders;
 use super::order_id::{client_id, is_same};
@@ -24,7 +24,7 @@ use super::{PATIENCE, TradersdkProvider, in_time, records, within};
 use crate::contract::{
     ApiError, ErrorCode, LeverageResult, Market, Order, OrderStatus, Reach, Side, TimeInForce, TsUs,
 };
-use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, find_listed};
+use crate::market::{Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, find_listed, refuse_margin_orders};
 
 /// The page waits 15 s for an answer, so an order that is found has to be back
 /// well before that.
@@ -48,7 +48,12 @@ enum Sent {
 
 #[async_trait]
 impl Trader for TradersdkProvider {
+    fn accepts(&self, exchange: &str, market: Market) -> Answer<()> {
+        refuse_margin_orders(exchange, market)
+    }
+
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
+        refuse_margin_orders(&account.exchange, order.market)?;
         let Adapter { exchange, orders, .. } = self.adapter(account, order.market)?;
         let request = request_of(exchange.as_ref(), order)?;
         // A failure here says for sure that nothing was sent.
@@ -73,6 +78,7 @@ impl Trader for TradersdkProvider {
     }
 
     async fn cancel(&self, account: &OpenAccount, market: Market, symbol: &str, id: &str) -> Answer<Option<Order>> {
+        refuse_margin(account, market, "canceling margin orders yet. The cancel was not sent.")?;
         let Adapter { exchange, orders, .. } = self.adapter(account, market)?;
         let order_id = sdk::OrderId::Exchange(id.to_owned());
         let answer = in_time(exchange.cancel_order(symbol, &order_id)).await;

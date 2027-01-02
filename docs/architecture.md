@@ -8,6 +8,12 @@ packages they share. The hosted terminal runs at **terminal.marketmaker.cc**
 **auth.marketmaker.cc**). A [self-hosted server](docker.md) and a
 [local install](../deploy/local/README.md) run the same code.
 
+<arch-scheme project="profitmaker">
+
+[The scheme of the terminal, its server and what they talk to](https://www.profitmaker.cc/docs/architecture/)
+
+</arch-scheme>
+
 ```
 packages/
 ├── types/          @profitmaker/types          The API contract: zod schemas, the command catalog, JSON Schema
@@ -206,8 +212,10 @@ The last widget closes -> the page unsubscribes -> the last page leaves -> the s
 ```
 
 History (candles, past trades) comes over `GET /api/v2/market/*`. When the stream
-stays down, the page polls the same routes and says so. Market data is not saved
-in the browser.
+stays down, the page polls the same routes and says so. When it is back, the page
+reads the trades and candles it missed; trades that the exchange's history no longer
+holds stay missing, and the tape marks the place. Market data is not saved in the
+browser.
 
 ### State
 

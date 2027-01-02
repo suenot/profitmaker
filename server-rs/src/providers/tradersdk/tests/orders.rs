@@ -403,3 +403,24 @@ async fn a_connection_that_did_not_open_is_tried_again_unless_the_keys_are_refus
     assert!(Trader::keep(&provider, "a1", "binance", Market::Spot));
     assert_eq!(script.desk.count("connect"), 0);
 }
+
+#[tokio::test]
+async fn margin_orders_are_refused_before_anything_is_sent() {
+    let (provider, script) = with(Desk::default());
+    let error = place(&provider, &OrderRequest { market: Market::Margin, ..buy() }).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotSupported);
+    assert_eq!(
+        error.message,
+        "binance does not support margin orders yet; cross or isolated margin and borrowing are not set. The order was not sent."
+    );
+    let error = provider.cancel(&account(), Market::Margin, "BTC/USDT", "77").await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotSupported);
+    assert_eq!(error.message, "binance does not support canceling margin orders yet. The cancel was not sent.");
+    let error = provider.find(&account(), Market::Margin, "BTC/USDT", "mine1", T0).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotSupported);
+    // Getting ready opens nothing either, and there is nothing to open again later.
+    provider.ready(&account(), Market::Margin);
+    assert!(Trader::keep(&provider, "a1", "binance", Market::Margin));
+    assert!(script.desk.seen.lock().unwrap().is_empty());
+    assert!(script.connected.lock().unwrap().is_empty());
+}

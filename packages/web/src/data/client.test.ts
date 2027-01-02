@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
-import type { Footprint, FootprintBar, Order, Trade } from '@profitmaker/types/contract';
+import type { Candle, Footprint, FootprintBar, Order, Trade } from '@profitmaker/types/contract';
 import { createStream } from '../server/stream';
 import { DEFAULT_FETCH, type FetchSettings } from '../state/connection';
 import { FakeServer } from '../test/fakeServer';
-import { createDataClient, FILL_READ_MS, HISTORY_RETRY_MS, TRADING_POLL_MS } from './client';
+import { CATCH_UP_DELAYS_MS, createDataClient, FILL_READ_MS, HISTORY_RETRY_MS, TRADING_POLL_MS } from './client';
 import { BookSide, FootprintBars, mergeCandles, TradeRing } from './structures';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -42,9 +42,9 @@ function restStub() {
   return calls;
 }
 
-function setup(fetch: Partial<FetchSettings> = {}, token: () => string | undefined = () => 'good') {
+function setup(fetch: Partial<FetchSettings> = {}, token: () => string | undefined = () => 'good', retry: { slowRetryMs?: number } = {}) {
   const server = new FakeServer();
-  const stream = createStream({ url: () => 'wss://x/api/v2/stream', token: () => 'good', WebSocketImpl: server.WebSocket, tokenCheckMs: 1_000_000, retryMs: [5, 5, 5], slowRetryMs: 50 });
+  const stream = createStream({ url: () => 'wss://x/api/v2/stream', token: () => 'good', WebSocketImpl: server.WebSocket, tokenCheckMs: 1_000_000, retryMs: [5, 5, 5], slowRetryMs: 50, ...retry });
   const frames: Array<() => void> = [];
   const settings: FetchSettings = { ...structuredClone(DEFAULT_FETCH), ...fetch };
   const data = createDataClient({
@@ -263,6 +263,304 @@ describe('data client', () => {
     c.release();
   });
 
+  /** REST answers with what `rest` holds at the time; the calls are listed. */
+  function restOf(rest: { trades?: Trade[]; candles?: Candle[] }) {
+    const calls: URL[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = new URL(url);
+      calls.push(u);
+      const base = { ...inst, ts_precision: 'ms' };
+      const limit = Number(u.searchParams.get('limit'));
+      if (u.pathname.endsWith('/trades')) return Response.json({ ...base, trades: rest.trades!.slice(-limit) });
+      const since = Number(u.searchParams.get('since_us') ?? 0);
+      const from = rest.candles!.filter((c) => c.ts_us >= since);
+      return Response.json({ ...base, timeframe: '1m', candles: since ? from.slice(0, limit) : from.slice(-limit) });
+    });
+    return calls;
+  }
+  const prints = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => trade(`t${from + i}`));
+  const ids = (list: readonly Trade[]) => list.map((t) => Number(t.id.slice(1)));
+
+  it('reads what traded while the stream was away, each trade once', async () => {
+    const rest = { trades: prints(1, 3) };
+    const calls = restOf(rest);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    const live = (list: Trade[]) => server.push({ op: 'trades', topic, data: { ...inst, ts_precision: 'ms', trades: list } });
+    live(prints(3, 4));
+    await tick(5);
+    // The socket closes, three trades go by, and the next one comes over the new socket.
+    server.dropAll();
+    rest.trades = prints(1, 7);
+    await tick(60);
+    live(prints(8, 8));
+    await tick(5);
+    rest.trades = prints(1, 8);
+    runFrame();
+    expect(ids(h.trades())).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(h.tradeGaps()).toEqual([]);
+    expect(calls.map((u) => u.searchParams.get('limit'))).toEqual(['500', '1000']);
+    h.release();
+  });
+
+  it('reads again when the answer is behind the first trade after the pause', async () => {
+    const rest = { trades: prints(1, 3) };
+    const calls = restOf(rest);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    const live = (list: Trade[]) => server.push({ op: 'trades', topic, data: { ...inst, ts_precision: 'ms', trades: list } });
+    live(prints(3, 4));
+    await tick(5);
+    server.dropAll();
+    await tick(60);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      live(prints(8, 8));
+      rest.trades = prints(1, 6);
+      await vi.advanceTimersByTimeAsync(CATCH_UP_DELAYS_MS[0]! + 100);
+      runFrame();
+      expect(ids(h.trades())).toEqual([1, 2, 3, 4, 5, 6, 8]);
+      rest.trades = prints(1, 9);
+      await vi.advanceTimersByTimeAsync(CATCH_UP_DELAYS_MS[1]! + 100);
+      runFrame();
+      expect(ids(h.trades())).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      // Everything is there: no more reads.
+      const made = calls.length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls).toHaveLength(made);
+      expect(h.tradeGaps()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.release();
+  });
+
+  it('marks a pause no answer reaches to the end of, and stops asking', async () => {
+    const rest = { trades: prints(1, 3) };
+    const calls = restOf(rest);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    const live = (list: Trade[]) => server.push({ op: 'trades', topic, data: { ...inst, ts_precision: 'ms', trades: list } });
+    live(prints(3, 4));
+    await tick(5);
+    server.dropAll();
+    await tick(60);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      live(prints(8, 8));
+      await vi.advanceTimersByTimeAsync(120_000);
+      runFrame();
+      expect(h.tradeGaps()).toEqual([{ from_us: TS + 4, to_us: TS + 8 }]);
+      const made = calls.length;
+      expect(made).toBeLessThanOrEqual(3 + CATCH_UP_DELAYS_MS.length);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls).toHaveLength(made);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.release();
+  });
+
+  it('marks what a page of trades does not reach back to', async () => {
+    const rest = { trades: prints(1, 3) };
+    restOf(rest);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    server.dropAll();
+    rest.trades = prints(50, 60);
+    await tick(60);
+    server.push({ op: 'trades', topic, data: { ...inst, ts_precision: 'ms', trades: prints(60, 61) } });
+    await tick(5);
+    runFrame();
+    expect(ids(h.trades())).toEqual([1, 2, 3, ...ids(prints(50, 61))]);
+    expect(h.tradeGaps()).toEqual([{ from_us: TS + 3, to_us: TS + 50 }]);
+    h.release();
+  });
+
+  it('reads what traded while the server itself had no stream of the exchange', async () => {
+    const rest = { trades: prints(1, 3) };
+    const calls = restOf(rest);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    const live = (list: Trade[]) => server.push({ op: 'trades', topic, data: { ...inst, ts_precision: 'ms', trades: list } });
+    live(prints(3, 4));
+    server.push({ op: 'status', topic, state: 'retrying', provider: null, retry_in_ms: 1000 });
+    await tick(5);
+    expect(calls).toHaveLength(1);
+    rest.trades = prints(1, 9);
+    server.push({ op: 'status', topic, state: 'live', provider: 'demo' });
+    live(prints(9, 9));
+    await tick(20);
+    runFrame();
+    expect(ids(h.trades())).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(calls).toHaveLength(2);
+    h.release();
+  });
+
+  it('reads the candles of a pause, as many as it was long', async () => {
+    const minute = Math.floor(Date.now() / 60_000);
+    const candle = (ago: number): Candle => ({ ts_us: ((minute - ago) * 60_000_000) as never, open: 1, high: 2, low: 1, close: 2, volume: ago });
+    const back = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => candle(from - i));
+    const rest = { candles: back(300, 200) };
+    const calls = restOf(rest);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'candles', timeframe: '1m' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':candles:1m'))!;
+    server.dropAll();
+    rest.candles = back(300, 0);
+    await tick(60);
+    // The server starts with the last few candles of its own.
+    server.push({ op: 'candles', topic, data: { ...inst, timeframe: '1m', ts_precision: 'ms', candles: back(3, 0) } });
+    await tick(5);
+    runFrame();
+    expect(h.candles().map((c) => c.volume)).toEqual(back(300, 0).map((c) => c.volume));
+    const limit = Number(calls.at(-1)!.searchParams.get('limit'));
+    expect(limit).toBeGreaterThanOrEqual(201);
+    expect(limit).toBeLessThan(250);
+    h.release();
+  });
+
+  it('leaves no hole in the candles after a pause longer than a page: the older ones are loaded again', async () => {
+    const minute = Math.floor(Date.now() / 60_000);
+    const candle = (ago: number): Candle => ({ ts_us: ((minute - ago) * 60_000_000) as never, open: 1, high: 2, low: 1, close: 2, volume: ago });
+    const back = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => candle(from - i));
+    const rest = { candles: back(3000, 2500) };
+    restOf(rest);
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'candles', timeframe: '1m' });
+    await tick(10);
+    runFrame();
+    expect(h.candles()).toHaveLength(500);
+    server.dropAll();
+    rest.candles = back(3000, 0);
+    await tick(60);
+    runFrame();
+    expect(h.candles().map((c) => c.volume)).toEqual(back(999, 0).map((c) => c.volume));
+    expect(await h.loadEarlier()).toBe(500);
+    runFrame();
+    expect(h.candles().map((c) => c.volume)).toEqual(back(1499, 0).map((c) => c.volume));
+    h.release();
+  });
+
+  it('says so when the candles of a pause are refused, and reads them after the next sign-in', async () => {
+    const minute = Math.floor(Date.now() / 60_000);
+    const candle = (ago: number): Candle => ({ ts_us: ((minute - ago) * 60_000_000) as never, open: 1, high: 2, low: 1, close: 2, volume: ago });
+    const back = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => candle(from - i));
+    let refuse = false;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (refuse) return Response.json({ error: { code: 'UNAUTHORIZED', message: 'sign in', retryable: false } }, { status: 401 });
+      const limit = Number(new URL(url).searchParams.get('limit'));
+      return Response.json({ ...inst, ts_precision: 'ms', timeframe: '1m', candles: back(300, now).slice(-limit) });
+    });
+    let now = 200;
+    const { server, stream, data, runFrame } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'candles', timeframe: '1m' });
+    await tick(10);
+    refuse = true;
+    server.dropAll();
+    await tick(60);
+    runFrame();
+    expect(h.historyError()).toMatchObject({ code: 'UNAUTHORIZED' });
+    refuse = false;
+    now = 0;
+    server.dropAll();
+    await tick(60);
+    runFrame();
+    expect(h.historyError()).toBeNull();
+    expect(h.candles().map((c) => c.volume)).toEqual(back(300, 0).map((c) => c.volume));
+    h.release();
+  });
+
+  it('stops reading what was missed when the last widget leaves', async () => {
+    const rest = { trades: prints(1, 3) };
+    const calls = restOf(rest);
+    const { server, stream, data } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      server.push({ op: 'trades', topic, data: { ...inst, ts_precision: 'ms', trades: prints(8, 8) } });
+      await vi.advanceTimersByTimeAsync(20);
+      h.release();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks once when the stream begins with trades the history has', async () => {
+    const rest = { trades: prints(1, 3) };
+    const calls = restOf(rest);
+    const { server, stream, data } = setup();
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    const topic = server.subscribes.find((s) => s.endsWith(':trades:'))!;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      server.push({ op: 'trades', topic, data: { ...inst, ts_precision: 'ms', trades: prints(3, 5) } });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls).toHaveLength(1);
+      expect(h.tradeGaps()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.release();
+  });
+
+  it('marks trades a poll missed since the one before', async () => {
+    const rest = { trades: prints(1, 3) };
+    restOf(rest);
+    const { stream, data, runFrame } = setup({ method: 'rest', rest_intervals_ms: { ...DEFAULT_FETCH.rest_intervals_ms, trades: 30 } });
+    stream.start();
+    await tick(10);
+    const h = data.market({ ...inst, type: 'trades' });
+    await tick(10);
+    rest.trades = prints(2, 5);
+    await tick(40);
+    runFrame();
+    expect(ids(h.trades())).toEqual([1, 2, 3, 4, 5]);
+    expect(h.tradeGaps()).toEqual([]);
+    rest.trades = prints(20, 22);
+    await tick(40);
+    runFrame();
+    expect(ids(h.trades())).toEqual([1, 2, 3, 4, 5, 20, 21, 22]);
+    expect(h.tradeGaps()).toEqual([{ from_us: TS + 5, to_us: TS + 20 }]);
+    h.release();
+  });
+
   it('asks for history again when the refusal comes after the subscription: the page was still signing in', async () => {
     const calls = restStub();
     const answers = globalThis.fetch;
@@ -274,9 +572,9 @@ describe('data client', () => {
       });
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    let token: string | undefined;
+    let token: string | undefined = 'ended';
     const { stream, data, runFrame } = setup({}, () => token);
-    // The widget is on screen before the sign-in is done, and the stream starts after it.
+    // The widget is on screen before the sign-in is renewed, and the stream starts after it.
     const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
     token = 'good';
     stream.start();
@@ -290,6 +588,17 @@ describe('data client', () => {
     expect(c.historyPending()).toBe(false);
     c.release();
     warn.mockRestore();
+  });
+
+  it('makes no history request while the page has no token', async () => {
+    const calls = restStub();
+    const { data } = setup({}, () => undefined);
+    const c = data.market({ ...inst, type: 'candles', timeframe: '5m' });
+    await tick(10);
+    expect(calls).toEqual([]);
+    expect(c.historyPending()).toBe(false);
+    expect(c.historyError()?.code).toBe('UNAUTHORIZED');
+    c.release();
   });
 
   it('says why the history was refused until another sign-in asks for it again', async () => {
@@ -645,7 +954,7 @@ describe('data client', () => {
     expect(h.isFallback()).toBe(true);
     expect(h.transport()).toBe('rest');
     expect(calls.some((x) => x.startsWith('/api/v2/market/ticker'))).toBe(true);
-    // It comes back: the next retry (50 ms here, 60 s live) subscribes again.
+    // It comes back: the next retry (50 ms here, 15 s live) subscribes again.
     server.down = false;
     server.subscribes = [];
     await tick(120);
@@ -655,6 +964,38 @@ describe('data client', () => {
     expect(h.isFallback()).toBe(false);
     warn.mockRestore();
     h.release();
+  });
+
+  it('goes back to the stream with the first answer of a server that was away', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      restStub();
+      const answer = globalThis.fetch;
+      const { server, stream, data } = setup({ rest_intervals_ms: { ...DEFAULT_FETCH.rest_intervals_ms, ticker: 1000 } }, undefined, { slowRetryMs: 1_000_000 });
+      vi.stubGlobal('fetch', async (...a: Parameters<typeof fetch>) => {
+        if (server.down) throw new TypeError('refused');
+        return answer(...a);
+      });
+      stream.start();
+      await vi.advanceTimersByTimeAsync(10);
+      const h = data.market({ ...inst, type: 'ticker' });
+      await vi.advanceTimersByTimeAsync(10);
+      server.down = true;
+      server.dropAll();
+      await vi.advanceTimersByTimeAsync(5000);
+      flush();
+      expect(h.status()).toBe('polling');
+      server.down = false;
+      await vi.advanceTimersByTimeAsync(1100);
+      flush();
+      expect(h.status()).toBe('live');
+      expect(h.isFallback()).toBe(false);
+      h.release();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('polls without the fallback mark when the user chose REST', async () => {
@@ -680,6 +1021,20 @@ describe('data client', () => {
     expect(calls[0]).toBe('/api/v2/account/balances?account_id=a1&exchange=binance');
     expect(a.balances()?.balances[0]).toMatchObject({ asset: 'USDT', total: 10 });
     a.release();
+  });
+
+  it('polls isolated margin balances with wallet and symbol separately from cross margin (#497)', async () => {
+    const calls = restStub();
+    const { data } = setup();
+    const iso = data.account({ account_id: 'a1', exchange: 'binance', market: 'margin', type: 'balances', wallet: 'isolated', symbol: 'BTC/USDT' });
+    const cross = data.account({ account_id: 'a1', exchange: 'binance', market: 'margin', type: 'balances', wallet: 'cross', symbol: 'BTC/USDT' });
+    await tick(10);
+    flush();
+    expect(iso.key).not.toBe(cross.key);
+    expect(calls).toContain('/api/v2/account/balances?account_id=a1&exchange=binance&market=margin&wallet=isolated&symbol=BTC%2FUSDT');
+    expect(calls).toContain('/api/v2/account/balances?account_id=a1&exchange=binance&market=margin&wallet=cross');
+    iso.release();
+    cross.release();
   });
 
   it('stops the poll of a released account entry that a new one replaced', async () => {

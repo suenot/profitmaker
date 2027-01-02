@@ -58,7 +58,20 @@ describe('central accounts (auth)', () => {
         body: { exchange: 'binance', label: 'Main', api_key: 'key-abcdef', api_secret: 'secret-abcdef', passphrase: 'pass', read_only: false },
       },
     ]);
-    expect(account).toEqual({ id: 'c1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, key_suffix: 'cdef' });
+    expect(account).toEqual({ id: 'c1', exchange: 'binance', label: 'Main', read_only: false, access_level: 'trade', shared: false, key_suffix: 'cdef', has_sub_account: false });
+  });
+
+  it('keeps the name of a sub-account there and never repeats it (#491)', async () => {
+    const row = { id: 'c1', exchange: 'cex', label: 'Main', read_only: false };
+    answer = () => ({ status: 200, body: row });
+    expect((await createAccount(owner, 'auth', { ...NEW, exchange: 'cex', subAccount: ' sub1 ' })).has_sub_account).toBe(true);
+    expect((await updateAccount(owner, 'auth:c1', { subAccount: ' sub2 ' })).has_sub_account).toBe(true);
+    expect((await updateAccount(owner, 'auth:c1', { subAccount: '' })).has_sub_account).toBe(false);
+    expect('has_sub_account' in (await updateAccount(owner, 'auth:c1', { label: 'Desk' }))).toBe(false);
+    expect(seen.map((call) => call.body?.sub_account)).toEqual(['sub1', 'sub2', '', undefined]);
+    expect('sub_account' in seen[3]!.body!).toBe(false);
+    answer = () => ({ status: 400, body: { error: 'no sub-account sub1 here' } });
+    await expect(createAccount(owner, 'auth', { ...NEW, exchange: 'cex', subAccount: 'sub1' })).rejects.toMatchObject({ message: 'The accounts service refused the change.' });
   });
 
   it('says what to do when the name is taken, and never repeats a submitted key', async () => {
@@ -94,6 +107,34 @@ describe('central accounts (auth)', () => {
     expect(seen[2]!.body).toEqual({ api_key_ro: '', api_secret_ro: '', passphrase_ro: '' });
     await expect(updateAccount(owner, 'c1', {})).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(seen).toHaveLength(3);
+  });
+
+  it('reports sandbox: true for mk_live_ keys and passes through sandbox on list without leaking keys (#505)', async () => {
+    const sandboxKey = 'mk_live_auth_secret_0001';
+    answer = () => ({ status: 201, body: { id: 'c1', exchange: 'binance', label: 'Virtual', read_only: false, api_key_suffix: '0001' } });
+    const created = await createAccount(owner, 'auth', { ...NEW, apiKey: ` ${sandboxKey} `, secret: sandboxKey });
+    expect(created.sandbox).toBe(true);
+    expect(JSON.stringify(created)).not.toContain(sandboxKey);
+
+    answer = () => ({ status: 200, body: { id: 'c1', exchange: 'binance', label: 'Virtual', read_only: false } });
+    expect((await updateAccount(owner, 'auth:c1', { keys: { apiKey: 'live-key-1', secret: 'live-secret-1' } })).sandbox).toBeUndefined();
+    expect((await updateAccount(owner, 'auth:c1', { keys: { apiKey: sandboxKey, secret: sandboxKey } })).sandbox).toBe(true);
+
+    answer = () => ({
+      status: 200,
+      body: {
+        accounts: [
+          { id: 'c1', exchange: 'binance', label: 'Virtual', read_only: false, sandbox: true },
+          { id: 'c2', exchange: 'binance', label: 'Live', read_only: false, sandbox: false },
+          { id: 'c3', exchange: 'okx', label: 'Other', read_only: false },
+        ],
+      },
+    });
+    expect((await authSource.list(owner)).map((a) => [a.id, a.sandbox])).toEqual([
+      ['c1', true],
+      ['c2', undefined],
+      ['c3', undefined],
+    ]);
   });
 
   it('shares an account by email, lists who has it and ends the access', async () => {
@@ -171,5 +212,10 @@ describe('reading a shared account', () => {
     answer = () => ({ status: 200, body: keys('read') });
     expect(await authSource.resolve(owner, 'c3', 'read')).toEqual({ apiKey: 'read-key', secret: 'read-secret' });
     expect(seen).toHaveLength(1);
+  });
+
+  it('passes through sub_account from the accounts service', async () => {
+    answer = () => ({ status: 200, body: { ...keys('trade'), exchange: 'cex', sub_account: 'sub1' } });
+    expect(await authSource.resolve(owner, 'c7', 'trade', 'cex')).toEqual({ apiKey: 'trade-key', secret: 'trade-secret', subAccount: 'sub1' });
   });
 });

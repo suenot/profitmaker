@@ -26,7 +26,7 @@ describe('accounts in the database of the server', () => {
   it('keep keys sealed and list metadata only', async () => {
     const { source, store } = make();
     const account = await source.create!(me, { ...NEW_ACCOUNT, password: PHRASE });
-    expect(account).toEqual({ id: 'db:00000000-0000-4000-8000-000000000001', exchange: 'binance', label: 'Main', read_only: false, access_level: null, shared: false, source: 'db', created_ts_us: 1_000_000_000 });
+    expect(account).toEqual({ id: 'db:00000000-0000-4000-8000-000000000001', exchange: 'binance', label: 'Main', read_only: false, access_level: null, shared: false, source: 'db', has_sub_account: false, created_ts_us: 1_000_000_000 });
     const written = JSON.stringify([...store.rows.values()]);
     const listed = JSON.stringify(await source.list(me));
     for (const value of [KEY, SECRET, PHRASE, OLD]) {
@@ -96,13 +96,54 @@ describe('accounts in the database of the server', () => {
 
   it('change only what an edit names', async () => {
     const { source } = make();
-    const id = local((await source.create!(me, { ...NEW_ACCOUNT, password: PHRASE })).id);
+    const id = local((await source.create!(me, { ...NEW_ACCOUNT, password: PHRASE, subAccount: ' sub1 ' })).id);
     expect(await source.update!(me, id, { label: 'Desk' })).toMatchObject({ label: 'Desk', read_only: false });
     expect(await source.update!(me, id, { readOnly: true })).toMatchObject({ label: 'Desk', read_only: true });
-    expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET, password: PHRASE });
-    await source.update!(me, id, { password: '' });
+    expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET, password: PHRASE, subAccount: 'sub1' });
+    await source.update!(me, id, { subAccount: ' sub2 ' });
+    expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET, password: PHRASE, subAccount: 'sub2' });
+    await source.update!(me, id, { password: '', subAccount: '' });
     expect(await source.resolve(me, id, 'read')).toEqual({ apiKey: KEY, secret: SECRET });
     await expect(source.update!(me, id, { readKey: { apiKey: 'a', secret: 'b' } })).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+  });
+
+  it('say whether a sub-account is stored only where the keys are open anyway', async () => {
+    const { source } = make();
+    expect((await source.create!(me, NEW_ACCOUNT)).has_sub_account).toBe(false);
+    const made = await source.create!(me, { ...NEW_ACCOUNT, subAccount: 'desk-7' });
+    expect(made.has_sub_account).toBe(true);
+    expect(JSON.stringify(made)).not.toContain('desk-7');
+    expect((await source.list(me)).some((a) => 'has_sub_account' in a)).toBe(false);
+    const id = local(made.id);
+    expect('has_sub_account' in (await source.update!(me, id, { label: 'Desk' }))).toBe(false);
+    expect((await source.update!(me, id, { password: PHRASE })).has_sub_account).toBe(true);
+    expect((await source.update!(me, id, { subAccount: '' })).has_sub_account).toBe(false);
+  });
+
+  it('report sandbox: true only for mk_live_ keys without leaking key material (#505)', async () => {
+    const { source, set } = make();
+    const sandboxKey = 'mk_live_db_secret_0001';
+    const live = await source.create!(me, NEW_ACCOUNT);
+    expect(live.sandbox).toBeUndefined();
+    const sandbox = await source.create!(me, { ...NEW_ACCOUNT, label: 'Virtual', apiKey: ` ${sandboxKey} `, secret: sandboxKey });
+    expect(sandbox.sandbox).toBe(true);
+    const listed = await source.list(me);
+    expect(listed.map((a) => [a.id, a.sandbox])).toEqual([
+      [live.id, undefined],
+      [sandbox.id, true],
+    ]);
+    expect(JSON.stringify([sandbox, listed])).not.toContain(sandboxKey);
+
+    const id = local(sandbox.id);
+    expect((await source.update!(me, id, { label: 'Renamed' })).sandbox).toBe(true);
+    expect((await source.update!(me, id, { keys: { apiKey: KEY, secret: SECRET } })).sandbox).toBeUndefined();
+    expect((await source.list(me)).find((a) => a.id === sandbox.id)?.sandbox).toBeUndefined();
+    expect((await source.update!(me, id, { keys: { apiKey: sandboxKey, secret: sandboxKey } })).sandbox).toBe(true);
+    expect((await source.list(me)).find((a) => a.id === sandbox.id)?.sandbox).toBe(true);
+
+    // A row whose master key changed still lists without throwing and does not claim sandbox.
+    set({ KEYS_MASTER_KEY: NEW });
+    expect((await source.list(me)).find((a) => a.id === sandbox.id)?.sandbox).toBeUndefined();
   });
 
   it('say so when an edit lost to another one', async () => {

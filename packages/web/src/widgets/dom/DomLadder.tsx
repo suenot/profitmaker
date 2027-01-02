@@ -7,6 +7,7 @@ import { hotkeyHint, withHotkey } from '../../lib/hotkeys';
 import { conditionalLabel, conditionalsOf, priceText } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
+import { SandboxMark } from '../../ui/SandboxMark';
 import { useAccountHandle } from '../account';
 import type { WidgetEnv } from '../env';
 import { formatGrouped, formatSize, sizeDecimals } from '../format';
@@ -50,6 +51,7 @@ export default function DomLadder(props: WidgetEnv) {
     const t = trade();
     return 'block' in t ? t.block : null;
   };
+  const sandbox = () => props.bus.accounts().some((a) => a.id === target()?.account_id && a.sandbox === true);
   const ordersH = useAccountHandle(props.data, () => {
     const t = target();
     return t ? { account_id: t.account_id, exchange: t.exchange, market: t.market, type: 'orders' as const, symbol: t.symbol } : null;
@@ -197,6 +199,9 @@ export default function DomLadder(props: WidgetEnv) {
           <>
             <div class="mb-1 flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-nowrap">
               <span class="font-medium text-terminal-text">{inst().symbol}</span>
+              <Show when={sandbox()}>
+                <SandboxMark />
+              </Show>
               <button
                 type="button"
                 onClick={toggleFollow}
@@ -299,10 +304,23 @@ export default function DomLadder(props: WidgetEnv) {
               <Show when={market() !== 'spot'}>
                 <Show when={position()} fallback={<span>flat</span>}>
                   {(p) => (
-                    <span style={{ color: p().side === 'long' ? 'var(--price-up)' : 'var(--price-down)' }}>
-                      {p().side} {formatSize(p().contracts)}
-                      {p().entry_price !== null ? ` @ ${price(p().entry_price!)}` : ''}
-                      {p().unrealized_pnl !== null ? ` · PnL ${p().unrealized_pnl! >= 0 ? '+' : ''}${p().unrealized_pnl!.toFixed(2)}` : ''}
+                    <span>
+                      <span data-pm-position-side="" style={{ color: p().side === 'long' ? 'var(--price-up)' : 'var(--price-down)' }}>
+                        {p().side} {formatSize(p().contracts)}
+                        {p().entry_price !== null ? ` @ ${price(p().entry_price!)}` : ''}
+                      </span>
+                      {p().unrealized_pnl !== null ? (
+                        <>
+                          {' · PnL '}
+                          <span
+                            data-pm-position-pnl=""
+                            style={{ color: p().unrealized_pnl! > 0 ? 'var(--price-up)' : p().unrealized_pnl! < 0 ? 'var(--price-down)' : undefined }}
+                          >
+                            {p().unrealized_pnl! >= 0 ? '+' : ''}
+                            {p().unrealized_pnl!.toFixed(2)}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                   )}
                 </Show>

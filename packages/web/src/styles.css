@@ -339,6 +339,12 @@ html.light[data-grain='on'] body::after {
    On a phone it covers the page, so it takes nothing. */
 @media (max-width: 767px) {
   :root { --pm-dock: 0px !important; }
+  /* Touch targets of a widget header and the add menu. */
+  .widget-header { min-height: 48px; }
+  .widget-header button:not([data-pm-part='group-selector']) { min-width: 44px; min-height: 44px; justify-content: center; display: inline-flex; align-items: center; }
+  .widget-header [data-pm-part='group-selector'] { width: 14px; height: 14px; }
+  .widget-header [data-pm-part='group-selector']::after { content: ''; position: absolute; inset: -15px; }
+  .pm-add-menu button { min-height: 44px; }
 }
 /* What the column covers is a scroll away; without it the work area never scrolls. */
 @media (min-width: 768px) {

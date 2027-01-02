@@ -2,7 +2,7 @@ use async_trait::async_trait;
 
 use super::account::{AccountReader, HistoryQuery, OpenAccount, has_none};
 use super::provider::Answer;
-use crate::contract::{LeverageResult, Market, Order, Reach, Side, TimeInForce, Transfer, TsUs};
+use crate::contract::{ApiError, ErrorCode, LeverageResult, Market, Order, Reach, Side, TimeInForce, Transfer, TsUs};
 
 /// An order to place. Without a price it is a market order.
 #[derive(Clone, Debug)]
@@ -33,11 +33,29 @@ pub struct TransferRequest {
     pub amount: f64,
     pub from: String,
     pub to: String,
+    pub symbol: Option<String>,
+}
+
+/// Neither the library nor ccxt is told which margin mode to use, so a margin order would go to the spot account.
+pub fn refuse_margin_orders(exchange: &str, market: Market) -> Answer<()> {
+    if market != Market::Margin {
+        return Ok(());
+    }
+    let reason = format!(
+        "{exchange} does not support margin orders yet; cross or isolated margin and borrowing are not set. \
+         The order was not sent."
+    );
+    Err(ApiError::with(ErrorCode::NotSupported, reason))
 }
 
 /// Acts on exchange accounts.
 #[async_trait]
 pub trait Trader: Send + Sync {
+    /// `Err`: an order of this market can never be placed, so none is kept or offered for later.
+    fn accepts(&self, _exchange: &str, _market: Market) -> Answer<()> {
+        Ok(())
+    }
+
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order>;
 
     /// The order as it is now, if the exchange tells.

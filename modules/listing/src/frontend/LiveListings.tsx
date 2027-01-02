@@ -2,7 +2,7 @@ import { For, Show, createSignal, onCleanup } from 'solid-js';
 import type { WidgetContext } from '@profitmaker/module-sdk/v2';
 import type { ModuleListing, RouteStatus } from '../shared/types';
 import { useLiveConfig } from './config';
-import { formatTime, passFilters, playBeep } from './lib';
+import { formatTime, passFilters, playBeep, rowTime, sortByTime, startsTitle } from './lib';
 import { errorMessage, subscribeListingStream } from './streamClient';
 
 const MAX_ROWS = 100;
@@ -18,9 +18,9 @@ const STATUS_LABEL: Record<RouteStatus, string> = {
   inactive: 'no key',
 };
 
-/** Older backfill rows go under the live ones, deduped by id, capped: streamed rows are fresher than any snapshot. */
+/** Backfill rows join the live ones, deduped by id, ordered by the time they show and capped. */
 const mergeBackfill = (prev: ModuleListing[], incoming: ModuleListing[]): ModuleListing[] =>
-  prev.length ? [...prev, ...incoming.filter((b) => !prev.some((p) => p.id === b.id))].slice(0, MAX_ROWS) : incoming.slice(0, MAX_ROWS);
+  sortByTime(prev.length ? [...prev, ...incoming.filter((b) => !prev.some((p) => p.id === b.id))] : incoming).slice(0, MAX_ROWS);
 
 /**
  * Live Listings: a backfill of recent listings on open, then pushes over the
@@ -68,7 +68,7 @@ export function LiveListings(props: { ctx: WidgetContext }) {
     onListing(listing) {
       const c = cfg();
       if (!passFilters(listing, c)) return;
-      setListings((prev) => [listing, ...prev].slice(0, MAX_ROWS));
+      setListings((prev) => sortByTime([listing, ...prev]).slice(0, MAX_ROWS));
       setBanner(null);
       setStatus('up');
       if (c.toast) ctx.notify('info', `Listing: ${listing.symbol} on ${listing.exchange}`);
@@ -115,7 +115,9 @@ export function LiveListings(props: { ctx: WidgetContext }) {
         <For each={rows()}>
           {(l) => (
             <div class={`pm-lw-row pm-lw-row--${l.type}`}>
-              <span class="pm-lw-row__time">{formatTime(l.detectedAt ?? l.listedAt)}</span>
+              <span class="pm-lw-row__time" title={startsTitle(l)}>
+                {formatTime(rowTime(l))}
+              </span>
               <span class="pm-lw-row__ex">{l.exchange}</span>
               <span class="pm-lw-row__sym" title={l.fullName ?? undefined}>
                 {l.symbol}

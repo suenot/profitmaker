@@ -100,7 +100,7 @@ The widgets, with the release each came in or changed:
 - A change made here is applied to the store at once and sent as a catalog command (over the stream, else HTTP). Commands to one item go in order, and an item created here takes the server's id when the create is answered. Widget frames are sent in one batch after a short pause; until the server confirms a frame, answers and events about that widget keep the frame on screen.
 - `state:changed` from other pages, MCP and the CLI is applied as it arrives; the page skips its own echo (`origin`) and stale events (`rev`, reset on every reconnect).
 - `ui:command` (an agent driving the page through MCP) is carried out and answered with `ui:result`.
-- The socket comes back after 1, 2 and 4 s, then every 60 s. A token the server refused is not tried again until it changes; a new token opens a new socket.
+- The socket comes back after 1, 2 and 4 s, then every 15 s, and at once when a poll gets an answer after a failed one. A token the server refused is not tried again until it changes; a new token opens a new socket.
 
 Sign-ins (`src/session`): several identities, one active, in localStorage `profitmaker.sso.sessions`, refreshed at start from the shared ecosystem cookie (auth.marketmaker.cc) and renewed from 80% of a token's life while the page is open (`renew.ts`, 3.68.0): one tab asks for all of them, only the cookie's identity is renewed, and the stream takes the new token on its open connection. When the sign-in is over, the chip says "Sign in again" and a notice says what stopped (`signInNotice.ts`).
 
@@ -125,7 +125,7 @@ The token goes only over https, to a loopback server or to the page's own origin
 - `trading/orders.ts` places and cancels orders through the bus (`orders.place`, `orders.cancel`, `orders.cancelAll`, trade access: an SSO sign-in) and reads the account again after each call; `tradeTarget(group)` says where a widget may trade, or what the group lacks.
 - Messages change raw data in place (sorted book sides, a ring of trades, merged candles); `version` moves at most once per animation frame. `book()`, `trades()` and `candles()` copy at most once per version; `bookRaw()` gives the live sides for a widget that draws them itself.
 - Book deltas are checked by `seq`; a gap asks for a fresh snapshot.
-- When the stream is down past its quick retries (1, 2, 4 s), entries poll REST v2 at the intervals of the `connection` document and say `isFallback`; the stream retries every 60 s and every entry subscribes again when it is back. Trade and candle history comes over REST when an entry starts (500 trades, 500 candles).
+- When the stream is down past its quick retries (1, 2, 4 s), entries poll REST v2 at the intervals of the `connection` document and say `isFallback`; the stream retries every 15 s, and at once with the first poll the server answers again, and every entry subscribes again when it is back. Trade and candle history comes over REST when an entry starts (500 trades, 500 candles). After a break the entry reads what it missed (up to 1000), more than once while the exchange's history lags behind its stream, and joins it to the tape by trade id. Trades the history no longer reaches stay missing: `tradeGaps()` gives their times, and Trades and the Scalper show the place with its length.
 
 Times are integer µs (`*_ts_us`). `src/lib/time.ts` shows them in µs by default or ms on request (`prefs.time_unit`, switched in the time menu of the status bar), never with more digits than the source measured.
 

@@ -79,6 +79,25 @@ AI agents drive the terminal over **MCP**, and humans/scripts over a
 - **Right-click context menu** to add new widgets
 - **Per-widget settings** stored per user on the server
 - **Editable titles** -- double-click any widget header
+- **Phones** -- below 768px wide one widget fills the screen and a bottom bar switches between widgets
+
+### Open a Pair from a Link
+
+Share or bookmark a market-data view with query parameters:
+
+```
+/?pair=ETH/BTC&exchanges=binance,kucoin
+```
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `pair` | yes | Trading pair as `BASE/QUOTE` (also accepted URL-encoded, e.g. `ETH%2FBTC`; with `market=futures` a plain `BTC/USDT` opens the perpetual `BTC/USDT:USDT`, and a full contract symbol works too) |
+| `exchanges` | yes | 1 to 6 comma-separated exchange ids (duplicates are dropped) |
+| `market` | no | Market type as groups store it: `spot` (default), `margin`, or `futures` |
+
+Opening the link waits for sign-in and workspace sync where needed, validates the requested exchanges and pair against public market data, creates a new dashboard named after the pair with one group, a chart, and an order book per exchange arranged to fit the window, then removes the query string and writes `#dashboard/<id>` so reloading does not create a second dashboard. Unknown exchanges or missing pairs report a message naming them while the remaining exchanges still open; bad input creates nothing. To build such a link from an existing tab, right-click the dashboard tab and choose **Copy link**.
+
+Links only open public market data: they cannot choose an account, fill an order form, or send an order. Unknown parameters are ignored, and existing dashboards are never modified or removed.
 
 ### Trading Widgets
 
@@ -270,6 +289,10 @@ Own orders and positions are read again every 2 seconds while a widget shows the
 ## Supported Exchanges
 
 100+ exchanges via CCXT including: Binance, Bybit, OKX, Coinbase, Kraken, Bitfinex, Gate.io, KuCoin, MEXC, Huobi, Bitget, and many more.
+
+## Trading sandbox
+
+Try order entry with virtual money on [sandbox.marketmaker.cc](https://sandbox.marketmaker.cc). Add a Binance, Bybit or OKX account and paste the sandbox API key (`mk_live_…`) as the key, as the secret and, for OKX, as the passphrase. No other setting: no exchange issues such a key, so every signed request and private stream of that account goes to the sandbox, and on any other exchange the key is refused. Public market data stays that of the real exchange.
 
 ## Related Projects
 

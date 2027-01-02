@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import type { ExchangeAccount } from '@profitmaker/types/contract';
+import { isSandboxKey } from '../services/sandbox';
 import { exchangeId, keyPair, labelOf, onlyOf } from './shape';
 import { KeyError, type ExchangeKeys, type KeyOwner, type KeySource } from './types';
 
@@ -8,7 +9,7 @@ import { KeyError, type ExchangeKeys, type KeyOwner, type KeySource } from './ty
  *
  *   EXCHANGE_ACCOUNTS_FILE=/path/accounts.json   {"accounts": [{...}]}, mode 600
  *   EXCHANGE__<LABEL>__API_KEY=...               one account per <LABEL>, with
- *     __SECRET, __EXCHANGE, and if needed __PASSWORD, __OWNER, __READ_ONLY
+ *     __SECRET, __EXCHANGE, and if needed __PASSWORD, __SUB_ACCOUNT, __OWNER, __READ_ONLY
  *   EXCHANGE_ACCOUNTS_OWNER=me@example.com       whose they are, unless one says
  *
  * They are read once at start and never changed from the terminal. Each belongs
@@ -29,9 +30,9 @@ export interface EnvAccountSpec {
   keys: ExchangeKeys;
 }
 
-const FIELDS = ['exchange', 'label', 'owner', 'api_key', 'secret', 'password', 'read_only'] as const;
+const FIELDS = ['exchange', 'label', 'owner', 'api_key', 'secret', 'password', 'sub_account', 'read_only'] as const;
 type Field = (typeof FIELDS)[number];
-const VARIABLE = /^EXCHANGE__([A-Z0-9]+(?:_[A-Z0-9]+)*)__(API_KEY|SECRET|PASSWORD|EXCHANGE|OWNER|READ_ONLY)$/;
+const VARIABLE = /^EXCHANGE__([A-Z0-9]+(?:_[A-Z0-9]+)*)__(API_KEY|SECRET|PASSWORD|SUB_ACCOUNT|EXCHANGE|OWNER|READ_ONLY)$/;
 
 const slug = (label: string) =>
   label
@@ -66,7 +67,7 @@ function toSpec(name: string, fields: Partial<Record<Field, unknown>>, defaultOw
     label,
     owner: text('owner').toLowerCase() || defaultOwner,
     readOnly,
-    keys: keyPair({ apiKey: text('api_key'), secret: text('secret'), password: text('password') }),
+    keys: keyPair({ apiKey: text('api_key'), secret: text('secret'), password: text('password'), subAccount: text('sub_account') }),
   };
 }
 
@@ -107,7 +108,7 @@ function fromVariables(env: Env, defaultOwner: string | null): EnvAccountSpec[] 
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith('EXCHANGE__') || value === undefined) continue;
     const m = VARIABLE.exec(name);
-    if (!m) throw new Error(`${name} is not a setting this server knows: use EXCHANGE__<LABEL>__API_KEY, __SECRET, __EXCHANGE, __PASSWORD, __OWNER or __READ_ONLY`);
+    if (!m) throw new Error(`${name} is not a setting this server knows: use EXCHANGE__<LABEL>__API_KEY, __SECRET, __EXCHANGE, __PASSWORD, __SUB_ACCOUNT, __OWNER or __READ_ONLY`);
     const label = m[1]!;
     const fields = byLabel.get(label) ?? { label: label.toLowerCase().replace(/_/g, ' ') };
     const field = m[2]!.toLowerCase() as Field;
@@ -180,6 +181,7 @@ export function createEnvSource(accounts: readonly EnvAccount[]): KeySource {
     access_level: null,
     shared: false,
     source: 'env',
+    ...(isSandboxKey(a.keys.apiKey) ? { sandbox: true } : {}),
   });
   return {
     id: 'env',

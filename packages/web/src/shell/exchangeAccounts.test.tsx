@@ -507,4 +507,214 @@ describe('Exchange accounts and the sign-in', () => {
     expect(screen.getByText(/This server has no place to keep exchange keys/)).toBeTruthy();
     expect(document.querySelector('[data-pm-add-account]')).toBeNull();
   });
+
+  it('shows the sub-account field only for exchanges that need it (CEX.IO)', async () => {
+    const { sent } = setup();
+    await tick();
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+
+    type('Exchange', 'cex');
+    expect(screen.getByLabelText('Sub-account')).toBeTruthy();
+    input('API key').value = 'cex-k';
+    input('Secret').value = 'cex-s';
+    await submit('[data-pm-add-account]');
+    expect(screen.getByRole('alert').textContent).toBe('Enter the sub-account name, or mark the account read only.');
+    expect(sent()).toEqual([]);
+
+    // Read-only CEX.IO accounts do not need a sub-account; trading ones send it.
+    type('Sub-account', ' sub1 ');
+    await submit('[data-pm-add-account]');
+    expect(sent()[0]).toEqual([
+      'accounts.create',
+      { source: 'keychain', exchange: 'cex', api_key: 'cex-k', secret: 'cex-s', sub_account: 'sub1', read_only: false },
+    ]);
+
+    // Switching away from cex hides the field and never sends sub_account.
+    press(document.querySelector('[data-pm-add-account-open]')!);
+    type('Exchange', 'cex');
+    type('Sub-account', 'leftover');
+    type('Exchange', 'binance');
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+    input('API key').value = 'bn-k';
+    input('Secret').value = 'bn-s';
+    await submit('[data-pm-add-account]');
+    expect(sent()[1]).toEqual([
+      'accounts.create',
+      { source: 'keychain', exchange: 'binance', api_key: 'bn-k', secret: 'bn-s', read_only: false },
+    ]);
+  });
+
+  it('allows adding a read-only CEX.IO account without a sub-account and editing sub-account on cex only', async () => {
+    const { sent } = hosted({
+      accounts: [cloud({ id: 'c1', exchange: 'bybit', label: 'Bybit' }), cloud({ id: 'c2', exchange: 'cex', label: 'CEX' })],
+    });
+    await tick();
+
+    // Non-cex edit form does not show Sub-account.
+    press(screen.getByLabelText('Edit Bybit'));
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+
+    // cex edit form shows Sub-account and updates it without replacing keys.
+    press(screen.getByLabelText('Edit CEX'));
+    expect(screen.getByLabelText('Sub-account')).toBeTruthy();
+    type('Sub-account', ' sub2 ');
+    await submit('[data-pm-edit-account]');
+    expect(sent()[0]).toEqual(['accounts.update', { account_id: 'c2', sub_account: 'sub2' }]);
+
+    // Share form for cex read-only key does not ask for a sub-account.
+    press(screen.getByLabelText('Share CEX'));
+    await tick();
+    expect(screen.queryByLabelText('Sub-account')).toBeNull();
+
+    // Adding a read-only CEX.IO account succeeds without a sub-account.
+    press(document.querySelector('[data-pm-add-account-open]')!);
+    type('Exchange', 'cex');
+    input('API key').value = 'ro-k';
+    input('Secret').value = 'ro-s';
+    press(screen.getByLabelText('Read only'));
+    await submit('[data-pm-add-account]');
+    expect(sent()[1]).toEqual([
+      'accounts.create',
+      { source: 'auth', exchange: 'cex', api_key: 'ro-k', secret: 'ro-s', read_only: true },
+    ]);
+  });
+
+  it('says that a sub-account is stored, keeps it through other changes and removes it', async () => {
+    const { sent, bus } = setup({
+      accounts: [cloud({ id: 'keychain:a', exchange: 'cex', label: 'CEX', source: 'keychain', has_sub_account: true })],
+      answers: {
+        'accounts.update': (i) => ({ ...bus.accounts()[0]!, ...(i.label ? { label: i.label } : {}), ...(i.sub_account === undefined ? {} : { has_sub_account: i.sub_account !== '' }) }),
+      },
+    });
+    await tick();
+    const form = () => document.querySelector('[data-pm-edit-account]')!;
+
+    press(screen.getByLabelText('Edit CEX'));
+    expect(form().textContent).toContain('A sub-account name is stored.');
+    type('New account name', 'Desk');
+    await submit('[data-pm-edit-account]');
+    expect(sent()).toEqual([['accounts.update', { account_id: 'keychain:a', label: 'Desk' }]]);
+
+    press(screen.getByLabelText('Edit Desk'));
+    type('Sub-account', 'half-typed');
+    press(screen.getByLabelText('Remove the stored sub-account'));
+    expect(input('Sub-account').disabled).toBe(true);
+    await submit('[data-pm-edit-account]');
+    expect(sent()[1]).toEqual(['accounts.update', { account_id: 'keychain:a', sub_account: '' }]);
+
+    press(screen.getByLabelText('Edit Desk'));
+    expect(form().textContent).not.toContain('A sub-account name is stored.');
+    expect(screen.queryByLabelText('Remove the stored sub-account')).toBeNull();
+    expect(input('Sub-account').placeholder).toBe('None stored');
+  });
+
+  it('lets the owner take the removal back after a refresh says that no sub-account is stored', async () => {
+    const cex = cloud({ id: 'keychain:a', exchange: 'cex', label: 'CEX', source: 'keychain', has_sub_account: true });
+    const { sent, setAccounts } = setup({ accounts: [cex] });
+    await tick();
+    press(screen.getByLabelText('Edit CEX'));
+    press(screen.getByLabelText('Remove the stored sub-account'));
+    setAccounts([{ ...cex, has_sub_account: false }]);
+    flush();
+    press(screen.getByLabelText('Remove the stored sub-account'));
+    expect(input('Sub-account').disabled).toBe(false);
+    type('Sub-account', 'desk-8');
+    await submit('[data-pm-edit-account]');
+    expect(sent()).toEqual([['accounts.update', { account_id: 'keychain:a', sub_account: 'desk-8' }]]);
+  });
+
+  it('offers to remove a sub-account where the server cannot tell, but not where none is stored', async () => {
+    hosted({ sources: [HOSTED, DB], accounts: [cloud({ id: 'db:a', exchange: 'cex', label: 'Here', source: 'db' }), cloud({ id: 'c2', exchange: 'cex', label: 'Central', has_sub_account: false }), cloud({ id: 'db:b', label: 'Bybit', source: 'db', has_sub_account: true })] });
+    await tick();
+    press(screen.getByLabelText('Edit Here'));
+    expect(document.querySelector('[data-pm-edit-account]')!.textContent).not.toContain('is stored.');
+    expect(screen.getByLabelText('Remove the stored sub-account')).toBeTruthy();
+    press(screen.getByLabelText('Edit Central'));
+    expect(screen.queryByLabelText('Remove the stored sub-account')).toBeNull();
+    press(screen.getByLabelText('Edit Bybit'));
+    expect(screen.queryByLabelText('Remove the stored sub-account')).toBeNull();
+  });
+
+  it('shows a Sandbox mark next to sandbox account names only and updates it when keys change (#505)', async () => {
+    const live = cloud({ id: 'c1', label: 'Live Desk' });
+    const virtual = cloud({ id: 'c2', label: 'Virtual Desk', sandbox: true });
+    const { bus } = hosted({
+      accounts: [live, virtual],
+      answers: {
+        'accounts.update': (i) => {
+          const base = bus.accounts().find((x) => x.id === i.account_id)!;
+          const { sandbox: _old, ...rest } = base;
+          const isSandbox = typeof i.api_key === 'string' && i.api_key.startsWith('mk_live_');
+          return {
+            ...rest,
+            ...(i.label === undefined ? {} : { label: i.label || null }),
+            ...(isSandbox ? { sandbox: true } : {}),
+          };
+        },
+      },
+    });
+    await tick();
+
+    expect(row('c1')!.querySelector('[data-pm-sandbox]')).toBeNull();
+    expect(row('c1')!.textContent).not.toContain('Sandbox');
+    expect(row('c2')!.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+
+    // Renaming a sandbox account keeps its Sandbox mark even if the update response omits sandbox.
+    press(screen.getByLabelText('Edit Virtual Desk'));
+    type('New account name', 'Paper Desk');
+    await submit('[data-pm-edit-account]');
+    expect(row('c2')!.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+
+    // Replacing a sandbox key with a live key clears the Sandbox mark immediately.
+    press(screen.getByLabelText('Edit Paper Desk'));
+    press(screen.getByLabelText('Replace the API key'));
+    input('New API key').value = 'live-key-9999';
+    input('New Secret').value = 'live-secret-9999';
+    await submit('[data-pm-edit-account]');
+    expect(row('c2')!.querySelector('[data-pm-sandbox]')).toBeNull();
+    expect(row('c2')!.textContent).not.toContain('Sandbox');
+
+    // Replacing a live key with an mk_live_ key shows the Sandbox mark immediately.
+    press(screen.getByLabelText('Edit Live Desk'));
+    press(screen.getByLabelText('Replace the API key'));
+    input('New API key').value = 'mk_live_replaced_key';
+    input('New Secret').value = 'mk_live_replaced_key';
+    await submit('[data-pm-edit-account]');
+    expect(row('c1')!.querySelector('[data-pm-sandbox]')?.textContent).toBe('Sandbox');
+  });
+
+  it('says when an exchange is not supported yet and blocks saving (#466)', async () => {
+    const { sent } = setup();
+    await tick();
+    const button = () => document.querySelector('[data-pm-add-account] button[type="submit"]') as HTMLButtonElement;
+
+    type('Exchange', ' Hyperliquid ');
+    const alert = document.querySelector('[data-pm-exchange-unsupported]')!;
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent).toBe('hyperliquid accounts are not supported yet (requires privateKey, walletAddress).');
+    expect(screen.queryByLabelText('API key')).toBeNull();
+    expect(screen.queryByLabelText('Secret')).toBeNull();
+    expect(screen.queryByLabelText('Read only')).toBeNull();
+    expect(button().disabled).toBe(true);
+    await submit('[data-pm-add-account]');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(sent()).toEqual([]);
+
+    type('Exchange', 'coinmate');
+    expect(document.querySelector('[data-pm-exchange-unsupported]')?.textContent).toBe(
+      'coinmate accounts are not supported yet (requires uid).',
+    );
+    expect(button().disabled).toBe(true);
+
+    // Switching back to a supported exchange restores key fields and allows saving.
+    type('Exchange', 'binance');
+    expect(document.querySelector('[data-pm-exchange-unsupported]')).toBeNull();
+    expect(button().disabled).toBe(false);
+    input('API key').value = 'bn-k';
+    input('Secret').value = 'bn-s';
+    await submit('[data-pm-add-account]');
+    expect(sent()).toEqual([
+      ['accounts.create', { source: 'keychain', exchange: 'binance', api_key: 'bn-k', secret: 'bn-s', read_only: false }],
+    ]);
+  });
 });

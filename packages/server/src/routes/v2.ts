@@ -4,6 +4,7 @@ import {
   exchangeIdSchema,
   FOOTPRINT_MAX_BARS,
   footprintTimeframeSchema,
+  marginModeSchema,
   marketSchema,
   symbolSchema,
   timeframeSchema,
@@ -43,19 +44,48 @@ const accountQuery = z.object({
   market: marketSchema.optional(),
   provider: providerParam,
 });
-const balancesQuery = accountQuery.extend({ wallet: z.string().min(1).max(32).optional() });
-const ordersQuery = accountQuery.extend({
-  symbol: symbolSchema.optional(),
-  status: z.enum(['open', 'all']).default('open'),
-  since_us: sinceParam,
-  limit: limitParam,
-});
+const needsMarginMode = (v: { market?: string; margin_mode?: string }) => v.market !== 'margin' || v.margin_mode !== undefined;
+const marginModeOnlyOnMargin = (v: { market?: string; margin_mode?: string }) => v.margin_mode === undefined || v.market === 'margin';
+
+const balancesQuery = accountQuery
+  .extend({ wallet: z.string().min(1).max(32).optional(), symbol: symbolSchema.optional() })
+  .refine((v) => v.symbol === undefined || v.wallet === 'isolated', {
+    message: 'symbol is only valid with wallet: "isolated"',
+    path: ['symbol'],
+  });
+const ordersQuery = accountQuery
+  .extend({
+    symbol: symbolSchema.optional(),
+    status: z.enum(['open', 'all']).default('open'),
+    margin_mode: marginModeSchema.optional(),
+    since_us: sinceParam,
+    limit: limitParam,
+  })
+  .refine(needsMarginMode, { message: 'margin_mode is required with market: "margin"', path: ['margin_mode'] })
+  .refine(marginModeOnlyOnMargin, { message: 'margin_mode is only valid with market: "margin"', path: ['margin_mode'] });
 const positionsQuery = accountQuery.extend({ symbols: z.string().max(4096).optional() });
-const myTradesQuery = accountQuery.extend({ symbol: symbolSchema.optional(), since_us: sinceParam, limit: limitParam });
+const myTradesQuery = accountQuery
+  .extend({
+    symbol: symbolSchema.optional(),
+    margin_mode: marginModeSchema.optional(),
+    since_us: sinceParam,
+    limit: limitParam,
+  })
+  .refine(needsMarginMode, { message: 'margin_mode is required with market: "margin"', path: ['margin_mode'] })
+  .refine(marginModeOnlyOnMargin, { message: 'margin_mode is only valid with market: "margin"', path: ['margin_mode'] });
 const futuresAccountQuery = accountQuery.extend({ market: marketSchema.default('futures') });
 const leverageMarketsQuery = futuresAccountQuery.extend({ market_type: z.enum(['swap', 'future']).optional() });
 const leveragesQuery = futuresAccountQuery.extend({ symbols: z.string().max(4096).optional(), refresh: z.enum(['true', 'false']).optional() });
-const transferBalancesQuery = accountQuery.extend({ wallet: z.string().min(1).max(32) });
+const transferBalancesQuery = accountQuery
+  .extend({ wallet: z.string().min(1).max(32), symbol: symbolSchema.optional() })
+  .refine((v) => v.wallet !== 'isolated' || v.symbol !== undefined, {
+    message: 'symbol is required with wallet: "isolated"',
+    path: ['symbol'],
+  })
+  .refine((v) => v.wallet === 'isolated' || v.symbol === undefined, {
+    message: 'symbol is only valid with wallet: "isolated"',
+    path: ['symbol'],
+  });
 const ledgerQuery = accountQuery.extend({
   wallet: z.string().min(1).max(32).optional(),
   currency: z.string().min(1).max(32).optional(),

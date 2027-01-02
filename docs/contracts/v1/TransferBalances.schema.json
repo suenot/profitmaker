@@ -12,6 +12,12 @@
       "type": "string",
       "minLength": 1
     },
+    "symbol": {
+      "description": "Trading pair when wallet is \"isolated\" (1.35.0).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
     "balances": {
       "type": "array",
       "items": {

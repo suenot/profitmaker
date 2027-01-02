@@ -77,6 +77,19 @@ describe('group menu', () => {
     fireEvent.click(screen.getByTitle('Reset group settings'));
     expect(log).toEqual([['group', 'gR', { account: null, exchange: null, market: null, trading_pair: null }]]);
   });
+
+  it('shows a Sandbox mark in the group menu for sandbox accounts only (#505)', () => {
+    const sandboxAccount: ExchangeAccount = { ...paper, id: 'acc-sb', label: 'Virtual Binance', sandbox: true };
+    const stores = createStores(createDocHost({ backend: memoryBackend() }));
+    stores.groups.setAll([
+      group('gR', 'Red', '#F44336', { account: 'acc-1', exchange: 'binance', market: 'spot', trading_pair: 'BTC/USDT' }),
+      group('gB', 'Blue', '#2196F3', { account: 'acc-sb', exchange: 'binance', market: 'spot', trading_pair: 'BTC/USDT' }),
+    ]);
+    flush();
+    render(() => <GroupMenu widget={widget} anchor={anchor} groups={stores.groups} accounts={() => [paper, sandboxAccount]} bus={fakeBus()} onClose={() => undefined} />);
+    expect(document.querySelector('[data-pm-group="Red"] [data-pm-sandbox]')).toBeNull();
+    expect(document.querySelector('[data-pm-group="Blue"] [data-pm-sandbox]')?.textContent).toBe('Sandbox');
+  });
 });
 
 describe('instrument picker', () => {
@@ -148,5 +161,14 @@ describe('instrument picker', () => {
     await tick(10);
     flush();
     expect(document.body.textContent).not.toContain('without a group color');
+  });
+
+  it('shows a Sandbox mark in the instrument picker for sandbox accounts only (#505)', async () => {
+    const sandboxAccount: ExchangeAccount = { ...paper, id: 'acc-sb', label: 'Virtual Binance', sandbox: true };
+    render(() => <InstrumentPicker widget={widget} group={red} anchor={anchor} accounts={() => [paper, sandboxAccount]} bus={fakeBus()} onClose={() => undefined} />);
+    await tick(10);
+    flush();
+    expect(document.querySelector('[data-pm-instrument-row="acc-1|binance|spot|BTC/USDT"] [data-pm-sandbox]')).toBeNull();
+    expect(document.querySelector('[data-pm-instrument-row="acc-sb|binance|spot|BTC/USDT"] [data-pm-sandbox]')?.textContent).toBe('Sandbox');
   });
 });

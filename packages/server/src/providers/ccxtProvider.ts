@@ -9,10 +9,24 @@ import type {
   LeverageMarketType,
   LeverageSetting,
 } from '@profitmaker/types';
+import { ContractError } from '../market/errors';
 import { getCCXTInstance, releaseCCXTInstance } from '../services/ccxtCache';
 import { bookDepth } from './bookDepth';
+import { cancelAnyOrder, nativeOrderParams, nativeOrdersOf, readOpenOrders } from './ccxtTriggers';
+import { cancelOrderMaybeWs, createOrderMaybeWs, warmWsOrders } from './ccxtWsOrders';
 import { readFuturesStats } from './futuresStats';
-import { listTransferAccounts, readTransferBalances, runTransfer } from './transfers';
+import { isIsolatedMarginExchange, readIsolatedBalances } from './isolatedMargin';
+import {
+  isMarginMarket,
+  marginOrderParams,
+  prepareMarginCancel,
+  prepareMarginList,
+  prepareMarginTrades,
+  runMarginPlace,
+  type MarginOrderAction,
+} from './marginOrders';
+import { withReferencePrice } from './referencePrice';
+import { listTransferAccounts, readTransferBalances, resolveBalanceParams, runTransfer } from './transfers';
 
 /**
  * Highest leverage a market allows, read from the metadata ccxt already loaded.
@@ -195,39 +209,98 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     return streamP;
   };
 
+  const resolveMargin = (
+    action: MarginOrderAction,
+    params?: Record<string, unknown>,
+    ex?: { id?: unknown; name?: unknown; options?: { defaultType?: unknown } },
+  ): Record<string, unknown> | undefined => {
+    if (!isMarginMarket(config.marketType, ex)) return params;
+    return marginOrderParams(action, ex, config.exchangeId, params);
+  };
+
   const trading: ServerProviderTrading = {
     async createOrder(symbol, type, side, amount, price, params) {
+      resolveMargin('place', params);
       const ex = await instance();
-      return ex.createOrder(symbol, type, side, amount, price, params || {});
+      const dispatch = async (orderAmount: number, orderPrice: number | undefined, orderParams: Record<string, unknown> | undefined) => {
+        const native = await nativeOrderParams(ex, { symbol, type, side, params: orderParams ?? {} });
+        const sent = await withReferencePrice(ex, { symbol, type, price: orderPrice, params: native });
+        if (ex.id === 'cex' && !ex.options?.createOrder?.accountId && !sent.params.accountId) {
+          throw ContractError.of(
+            'BAD_REQUEST',
+            'CEX.IO needs the name of a sub-account to place an order. Set it on the exchange account. The order was not sent.',
+          );
+        }
+        return createOrderMaybeWs(config, ex, {
+          symbol,
+          type,
+          side,
+          amount: orderAmount,
+          price: sent.price,
+          params: sent.params,
+        });
+      };
+      if (isMarginMarket(config.marketType, ex)) {
+        return runMarginPlace(ex, config, { symbol, type, side, amount, price, params }, (prepared) =>
+          dispatch(prepared.amount, prepared.price, prepared.params),
+        );
+      }
+      return dispatch(amount, price, params);
     },
-    async cancelOrder(orderId, symbol) {
+    async cancelOrder(orderId, symbol, params) {
+      resolveMargin('cancel', params);
       const ex = await instance();
-      return ex.cancelOrder(orderId, symbol);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? await prepareMarginCancel(ex, config.exchangeId, params)
+        : params;
+      return cancelAnyOrder(ex, orderId, symbol, checked, (id, sym, extra) =>
+        cancelOrderMaybeWs(config, ex, id, sym, extra),
+      );
     },
-    async fetchMyTrades(symbol, since, limit) {
+    async fetchMyTrades(symbol, since, limit, params) {
+      resolveMargin('trades', params);
       const ex = await instance();
+      const checked = isMarginMarket(config.marketType, ex)
+        ? await prepareMarginTrades(ex, config.exchangeId, symbol, params)
+        : params;
       if (!ex.has?.fetchMyTrades) return [];
-      return ex.fetchMyTrades(symbol, since, limit);
+      return checked ? ex.fetchMyTrades(symbol, since, limit, checked) : ex.fetchMyTrades(symbol, since, limit);
     },
-    async fetchOrders(symbol, since, limit) {
+    async fetchOrders(symbol, since, limit, params) {
+      resolveMargin('list', params);
       const ex = await instance();
-      if (ex.has?.fetchOrders) return ex.fetchOrders(symbol, since, limit);
+      warmWsOrders(config, ex, symbol);
+      let openParams = params;
+      let historyParams = params;
+      if (isMarginMarket(config.marketType, ex)) {
+        ({ openParams, historyParams } = await prepareMarginList(ex, config.exchangeId, symbol, params, { includeHistory: true }));
+      }
+      if (ex.has?.fetchOrders) return openParams ? ex.fetchOrders(symbol, since, limit, openParams) : ex.fetchOrders(symbol, since, limit);
       // Bybit, OKX, Kraken and others have no single list of all orders: the open and the past ones are read apart.
       const past = ex.has?.fetchCanceledAndClosedOrders ? ['fetchCanceledAndClosedOrders'] : ['fetchClosedOrders', 'fetchCanceledOrders'];
-      const lists = await Promise.all(
-        ['fetchOpenOrders', ...past].filter((method) => ex.has?.[method]).map((method) => ex[method](symbol, since, limit)),
-      );
+      const lists = await Promise.all([
+        ex.has?.fetchOpenOrders ? readOpenOrders(ex, symbol, since, limit, openParams) : [],
+        ...past
+          .filter((method) => ex.has?.[method])
+          .map((method) => (historyParams ? ex[method](symbol, since, limit, historyParams) : ex[method](symbol, since, limit))),
+      ]);
       const byId = new Map(lists.flat().map((order: any) => [order.id, order]));
       const orders = [...byId.values()].sort((a: any, b: any) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
       return limit ? orders.slice(-limit) : orders;
     },
-    async fetchOpenOrders(symbol) {
+    async fetchOpenOrders(symbol, params) {
+      resolveMargin('list', params);
       const ex = await instance();
+      warmWsOrders(config, ex, symbol);
+      const checked = isMarginMarket(config.marketType, ex)
+        ? (await prepareMarginList(ex, config.exchangeId, symbol, params)).openParams
+        : params;
       if (!ex.has?.fetchOpenOrders) return [];
-      return ex.fetchOpenOrders(symbol);
+      return readOpenOrders(ex, symbol, undefined, undefined, checked);
     },
     async fetchPositions(symbols) {
       const ex = await instance();
+      warmWsOrders(config, ex, symbols?.[0]);
       if (!ex.has?.fetchPositions) return [];
       return ex.fetchPositions(symbols);
     },
@@ -361,8 +434,11 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
         return { symbol, leverage, success: false, message: message.slice(0, 160) };
       }
     },
-    async fetchTransferBalances(account) {
-      return readTransferBalances(await instance(), account);
+    async fetchTransferBalances(account, symbol) {
+      if (account === 'isolated' && !isIsolatedMarginExchange(config.exchangeId)) {
+        throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} does not support isolated margin balances.`);
+      }
+      return readTransferBalances(await instance(), account, symbol);
     },
     async transfer(request) {
       return runTransfer(await instance(), request);
@@ -384,7 +460,14 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
       return (await instance()).fetchOHLCV(symbol, timeframe, since, limit);
     },
     async fetchBalance(params) {
-      return (await instance()).fetchBalance(params ?? {});
+      const ex = await instance();
+      return ex.fetchBalance(await resolveBalanceParams(ex, params));
+    },
+    async fetchIsolatedBalances(symbol) {
+      if (!isIsolatedMarginExchange(config.exchangeId)) {
+        throw ContractError.of('NOT_SUPPORTED', `${config.exchangeId} does not support isolated margin balances.`);
+      }
+      return readIsolatedBalances(await instance(), config.exchangeId, symbol);
     },
     async getCapabilities(): Promise<ExchangeCapabilities> {
       const ex = await instance();
@@ -419,6 +502,10 @@ function makeCcxtInstance(config: ProviderRequestConfig): ServerProviderInstance
     },
     async transferAccounts() {
       return listTransferAccounts(await instance());
+    },
+    async nativeOrders(symbol) {
+      if (isMarginMarket(config.marketType)) return { trigger_orders: false, attached_tp_sl: false };
+      return nativeOrdersOf(await instance(), symbol);
     },
     async watch(dataType, symbol, timeframe) {
       if (disposed) throw new Error('Provider instance disposed');

@@ -15,10 +15,24 @@
       "description": "Exchange id as ccxt names it, e.g. binance, bybit."
     },
     "wallet": {
-      "description": "Wallet the balances belong to (spot, funding, futures...), null for the default.",
+      "description": "Wallet the balances belong to (spot, funding, futures, isolated...), null for the default.",
       "type": [
         "string",
         "null"
+      ]
+    },
+    "symbol": {
+      "description": "Trading pair when reading one isolated margin wallet; absent otherwise (1.35.0).",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "ts_us": {
@@ -32,7 +46,14 @@
       "items": {
         "$ref": "Balance.schema.json"
       },
-      "description": "Non-zero balances, sorted by currency."
+      "description": "Non-zero balances, sorted by currency. For wallet: \"isolated\" with a symbol, the balances of that pair."
+    },
+    "pairs": {
+      "description": "Per-pair balances when reading wallet: \"isolated\" (1.35.0).",
+      "type": "array",
+      "items": {
+        "$ref": "IsolatedMarginPair.schema.json"
+      }
     }
   },
   "required": [

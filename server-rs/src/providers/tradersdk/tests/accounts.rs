@@ -106,14 +106,14 @@ fn fill(id: &str, ts_us: i64) -> sdk::Fill {
 async fn balances_are_sorted_and_without_the_empty_ones() {
     let assets = vec![asset("USDT", "100", "60"), asset("ETH", "0", "0"), asset("BTC", "1", "1")];
     let (provider, script) = with(Books { assets, ..Books::default() });
-    let balances = provider.balances(&account("k1"), Market::Spot, None).await.unwrap().balances;
+    let balances = provider.balances(&account("k1"), Market::Spot, None, None).await.unwrap().balances;
     let read: Vec<_> = balances.iter().map(|one| (one.currency.as_str(), one.free, one.used, one.total)).collect();
     assert_eq!(read, [("BTC", Some(1.0), Some(0.0), Some(1.0)), ("USDT", Some(60.0), Some(40.0), Some(100.0))]);
     // The name of the wallet decides, and it comes back as it was asked.
-    let futures = provider.balances(&account("k1"), Market::Spot, Some("swap")).await.unwrap();
+    let futures = provider.balances(&account("k1"), Market::Spot, Some("swap"), None).await.unwrap();
     assert_eq!(futures.wallet.as_deref(), Some("swap"));
     assert_eq!(*script.account.asked.lock().unwrap(), ["balances Spot", "balances Swap"]);
-    let earn = provider.balances(&account("k1"), Market::Spot, Some("earn")).await.unwrap_err();
+    let earn = provider.balances(&account("k1"), Market::Spot, Some("earn"), None).await.unwrap_err();
     assert_eq!(earn.code, ErrorCode::NotSupported);
 }
 
@@ -121,7 +121,7 @@ async fn balances_are_sorted_and_without_the_empty_ones() {
 async fn an_adapter_belongs_to_the_keys_it_signs_with() {
     let (provider, script) = with(Books::default());
     for key in ["k1", "k1", "k2", "k1"] {
-        provider.balances(&account(key), Market::Spot, None).await.unwrap();
+        provider.balances(&account(key), Market::Spot, None, None).await.unwrap();
     }
     provider.positions(&account("k1"), Market::Futures, None).await.unwrap();
     // Public data is read without anybody's keys.
@@ -134,7 +134,7 @@ async fn an_adapter_belongs_to_the_keys_it_signs_with() {
 async fn new_keys_of_an_account_replace_the_adapter_with_the_old_ones() {
     let (provider, script) = with(Books::default());
     for key in ["old", "new", "new", "old"] {
-        provider.balances(&account_with("a1", key), Market::Spot, None).await.unwrap();
+        provider.balances(&account_with("a1", key), Market::Spot, None, None).await.unwrap();
     }
     let connected: Vec<_> = script.connected.lock().unwrap().iter().flatten().cloned().collect();
     assert_eq!(connected, ["old", "new", "old"]);
@@ -144,11 +144,11 @@ async fn new_keys_of_an_account_replace_the_adapter_with_the_old_ones() {
 async fn adapters_do_not_pile_up() {
     let (provider, script) = with(Books::default());
     for n in 0..40 {
-        provider.balances(&account(&format!("k{n}")), Market::Spot, None).await.unwrap();
+        provider.balances(&account(&format!("k{n}")), Market::Spot, None, None).await.unwrap();
     }
-    provider.balances(&account("k39"), Market::Spot, None).await.unwrap();
+    provider.balances(&account("k39"), Market::Spot, None, None).await.unwrap();
     assert_eq!(script.connected.lock().unwrap().len(), 40);
-    provider.balances(&account("k0"), Market::Spot, None).await.unwrap();
+    provider.balances(&account("k0"), Market::Spot, None, None).await.unwrap();
     assert_eq!(script.connected.lock().unwrap().len(), 41);
 }
 
@@ -279,4 +279,35 @@ async fn lists_the_contracts_that_have_a_leverage() {
     assert!(futures.markets.is_empty());
     let swaps = provider.leverage_markets(&account, Some(LeverageMarketType::Swap)).await.unwrap().markets;
     assert!(swaps.len() == 3 && swaps.is_sorted_by(|a, b| a.symbol < b.symbol));
+}
+
+#[tokio::test]
+async fn a_margin_account_is_not_read_from_the_spot_account() {
+    let (provider, script) = with(Books::default());
+    let (account, query) = (account("k1"), query(Market::Margin));
+    let orders = "binance does not support reading margin orders yet.";
+    let refused = [
+        (
+            provider.balances(&account, Market::Margin, None, None).await.err(),
+            "binance does not support reading margin balances yet.",
+        ),
+        (provider.orders(&account, &query, true).await.err(), orders),
+        (provider.orders(&account, &query, false).await.err(), orders),
+        (provider.orders_now(&account, &query, &HashMap::new()).await.err(), orders),
+        (provider.order_signal(&account, Market::Margin).err(), orders),
+        (provider.my_trades(&account, &query).await.err(), "binance does not support reading margin trades yet."),
+        (
+            provider.positions(&account, Market::Margin, None).await.err(),
+            "binance does not support margin accounts yet.",
+        ),
+    ];
+    for (error, message) in refused {
+        let error = error.unwrap();
+        assert_eq!((error.code, error.message.as_str()), (ErrorCode::NotSupported, message));
+    }
+    assert!(script.account.asked.lock().unwrap().is_empty());
+    assert!(script.connected.lock().unwrap().is_empty());
+    // A wallet that is named says itself which account it is.
+    provider.balances(&account, Market::Margin, Some("spot"), None).await.unwrap();
+    assert_eq!(*script.account.asked.lock().unwrap(), ["balances Spot"]);
 }

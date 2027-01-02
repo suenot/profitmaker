@@ -136,6 +136,9 @@ impl NewOrder {
 
 async fn create(app: &Arc<App>, owner: &Owner, page: Option<String>, input: NewOrder) -> Result<Answered, ApiError> {
     input.check()?;
+    if let Some(trader) = app.registry.now().trader(&input.exchange, input.market) {
+        trader.accepts(&input.exchange, input.market)?;
+    }
     // From now on the server keeps the sign-in of the person, first of all this one.
     let _hold = owner.sso.as_ref().map(|sso| {
         let hold = app.keys.held.hold(&sso.user_id);

@@ -8,6 +8,7 @@ import { formatClock } from '../../lib/time';
 import { conditionalLabel, conditionalsOf, priceText } from '../../trading/conditionals';
 import { TRADE_BLOCK_NOTICE, tradeTarget, type TradeTarget } from '../../trading/orders';
 import { Icon } from '../../ui/Icon';
+import { SandboxMark } from '../../ui/SandboxMark';
 import { useAccountHandle } from '../account';
 import { themeVersion } from '../chart/palette';
 import { createTradeActions } from '../dom/actions';
@@ -20,7 +21,8 @@ import { decimalsOf, formatGrouped, formatSize, sizeDecimals } from '../format';
 import { createLeverageTerms, createOrderLeverage } from '../leverage';
 import { shownMarket, useMarketHandle } from '../market';
 import { GROUP_MULTIPLIERS, formatStep, stepDecimals } from '../orderbook/book';
-import { NoMarket, WidgetErrorLine } from '../parts';
+import { NoMarket, TapeGapLine, WidgetErrorLine } from '../parts';
+import { isGap, withGaps } from '../trades/gaps';
 import { CLUSTER_SECONDS, clusterLabel, MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, PANES, TICKS_PER_CANDLE, readScalperConfig, reorderPanes, resizePanes, visiblePanes, type PaneId, type PaneLayout } from './config';
 import { bookZoneAt, drawBook, ownCellText, drawBubbles, drawClusters, drawTicks, readScalperColors, type BookFrame, type BookZone, type ClusterFrame, type ScalperColors, type TickFrame } from './draw';
 import { formatShort, clusterCandles, printRow, rowAt, tapeRows, tickCandles, type AxisView } from './model';
@@ -69,6 +71,7 @@ export default function Scalper(props: WidgetEnv) {
     const t = trade();
     return 'block' in t ? t.block : null;
   };
+  const sandbox = () => props.bus.accounts().some((a) => a.id === target()?.account_id && a.sandbox === true);
   // "Today" moves at midnight of the terminal's time zone.
   const [clock, setClock] = createSignal(Date.now());
   const timer = setInterval(() => setClock(Date.now()), 60_000);
@@ -127,8 +130,8 @@ export default function Scalper(props: WidgetEnv) {
     const key = instKey();
     const t = tapeH()?.trades() ?? [];
     if (prints?.key !== key) prints = { key, window: new PrintWindow(PRINT_WINDOW_US, PRINT_CAP) };
-    const list = prints.window.ingest(t);
-    return { list, first: prints.window.firstIndex };
+    const list = prints.window.ingest(t, tapeH()?.tradeGaps());
+    return { list, first: prints.window.firstIndex, gaps: prints.window.gaps };
   });
   const lastPrint = () => {
     const l = tape().list;
@@ -269,7 +272,7 @@ export default function Scalper(props: WidgetEnv) {
     const v = view();
     return v ? { view: v, candles: ticks(), lastPrice: lastPrint()?.price ?? null, decimals: decimals() } : null;
   });
-  const tapeList = createMemo(() => (shown('tape') ? tapeRows(tape().list, cfg().volumeFilter, TAPE_ROWS) : []));
+  const tapeList = createMemo(() => (shown('tape') ? withGaps(tapeRows(tape().list, cfg().volumeFilter, TAPE_ROWS), tape().gaps, (r) => r.trade.ts_us, true) : []));
 
   // ---- trading -------------------------------------------------------------------
 
@@ -416,22 +419,28 @@ export default function Scalper(props: WidgetEnv) {
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto font-mono">
               <For each={tapeList()} fallback={<div class="p-2 text-center text-terminal-muted">No prints{cfg().volumeFilter ? ` of ${formatSize(cfg().volumeFilter)} or more` : ''}</div>}>
-                {(r) => (
-                  <div
-                    class="flex items-center gap-1 px-1 leading-4"
-                    style={{ color: r.trade.side === 'buy' ? 'var(--price-up)' : 'var(--price-down)' }}
-                    data-pm-print=""
-                  >
-                    <span
-                      class="flex-1 truncate text-terminal-muted"
-                      title={formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: tapeH()?.tradePrecision(r.trade) ?? 'ms', unit: props.prefs.state.time_unit })}
+                {(r) =>
+                  isGap(r) ? (
+                    <div class="h-4">
+                      <TapeGapLine gap={r} />
+                    </div>
+                  ) : (
+                    <div
+                      class="flex items-center gap-1 px-1 leading-4"
+                      style={{ color: r.trade.side === 'buy' ? 'var(--price-up)' : 'var(--price-down)' }}
+                      data-pm-print=""
                     >
-                      {formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: 's' })}
-                    </span>
-                    <span class="w-20 text-right">{r.trade.price.toFixed(printDecimals())}</span>
-                    <span class="w-16 text-right">{formatSize(r.amount)}</span>
-                  </div>
-                )}
+                      <span
+                        class="flex-1 truncate text-terminal-muted"
+                        title={formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: tapeH()?.tradePrecision(r.trade) ?? 'ms', unit: props.prefs.state.time_unit })}
+                      >
+                        {formatClock(r.trade.ts_us, { tz: props.prefs.state.tz, precision: 's' })}
+                      </span>
+                      <span class="w-20 text-right">{r.trade.price.toFixed(printDecimals())}</span>
+                      <span class="w-16 text-right">{formatSize(r.amount)}</span>
+                    </div>
+                  )
+                }
               </For>
             </div>
           </div>
@@ -456,6 +465,9 @@ export default function Scalper(props: WidgetEnv) {
             <Show when={cfg().showHeader}>
               <div class="mb-1 flex shrink-0 flex-wrap items-center gap-1.5 whitespace-nowrap" data-pm-scalper-header="">
                 <span class="font-medium text-terminal-text">{inst().symbol}</span>
+                <Show when={sandbox()}>
+                  <SandboxMark />
+                </Show>
                 <span class="font-mono text-terminal-text" title="Last print">
                   {lastPrint() ? lastPrint()!.price.toFixed(printDecimals()) : '—'}
                 </span>
@@ -640,6 +652,9 @@ export default function Scalper(props: WidgetEnv) {
             </Show>
 
             <div class="mb-1 flex shrink-0 items-center gap-3 whitespace-nowrap text-[10px] text-terminal-muted" data-pm-scalper-status="">
+              <Show when={!cfg().showHeader && sandbox()}>
+                <SandboxMark />
+              </Show>
               <span>
                 {inst().exchange} · {inst().market} · step {step() ? formatStep(step()) : '—'}
                 <Show when={spreadText()}>{(s) => <> · spread {s()}</>}</Show>

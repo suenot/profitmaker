@@ -13,6 +13,16 @@ provider. Three kinds exist:
   in the file named by `PROFITMAKER_REMOTE_PROVIDERS`, see
   [Remote providers](api-v2.md#remote-providers).
 
+The [server in Rust](../server-rs/README.md) reaches its 24 exchanges through the
+open source library [TraderSDK](https://github.com/suenot/tradersdk) and asks ccxt for the
+others, see [ccxt on the server](#ccxt-on-the-server). An order in TraderSDK takes this way:
+
+<arch-scheme project="tradersdk">
+
+[The scheme of TraderSDK, from a call to the exchange](https://www.profitmaker.cc/docs/data-providers/)
+
+</arch-scheme>
+
 **Data Provider Setup** in the terminal and `GET /api/v2/providers` list the
 providers of a server with their capabilities and health.
 
@@ -40,12 +50,16 @@ the exchange, the market and, for a private call, the keys. `create` returns a
 | Market data | `fetchTicker`, `fetchOrderBook`, `fetchTrades`, `fetchOHLCV`, `getCapabilities`, `getMarket` | yes |
 | Live data | `watch(dataType, symbol, timeframe?)` returns the next payload as a promise, `supportsWatch(dataType)` says which types stream | yes |
 | Balances | `fetchBalance`, `transferAccounts` | `fetchBalance` |
-| Extras | `listMarkets`, `precisionMode`, `fetchFuturesStats`, `dispose` | no |
+| Extras | `listMarkets`, `precisionMode`, `nativeOrders`, `fetchFuturesStats`, `dispose` | no |
 | `trading` | orders, positions, own trades, the ledger, leverage, transfers | no: without it the provider is read-only |
 
 Methods return payloads as ccxt shapes them. When an exchange has no method for own
 trades, orders, positions or the ledger, the ccxt provider answers an empty list;
 other missing methods throw.
+
+`nativeOrders(symbol)` says whether the exchange itself keeps trigger orders and
+attached exits for a market. Without it the server takes the answer from `has` of
+`getCapabilities`, which speaks of the whole exchange.
 
 ## Live data
 
@@ -200,10 +214,33 @@ lists them, together with those that [modules](modules.md#provider-modules) brin
 Bitvavo wants a number with every order that tells traders and bots of one account
 apart (`operatorId`). Orders of the terminal carry 4001.
 
+Orders and cancellations go over `ccxt.pro`'s WebSocket (`createOrderWs` / `cancelOrderWs`,
+`packages/server/src/providers/ccxtWsOrders.ts`) when the account's order socket is already open
+and authenticated on an audited exchange (Binance, Bybit, OKX, Gate, Kraken, Hyperliquid,
+Bitvavo, Bit2Me, Coinbase International, Crypto.com, HitBTC/Bequant, Lighter, Nado, Pacifica and
+Poloniex, plus their regional and derivatives ids). Reading orders or positions opens that socket
+in the background; sending an order never waits for a new connection. Calls stay on REST when:
+
+- no orders or positions have been read yet, or the socket is closed, reconnecting or still
+  authenticating, including a socket that closes before the order is written to it;
+- the market is `margin` (margin orders stay on REST);
+- the exchange is not in the audited list (including `binanceus` and `cex`);
+- the order or cancellation carries parameters that the exchange's WebSocket method drops or
+  rejects, such as trigger/stop orders, trailing stops, attached exits, or `postOnly` where
+  unsupported.
+
+Once a WebSocket order or cancellation is sent, it waits up to the exchange timeout (`ex.timeout`,
+30 s by default) and fails with `RequestTimeout` rather than resending over REST. On exchanges
+that keep `client_order_id` and for non-trigger orders, order placement looks the timed-out order
+up by `client_order_id` instead of sending a duplicate; on exchanges that do not keep
+`client_order_id` (such as Bitvavo and Nado) and for trigger orders, a timed-out order ends with
+an unknown-outcome error with no lookup or resend.
+
 The Rust server reads 24 exchanges by itself and asks ccxt for the others. ccxt runs in
 a Bun process that starts at the first request and stops when nobody needs it, see
 [Exchanges through ccxt](../server-rs/README.md#exchanges-through-ccxt). After an update
 of ccxt run `bun run exchanges:list` in `packages/server`: it writes the list of
-exchanges that the Rust server carries, with what ccxt can do for an account on each,
-and a test compares the two. The ledgers, the transfers and the leverage of contracts
+exchanges that the Rust server carries, with what ccxt can do for an account on each
+and which credentials it needs that an account here has no field for, and a test
+compares the two. The ledgers, the transfers and the leverage of contracts
 without a position come from ccxt on the 24 exchanges too.

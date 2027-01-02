@@ -29,6 +29,14 @@ export interface ExchangeCapabilities {
   fees?: Record<string, unknown>;
 }
 
+/** What the exchange keeps itself for one market, instead of this server. */
+export interface NativeOrders {
+  /** Orders that wait for a trigger price. */
+  trigger_orders: boolean;
+  /** A take profit and a stop loss attached to an entry. */
+  attached_tp_sl: boolean;
+}
+
 /** What a provider instance is built for. */
 export interface ProviderRequestConfig {
   exchangeId: string;
@@ -37,11 +45,34 @@ export interface ProviderRequestConfig {
   apiKey?: string;
   secret?: string;
   password?: string;
+  subAccount?: string;
   sandbox?: boolean;
 }
 
 /** Streaming data types a server provider can watch. */
 export type ServerWatchDataType = 'ticker' | 'trades' | 'orderbook' | 'ohlcv' | 'balance';
+
+/** One currency inside a single isolated margin pair wallet. */
+export interface IsolatedMarginBalanceEntry {
+  currency: string;
+  free: number | null;
+  used: number | null;
+  total: number | null;
+  borrowed: number | null;
+  interest: number | null;
+}
+
+/** Isolated margin balances for one trading pair. */
+export interface IsolatedMarginPairBalances {
+  symbol: string;
+  balances: IsolatedMarginBalanceEntry[];
+}
+
+/** Result of reading isolated margin balances per pair. */
+export interface IsolatedBalancesResult {
+  timestamp?: number;
+  pairs: IsolatedMarginPairBalances[];
+}
 
 /** A live provider for one ProviderRequestConfig. */
 export interface ServerProviderInstance {
@@ -51,6 +82,8 @@ export interface ServerProviderInstance {
   fetchOHLCV(symbol: string, timeframe: string, since?: number, limit?: number): Promise<unknown[]>;
   /** Balances of the instance's wallet, or of `params.type` (spot, funding, future, swap...) when given. */
   fetchBalance(params?: Record<string, unknown>): Promise<unknown>;
+  /** Per-pair isolated margin balances (`free`, `used`, `total`, `borrowed`, `interest`). Optional. */
+  fetchIsolatedBalances?(symbol?: string): Promise<IsolatedBalancesResult>;
   /** Capabilities (`has`/symbols/markets/timeframes/fees) for discovery. */
   getCapabilities(): Promise<ExchangeCapabilities>;
   /** Full market metadata for one symbol (limits/precision), or null. */
@@ -89,6 +122,16 @@ export interface ServerProviderInstance {
    */
   transferAccounts?(): Promise<TransferAccounts>;
 
+  /**
+   * What the exchange keeps itself for a symbol. An order reaches
+   * `createOrder` with `stopLossPrice` (fires against its side: a buy above, a
+   * sell below) or `takeProfitPrice` (fires with it), and its attached exits
+   * in `stopLoss` and `takeProfit`, only where this says so. Public: no keys
+   * needed. Optional: without it `has` of getCapabilities answers for every
+   * market of the exchange.
+   */
+  nativeOrders?(symbol: string): Promise<NativeOrders>;
+
   /** Optional authenticated trading; absent ⇒ provider is read-only. */
   trading?: ServerProviderTrading;
 
@@ -109,10 +152,10 @@ export interface ServerProviderTrading {
     price?: number,
     params?: Record<string, unknown>,
   ): Promise<unknown>;
-  cancelOrder(orderId: string, symbol: string): Promise<unknown>;
-  fetchMyTrades(symbol?: string, since?: number, limit?: number): Promise<unknown[]>;
-  fetchOrders(symbol?: string, since?: number, limit?: number): Promise<unknown[]>;
-  fetchOpenOrders(symbol?: string): Promise<unknown[]>;
+  cancelOrder(orderId: string, symbol: string, params?: Record<string, unknown>): Promise<unknown>;
+  fetchMyTrades(symbol?: string, since?: number, limit?: number, params?: Record<string, unknown>): Promise<unknown[]>;
+  fetchOrders(symbol?: string, since?: number, limit?: number, params?: Record<string, unknown>): Promise<unknown[]>;
+  fetchOpenOrders(symbol?: string, params?: Record<string, unknown>): Promise<unknown[]>;
   fetchPositions(symbols?: string[]): Promise<unknown[]>;
   /** Account balance-movement history (deposits/withdrawals/trades/fees/transfers). */
   fetchLedger(code?: string, since?: number, limit?: number, params?: Record<string, unknown>): Promise<unknown[]>;
@@ -135,8 +178,8 @@ export interface ServerProviderTrading {
   /** Set leverage for one pair. */
   setLeverage(leverage: number, symbol: string, params?: Record<string, unknown>): Promise<SetLeverageResult>;
 
-  /** Free balances of one wallet (a TransferAccount id). Optional. */
-  fetchTransferBalances?(account: string): Promise<TransferBalances>;
+  /** Free balances of one wallet (a TransferAccount id); `symbol` names the pair for isolated margin. Optional. */
+  fetchTransferBalances?(account: string, symbol?: string): Promise<TransferBalances>;
   /** Move funds between two wallets of the same exchange. Optional. */
   transfer?(request: TransferRequest): Promise<TransferResult>;
   /**

@@ -15,8 +15,10 @@ export const exchangeAccountSchema = z
     source: z.string().optional().describe('Where its keys live: auth (MarketMaker account, the default), keychain (the OS keychain of a local install) (1.10.0), env (settings of the server, read only), db (the database of the server) (1.20.0) or keybook (the KeyBook vault of the owner of a local install) (1.21.0).'),
     key_suffix: z.string().max(8).optional().describe('Last characters of the API key, to tell keys apart; own accounts only, absent when not reported (1.12.0).'),
     has_read_key: z.boolean().optional().describe('A separate read-only key is kept for the people the account is shared with (1.12.0).'),
+    has_sub_account: z.boolean().optional().describe('The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, for accounts in the settings of the server, which are not edited here, and for accounts another user shared (1.32.0).'),
     created_ts_us: tsUsSchema.optional().describe('When the account was added (1.12.0).'),
     attended: z.boolean().optional().describe('A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).'),
+    sandbox: z.boolean().optional().describe('The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).'),
   })
   .meta({ id: 'ExchangeAccount', description: 'An exchange account the caller can use: metadata only, never key material.' });
 export type ExchangeAccount = z.infer<typeof exchangeAccountSchema>;
@@ -49,18 +51,30 @@ export const balanceSchema = z
     free: nullableNumber.describe('Available to trade or withdraw.'),
     used: nullableNumber.describe('Locked in orders or positions.'),
     total: nullableNumber,
+    borrowed: nullableNumber.optional().describe('Borrowed principal on a margin wallet; absent outside margin (1.35.0).'),
+    interest: nullableNumber.optional().describe('Unpaid borrow interest on a margin wallet; absent outside margin (1.35.0).'),
   })
   .meta({ id: 'Balance', description: 'Balance of one currency. null: the exchange did not report the value.' });
 export type Balance = z.infer<typeof balanceSchema>;
+
+export const isolatedMarginPairSchema = z
+  .object({
+    symbol: symbolSchema,
+    balances: z.array(balanceSchema).describe('Base and quote balances of this isolated pair, including free, used, borrowed and interest.'),
+  })
+  .meta({ id: 'IsolatedMarginPair', description: 'Balances of one isolated margin trading pair (1.35.0).' });
+export type IsolatedMarginPair = z.infer<typeof isolatedMarginPairSchema>;
 
 export const balancesSchema = z
   .object({
     account_id: accountIdSchema,
     exchange: exchangeIdSchema,
-    wallet: z.string().nullable().describe('Wallet the balances belong to (spot, funding, futures...), null for the default.'),
+    wallet: z.string().nullable().describe('Wallet the balances belong to (spot, funding, futures, isolated...), null for the default.'),
+    symbol: symbolSchema.nullable().optional().describe('Trading pair when reading one isolated margin wallet; absent otherwise (1.35.0).'),
     ts_us: tsUsSchema,
     ts_precision: tsPrecisionSchema,
-    balances: z.array(balanceSchema).describe('Non-zero balances, sorted by currency.'),
+    balances: z.array(balanceSchema).describe('Non-zero balances, sorted by currency. For wallet: "isolated" with a symbol, the balances of that pair.'),
+    pairs: z.array(isolatedMarginPairSchema).optional().describe('Per-pair balances when reading wallet: "isolated" (1.35.0).'),
   })
   .meta({ id: 'Balances', description: 'Balances of one account wallet.' });
 export type Balances = z.infer<typeof balancesSchema>;
@@ -236,7 +250,11 @@ export const leverageResultsSchema = z
 export type LeverageResults = z.infer<typeof leverageResultsSchema>;
 
 export const transferWalletSchema = z
-  .object({ id: z.string().min(1).describe('The wallet as the exchange names it for a transfer (spot, funding, linear...).'), label: z.string() })
+  .object({
+    id: z.string().min(1).describe('The wallet as the exchange names it for a transfer (spot, funding, linear, isolated...).'),
+    label: z.string(),
+    needs_symbol: z.boolean().optional().describe('True when this wallet is per-pair (isolated margin) and needs a trading pair symbol (1.35.0).'),
+  })
   .meta({ id: 'TransferWallet' });
 export type TransferWallet = z.infer<typeof transferWalletSchema>;
 
@@ -254,6 +272,7 @@ export const transferBalancesSchema = z
   .object({
     account_id: accountIdSchema,
     wallet: z.string().min(1),
+    symbol: symbolSchema.optional().describe('Trading pair when wallet is "isolated" (1.35.0).'),
     balances: z.array(z.object({ currency: z.string().min(1), free: z.number().nonnegative() })).describe('Free amounts, zero ones left out.'),
   })
   .meta({ id: 'TransferBalances' });
@@ -267,6 +286,7 @@ export const transferSchema = z
     amount: z.number().positive(),
     from: z.string().min(1),
     to: z.string().min(1),
+    symbol: symbolSchema.optional().describe('Trading pair when moving into or out of isolated margin (1.35.0).'),
     ts_us: tsUsSchema.nullable(),
   })
   .meta({ id: 'Transfer', description: 'A move of funds between two wallets of one exchange account.' });

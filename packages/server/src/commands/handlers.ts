@@ -3,6 +3,7 @@ import type { CommandArgs, CommandName, CommandOutput, UiResult, Widget, WidgetP
 import { ContractError, marketRegistry } from '../market';
 import { checkOrderLeverage } from '../market/leverage';
 import { accountQueries, marketQueries, tradeQueries } from '../market/queries';
+import { isMarginMarket, marginOrderParams, refuseMarginConditional } from '../providers/marginOrders';
 import { runtimeInfo } from '../routes/runtime';
 import { broadcastUiCommand, dispatchUiCommand } from '../services/uiCommands';
 import { claim, createProposal, getProposal, onProposalSettled, settle, view, waitFor } from '../services/proposals';
@@ -71,6 +72,46 @@ async function reframe(ctx: CommandContext, widgetId: string, change: Partial<Wi
 async function moduleLifecycle(ctx: CommandContext, path: string, body: unknown) {
   const result = await internalJson(ctx.caller, 'POST', path, body, { operator: true });
   return { value: { ok: true as const, result } };
+}
+
+function routedToCcxt(order: { exchange: string; provider?: string }): boolean {
+  const [provider] = marketRegistry.candidates({
+    exchange: order.exchange,
+    market: 'margin',
+    dataType: 'orders',
+    ...(order.provider ? { provider: order.provider } : {}),
+  });
+  return provider?.id === 'ccxt';
+}
+
+/** Refuses margin conditional orders up front when ccxt would place them (#468, #494). */
+function checkMarginConditionalSupport(order: { exchange: string; market?: string; provider?: string }): void {
+  if (!isMarginMarket(order.market)) return;
+  if (routedToCcxt(order)) refuseMarginConditional(order.exchange);
+}
+
+/** Validates margin proposals up front when ccxt would place them (#468, #494). */
+function checkMarginProposalSupport(order: {
+  exchange: string;
+  market?: string;
+  provider?: string;
+  margin_mode?: string;
+  loan?: string;
+  reduce_only?: boolean;
+  trigger_price?: number;
+  take_profit?: unknown;
+  stop_loss?: unknown;
+}): void {
+  if (!isMarginMarket(order.market)) return;
+  if (!routedToCcxt(order)) return;
+  marginOrderParams('place', undefined, order.exchange, {
+    ...(order.margin_mode ? { marginMode: order.margin_mode } : {}),
+    ...(order.loan !== undefined ? { marginLoan: order.loan } : {}),
+    ...(order.reduce_only ? { reduceOnly: true } : {}),
+    ...(order.trigger_price !== undefined ? { triggerPrice: order.trigger_price } : {}),
+    ...(order.take_profit ? { takeProfit: order.take_profit } : {}),
+    ...(order.stop_loss ? { stopLoss: order.stop_loss } : {}),
+  });
 }
 
 /** One change of the caller's exchange accounts. A key source's refusal names no key; anything else is reported without the input. */
@@ -249,6 +290,7 @@ export const handlers: CommandHandlers = {
         apiKey: i.api_key,
         secret: i.secret,
         ...(i.password ? { password: i.password } : {}),
+        ...(i.sub_account ? { subAccount: i.sub_account } : {}),
         readOnly: i.read_only,
       }),
     ),
@@ -259,6 +301,7 @@ export const handlers: CommandHandlers = {
         ...(i.label === undefined ? {} : { label: i.label }),
         ...(i.api_key !== undefined && i.secret !== undefined ? { keys: { apiKey: i.api_key, secret: i.secret } } : {}),
         ...(i.password === undefined ? {} : { password: i.password }),
+        ...(i.sub_account === undefined ? {} : { subAccount: i.sub_account }),
         ...(i.read_only === undefined ? {} : { readOnly: i.read_only }),
         ...(i.read_key === undefined ? {} : { readKey: i.read_key && { apiKey: i.read_key.api_key, secret: i.read_key.secret, ...(i.read_key.password ? { password: i.read_key.password } : {}) } }),
       }),
@@ -297,6 +340,7 @@ export const handlers: CommandHandlers = {
       throw ContractError.of('NOT_SUPPORTED', 'KeyBook asks you before it gives the keys of this account, so the server cannot place an order with them later. Use a stop or take profit that the exchange keeps');
     }
     checkOrderLeverage(i);
+    checkMarginConditionalSupport(i);
     if ((await repos.conditional.countActive(ctx.userId)) >= MAX_ACTIVE_CONDITIONAL) {
       throw ContractError.of('CONFLICT', `at most ${MAX_ACTIVE_CONDITIONAL} active conditional orders; cancel some first`);
     }
@@ -380,6 +424,7 @@ export const handlers: CommandHandlers = {
   'orders.propose': async (ctx, i) => {
     const { note, wait_s, ...order } = i;
     checkOrderLeverage(order);
+    checkMarginProposalSupport(order);
     const p = createProposal(ctx.userId, order, note ?? null);
     // The open pages show it; the first page's acknowledgement says it is on screen.
     const shown = await dispatchUiCommand({ userId: ctx.userId, type: 'propose_order', payload: { ...view(p), order, note: p.note } });

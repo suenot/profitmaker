@@ -130,7 +130,7 @@ impl AccountReader for Arc<Exchange> {
         Ok(OrdersNow { open, ended })
     }
 
-    async fn balances(&self, _: &OpenAccount, _: Market, _: Option<&str>) -> Answer<Balances> {
+    async fn balances(&self, _: &OpenAccount, _: Market, _: Option<&str>, _: Option<&str>) -> Answer<Balances> {
         not_asked()
     }
 

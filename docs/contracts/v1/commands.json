@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.29.0",
+  "contract_version": "1.35.0",
   "commands": [
     {
       "name": "dashboards.list",
@@ -3153,6 +3153,20 @@
               "order_leverage": {
                 "description": "Each order of this contract carries its own leverage: orders.place, orders.propose and conditional.create take leverage. Without one the exchange uses its own default, often 1. false: the leverage is a setting of the account, see account.setLeverage (1.29.0).",
                 "type": "boolean"
+              },
+              "margin_modes": {
+                "description": "Margin modes the server takes for margin orders, open orders, cancels and own trades on this exchange: cross, isolated. Empty when margin orders are not supported (1.34.0).",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MarginMode"
+                }
+              },
+              "margin_loans": {
+                "description": "Loan choices the server takes on margin orders of this exchange: none, borrow, repay. Empty when margin orders are not supported (1.34.0).",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MarginLoan"
+                }
               }
             },
             "required": [
@@ -3183,6 +3197,23 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "description": "Time in integer microseconds since the Unix epoch (UTC)."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
+          },
+          "MarginLoan": {
+            "type": "string",
+            "enum": [
+              "none",
+              "borrow",
+              "repay"
+            ],
+            "description": "Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0)."
           }
         }
       }
@@ -4949,7 +4980,7 @@
     {
       "name": "assetfeed.mentions",
       "title": "Social mentions of a coin",
-      "description": "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about an hour. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
+      "description": "How often a crypto coin was mentioned on social networks each day, and the sentiment index of those mentions, from AssetFeed. AssetFeed is a paid API: an answer that is not in the server's cache makes two requests with the user's own key and spends their credits, so do not poll and do not go through a list of coins unasked. Answers are kept for about six hours, or one hour when the sentiment request failed. Answers CONFLICT while the user has set no key: they add it in the AssetFeed Mentions widget. Mentions are not advice.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -4965,11 +4996,12 @@
             "description": "Base coin, e.g. BTC. Not a pair: BTC/USDT is BTC."
           },
           "days": {
-            "default": 30,
-            "description": "Window in days.",
+            "default": 7,
+            "description": "Window in days. More than 7 works only with a key that includes it.",
             "type": "number",
             "enum": [
               7,
+              14,
               30,
               90
             ]
@@ -4998,6 +5030,7 @@
                 "type": "number",
                 "enum": [
                   7,
+                  14,
                   30,
                   90
                 ]
@@ -5026,6 +5059,10 @@
                   }
                 ],
                 "description": "Sentiment index a day, 0 to 100, oldest first; null when it could not be read"
+              },
+              "index_problem": {
+                "description": "Why the sentiment index could not be read, when `index` is null. Since contract 1.30.0.",
+                "type": "string"
               }
             },
             "required": [
@@ -5334,12 +5371,20 @@
                 "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
                 "type": "boolean"
               },
+              "has_sub_account": {
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, for accounts in the settings of the server, which are not edited here, and for accounts another user shared (1.32.0).",
+                "type": "boolean"
+              },
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
               },
               "attended": {
                 "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
+                "type": "boolean"
+              },
+              "sandbox": {
+                "description": "The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).",
                 "type": "boolean"
               }
             },
@@ -5463,6 +5508,11 @@
             "type": "string",
             "maxLength": 512
           },
+          "sub_account": {
+            "description": "The sub-account name some exchanges need for orders and transfers (CEX.IO) (1.31.0).",
+            "type": "string",
+            "maxLength": 128
+          },
           "read_only": {
             "default": false,
             "description": "The keys can only read: the terminal never trades through them.",
@@ -5537,12 +5587,20 @@
                 "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
                 "type": "boolean"
               },
+              "has_sub_account": {
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, for accounts in the settings of the server, which are not edited here, and for accounts another user shared (1.32.0).",
+                "type": "boolean"
+              },
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
               },
               "attended": {
                 "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
+                "type": "boolean"
+              },
+              "sandbox": {
+                "description": "The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).",
                 "type": "boolean"
               }
             },
@@ -5603,6 +5661,11 @@
             "description": "A new passphrase; an empty one removes it.",
             "type": "string",
             "maxLength": 512
+          },
+          "sub_account": {
+            "description": "A new sub-account name; an empty one removes it (1.31.0).",
+            "type": "string",
+            "maxLength": 128
           },
           "read_only": {
             "type": "boolean"
@@ -5704,12 +5767,20 @@
                 "description": "A separate read-only key is kept for the people the account is shared with (1.12.0).",
                 "type": "boolean"
               },
+              "has_sub_account": {
+                "description": "The name of a sub-account is kept with the keys, never the name itself; absent when the source cannot tell without opening them, for accounts in the settings of the server, which are not edited here, and for accounts another user shared (1.32.0).",
+                "type": "boolean"
+              },
               "created_ts_us": {
                 "description": "When the account was added (1.12.0).",
                 "$ref": "#/$defs/TsUs"
               },
               "attended": {
                 "description": "A person confirms the use of its keys, so the server keeps no orders for it: conditional.create is refused, orders the exchange keeps work (1.21.0).",
+                "type": "boolean"
+              },
+              "sandbox": {
+                "description": "The account trades on the trading sandbox (sandbox.marketmaker.cc) with virtual money; absent for live accounts or when the source cannot tell (1.33.0).",
                 "type": "boolean"
               }
             },
@@ -6008,7 +6079,7 @@
     {
       "name": "account.balances",
       "title": "Balances",
-      "description": "Get the balances of an exchange account. Needs your own sign-in, not an access token.",
+      "description": "Get the balances of an exchange account. Pass wallet: \"isolated\" (and optionally symbol) to read isolated margin balances per pair, including borrowed and interest (1.35.0). Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6037,10 +6108,16 @@
             "minLength": 1
           },
           "wallet": {
-            "description": "Wallet to read as the exchange names it (spot, funding, future, swap...); by default the wallet of the market.",
+            "description": "Wallet to read as the exchange names it (spot, funding, future, swap, isolated...); by default the wallet of the market.",
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "symbol": {
+            "description": "Trading pair (e.g. BTC/USDT) when wallet is \"isolated\"; refused for other wallets (1.35.0).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -6078,10 +6155,24 @@
                 "description": "Exchange id as ccxt names it, e.g. binance, bybit."
               },
               "wallet": {
-                "description": "Wallet the balances belong to (spot, funding, futures...), null for the default.",
+                "description": "Wallet the balances belong to (spot, funding, futures, isolated...), null for the default.",
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "symbol": {
+                "description": "Trading pair when reading one isolated margin wallet; absent otherwise (1.35.0).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "ts_us": {
@@ -6095,7 +6186,14 @@
                 "items": {
                   "$ref": "#/$defs/Balance"
                 },
-                "description": "Non-zero balances, sorted by currency."
+                "description": "Non-zero balances, sorted by currency. For wallet: \"isolated\" with a symbol, the balances of that pair."
+              },
+              "pairs": {
+                "description": "Per-pair balances when reading wallet: \"isolated\" (1.35.0).",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/IsolatedMarginPair"
+                }
               }
             },
             "required": [
@@ -6149,6 +6247,20 @@
                   "number",
                   "null"
                 ]
+              },
+              "borrowed": {
+                "description": "Borrowed principal on a margin wallet; absent outside margin (1.35.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "interest": {
+                "description": "Unpaid borrow interest on a margin wallet; absent outside margin (1.35.0).",
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -6159,6 +6271,30 @@
             ],
             "additionalProperties": false,
             "description": "Balance of one currency. null: the exchange did not report the value."
+          },
+          "IsolatedMarginPair": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+              },
+              "balances": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Balance"
+                },
+                "description": "Base and quote balances of this isolated pair, including free, used, borrowed and interest."
+              }
+            },
+            "required": [
+              "symbol",
+              "balances"
+            ],
+            "additionalProperties": false,
+            "description": "Balances of one isolated margin trading pair (1.35.0)."
           }
         }
       }
@@ -6166,7 +6302,7 @@
     {
       "name": "account.orders",
       "title": "Orders",
-      "description": "Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token.",
+      "description": "Get the open orders (or all recent orders) of an exchange account. Needs your own sign-in, not an access token. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6208,6 +6344,10 @@
               "all"
             ]
           },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
           "since_us": {
             "description": "Start time, µs since the epoch.",
             "type": "integer",
@@ -6233,6 +6373,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -6726,7 +6874,7 @@
     {
       "name": "account.myTrades",
       "title": "Own trades",
-      "description": "Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token.",
+      "description": "Get the fills of an exchange account, oldest first. Needs your own sign-in, not an access token. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -6760,6 +6908,10 @@
             "maxLength": 128,
             "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
           },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
           "since_us": {
             "description": "Start time, µs since the epoch.",
             "type": "integer",
@@ -6785,6 +6937,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -7589,10 +7749,14 @@
               "id": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The wallet as the exchange names it for a transfer (spot, funding, linear...)."
+                "description": "The wallet as the exchange names it for a transfer (spot, funding, linear, isolated...)."
               },
               "label": {
                 "type": "string"
+              },
+              "needs_symbol": {
+                "description": "True when this wallet is per-pair (isolated margin) and needs a trading pair symbol (1.35.0).",
+                "type": "boolean"
               }
             },
             "required": [
@@ -7607,7 +7771,7 @@
     {
       "name": "account.transferBalances",
       "title": "Transfer balances",
-      "description": "Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. Needs your own sign-in, not an access token.",
+      "description": "Get the free amounts of one wallet of an exchange account, by the wallet id of account.transferWallets. With wallet: \"isolated\", symbol is required (1.35.0). Needs your own sign-in, not an access token.",
       "access": "read",
       "target": "server",
       "destructive": false,
@@ -7639,6 +7803,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "symbol": {
+            "description": "Trading pair (e.g. BTC/USDT) when wallet is \"isolated\"; required with isolated, refused otherwise (1.35.0).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -7673,6 +7843,12 @@
               "wallet": {
                 "type": "string",
                 "minLength": 1
+              },
+              "symbol": {
+                "description": "Trading pair when wallet is \"isolated\" (1.35.0).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
               },
               "balances": {
                 "type": "array",
@@ -7710,7 +7886,7 @@
     {
       "name": "orders.place",
       "title": "Place an order",
-      "description": "Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can.",
+      "description": "Place a limit or market order through an exchange account that has trade access. Needs your own sign-in in the terminal; API tokens cannot trade. A limit order needs a price. Since 1.9.0 the exchange can keep it as a trigger order (trigger_price, trigger_when) or attach a take profit and a stop loss to it (take_profit, stop_loss), where market.info says it can. Since 1.34.0 a margin order names margin_mode and optionally loan (none by default), where market.info offers them.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -7831,6 +8007,14 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1000
+          },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
+          "loan": {
+            "description": "Whether the exchange borrows or repays for this margin order: none (default, spends only free funds), borrow (lends what is missing), repay (what the order brings pays back debt). Only with market: \"margin\". Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginLoan"
           }
         },
         "required": [
@@ -7857,6 +8041,23 @@
               "buy",
               "sell"
             ]
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
+          },
+          "MarginLoan": {
+            "type": "string",
+            "enum": [
+              "none",
+              "borrow",
+              "repay"
+            ],
+            "description": "Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0)."
           }
         }
       },
@@ -8095,7 +8296,7 @@
     {
       "name": "orders.cancel",
       "title": "Cancel an order",
-      "description": "Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access.",
+      "description": "Cancel one open order of an exchange account. Needs your own sign-in in the terminal and trade access. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "trade",
       "target": "server",
       "destructive": false,
@@ -8133,6 +8334,10 @@
             "type": "string",
             "minLength": 1,
             "description": "Order id"
+          },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
           }
         },
         "required": [
@@ -8150,6 +8355,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -8416,7 +8629,7 @@
     {
       "name": "orders.cancelAll",
       "title": "Cancel all orders of a symbol",
-      "description": "Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access.",
+      "description": "Cancel every open order of one symbol on an exchange account. Needs your own sign-in in the terminal and trade access. With market: \"margin\", margin_mode is required (1.34.0).",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -8449,6 +8662,10 @@
             "minLength": 1,
             "maxLength": 128,
             "description": "Unified symbol: BASE/QUOTE for spot, BASE/QUOTE:SETTLE for swaps, with -YYMMDD for dated futures."
+          },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
           }
         },
         "required": [
@@ -8465,6 +8682,14 @@
               "futures"
             ],
             "description": "Market of an instrument. futures covers perpetual swaps and dated futures."
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
           }
         }
       },
@@ -8519,7 +8744,7 @@
     {
       "name": "orders.propose",
       "title": "Propose an order",
-      "description": "Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page.",
+      "description": "Show an order to the owner in the open terminal, with a note on why; the owner places it with Confirm or drops it with Reject. This is how an agent trades: it never places orders itself. Waits up to wait_s seconds for the answer; after that the proposal stays on screen until it expires (10 minutes) and the answer is pending. Needs a connected page. Since 1.34.0 a margin order names margin_mode and optionally loan (none by default).",
       "access": "write",
       "target": "server",
       "destructive": false,
@@ -8641,6 +8866,14 @@
             "minimum": 1,
             "maximum": 1000
           },
+          "margin_mode": {
+            "description": "Margin mode (cross or isolated). Required with market: \"margin\"; refused with any other market. Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginMode"
+          },
+          "loan": {
+            "description": "Whether the exchange borrows or repays for this margin order: none (default, spends only free funds), borrow (lends what is missing), repay (what the order brings pays back debt). Only with market: \"margin\". Since contract 1.34.0.",
+            "$ref": "#/$defs/MarginLoan"
+          },
           "note": {
             "description": "Why this order: shown to the owner with it.",
             "type": "string",
@@ -8678,6 +8911,23 @@
               "buy",
               "sell"
             ]
+          },
+          "MarginMode": {
+            "type": "string",
+            "enum": [
+              "cross",
+              "isolated"
+            ],
+            "description": "Margin mode of an order or account read: cross or isolated (1.34.0)."
+          },
+          "MarginLoan": {
+            "type": "string",
+            "enum": [
+              "none",
+              "borrow",
+              "repay"
+            ],
+            "description": "Whether a margin order borrows or repays: none spends only free funds, borrow lends what is missing, repay pays back debt with what the order brings (1.34.0)."
           }
         }
       },
@@ -10898,7 +11148,7 @@
     {
       "name": "account.transfer",
       "title": "Transfer",
-      "description": "Move funds between two wallets of an exchange account that has trade access (spot to futures, say), by the wallet ids of account.transferWallets. Needs your own sign-in in the terminal.",
+      "description": "Move funds between two wallets of an exchange account that has trade access (spot to futures, or into/out of an isolated margin pair), by the wallet ids of account.transferWallets. Pass symbol when from or to is \"isolated\" (1.35.0). Needs your own sign-in in the terminal.",
       "access": "trade",
       "target": "server",
       "destructive": true,
@@ -10944,6 +11194,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "symbol": {
+            "description": "Trading pair (e.g. BTC/USDT) when from or to is \"isolated\"; required with isolated, refused otherwise (1.35.0).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -11019,6 +11275,12 @@
               "to": {
                 "type": "string",
                 "minLength": 1
+              },
+              "symbol": {
+                "description": "Trading pair when moving into or out of isolated margin (1.35.0).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
               },
               "ts_us": {
                 "anyOf": [

@@ -1,8 +1,11 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js';
-import { Bot } from 'lucide';
+import { Bot, TriangleAlert } from 'lucide';
+import type { MarginLoan } from '@profitmaker/types/contract';
 import type { Bus, ProposalView } from '../sync/bus';
 import { ApiError } from '../server/http';
 import { Icon } from '../ui/Icon';
+import { SandboxMark } from '../ui/SandboxMark';
+import { MARGIN_LOAN_LABELS, MARGIN_MODE_LABELS } from '../widgets/orderform/model';
 
 const message = (err: unknown) => {
   // No trade grant here (an API token, local mode without exchange keys): say what is missing, not the command name.
@@ -43,6 +46,10 @@ function ProposalCard(props: { bus: Bus; p: ProposalView; fluid?: boolean }) {
   const timer = setInterval(() => setNow(Date.now()), 1000);
   onCleanup(() => clearInterval(timer));
   const o = () => props.p.order;
+  const isMargin = () => o().market === 'margin';
+  const proposalLoan = (): MarginLoan => o().loan ?? 'none';
+  const borrows = () => isMargin() && proposalLoan() === 'borrow';
+  const modeLabel = () => (o().margin_mode ? MARGIN_MODE_LABELS[o().margin_mode!] : MARGIN_MODE_LABELS.cross);
   const left = () => Math.max(0, Math.round(props.p.expires_ts_us / 1000 - now()) / 1000);
   const account = () => props.bus.accounts().find((a) => a.id === o().account_id);
   const close = (after = 0) => setTimeout(() => props.bus.dismissProposal(props.p.proposal_id), after);
@@ -79,10 +86,20 @@ function ProposalCard(props: { bus: Bus; p: ProposalView; fluid?: boolean }) {
   }
 
   return (
-    <div class={`pointer-events-auto rounded-window border border-terminal-border bg-terminal-widget p-3 text-xs text-terminal-text ${props.fluid ? '' : 'w-[420px] shadow-xl'}`} data-pm-proposal={props.p.proposal_id}>
+    <div
+      class={`pointer-events-auto rounded-window border bg-terminal-widget p-3 text-xs text-terminal-text ${borrows() ? 'border-amber-500/50' : 'border-terminal-border'} ${props.fluid ? '' : 'w-[420px] shadow-xl'}`}
+      data-pm-proposal={props.p.proposal_id}
+    >
       <div class="mb-2 flex items-center gap-2">
-        <Icon icon={Bot} size={14} class="text-terminal-muted" />
-        <span class="font-medium">An agent proposes an order</span>
+        <Show
+          when={borrows()}
+          fallback={<Icon icon={Bot} size={14} class="text-terminal-muted" />}
+        >
+          <Icon icon={TriangleAlert} size={14} class="text-amber-600 dark:text-amber-400" />
+        </Show>
+        <span class={borrows() ? 'font-medium text-amber-700 dark:text-amber-400' : 'font-medium'} data-pm-proposal-title="">
+          {borrows() ? 'An agent proposes an order that borrows' : 'An agent proposes an order'}
+        </span>
         <span class="flex-1" />
         <Show when={props.p.status === 'pending'}>
           <span class="tabular-nums text-terminal-muted" title="The proposal lapses then">
@@ -105,8 +122,21 @@ function ProposalCard(props: { bus: Bus; p: ProposalView; fluid?: boolean }) {
           {o().stop_loss ? ` · stop loss ${o().stop_loss!.trigger_price}` : ''}
         </span>
       </div>
-      <div class="mb-2 text-terminal-muted">
-        {account()?.label || o().account_id} · {o().exchange} · {o().market}
+      <Show when={isMargin()}>
+        <div
+          class={`mb-1.5 flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium ${borrows() ? 'border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-terminal-accent/40 text-terminal-text'}`}
+          data-pm-proposal-margin=""
+        >
+          <span>{modeLabel()} margin</span>
+          <span>·</span>
+          <span>{MARGIN_LOAN_LABELS[proposalLoan()]}</span>
+        </div>
+      </Show>
+      <div class="mb-2 flex items-center gap-1.5 text-terminal-muted">
+        <span>{account()?.label || o().account_id} · {o().exchange} · {o().market}</span>
+        <Show when={account()?.sandbox}>
+          <SandboxMark />
+        </Show>
       </div>
       <Show when={props.p.note}>{(n) => <p class="mb-2 rounded bg-terminal-accent/40 p-2 leading-snug">{n()}</p>}</Show>
       <Show when={error()}>{(e) => <p class="mb-2 text-red-500">{e()}</p>}</Show>
@@ -126,8 +156,13 @@ function ProposalCard(props: { bus: Bus; p: ProposalView; fluid?: boolean }) {
           <button type="button" class="rounded-ui border border-terminal-border px-3 py-1.5 hover:bg-terminal-accent/40 disabled:opacity-50" disabled={busy()} onClick={() => void answer(false)}>
             Reject
           </button>
-          <button type="button" class="rounded-ui bg-brand px-3 py-1.5 text-brand-ink hover:opacity-90 disabled:opacity-50" disabled={busy() || left() <= 0} onClick={() => void answer(true)}>
-            {busy() ? 'Placing…' : 'Confirm and place'}
+          <button
+            type="button"
+            class={`rounded-ui px-3 py-1.5 hover:opacity-90 disabled:opacity-50 ${borrows() ? 'bg-amber-600 font-medium text-white hover:bg-amber-500' : 'bg-brand text-brand-ink'}`}
+            disabled={busy() || left() <= 0}
+            onClick={() => void answer(true)}
+          >
+            {busy() ? 'Placing…' : borrows() ? 'Confirm and borrow' : 'Confirm and place'}
           </button>
         </div>
       </Show>

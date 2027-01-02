@@ -1,5 +1,8 @@
-import { Errored, For, Loading, Show, createSignal, lazy } from 'solid-js';
+import { Errored, For, Loading, Show, createEffect, createSignal, lazy } from 'solid-js';
+import { Plus } from 'lucide';
 import type { DataClient } from '../data/client';
+import { createPhone } from '../lib/phone';
+import { APP_VERSION } from '../lib/version';
 import type { TzValue } from '../lib/tz';
 import type { Portfolio } from '../portfolio/service';
 import type { Deals } from '../state/deals';
@@ -17,7 +20,9 @@ import { widgetModule } from '../widgets/registry';
 import { CollapsedZone } from '../windows/CollapsedZone';
 import { GroupMenu } from '../windows/GroupMenu';
 import { InstrumentPicker } from '../windows/InstrumentPicker';
+import { displayTitle } from '../windows/frames';
 import { UnknownWidget } from '../windows/placeholders';
+import { Icon } from '../ui/Icon';
 import { WidgetFrame } from '../windows/WidgetFrame';
 import type { Health } from './health';
 import { ConnectionIndicator, SecondsAgo, StatusClock, TimezoneToggle } from './status';
@@ -31,6 +36,9 @@ const SettingsDrawer = lazy(() => import('../widgets/SettingsDrawer'), { export:
  * the strip of collapsed widgets, the add menu on right click (on the work
  * area and on a widget alike), and the status bar (clock, connection, time
  * zone). A widget's body loads on first use; its settings are in the drawer.
+ *
+ * On a phone one widget fills the screen, and a bottom bar switches widgets
+ * and adds new ones.
  */
 export function Terminal(props: {
   workspace: Workspace;
@@ -49,6 +57,10 @@ export function Terminal(props: {
   deals: Deals;
   system: SystemEnv;
 }) {
+  const serverNote = () => {
+    const r = props.system.runtime();
+    return r ? ` · server ${r.version}${r.demo ? ' · demo' : ''}` : '';
+  };
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   /** The group menu or instrument picker open next to a widget header. */
   const [popover, setPopover] = createSignal<{ kind: 'group' | 'instrument'; widgetId: string; anchor: DOMRect } | null>(null);
@@ -86,17 +98,67 @@ export function Terminal(props: {
     return s === 'checking' ? 'warning' : s;
   };
 
+  const phone = createPhone();
+  /** The widget a phone shows. */
+  const [picked, setPicked] = createSignal<string | null>(null);
+  const current = () => visible().find((w) => w.id === picked()) ?? visible()[0];
+  // A widget added while looking at this dashboard is the one to show.
+  let seen: { dashboard: string | undefined; ids: ReadonlySet<string> } | undefined;
+  createEffect(
+    () => ({ dashboard: props.workspace.active()?.id, ids: visible().map((w) => w.id) }),
+    ({ dashboard, ids }) => {
+      if (seen && seen.dashboard === dashboard) {
+        const added = ids.find((id) => !seen!.ids.has(id));
+        if (added) setPicked(added);
+      }
+      seen = { dashboard, ids: new Set(ids) };
+    },
+  );
+  const shown = () => {
+    if (!phone()) return visible();
+    const w = current();
+    return w ? [w] : [];
+  };
+  const connection = () => (
+    <ConnectionIndicator
+      status={conn()}
+      onlineLabel="Backend connected"
+      warningLabel="Checking connection…"
+      offlineLabel="Backend offline"
+      details={
+        <Show when={props.health().checkedAt}>
+          {(at) => (
+            <div class="space-y-0.5">
+              <Show when={props.health().latencyMs !== null}>
+                <div>
+                  <span class="text-gray-400">Ping: </span>
+                  <span style={{ color: '#22c55e' }}>{props.health().latencyMs} ms</span>
+                </div>
+              </Show>
+              <div>
+                <span class="text-gray-400">Updated: </span>
+                <span class="text-gray-300">
+                  <SecondsAgo since={at()} />
+                </span>
+              </div>
+            </div>
+          )}
+        </Show>
+      }
+    />
+  );
+
   return (
     <div
-      class="flex h-full min-h-screen flex-col bg-terminal-bg pr-[var(--pm-dock,0px)] text-terminal-text"
+      class="flex h-full min-h-screen flex-col bg-terminal-bg pr-[var(--pm-dock,0px)] text-terminal-text max-md:h-dvh max-md:min-h-0 max-md:overflow-hidden"
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuAt({ x: e.clientX, y: e.clientY });
       }}
     >
       {props.header}
-      <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0" style={{ height: 'calc(100vh - 86px)' }}>
-        <For each={visible()}>
+      <main ref={(el) => (main = el)} data-pm-workspace="" class="relative flex-1 p-0 max-md:mt-[var(--pm-banner,0px)] max-md:min-h-0" style={{ height: phone() ? 'auto' : 'calc(100vh - 86px)' }}>
+        <For each={shown()}>
           {(w) => {
             // Reactive: a module widget gets its body once its module has loaded.
             const mod = () => widgetModule(w.type);
@@ -109,6 +171,7 @@ export function Terminal(props: {
                 groups={props.groups}
                 bus={props.bus}
                 area={() => main}
+                fill={phone()}
                 onSettings={(widget) => {
                   setSettingsId(widget.id);
                   setSettingsUsed(true);
@@ -136,7 +199,9 @@ export function Terminal(props: {
           }}
         </For>
       </main>
-      <CollapsedZone widgets={all} bus={props.bus} />
+      <Show when={!phone()}>
+        <CollapsedZone widgets={all} bus={props.bus} />
+      </Show>
       <Show when={settingsUsed()}>
         {/* A drawer chunk that fails to load must not stop the terminal: the error shows with a retry. */}
         <Errored
@@ -158,46 +223,60 @@ export function Terminal(props: {
         {(w) => <InstrumentPicker widget={w()} group={props.groups.of(w())} anchor={popover()!.anchor} accounts={props.bus.accounts} bus={props.bus} onClose={() => setPopover(null)} />}
       </Show>
       <Show when={menuAt()}>
-        {(at) => <WidgetMenu x={at().x} y={at().y} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} features={() => props.system.runtime()?.features} />}
+        {(at) => <WidgetMenu x={at().x} y={at().y} sheet={phone()} note={phone() ? `Profitmaker ${APP_VERSION}${serverNote()}` : undefined} onClose={() => setMenuAt(null)} workspace={props.workspace} groups={props.groups} bus={props.bus} off={props.offWidgets} features={() => props.system.runtime()?.features} />}
       </Show>
-      <div class="fixed right-[calc(0.5rem+var(--pm-dock,0px))] bottom-2 flex items-center gap-2">
-        <div class="flex items-center rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted">
-          <StatusClock tz={props.prefs.state.tz} />
-        </div>
-        <ConnectionIndicator
-          status={conn()}
-          onlineLabel="Backend connected"
-          warningLabel="Checking connection…"
-          offlineLabel="Backend offline"
-          details={
-            <Show when={props.health().checkedAt}>
-              {(at) => (
-                <div class="space-y-0.5">
-                  <Show when={props.health().latencyMs !== null}>
-                    <div>
-                      <span class="text-gray-400">Ping: </span>
-                      <span style={{ color: '#22c55e' }}>{props.health().latencyMs} ms</span>
-                    </div>
-                  </Show>
-                  <div>
-                    <span class="text-gray-400">Updated: </span>
-                    <span class="text-gray-300">
-                      <SecondsAgo since={at()} />
-                    </span>
-                  </div>
-                </div>
-              )}
+      <Show
+        when={phone()}
+        fallback={
+          <div class="fixed right-[calc(0.5rem+var(--pm-dock,0px))] bottom-2 flex items-center gap-2">
+            <div class="flex items-center rounded-ui bg-terminal-accent/30 px-3 py-1 text-xs text-terminal-muted">
+              <StatusClock tz={props.prefs.state.tz} />
+            </div>
+            {connection()}
+            <TimezoneToggle
+              value={props.prefs.state.tz}
+              onChange={(tz: TzValue) => props.prefs.set('tz', tz)}
+              unit={props.prefs.state.time_unit}
+              onUnit={(unit) => props.prefs.set('time_unit', unit)}
+              expandOnHover
+            />
+          </div>
+        }
+      >
+        <nav class="flex shrink-0 items-stretch border-t border-terminal-border bg-terminal-widget pb-[env(safe-area-inset-bottom)]" aria-label="Widgets" data-pm-phone-bar="">
+          <div class="hide-scrollbar flex min-w-0 flex-1 overflow-x-auto">
+            <Show when={visible().length === 0}>
+              <span class="self-center truncate px-3 text-xs text-terminal-muted">This dashboard is empty</span>
             </Show>
-          }
-        />
-        <TimezoneToggle
-          value={props.prefs.state.tz}
-          onChange={(tz: TzValue) => props.prefs.set('tz', tz)}
-          unit={props.prefs.state.time_unit}
-          onUnit={(unit) => props.prefs.set('time_unit', unit)}
-          expandOnHover
-        />
-      </div>
+            <For each={visible()}>
+              {(w) => (
+                <button
+                  type="button"
+                  data-pm-phone-widget={w.id}
+                  aria-current={current()?.id === w.id ? 'true' : undefined}
+                  class={['min-h-12 max-w-40 shrink-0 truncate border-t-2 px-3 text-xs', current()?.id === w.id ? 'border-brand text-terminal-text' : 'border-transparent text-terminal-muted']}
+                  onClick={() => setPicked(w.id)}
+                >
+                  {displayTitle(w)}
+                </button>
+              )}
+            </For>
+          </div>
+          <div class="flex shrink-0 items-center px-2">{connection()}</div>
+          <button
+            type="button"
+            class="flex min-h-12 shrink-0 items-center gap-1 border-l border-terminal-border px-4 text-xs text-terminal-text"
+            data-pm-phone-add=""
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuAt((at) => (at ? null : { x: 0, y: 0 }));
+            }}
+          >
+            <Icon icon={Plus} size={16} />
+            <span>Widget</span>
+          </button>
+        </nav>
+      </Show>
     </div>
   );
 }

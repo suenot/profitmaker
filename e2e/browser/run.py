@@ -997,7 +997,7 @@ def timed_distance(s: Scenario) -> None:
 def order_leverage(s: Scenario) -> None:
     """The leverage of an order where the exchange takes it with the order: typed once, sent by Place Order, DOM Ladder and Scalper, remembered for the account and the pair."""
     page = s.page
-    with page.expect_response(lambda r: r.url.endswith('/api/v1/auth/session')) as session:
+    with page.expect_response(lambda r: r.url.split('?')[0].endswith('/api/v1/auth/session')) as session:
         page.reload(wait_until='load')
     page.evaluate(
         """async (token) => {

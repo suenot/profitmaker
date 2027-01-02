@@ -9,7 +9,9 @@ use crate::contract::{
     ApiError, Balances, Ledger, LeverageMarketType, LeverageMarkets, LeverageResult, LeverageResults, Leverages,
     Market, MyTrades, Order, Orders, Positions, Transfer, TransferBalances, TransferResult, TransferWallets, TsUs,
 };
-use crate::market::{AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest};
+use crate::market::{
+    AccountReader, Answer, HistoryQuery, OpenAccount, OrderRequest, Trader, TransferRequest, refuse_margin_orders,
+};
 
 /// A request for an account, the way `AccountRequest` in `market/provider.ts` takes it.
 #[derive(Serialize)]
@@ -31,6 +33,8 @@ struct Keys<'a> {
     api_key: &'a str,
     secret: &'a str,
     password: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sub_account: Option<&'a str>,
 }
 
 /// `rest`: an object with what the method takes besides the account.
@@ -42,6 +46,7 @@ fn signed(account: &OpenAccount, market: Market, rest: Value) -> Signed<'_> {
         api_key: keys.api_key.expose(),
         secret: keys.secret.expose(),
         password: keys.password.as_ref().map(|password| password.expose()),
+        sub_account: keys.sub_account.as_ref().map(|name| name.expose()),
     };
     Signed { exchange, market, account_id: id, config, rest }
 }
@@ -68,8 +73,18 @@ fn order_of(order: &OrderRequest) -> Value {
 
 #[async_trait]
 impl AccountReader for Calls {
-    async fn balances(&self, account: &OpenAccount, market: Market, wallet: Option<&str>) -> Answer<Balances> {
-        self.ask("balances", &signed(account, market, json!({ "wallet": wallet }))).await
+    async fn balances(
+        &self,
+        account: &OpenAccount,
+        market: Market,
+        wallet: Option<&str>,
+        symbol: Option<&str>,
+    ) -> Answer<Balances> {
+        let mut rest = json!({ "wallet": wallet });
+        if let Some(symbol) = symbol {
+            rest["symbol"] = json!(symbol);
+        }
+        self.ask("balances", &signed(account, market, rest)).await
     }
 
     async fn orders(&self, account: &OpenAccount, query: &HistoryQuery, open_only: bool) -> Answer<Orders> {
@@ -122,13 +137,26 @@ impl AccountReader for Calls {
         self.ask("transferWallets", &signed(account, Market::Spot, json!({}))).await
     }
 
-    async fn transfer_balances(&self, account: &OpenAccount, wallet: &str) -> Answer<TransferBalances> {
-        self.ask("transferBalances", &signed(account, Market::Spot, json!({ "wallet": wallet }))).await
+    async fn transfer_balances(
+        &self,
+        account: &OpenAccount,
+        wallet: &str,
+        symbol: Option<&str>,
+    ) -> Answer<TransferBalances> {
+        let mut rest = json!({ "wallet": wallet });
+        if let Some(symbol) = symbol {
+            rest["symbol"] = json!(symbol);
+        }
+        self.ask("transferBalances", &signed(account, Market::Spot, rest)).await
     }
 }
 
 #[async_trait]
 impl Trader for Calls {
+    fn accepts(&self, exchange: &str, market: Market) -> Answer<()> {
+        refuse_margin_orders(exchange, market)
+    }
+
     async fn place(&self, account: &OpenAccount, order: &OrderRequest) -> Answer<Order> {
         let request = signed(account, order.market, json!({ "order": order_of(order) }));
         self.send("placeOrder", &request).await.map_err(|failure| match failure {
@@ -155,8 +183,11 @@ impl Trader for Calls {
     }
 
     async fn transfer(&self, account: &OpenAccount, asked: &TransferRequest) -> Answer<Transfer> {
-        let TransferRequest { currency, amount, from, to } = asked;
-        let rest = json!({ "currency": currency, "amount": amount, "from": from, "to": to });
+        let TransferRequest { currency, amount, from, to, symbol } = asked;
+        let mut rest = json!({ "currency": currency, "amount": amount, "from": from, "to": to });
+        if let Some(symbol) = symbol {
+            rest["symbol"] = json!(symbol);
+        }
         let request = signed(account, Market::Spot, rest);
         let sent: Result<TransferResult, _> = self.send("transfer", &request).await;
         sent.map(|sent| sent.transfer).map_err(|failure| match failure {

@@ -1,5 +1,4 @@
 import type { ServerProviderFactory } from '@profitmaker/types';
-import { ContractError } from '../market/errors';
 
 /**
  * Priority of the built-in 'ccxt' provider (see ./ccxtProvider). The lower
@@ -24,13 +23,18 @@ const MIN_MODULE_PROVIDER_PRIORITY = BUILTIN_PROVIDER_PRIORITY + 1;
  */
 const SERVER_PROVIDER_IDS = ['ccxt', 'ccxt-accounts', 'demo', 'tradersdk'];
 
-/** One provider from its registration to its removal. */
-export interface Registration {
+/** One registered provider and the signal that tells its consumers it is gone. */
+export interface RegisteredProvider {
   factory: ServerProviderFactory;
-  /** The module it comes from. */
   moduleId?: string;
-  /** Fires when the provider is removed. Its reason is the error for what still runs. */
+  /** Aborted when the registration is removed (module stop/disable or explicit unregister). */
   removed: AbortSignal;
+}
+
+interface Registration {
+  factory: ServerProviderFactory;
+  moduleId?: string;
+  removal: AbortController;
 }
 
 /**
@@ -39,7 +43,7 @@ export interface Registration {
  * registry (market/index.ts) reads them from here and decides who answers.
  */
 export class ServerProviderRegistry {
-  private readonly registrations = new Map<string, Registration & { remove: AbortController }>();
+  private registrations = new Map<string, Registration>();
   /** Called after every registration and removal. */
   onChange: (() => void) | undefined;
 
@@ -67,8 +71,11 @@ export class ServerProviderRegistry {
         );
       }
     }
-    const remove = new AbortController();
-    this.registrations.set(factory.id, { factory, ...(moduleId ? { moduleId } : {}), removed: remove.signal, remove });
+    this.registrations.set(factory.id, {
+      factory,
+      ...(moduleId ? { moduleId } : {}),
+      removal: new AbortController(),
+    });
     this.onChange?.();
   }
 
@@ -80,16 +87,17 @@ export class ServerProviderRegistry {
    */
   unregister(id: string, moduleId?: string): boolean {
     const registration = this.registrations.get(id);
-    if (!registration || (moduleId && registration.moduleId !== moduleId)) return false;
+    if (!registration) return false;
+    if (moduleId && registration.moduleId !== moduleId) return false;
     this.registrations.delete(id);
-    registration.remove.abort(ContractError.of('UPSTREAM_UNAVAILABLE', `provider ${id} was removed`));
+    registration.removal.abort();
     this.onChange?.();
     return true;
   }
 
   /** Remove every provider owned by a module (called on module stop/disable). */
   unregisterModule(moduleId: string): string[] {
-    const owned = this.entries().filter((r) => r.moduleId === moduleId).map((r) => r.factory.id);
+    const owned = this.entries().filter((entry) => entry.moduleId === moduleId).map((entry) => entry.factory.id);
     return owned.filter((id) => this.unregister(id, moduleId));
   }
 
@@ -97,9 +105,13 @@ export class ServerProviderRegistry {
     return this.registrations.has(id);
   }
 
-  /** What is registered now. The object of a registration stays the same until its removal. */
-  entries(): Registration[] {
-    return [...this.registrations.values()];
+  /** Every registered factory with its module and removal signal (for the v2 registry). */
+  entries(): RegisteredProvider[] {
+    return Array.from(this.registrations.values()).map(({ factory, moduleId, removal }) => ({
+      factory,
+      ...(moduleId ? { moduleId } : {}),
+      removed: removal.signal,
+    }));
   }
 }
 
