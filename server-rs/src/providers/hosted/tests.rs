@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -25,8 +25,8 @@ struct ModuleHost {
     providers: Arc<Mutex<Value>>,
     /// The path, the operator mark and the body of each question to a provider.
     asked: Arc<Mutex<Vec<(String, bool, Value)>>>,
-    /// So many of the next questions about its state get no answer.
-    silent: Arc<AtomicU32>,
+    /// The next question about its state gets no answer.
+    silent: Arc<AtomicBool>,
     /// The process says that something changed as soon as this file exists.
     changed: PathBuf,
     /// The process ends while it starts as long as this file exists. It takes the file away.
@@ -37,11 +37,11 @@ impl ModuleHost {
     async fn with(providers: Value) -> Self {
         let providers = Arc::new(Mutex::new(providers));
         let asked: Arc<Mutex<Vec<(String, bool, Value)>>> = Arc::default();
-        let silent: Arc<AtomicU32> = Arc::default();
+        let silent: Arc<AtomicBool> = Arc::default();
         let (told, log, quiet) = (Arc::clone(&providers), Arc::clone(&asked), Arc::clone(&silent));
         let router = Router::new().fallback(async move |uri: Uri, headers: HeaderMap, body: String| {
             if uri.path() == "/host/state" {
-                if quiet.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_ok() {
+                if quiet.swap(false, Ordering::Relaxed) {
                     return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                 }
                 let providers = told.lock().unwrap().clone();
@@ -156,12 +156,12 @@ async fn a_process_that_did_not_start_is_started_again() {
 #[tokio::test]
 async fn a_process_that_did_not_tell_its_providers_is_asked_again() {
     let host = ModuleHost::with(json!([prices("prices")])).await;
-    host.silent.store(1, Ordering::Relaxed);
+    host.silent.store(true, Ordering::Relaxed);
     host.modules.start().await;
     assert!(host.modules.providers().is_empty());
     host.knows(1).await;
 
-    host.silent.store(1, Ordering::Relaxed);
+    host.silent.store(true, Ordering::Relaxed);
     *host.providers.lock().unwrap() = json!([prices("prices"), prices("more")]);
     std::fs::write(&host.changed, "").unwrap();
     host.knows(2).await;
